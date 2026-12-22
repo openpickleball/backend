@@ -1,6 +1,6 @@
-"""The community charts, GET /api/v1/insights/community (#722, ADR 0153).
+"""The community charts, GET /api/v1/insights/community (#722, #723, ADR 0153).
 
-It reads one stored row, never the matches, and answers from the cache
+It reads one stored row, never a match or a rating, and answers from the cache
 until a release or a withdrawal clears it. Sign-in and no-store are in
 ``test_cs23_every_operation_...``. Made-up data only.
 """
@@ -17,12 +17,18 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from apps.insights.community import match_charts, release_charts, withdraw_chart
+from apps.insights.community import (
+    match_charts,
+    release_charts,
+    weekly_charts,
+    withdraw_chart,
+)
 from apps.insights.disclosure import CommunityChart
 from apps.insights.models import CommunityRelease, ReleaseCadence
-from apps.insights.tests.community_data import made_up_chart, matches
-from apps.matches.models import MatchFormat
+from apps.insights.tests.community_data import made_up_chart, matches, rated
+from apps.matches.models import MatchFormat, RatingFormat
 from apps.players.tests.factories import PlayerFactory
+from config.api import api
 
 pytestmark = pytest.mark.django_db
 
@@ -78,19 +84,35 @@ def test_a_published_chart_shows_its_rounded_groups(client: Client) -> None:
 
     assert formats == {
         "chart": "matches_by_format",
+        "rating_format": None,
         "status": "published",
         "released_on": "2026-06-29",
         "methods_version": "1",
         "demonstration": False,
         "progress": None,
         "groups": [
-            {"name": "singles", "count": {"at_least": 30, "fewer_than": None}},
-            {"name": "doubles", "count": {"at_least": 90, "fewer_than": None}},
+            {
+                "name": "singles",
+                "rating_from": None,
+                "rating_to": None,
+                "count": {"at_least": 30, "fewer_than": None},
+            },
+            {
+                "name": "doubles",
+                "rating_from": None,
+                "rating_to": None,
+                "count": {"at_least": 90, "fewer_than": None},
+            },
         ],
     }
     assert months["chart"] == "matches_by_month"
     assert len(months["groups"]) == 12
-    assert months["groups"][0] == {"name": "2025-07", "count": FEWER}
+    assert months["groups"][0] == {
+        "name": "2025-07",
+        "rating_from": None,
+        "rating_to": None,
+        "count": FEWER,
+    }
     assert weekdays["chart"] == "matches_by_weekday"
     assert weekdays["groups"][0]["name"] == "monday"
     assert "137" not in client.get(URL).content.decode()
@@ -110,6 +132,119 @@ def test_cs17_a_sparse_chart_shows_only_its_progress(client: Client) -> None:
         "so_far": {"at_least": 30, "fewer_than": None},
         "minimum": 100,
     }
+
+
+def test_the_rating_spread_comes_first_in_both_formats(client: Client) -> None:
+    for count, rating in ((23, 2.7), (34, 3.6), (18, 5.2)):
+        rated(count, rating)
+    rated(47, 3.1, RatingFormat.SINGLES)
+    release_charts(WEEKLY, weekly_charts, today=MONDAY)
+
+    charts = _charts(client)
+
+    assert [(chart["chart"], chart["rating_format"]) for chart in charts] == [
+        ("rating_spread", "singles"),
+        ("rating_spread", "doubles"),
+        ("matches_by_month", None),
+        ("matches_by_weekday", None),
+        ("matches_by_format", None),
+    ]
+    # The stored engine and parameter versions are not in the answer.
+    assert charts[0] == {
+        "chart": "rating_spread",
+        "rating_format": "singles",
+        "status": "sparse",
+        "released_on": "2026-06-29",
+        "methods_version": "1",
+        "demonstration": True,
+        "progress": {
+            "so_far": {"at_least": 40, "fewer_than": None},
+            "minimum": 50,
+        },
+        "groups": [],
+    }
+    assert charts[1] == {
+        "chart": "rating_spread",
+        "rating_format": "doubles",
+        "status": "published",
+        "released_on": "2026-06-29",
+        "methods_version": "1",
+        "demonstration": True,
+        "progress": None,
+        "groups": [
+            {
+                "name": "2.0 to 3.0",
+                "rating_from": 2.0,
+                "rating_to": 3.0,
+                "count": {"at_least": 20, "fewer_than": None},
+            },
+            {
+                "name": "3.0 to 4.0",
+                "rating_from": 3.0,
+                "rating_to": 4.0,
+                "count": {"at_least": 30, "fewer_than": None},
+            },
+            {
+                "name": "4.0 to 8.0",
+                "rating_from": 4.0,
+                "rating_to": 8.0,
+                "count": {"at_least": 10, "fewer_than": None},
+            },
+        ],
+    }
+
+
+def test_a_release_from_before_the_rating_spread_is_still_served(
+    client: Client,
+) -> None:
+    """Its groups have no band ends, and it holds no spread."""
+    CommunityRelease.objects.create(
+        cadence=WEEKLY,
+        released_on=MONDAY,
+        methods_version="1",
+        charts=[
+            {
+                "chart": "matches_by_format",
+                "rating_format": None,
+                "demonstration": False,
+                "groups": [
+                    {"name": "singles", "count": FEWER},
+                    {"name": "doubles", "count": {"at_least": 90, "fewer_than": None}},
+                ],
+                "note": None,
+                "version": None,
+                "status": "published",
+            }
+        ],
+    )
+
+    [chart] = _charts(client)
+
+    assert chart["rating_format"] is None
+    assert chart["groups"][0] == {
+        "name": "singles",
+        "rating_from": None,
+        "rating_to": None,
+        "count": FEWER,
+    }
+
+
+def test_the_description_says_who_counts_and_how_to_leave() -> None:
+    paths = api.get_openapi_schema()["paths"]
+    text = " ".join(paths[URL]["get"]["description"].split())
+
+    assert "ranking_visibility" in text
+    assert "next release" in text
+    assert "demonstration ratings" in text
+
+
+@pytest.mark.parametrize("schema", ["PrivacyIn", "PrivacyOut"])
+def test_cs05_the_ranking_setting_says_it_leaves_community_stats(schema: str) -> None:
+    fields = api.get_openapi_schema()["components"]["schemas"][schema]["properties"]
+
+    assert "community stats" in fields["ranking_visibility"]["description"]
+    # The area setting only decides the area rankings.
+    assert "community stats" not in fields["area_ranking_visibility"]["description"]
 
 
 def test_before_the_first_release_the_list_is_empty(client: Client) -> None:

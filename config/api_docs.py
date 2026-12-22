@@ -152,7 +152,7 @@ API_TAGS: list[dict[str, str]] = [
             "calendar, their summary of close games, points, streaks, and "
             "variety of play, their recap of one calendar year, how the "
             "engine's published predictions turned out, and weekly charts of "
-            "the matches played across OPEN."
+            "how ratings are spread and of the matches played across OPEN."
         ),
     },
     {

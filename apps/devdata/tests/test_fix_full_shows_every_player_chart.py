@@ -43,6 +43,7 @@ def test_full_opens_the_rating_spread_and_the_state_chart(settings: Settings) ->
         chart = rating_spread(
             percentile_population(rating_format).values_list("rating", flat=True),
             rating_format=rating_format,
+            version=None,
         ).chart
         assert isinstance(chart, PublishedChart), rating_format
         assert len(chart.groups) >= WANTED_BANDS, chart

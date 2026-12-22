@@ -194,7 +194,7 @@ One worker sends every event, beside all other tasks. The endpoints of one appli
 The community charts (`GET /api/v1/insights/community`, ADR 0153) come from a stored release, made once a week. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
 
 1. Note the chart's `released_on` in the answer. It decides when the chart comes back (step 4), and it is gone once the chart is withdrawn.
-2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month`:
+2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month` (`rating_spread` covers both singles and doubles):
 
    `python manage.py withdraw_community_chart matches_by_month`
 
@@ -208,7 +208,7 @@ The community charts (`GET /api/v1/insights/community`, ADR 0153) come from a st
 
 The other charts stay, and a week that has a release gets no second one. A chart that shows a hidden group is a security bug: also follow [incident response](security/incident-response.md).
 
-If the charts are more than a week old, look in the worker's runtime logs for "Community release task failed", with the error class. The last release stays until a run succeeds, and the task runs again every day at 05:05 UTC.
+If the charts are more than a week old, look in the worker's runtime logs for "Community release task failed", with the error class. One chart that fails stops the whole release, so every chart keeps its old date. The last release stays until a run succeeds, and the task runs again every day at 05:05 UTC.
 
 ### The status page checks stopped
 

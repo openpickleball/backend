@@ -142,7 +142,7 @@ DIVISION_NOTE: Final = "Players who hide their gender division are left out."
 # The texts of every error. None holds a value.
 BAD_COUNT: Final = "A count must be a whole number that is possible."
 DUPLICATE_GROUP: Final = "A group is given twice."
-MIXED_VERSIONS: Final = "Predictions of two versions are never mixed."
+MIXED_VERSIONS: Final = "Two engine or parameter versions are never mixed."
 NO_GROUPS: Final = "Give at least one group: the version comes from it."
 BAD_FLAG: Final = "A setting must be True or False."
 BAD_FORMAT: Final = "A player chart covers singles or doubles only."
@@ -211,6 +211,20 @@ class CountGroup:
 
 
 @dataclass(frozen=True, slots=True)
+class BandGroup:
+    """A rating band, one or more merged, and its rounded count (CS9, CS14).
+
+    ``rating_from`` and ``rating_to`` are the ends in the name, as numbers.
+    They are the edges of fixed bands, never a player's rating.
+    """
+
+    name: str
+    rating_from: float
+    rating_to: float
+    count: RoundedCount
+
+
+@dataclass(frozen=True, slots=True)
 class SizeGroup:
     """A state and how many players it has, never their ratings (CS8)."""
 
@@ -239,12 +253,13 @@ class PredictionGroup:
     percentage: int | None
 
 
-type Group = CountGroup | SizeGroup | RatingGroup | PredictionGroup
+type Group = CountGroup | BandGroup | SizeGroup | RatingGroup | PredictionGroup
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class PredictionVersion:
-    """The engine and the parameters that made a chart's predictions."""
+class EngineVersion:
+    """The engine and the parameters that made a chart's ratings or
+    predictions (CS22)."""
 
     engine_version: str
     parameters_version: str
@@ -267,7 +282,7 @@ class PublishedChart:
     demonstration: bool
     groups: tuple[Group, ...]
     note: str | None = None
-    version: PredictionVersion | None = None
+    version: EngineVersion | None = None
     status: Literal["published"] = field(default="published", init=False)
 
 
@@ -283,7 +298,7 @@ class WithheldChart:
     rating_format: str | None
     demonstration: bool
     progress: Progress | None
-    version: PredictionVersion | None = None
+    version: EngineVersion | None = None
     status: Literal["sparse"] = field(default="sparse", init=False)
 
 
@@ -381,7 +396,7 @@ class PredictedMatches:
     chance_to: int = field(repr=False)
     matches: int = field(repr=False)
     hits: int = field(repr=False)
-    version: PredictionVersion = field(repr=False)
+    version: EngineVersion = field(repr=False)
 
 
 def _checked(count: int) -> int:
@@ -592,12 +607,13 @@ def live_predictions(groups: Sequence[PredictedMatches]) -> Disclosure:
 @dataclass(frozen=True, slots=True)
 class _Group:
     """A group before the size rules. ``ratings`` stays empty for a state,
-    and ``first`` is the group's first band."""
+    and ``first`` and ``last`` are the group's first and last band."""
 
     name: str
     size: int = field(repr=False)
     ratings: tuple[float, ...] = field(default=(), repr=False)
     first: int = 0
+    last: int = 0
 
 
 type _Limit = Callable[[str], int]
@@ -642,7 +658,7 @@ def _merge(
     for last, band in enumerate(bands):
         ratings += tuple(band)
         if len(ratings) >= limit(name(first, last)):
-            groups.append(_Group(name(first, last), len(ratings), ratings, first))
+            groups.append(_Group(name(first, last), len(ratings), ratings, first, last))
             first = last + 1
             ratings = ()
     last = len(bands) - 1
@@ -654,7 +670,7 @@ def _merge(
         ratings = below.ratings + ratings
         if len(ratings) >= limit(name(first, last)):
             break
-    return [*groups, _Group(name(first, last), len(ratings), ratings, first)]
+    return [*groups, _Group(name(first, last), len(ratings), ratings, first, last)]
 
 
 def _large_enough(groups: Sequence[_Group], limit: _Limit) -> list[_Group]:
@@ -721,6 +737,7 @@ def _player_chart(
     large_enough: Iterable[_Group] = (),
     progress: Progress | None = None,
     note: str | None = None,
+    version: EngineVersion | None = None,
 ) -> Disclosure:
     """The chart of ``groups``, or a withheld one when there are none."""
     shown = tuple(groups)
@@ -732,6 +749,7 @@ def _player_chart(
                 rating_format=rating_format,
                 demonstration=demonstration,
                 progress=progress,
+                version=version,
             ),
             large_enough=names,
         )
@@ -742,22 +760,44 @@ def _player_chart(
             demonstration=demonstration,
             groups=shown,
             note=note,
+            version=version,
         ),
         large_enough=names,
     )
 
 
+def _rating_band_ends(first: int, last: int) -> tuple[float, float]:
+    return (
+        LOWEST_RATING + BAND_WIDTH * first,
+        LOWEST_RATING + BAND_WIDTH * (last + 1),
+    )
+
+
 def _rating_band_name(first: int, last: int) -> str:
-    low = LOWEST_RATING + BAND_WIDTH * first
-    high = LOWEST_RATING + BAND_WIDTH * (last + 1)
+    low, high = _rating_band_ends(first, last)
     return f"{low:.1f} to {high:.1f}"
 
 
-def rating_spread(ratings: Iterable[float], *, rating_format: str) -> Disclosure:
+def _band_group(group: _Group) -> BandGroup:
+    low, high = _rating_band_ends(group.first, group.last)
+    return BandGroup(
+        name=group.name,
+        rating_from=low,
+        rating_to=high,
+        count=_rounded(group.size),
+    )
+
+
+def rating_spread(
+    ratings: Iterable[float], *, rating_format: str, version: EngineVersion | None
+) -> Disclosure:
     """How the ratings of one format are spread, in bands.
 
     Pass the stored ratings of ``percentile_population(rating_format)``, and
-    nothing else (CS1).
+    nothing else (CS1). ``version`` is the one version that made them all
+    (CS22). Pass it for a format with no rating too, so that a missing
+    version never tells zero players from 9 (CS17). It is None only when no
+    rating was ever calculated.
     """
     rating_format = _official(rating_format)
     bands: list[list[float]] = [[] for _ in range(RATING_BANDS)]
@@ -775,8 +815,9 @@ def rating_spread(ratings: Iterable[float], *, rating_format: str) -> Disclosure
         CommunityChart.RATING_SPREAD,
         rating_format=rating_format,
         demonstration=DEMONSTRATION_RATINGS,
-        groups=[CountGroup(group.name, _rounded(group.size)) for group in shown],
+        groups=map(_band_group, shown),
         progress=progress,
+        version=version,
     )
 
 

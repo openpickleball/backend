@@ -14,7 +14,7 @@ from apps.insights.personal import (
 )
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
 from apps.insights.recap import SeasonRecap
-from apps.matches.models import MatchFormat
+from apps.matches.models import MatchFormat, OfficialRatingFormat
 from apps.ratings.schemas import YearRatingOut, year_rating_out
 
 
@@ -307,7 +307,7 @@ class PredictionResultsOut(Schema):
 
 
 class RoundedCountOut(Schema):
-    """A rounded number of matches. Exactly one of the two is set."""
+    """A rounded number of players or matches. Exactly one of the two is set."""
 
     at_least: int | None = Field(
         description="The count rounded down to the nearest 10: show 30 as "
@@ -320,11 +320,20 @@ class RoundedCountOut(Schema):
 
 
 class CommunityGroupOut(Schema):
-    """One group of a chart, and how many matches it has."""
+    """One group of a chart, and how many players or matches it has."""
 
     name: str = Field(
-        description="A month as YYYY-MM, a weekday in English from monday to "
-        "sunday, or singles or doubles."
+        description="A rating band such as 3.0 to 3.5, a month as YYYY-MM, a "
+        "weekday in English from monday to sunday, or singles or doubles."
+    )
+    rating_from: float | None = Field(
+        description="The lower end of a rating band, which the band holds. Null "
+        "in a chart of matches."
+    )
+    rating_to: float | None = Field(
+        description="The upper end of a rating band. A rating of exactly this is "
+        "in the next band, except that the last band also holds 8.0. Null in a "
+        "chart of matches."
     )
     count: RoundedCountOut
 
@@ -333,10 +342,15 @@ class CommunityProgressOut(Schema):
     """How close a sparse chart is to its minimum."""
 
     so_far: RoundedCountOut
-    minimum: int = Field(description="How many matches the chart needs to show.")
+    minimum: int = Field(
+        description="How many the chart needs to show: players for "
+        "rating_spread, matches for the others."
+    )
 
 
-ServedChart = Literal["matches_by_month", "matches_by_weekday", "matches_by_format"]
+ServedChart = Literal[
+    "rating_spread", "matches_by_month", "matches_by_weekday", "matches_by_format"
+]
 # The charts the operation gives, in the order it gives them.
 SERVED_CHARTS: Final[tuple[ServedChart, ...]] = get_args(ServedChart)
 
@@ -345,9 +359,15 @@ class CommunityChartOut(Schema):
     """One community chart, as of its last release."""
 
     chart: ServedChart
+    rating_format: OfficialRatingFormat | None = Field(
+        description="Which rating a rating_spread is about, singles or doubles: "
+        "show the one the viewer picks. Null for a chart of matches, which "
+        "covers both together."
+    )
     status: Literal["published", "sparse"] = Field(
         description="published: show the groups. sparse: OPEN has too few "
-        "matches for this chart yet, so show the progress."
+        "players or matches for this chart yet, so show the progress if there "
+        "is any."
     )
     released_on: date = Field(
         description="The UTC date the chart was made. The numbers do not change "
@@ -361,8 +381,9 @@ class CommunityChartOut(Schema):
         "predictions. False for a chart of plain match counts."
     )
     progress: CommunityProgressOut | None = Field(
-        description="Set only on a sparse chart, and null there once the "
-        "minimum is met."
+        description="Set only on a sparse chart. Null there once the minimum is "
+        "met: a rating_spread stays sparse while its players are in fewer than "
+        "three bands."
     )
     groups: list[CommunityGroupOut] = Field(
         description="Every group of the chart, in the order to show them. Empty "

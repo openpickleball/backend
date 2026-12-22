@@ -32,7 +32,9 @@ class CommunityRelease(models.Model):
     released_on = models.DateField()
     # disclosure.METHODS_VERSION when the charts were made.
     methods_version = models.CharField(max_length=VERSION_MAX_LENGTH)
-    # Each published chart, as a viewer may see it.
+    # Each published chart, as a viewer may see it, and the engine and
+    # parameter versions of its ratings or predictions, which are not
+    # returned (CS22).
     charts = models.JSONField()
     # The names of the groups that were large enough, by chart, or by
     # "chart:format" for a chart of one format. It names hidden groups, so
