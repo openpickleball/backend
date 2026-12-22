@@ -24,7 +24,6 @@ from django.utils import timezone
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import verified_organizer
 from apps.events.models import Event
-from apps.events.services import save_event
 from apps.events.tests.factories import EventFactory
 from apps.matches import services, tasks
 from apps.matches.models import Match, MatchFormat, MatchStatus, SubmissionBatch
@@ -335,8 +334,10 @@ def test_an_event_dated_over_old_days_lets_no_old_match_in(
     event: Event, players: list[Player]
 ) -> None:
     member = member_of(event)
-    event.start_date, event.end_date = ago(60), ago(31)
-    save_event(event, actor=member)
+    # save_event refuses to move an Event here, but an Event gets this old
+    # on its own as time passes.
+    Event.objects.filter(pk=event.pk).update(start_date=ago(60), end_date=ago(31))
+    event.refresh_from_db()
 
     with pytest.raises(MatchValidationError) as caught:
         _record(event, players, submitted_by_user=member)

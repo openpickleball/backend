@@ -1097,7 +1097,7 @@
       },
       "EventCreateIn": {
         "additionalProperties": false,
-        "description": "A new Event for a verified Organizer the signed-in Account is a\nmember of.\n\n``organizer`` and ``club`` are OPEN Codes, in any case, with or\nwithout hyphens. The Club, when named, must have granted the\nOrganizer a Club Organizer Grant (ADR 0021).",
+        "description": "A new Event for a verified Organizer the signed-in Account is a\nmember of.\n\n``organizer`` and ``club`` are OPEN Codes, in any case, with or\nwithout hyphens. The Club, when named, must have granted the\nOrganizer a Club Organizer Grant (ADR 0021). ``end_date`` cannot be\nmore than 30 days ago, by the UTC date.",
         "properties": {
           "club": {
             "anyOf": [
@@ -1405,7 +1405,7 @@
       },
       "EventUpdateIn": {
         "additionalProperties": false,
-        "description": "Changes to an Event. Only the fields sent change; null is refused.\n\n``kind`` may change at any time and reaches only matches recorded\nafter it (ADR 0035). ``name``, ``start_date``, and ``end_date`` change\nonly while no match names the Event. The organizer and club cannot be\nchanged here.",
+        "description": "Changes to an Event. Only the fields sent change; null is refused.\n\n``kind`` may change at any time and reaches only matches recorded\nafter it (ADR 0035). ``name``, ``start_date``, and ``end_date`` change\nonly while no match names the Event, and a changed ``end_date`` cannot\nbe more than 30 days ago, by the UTC date. The organizer and club cannot be\nchanged here.",
         "properties": {
           "end_date": {
             "format": "date",

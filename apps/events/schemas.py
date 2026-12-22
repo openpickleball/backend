@@ -20,7 +20,8 @@ class EventCreateIn(Schema):
 
     ``organizer`` and ``club`` are OPEN Codes, in any case, with or
     without hyphens. The Club, when named, must have granted the
-    Organizer a Club Organizer Grant (ADR 0021).
+    Organizer a Club Organizer Grant (ADR 0021). ``end_date`` cannot be
+    more than 30 days ago, by the UTC date.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -38,7 +39,8 @@ class EventUpdateIn(Schema):
 
     ``kind`` may change at any time and reaches only matches recorded
     after it (ADR 0035). ``name``, ``start_date``, and ``end_date`` change
-    only while no match names the Event. The organizer and club cannot be
+    only while no match names the Event, and a changed ``end_date`` cannot
+    be more than 30 days ago, by the UTC date. The organizer and club cannot be
     changed here.
     """
 

@@ -27,6 +27,7 @@ from typing import Any, ClassVar
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import F, Q
+from django.utils import timezone
 
 from apps.clubs.models import (
     ClubOrganizerGrant,
@@ -41,6 +42,7 @@ CHOICE_MESSAGES = {"invalid_choice": "Choose one of the listed options."}
 _DATE_MESSAGE = "Enter a valid date in YYYY-MM-DD format."
 _DATE_MESSAGES = {"invalid": _DATE_MESSAGE, "invalid_date": _DATE_MESSAGE}
 _DATES_ORDER = "The end date cannot be before the start date."
+_ENDED_TOO_LONG_AGO = "The end date cannot be more than {days} days ago."
 # Django's default names the submitted row id.
 _ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
 _CLUB_MESSAGES = {"invalid": "Choose an existing club."}
@@ -181,6 +183,7 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
             and end < start
         ):
             raise ValidationError({"end_date": _DATES_ORDER})
+        self._refuse_old_end_date()
         if self._club_needs_grant():
             raise ValidationError({"club": _CLUB_NOT_GRANTED})
         if not self._state.adding and self.pk is not None:
@@ -194,6 +197,31 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
             errors = self._locked_field_errors(stored, None, strict=False)
             if errors:
                 raise ValidationError(errors)
+
+    def _refuse_old_end_date(self) -> None:
+        """Refuse an end date too old for any new match (#594, ADR 0133).
+
+        Every date of such an Event is past the age limit on a match's
+        date played, so it could never take one. The rule holds for a new
+        Event and for a changed end date. It skips an Event a Match names:
+        only the admin changes those dates, and may need old ones so that
+        a correction of an old Match fits them.
+        """
+        # Imported here, since apps.matches imports this module.
+        from apps.matches import services as match_services
+
+        end = self.end_date
+        if not isinstance(end, datetime.date):
+            return
+        today = timezone.now().astimezone(datetime.UTC).date()
+        if end >= match_services.earliest_played_on(today):
+            return
+        if not self._state.adding and self.pk is not None:
+            unchanged = Event._base_manager.filter(pk=self.pk, end_date=end).exists()
+            if unchanged or self._has_matches():
+                return
+        message = _ENDED_TOO_LONG_AGO.format(days=match_services.MATCH_MAX_AGE_DAYS)
+        raise ValidationError({"end_date": message})
 
     def _locked_field_errors(
         self,

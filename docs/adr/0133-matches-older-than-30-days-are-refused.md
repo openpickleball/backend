@@ -26,12 +26,13 @@ An old result is hard to check. The players may not remember the score, and a la
 - **The answer.** One 422 issue on `played_on`, code `too_old`. Its fixed text names the limit and never the date sent. A date that is too old gets no second issue for being outside the Event's dates. The permission check still comes first, so a refused submitter learns nothing new.
 - **CSV rows.** A row is judged by the UTC day its file was uploaded, read from the stored Results File, not the day it is processed. So a late or repeated run never refuses a row that was in time.
 - **Corrections.** A correction may always keep the stored date, however old. It may change the date only to one that OPEN would have accepted when the match at the start of its correction chain was recorded: that match's `created_at` UTC date less 30 days. For a CSV row, `created_at` is the day the row was processed, up to about 3 days after the upload, so this limit can only be stricter than the one the row itself met. This holds for every correction (an Organizer's, a player's, a partner's, one that settles a dispute, and one after a void dispute). A restored match keeps its date, so it is never refused for its age.
+- **Events (added 2026-12-22).** A new Event cannot have an end date more than 30 days ago, by the UTC date, and neither can an Event whose end date is changed: no match could be recorded with it. This stops a mistake early. The rule on the date played is still the one that keeps old matches out. The start date may be any age. An Event that a match names is left out: only the admin can change its dates, and may need old ones so that a correction fits them. The answer is a 422 on `end_date`.
 - **In the code.** `MATCH_MAX_AGE_DAYS` and `earliest_played_on()` are in `apps/matches/services.py`, beside the other validation rules. `validate_match()` takes the earliest date as plain input. `draft_match()` requires it from every caller, with no default, so a new path cannot leave the rule out by accident. The day a match is received never comes from a client.
 
 ## Consequences
 
 - A new league cannot load a past season, and a long Event's early matches must be sent within 30 days of being played. The owner accepted this.
-- Creating an Event over old dates, or moving one, no longer lets old matches in.
+- An Event whose start date is old, or that ended before today, does not let old matches in.
 - An honest mistake in a date can be fixed at any time the correction itself is allowed, to any date that was in time when the first match was recorded. No number of corrections carries a match back past the limit.
 - A correction that keeps an old date can still change the teams and scores, as before. The existing rules decide who may make it.
 - **Known limit.** When a stored date is older than the limit for a correction (a match recorded before this rule, or a CSV row processed late), a correction that changes it to a newer date by mistake cannot be undone: a later correction cannot move the match back to its old date, because only the date of the match it corrects is always allowed.
@@ -44,7 +45,7 @@ An old result is hard to check. The players may not remember the score, and a la
 
 ## Alternatives considered
 
-- **A limit on the Event's end date.** Rejected: a long Event would still let old matches in, and a match with no Event would have no limit.
+- **Only a limit on the Event's end date.** Rejected: a long Event would still let old matches in, and a match with no Event would have no limit.
 - **A setting.** Rejected: this is a rule of the standard, so an operator should not loosen it.
 - **The same 30 days from today for corrections.** Rejected: nobody could fix a score once the match was 30 days old.
 - **Any date for corrections.** Rejected: a member could record a match with a recent date and then correct it to an old one.
