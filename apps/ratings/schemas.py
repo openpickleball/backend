@@ -65,6 +65,10 @@ as ``RatingOut`` (a doubles category names the gender division).
 A player not shared with partners is answered exactly like an unknown
 one. No name, birth date, gender, or payment field (hard rule 7).
 
+``YearRatingOut`` is the signed-in player's stored rating before and after
+a calendar year in one official rating (issue #737), each a
+``StoredRatingOut``, with no difference between them (ADR 0101).
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code. ``engine_version``
 is the installed engine's version (#482, ADR 0096).
@@ -103,6 +107,7 @@ from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.reliability import ReliabilityLevel, reliability_level
 from apps.ratings.stats import SHARED_KEYS, FormatStats
+from apps.ratings.year_ratings import YearRating
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
@@ -603,6 +608,71 @@ def rating_history_item_out(
         recorded_at=row.created_at,
         match=match,
         delta=row.delta,
+    )
+
+
+class StoredRatingOut(Schema):
+    """A player's rating as it was stored at one time, with its reliability.
+
+    The OPEN standard requires any app that shows an OPEN rating to show
+    its reliability next to it.
+    """
+
+    rating: float = Field(description="The rating, as the engine gave it.")
+    reliability: float = Field(description=_RELIABILITY)
+    reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
+    provisional: bool = Field(description=_PROVISIONAL)
+    established: bool = Field(description=_ESTABLISHED)
+    spec_version: str = Field(description=_SPEC_VERSION)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    recorded_at: datetime = Field(description="When the rating was recorded.")
+
+
+class YearRatingOut(Schema):
+    """Your rating before and after one year, in one official rating.
+
+    Both are ratings as stored. OPEN gives no difference between them.
+    """
+
+    rating_format: OfficialRatingFormat = Field(
+        description="The official rating: singles or doubles."
+    )
+    first_rated: bool = Field(
+        description="True when you had no rating in this format before the "
+        "year. before is then your first rating of the year."
+    )
+    before: StoredRatingOut | None = Field(
+        description="The last rating from matches played before the year, or "
+        "your first rating of the year when first_rated is true. Null when "
+        "that first rating is also the one in after."
+    )
+    after: StoredRatingOut = Field(
+        description="The last rating from matches played in the year."
+    )
+
+
+def stored_rating_out(row: RatingHistory) -> StoredRatingOut:
+    """``row``'s rating, as stored."""
+    return StoredRatingOut(
+        rating=row.rating,
+        reliability=row.reliability,
+        reliability_level=reliability_level(
+            row.reliability, established=row.established
+        ),
+        provisional=row.provisional,
+        established=row.established,
+        spec_version=row.spec_version,
+        demonstration=DEMONSTRATION_RATINGS,
+        recorded_at=row.created_at,
+    )
+
+
+def year_rating_out(found: YearRating) -> YearRatingOut:
+    return YearRatingOut(
+        rating_format=OfficialRatingFormat(found.rating_format),
+        first_rated=found.first_rated,
+        before=None if found.before is None else stored_rating_out(found.before),
+        after=stored_rating_out(found.after),
     )
 
 

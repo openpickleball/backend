@@ -9443,6 +9443,69 @@
         "title": "ReadyOut",
         "type": "object"
       },
+      "RecapCloseGamesOut": {
+        "description": "Your close games of the year: those won by 1 or 2 points.",
+        "properties": {
+          "lost": {
+            "description": "Close games your team lost.",
+            "minimum": 0,
+            "title": "Lost",
+            "type": "integer"
+          },
+          "won": {
+            "description": "Close games your team won.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "won",
+          "lost"
+        ],
+        "title": "RecapCloseGamesOut",
+        "type": "object"
+      },
+      "RecapPartnerOut": {
+        "description": "How much you played with your most frequent partner, not named.",
+        "properties": {
+          "doubles_matches": {
+            "description": "All your doubles matches of the year.",
+            "minimum": 1,
+            "title": "Doubles Matches",
+            "type": "integer"
+          },
+          "matches_together": {
+            "description": "Doubles matches with the partner you played most with. The partner is never named.",
+            "minimum": 1,
+            "title": "Matches Together",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches_together",
+          "doubles_matches"
+        ],
+        "title": "RecapPartnerOut",
+        "type": "object"
+      },
+      "RecapQuery": {
+        "description": "The calendar year to recap.",
+        "properties": {
+          "year": {
+            "description": "The calendar year, by the date played.",
+            "maximum": 9999,
+            "minimum": 1,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year"
+        ],
+        "title": "RecapQuery",
+        "type": "object"
+      },
       "RecordOut": {
         "description": "A record from counted matches only, from the player's side.\n\nA match with equal games won, or no game, counts as played but is\nneither a win nor a loss.",
         "properties": {
@@ -9711,6 +9774,85 @@
         "title": "ScoringType",
         "type": "string"
       },
+      "SeasonRecapOut": {
+        "description": "One calendar year of your matches, singles and doubles together, with\nyour ratings before and after it.",
+        "properties": {
+          "best_win_streak": {
+            "description": "Your longest run of wins within the year, in the order played. A match that is neither a win nor a loss ends a run.",
+            "minimum": 0,
+            "title": "Best Win Streak",
+            "type": "integer"
+          },
+          "close_games": {
+            "$ref": "#/components/schemas/RecapCloseGamesOut"
+          },
+          "days_played": {
+            "description": "Different days you played on.",
+            "minimum": 0,
+            "title": "Days Played",
+            "type": "integer"
+          },
+          "matches_played": {
+            "description": "Your matches of the year that count toward ratings.",
+            "minimum": 0,
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "partner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapPartnerOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your most frequent doubles partner, as numbers only. Null when you played no doubles in the year."
+          },
+          "ratings": {
+            "description": "Your singles and doubles ratings before and after the year. A format is left out when no match in it was rated in the year, or while its stored rating holds a match that no longer counts. Empty unless state is ready.",
+            "items": {
+              "$ref": "#/components/schemas/YearRatingOut"
+            },
+            "title": "Ratings",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "year": {
+            "description": "The calendar year summed up.",
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "state",
+          "minimum",
+          "needed",
+          "matches_played",
+          "days_played",
+          "best_win_streak",
+          "close_games",
+          "partner",
+          "ratings"
+        ],
+        "title": "SeasonRecapOut",
+        "type": "object"
+      },
       "ServiceStatusOut": {
         "description": "Whether one OPEN service is keeping up. For the public status page.",
         "properties": {
@@ -9783,6 +9925,64 @@
           "region"
         ],
         "title": "SignupDetailsOut",
+        "type": "object"
+      },
+      "StoredRatingOut": {
+        "description": "A player's rating as it was stored at one time, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show\nits reliability next to it.",
+        "properties": {
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "established": {
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
+            "title": "Established",
+            "type": "boolean"
+          },
+          "provisional": {
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "rating": {
+            "description": "The rating, as the engine gave it.",
+            "title": "Rating",
+            "type": "number"
+          },
+          "recorded_at": {
+            "description": "When the rating was recorded.",
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "reliability": {
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. The reliability rules for players with only self-reported matches will tighten later, so their reliability may drop. Show a rating that is not established labeled as provisional, next to its reliability.",
+            "title": "Reliability",
+            "type": "number"
+          },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. The reliability rules for players with only self-reported matches will tighten later, so their reliability may drop."
+          },
+          "spec_version": {
+            "description": "The OPEN rating spec version the rating follows.",
+            "title": "Spec Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating",
+          "reliability",
+          "reliability_level",
+          "provisional",
+          "established",
+          "spec_version",
+          "demonstration",
+          "recorded_at"
+        ],
+        "title": "StoredRatingOut",
         "type": "object"
       },
       "StreaksOut": {
@@ -10599,6 +10799,43 @@
         ],
         "title": "WinBy",
         "type": "integer"
+      },
+      "YearRatingOut": {
+        "description": "Your rating before and after one year, in one official rating.\n\nBoth are ratings as stored. OPEN gives no difference between them.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/StoredRatingOut",
+            "description": "The last rating from matches played in the year."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoredRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last rating from matches played before the year, or your first rating of the year when first_rated is true. Null when that first rating is also the one in after."
+          },
+          "first_rated": {
+            "description": "True when you had no rating in this format before the year. before is then your first rating of the year.",
+            "title": "First Rated",
+            "type": "boolean"
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating: singles or doubles."
+          }
+        },
+        "required": [
+          "rating_format",
+          "first_rated",
+          "before",
+          "after"
+        ],
+        "title": "YearRatingOut",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -14936,6 +15173,100 @@
           }
         ],
         "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/recap": {
+      "get": {
+        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when it was not rated in the year, or while its stored rating\nholds a match that no longer counts.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "operationId": "get_my_season_recap",
+        "parameters": [
+          {
+            "description": "The calendar year, by the date played.",
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "The calendar year, by the date played.",
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonRecapOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Season Recap",
         "tags": [
           "insights"
         ]
@@ -26998,7 +27329,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

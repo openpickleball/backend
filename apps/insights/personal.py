@@ -3,7 +3,9 @@
 The activity calendar (issue #726) counts the matches that count toward
 ratings (``Match.objects.counted()``) on each day the player played. The
 summary (issue #725) lists the player's counted matches in one format,
-with their close games, points, streaks, and variety of play.
+with their close games, points, streaks, and variety of play. The season
+recap (issue #737, ``apps.insights.recap``) reads the same matches for a
+calendar year through ``own_matches()``.
 Every value is a plain count of stored results and game scores, or a
 plain fraction of two counts. Nothing here is rating math (hard rule 2),
 and no rating is read.
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from django.contrib.auth.models import _User
+    from django.db.models import QuerySet
 
 # The longest range in one request, both ends included: any calendar year.
 ACTIVITY_MAX_DAYS = 366
@@ -153,14 +156,17 @@ class Shown:
 
 
 @dataclass(frozen=True, slots=True)
-class SummaryMatch:
+class OwnMatch:
     """One counted match, from the player's side."""
 
     code: str
+    format: MatchFormat
     played_on: date
     result: MatchResult
     points_won: int
     points_lost: int
+    close_won: int
+    close_lost: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +213,7 @@ class InsightsSummary:
     """A player's summary in one match format."""
 
     format: MatchFormat
-    matches: list[SummaryMatch]
+    matches: list[OwnMatch]
     close_games: CloseGames
     points: Points
     streaks: Streaks
@@ -237,7 +243,7 @@ def _close_won(team: Team) -> Q:
     )
 
 
-def _streaks(results: list[MatchResult]) -> tuple[MatchResult | None, int, int]:
+def streak_lengths(results: list[MatchResult]) -> tuple[MatchResult | None, int, int]:
     """The current run (result and length) and the longest run of wins.
 
     A match that is neither a win nor a loss ends a run and starts none.
@@ -257,43 +263,48 @@ def _streaks(results: list[MatchResult]) -> tuple[MatchResult | None, int, int]:
     return results[-1], run, best_win
 
 
-def _variety(account: "_User", match_format: MatchFormat) -> tuple[int, int]:
-    """Distinct teammates and opponents over the counted matches. One query."""
+def others_in_matches(account: "_User", which: Q) -> "QuerySet[MatchParticipant]":
+    """The other players' rows in the counted matches that ``which`` selects.
+
+    ``which`` filters Matches by their own columns. Each row carries
+    ``subject_team``, the team of ``account``'s Player in that match.
+    """
     subject_team = MatchParticipant.objects.filter(
         match=OuterRef("match"), player__account=account
     ).values("team")[:1]
     counted = Match.objects.counted().filter(
-        participants__player__account=account, format=match_format
+        which, participants__player__account=account
     )
-    found = (
+    return (
         MatchParticipant.objects.filter(match__in=counted)
         .exclude(player__account=account)
         .annotate(subject_team=Subquery(subject_team))
-        .aggregate(
-            partners=Count("player", distinct=True, filter=Q(team=F("subject_team"))),
-            opponents=Count("player", distinct=True, filter=~Q(team=F("subject_team"))),
-        )
+    )
+
+
+def _variety(account: "_User", match_format: MatchFormat) -> tuple[int, int]:
+    """Distinct teammates and opponents over the counted matches. One query."""
+    found = others_in_matches(account, Q(format=match_format)).aggregate(
+        partners=Count("player", distinct=True, filter=Q(team=F("subject_team"))),
+        opponents=Count("player", distinct=True, filter=~Q(team=F("subject_team"))),
     )
     return found["partners"], found["opponents"]
 
 
-def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSummary:
-    """``account``'s Player's summary over its counted matches in ``match_format``.
+def own_matches(account: "_User", which: Q) -> list[OwnMatch]:
+    """``account``'s Player's counted matches that ``which`` selects.
 
-    A doubles match of any rating format counts under doubles. Matches are
-    in the ledger's order of play: by date, then within a day untimed
-    before timed and by the time played, then sequence, then OPEN Code.
-    Streaks follow that order. An Account with no Player, or no match, gets every part
-    empty. Two queries, however many matches; one when there is no match.
+    ``which`` filters Match Participant rows, by columns of their match
+    only. Matches are in the ledger's order of play: by date, then within a
+    day untimed before timed and by the time played, then sequence, then
+    OPEN Code. One query, however many matches.
     """
     # One row per participation: the games join cannot repeat a match.
     rows = (
         MatchParticipant.objects.filter(
-            player__account=account,
-            match__in=Match.objects.counted(),
-            match__format=match_format,
+            which, player__account=account, match__in=Match.objects.counted()
         )
-        .values("pk", "team", "match__public_code", "match__played_on")
+        .values("pk", "team", "match__public_code", "match__format", "match__played_on")
         .annotate(
             a_points=Sum("match__games__team_a_score"),
             b_points=Sum("match__games__team_b_score"),
@@ -311,23 +322,37 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             "match__public_code",
         )
     )
-    matches: list[SummaryMatch] = []
-    close_won = close_lost = 0
+    matches: list[OwnMatch] = []
     for row in rows:
         on_a = row["team"] == Team.A
         a_points, b_points = row["a_points"] or 0, row["b_points"] or 0
         a_close, b_close = row["a_close"], row["b_close"]
-        close_won += a_close if on_a else b_close
-        close_lost += b_close if on_a else a_close
         matches.append(
-            SummaryMatch(
+            OwnMatch(
                 code=row["match__public_code"],
+                format=MatchFormat(row["match__format"]),
                 played_on=row["match__played_on"],
                 result=MatchResult(outcome(row).value),
                 points_won=a_points if on_a else b_points,
                 points_lost=b_points if on_a else a_points,
+                close_won=a_close if on_a else b_close,
+                close_lost=b_close if on_a else a_close,
             )
         )
+    return matches
+
+
+def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSummary:
+    """``account``'s Player's summary over its counted matches in ``match_format``.
+
+    A doubles match of any rating format counts under doubles. Matches are
+    in the ledger's order of play (``own_matches``), and streaks follow it.
+    An Account with no Player, or no match, gets every part empty. Two
+    queries, however many matches; one when there is no match.
+    """
+    matches = own_matches(account, Q(match__format=match_format))
+    close_won = sum(m.close_won for m in matches)
+    close_lost = sum(m.close_lost for m in matches)
     partners, opponents = _variety(account, match_format) if matches else (0, 0)
 
     played = len(matches)
@@ -337,7 +362,7 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
     variety = Shown.of(played, VARIETY_MINIMUM)
     points_won = sum(m.points_won for m in matches)
     points_lost = sum(m.points_lost for m in matches)
-    current, length, best_win = _streaks([m.result for m in matches])
+    current, length, best_win = streak_lengths([m.result for m in matches])
     return InsightsSummary(
         format=match_format,
         matches=matches,
