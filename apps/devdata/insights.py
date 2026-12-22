@@ -7,11 +7,15 @@ levels, so each Insights state can be seen:
   no match and no rating.
 - ``sparse``: some matches, under most minimums: each Player is in at most
   four counted matches, so no rating is established.
-- ``full``: past every launch minimum of the Insights proposal, with room
-  to spare: established singles and doubles ratings for well over 50
-  players, over 100 counted matches in each format across the past year,
-  and at least 30 players in each gender division, in each of four
-  regions, and in each of four age groups.
+- ``full``: past every launch chart's minimum in the Insights proposal
+  and ADR 0153, with room to spare: established singles and doubles
+  ratings for well over 50 players, spread over four 0.5 rating bands
+  (each player has a hidden level that sets their games' point shares),
+  over 100 counted matches in each format across the past year, and at
+  least 30 players in each gender division, in each of five regions (the
+  state chart hides one more beside the empty states, and four stay), and
+  in each of four age groups. The upset rate, live predictions, and time
+  of day are not launch charts and stay under their minimums.
 
 Sparse and full also have players aged 13 to 17 (with their private
 defaults), adults who turned their ranking and stats private, one player
@@ -87,7 +91,7 @@ from apps.ratings.services import recompute_ratings
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
-# Four regions and four age groups (age on January 1, lowest and highest),
+# Five regions and four age groups (age on January 1, lowest and highest),
 # so each group chart has enough groups. The ages stay a year inside each
 # group, and the youngest is 19, an adult on every day of the year.
 REGIONS = 5

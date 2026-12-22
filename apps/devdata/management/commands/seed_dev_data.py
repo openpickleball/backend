@@ -75,7 +75,7 @@ class Command(BaseCommand):
             help=(
                 "Make Insights data for an empty database: empty (no "
                 "matches), sparse (under most minimums), or full (past "
-                "every launch minimum)."
+                "every launch chart's minimum)."
             ),
         )
         parser.add_argument(
