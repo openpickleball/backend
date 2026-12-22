@@ -549,6 +549,18 @@ Dev logins (password: open-dev-password):
 
 The dev password is published here on purpose and is set only on records this command makes. Never use it anywhere else.
 
+To see the Insights screens in each state, run one level on an empty database (`docker compose down -v`, `docker compose up -d --wait`, then `migrate`) in place of `--players` (#727):
+
+```bash
+DJANGO_DEBUG=true uv run python manage.py seed_dev_data --insights full --seed 1
+```
+
+- `empty`: Clubs, verified Organizers, Events, and a few Players, with no matches and no ratings.
+- `sparse`: about 24 Players, each in at most four counted matches, so no rating is established and most charts stay under their minimums.
+- `full`: 196 Players and about 2,050 counted tournament matches over the past year, so every launch chart's minimum is passed: established singles and doubles ratings for well over 50 players, in at least four rating groups after ADR 0153 merges its bands, stored percentiles, at least 30 ranked adults in each gender division and in each of five regions and four age groups, and dev logins with close games in both formats. The upset rate, live predictions, and time of day are not launch charts and stay under their minimums: OPEN stores no predictions yet (#735), and no seeded match has a start time.
+
+Sparse and full also add players aged 13 to 17, adults who made their ranking and stats private, one player who deleted their Account, and pending, disputed, voided, and held matches, some with the first dev login. Ratings come from one full replay at the end, not from a worker. `--seed N` makes a run repeat: two runs with one seed on empty databases on the same day make the same players, matches, and ratings, apart from OPEN Codes. Without `--insights`, `--seed` also sets the ratings from one full replay at the end, in place of the worker's live updates. `--players` does not go with `--insights`.
+
 The audit log is append-only, so `flush` cannot empty a seeded database. To start over, run `docker compose down -v`, then `docker compose up -d --wait` and `migrate`.
 
 ## Contributing

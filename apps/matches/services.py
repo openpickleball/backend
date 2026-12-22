@@ -2184,8 +2184,10 @@ def check_match_submission(
 
     A match played more than ``MATCH_MAX_AGE_DAYS`` days before the UTC
     day OPEN received it is refused (``too_old`` on ``played_on``, #594,
-    ADR 0133). That day is today, unless ``received_on`` names it. Only
-    the CSV upload passes one, the stored day its file was uploaded. Never
+    ADR 0133). That day is today, unless ``received_on`` names it. Two
+    server-side callers pass one: the CSV upload, the stored day its file
+    was uploaded, and the DEBUG-only development seed
+    (``apps/devdata/insights.py``), the day the match was played. Never
     take it from a client.
 
     ``record_match`` calls it, and the bulk check (#296, ADR 0092) calls
@@ -2382,8 +2384,10 @@ def record_match(
     (``outside_event_dates``, #207, ADR 0052), or more than
     ``MATCH_MAX_AGE_DAYS`` days before today in UTC (``too_old``, #594,
     ADR 0133), before the model rules. The CSV upload passes the UTC day
-    its file was uploaded as ``received_on``, in place of today; no other
-    path passes it, and it never comes from a client.
+    its file was uploaded as ``received_on``, in place of today, and the
+    DEBUG-only development seed (``apps/devdata/insights.py``) passes the
+    day the match was played; no other path passes it, and it never comes
+    from a client.
 
     For a match with an Event, the write transaction first share-locks the
     Event row and checks every submitter again (``hold_event``), so an
