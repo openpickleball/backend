@@ -70,6 +70,7 @@ from apps.devdata.seed import (
 )
 from apps.events.models import EventKind
 from apps.insights.community import release_weekly_charts
+from apps.insights.models import CommunityRelease
 from apps.matches.models import (
     BestOf,
     GameTarget,
@@ -545,6 +546,9 @@ def seed_insights(*, level: Level, password: str, logins: int) -> InsightsSummar
     recompute_ratings()
     refresh_percentiles()
     refresh_network_snapshot()
+    # A week gets one release (ADR 0153, CS21), and the local beat or an
+    # earlier seed may have made it without these matches. Development only.
+    CommunityRelease.objects.all().delete()
     release_weekly_charts()
 
     ours = Match.objects.filter(pk__in=builder.matches)
