@@ -160,8 +160,8 @@ def test_a_missing_or_unknown_format_is_refused(
 
 
 def test_every_doubles_match_counts_under_doubles(client: Client, me: Player) -> None:
-    mixed = play(me, doubles=True, rating_format=RatingFormat.MIXED_DOUBLES)
-    plain = play(me, doubles=True)
+    mixed = play(me, doubles=True, rating_format=RatingFormat.MIXED_DOUBLES, sequence=1)
+    plain = play(me, doubles=True, sequence=2)
     play(me)
 
     body = summary(client, "doubles")
@@ -226,8 +226,8 @@ def test_matches_are_oldest_first_with_result_and_points(
     client: Client, me: Player
 ) -> None:
     later = play(me, games=((11, 9), (8, 11), (11, 4)), on=DAY + ONE_DAY)
-    first = play(me, games=LOST, on=DAY)
-    second = play(me, games=((11, 7),), team=Team.B, on=DAY)
+    first = play(me, games=LOST, on=DAY, sequence=1)
+    second = play(me, games=((11, 7),), team=Team.B, on=DAY, sequence=2)
     even = play(me, games=EVEN, on=DAY + 2 * ONE_DAY)
 
     assert summary(client)["matches"] == [
