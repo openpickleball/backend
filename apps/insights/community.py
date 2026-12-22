@@ -9,6 +9,10 @@ A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
 in place and may be repeated. ``withdraw_chart()`` takes a wrong or unsafe
 chart out of the answer until the next period.
+
+``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
+It reads the stored rows and never a match, and it is cached until a release
+or a withdrawal commits.
 """
 
 import hashlib
@@ -32,8 +36,13 @@ from apps.insights.disclosure import (
     matches_by_weekday,
 )
 from apps.insights.models import CommunityRelease, ReleaseCadence
+from apps.insights.schemas import (
+    SERVED_CHARTS,
+    CommunityChartOut,
+    CommunityInsightsOut,
+)
 from apps.matches.models import Match
-from apps.ratings.cache import invalidate_on_commit
+from apps.ratings.cache import cached_schema, invalidate_on_commit
 
 logger = logging.getLogger(__name__)
 
@@ -195,3 +204,40 @@ def withdraw_chart(chart: CommunityChart) -> bool:
             logger.info("Community chart withdrawn.")
             return True
     return False
+
+
+def _stored_charts() -> CommunityInsightsOut:
+    """The stored charts, in the order of ``SERVED_CHARTS``.
+
+    Never loads ``large_enough`` (CS22). A chart this version does not serve
+    is left out: after a rollback, a newer version may have stored one.
+    """
+    charts = [
+        CommunityChartOut(
+            chart=stored["chart"],
+            status=stored["status"],
+            released_on=release["released_on"],
+            methods_version=release["methods_version"],
+            demonstration=stored["demonstration"],
+            progress=stored.get("progress"),
+            groups=stored.get("groups", []),
+        )
+        for release in CommunityRelease.objects.values(
+            "released_on", "methods_version", "charts"
+        )
+        for stored in release["charts"]
+        if stored["chart"] in SERVED_CHARTS
+    ]
+    charts.sort(key=lambda found: SERVED_CHARTS.index(found.chart))
+    return CommunityInsightsOut(charts=charts)
+
+
+def community_insights() -> CommunityInsightsOut:
+    """Every released community chart, the same for every Account."""
+    return cached_schema(
+        namespace="community-insights",
+        scopes=(COMMUNITY_SCOPE,),
+        variant="account",
+        schema=CommunityInsightsOut,
+        build=_stored_charts,
+    )

@@ -606,6 +606,131 @@
         "title": "ClubUpdateIn",
         "type": "object"
       },
+      "CommunityChartOut": {
+        "description": "One community chart, as of its last release.",
+        "properties": {
+          "chart": {
+            "enum": [
+              "matches_by_month",
+              "matches_by_weekday",
+              "matches_by_format"
+            ],
+            "title": "Chart",
+            "type": "string"
+          },
+          "demonstration": {
+            "description": "Whether the chart shows demonstration ratings or predictions. False for a chart of plain match counts.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "groups": {
+            "description": "Every group of the chart, in the order to show them. Empty when the chart is sparse.",
+            "items": {
+              "$ref": "#/components/schemas/CommunityGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "methods_version": {
+            "description": "The version of the rounding and hiding rules that made it.",
+            "title": "Methods Version",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommunityProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only on a sparse chart, and null there once the minimum is met."
+          },
+          "released_on": {
+            "description": "The UTC date the chart was made. The numbers do not change until the next release.",
+            "format": "date",
+            "title": "Released On",
+            "type": "string"
+          },
+          "status": {
+            "description": "published: show the groups. sparse: OPEN has too few matches for this chart yet, so show the progress.",
+            "enum": [
+              "published",
+              "sparse"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chart",
+          "status",
+          "released_on",
+          "methods_version",
+          "demonstration",
+          "progress",
+          "groups"
+        ],
+        "title": "CommunityChartOut",
+        "type": "object"
+      },
+      "CommunityGroupOut": {
+        "description": "One group of a chart, and how many matches it has.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/RoundedCountOut"
+          },
+          "name": {
+            "description": "A month as YYYY-MM, a weekday in English from monday to sunday, or singles or doubles.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count"
+        ],
+        "title": "CommunityGroupOut",
+        "type": "object"
+      },
+      "CommunityInsightsOut": {
+        "description": "The community charts, the same for everyone.",
+        "properties": {
+          "charts": {
+            "description": "The released charts. One that has no release now is left out.",
+            "items": {
+              "$ref": "#/components/schemas/CommunityChartOut"
+            },
+            "title": "Charts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "charts"
+        ],
+        "title": "CommunityInsightsOut",
+        "type": "object"
+      },
+      "CommunityProgressOut": {
+        "description": "How close a sparse chart is to its minimum.",
+        "properties": {
+          "minimum": {
+            "description": "How many matches the chart needs to show.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "so_far": {
+            "$ref": "#/components/schemas/RoundedCountOut"
+          }
+        },
+        "required": [
+          "so_far",
+          "minimum"
+        ],
+        "title": "CommunityProgressOut",
+        "type": "object"
+      },
       "ConfirmationDecision": {
         "description": "What a participant said about a Match.",
         "enum": [
@@ -9850,6 +9975,41 @@
         "title": "ResultsRowOut",
         "type": "object"
       },
+      "RoundedCountOut": {
+        "description": "A rounded number of matches. Exactly one of the two is set.",
+        "properties": {
+          "at_least": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The count rounded down to the nearest 10: show 30 as \"30 or more\". Null when fewer_than is set.",
+            "title": "At Least"
+          },
+          "fewer_than": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The count is under this, zero included: show 10 as \"fewer than 10\". Null when at_least is set.",
+            "title": "Fewer Than"
+          }
+        },
+        "required": [
+          "at_least",
+          "fewer_than"
+        ],
+        "title": "RoundedCountOut",
+        "type": "object"
+      },
       "ScopeSet": {
         "description": "The named set of scopes an approved application may hold.",
         "enum": [
@@ -13117,6 +13277,76 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/insights/community": {
+      "get": {
+        "description": "Charts about OPEN as a whole: matches by month, weekday, and format.\n\nThe same for everyone signed in. The charts count every match that\ncounts toward ratings, singles and doubles together, and name nobody.\nmatches_by_month covers 12 calendar months. The last one was not over\non released_on, so mark it as so far. The other two charts cover every\nmatch so far. Each match goes by the date played as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nThe charts are made at most once a week and never live, so a new match\nshows up with the next release. A chart is sparse until OPEN has enough\nmatches for it. A chart that is missing from the list has no release\nnow, because none was made yet or because it was withdrawn: say that it\nis not available, not that there are too few matches. The list can be\nempty. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "operationId": "get_community_insights",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityInsightsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Community Insights",
+        "tags": [
+          "insights"
         ]
       }
     },
@@ -27602,7 +27832,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, and weekly charts of the matches played across OPEN. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {
