@@ -50,14 +50,15 @@ whose match exists is reported as recorded, or as ``voided``, with the
 voided match's code, when it was voided (by a moderator or a
 correction).
 
-A moderator's bulk void of the batch (``void_submission_batch``) first
-fails a pending file as ``voided`` (``fail_for_void``) under the same
-file lock, keeping the row results stored so far, and only then voids
-the matches. A void of every match of the uploader
-(``void_submitter_matches``) does the same for each of the uploader's
-pending files first (``fail_for_submitter_void``). A run in flight either
-committed a row before that (the void sees its match) or sees the file
-failed at its next row and stops.
+A moderator's bulk void of the batch (``void_submission_batch``), and the
+void of the file by a member of its Event's Organizer
+(``workflow.start_results_file_void``, #761), first fails a pending file
+as ``voided`` (``fail_for_void``) under the same file lock, keeping the
+row results stored so far, and only then voids the matches. A void of
+every match of the uploader (``void_submitter_matches``) does the same for
+each of the uploader's pending files first (``fail_for_submitter_void``).
+A run in flight either committed a row before that (the void sees its
+match) or sees the file failed at its next row and stops.
 
 A failed file's stored row results describe the state when processing
 stopped. A bulk void fails the file and then voids the rows' matches, so
@@ -634,8 +635,9 @@ def fail_for_void(batch_id: int) -> list[int]:
     """Fail the batch's Results File as ``voided``, if it is still pending.
 
     ``apps.matches.workflow.void_submission_batch`` calls it, in its own
-    transaction, before it reads or voids any match, so no run records a
-    row of the file afterward. The row results stored so far are kept as
+    transaction, and ``start_results_file_void`` (#761) in the one that
+    stores its run, before any match is read or voided, so no run records
+    a row of the file afterward. The row results stored so far are kept as
     they are: the void then voids their matches, so they still read
     ``recorded``, and the file's ``voided`` error tells the uploader.
 

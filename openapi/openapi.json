@@ -9715,7 +9715,7 @@
         "type": "string"
       },
       "ResultsFileOut": {
-        "description": "An uploaded results file and its report.\n\n``status`` is ``pending``, ``done``, or ``failed``. ``error`` is the\ncode of a file that failed as a whole (``not_utf8``, ``malformed``,\n``bad_header``, ``no_rows``, ``too_many_rows``, ``expired``, or\n``voided``: a moderator voided the upload's matches), else null.\n``rows`` holds the rows processed so far: a file that failed partway\nkeeps them.",
+        "description": "An uploaded results file and its report.\n\n``status`` is ``pending``, ``done``, or ``failed``. ``error`` is the\ncode of a file that failed as a whole (``not_utf8``, ``malformed``,\n``bad_header``, ``no_rows``, ``too_many_rows``, ``expired``, or\n``voided``: the Event's organizer or a moderator voided the upload's\nmatches while it was still pending), else null.\n``rows`` holds the rows processed so far: a file that failed partway\nkeeps them.",
         "properties": {
           "code": {
             "title": "Code",
@@ -9896,6 +9896,96 @@
         ],
         "title": "ResultsFileSummaryOut",
         "type": "object"
+      },
+      "ResultsFileVoidIn": {
+        "description": "Why the Organizer voids every match of its results file (#761). The\nreason is stored in the audit log of each match, which cannot be\nerased, so it should not name a player.",
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ResultsFileVoidIn",
+        "type": "object"
+      },
+      "ResultsFileVoidOut": {
+        "description": "How far an Organizer's void of one of its results files is (#761).\n\n``total`` is how many matches the file had recorded when the void was\nasked for. Each of them ends in one of the three counts: ``voided`` by\nthis void, ``already_voided`` before it reached them, or ``refused``\nbecause the rules do not let this member void them. The counts grow\nwhile ``status`` is ``running``. ``corrected_matches`` holds the OPEN\nCodes of the matches that replaced a voided one of the file and were\nnot voided with it. Neither the reason nor who asked is shown.",
+        "properties": {
+          "already_voided": {
+            "title": "Already Voided",
+            "type": "integer"
+          },
+          "corrected_matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Corrected Matches",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "results_file": {
+            "title": "Results File",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ResultsFileVoidStatus"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "voided": {
+            "title": "Voided",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results_file",
+          "status",
+          "total",
+          "voided",
+          "already_voided",
+          "refused",
+          "corrected_matches",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "ResultsFileVoidOut",
+        "type": "object"
+      },
+      "ResultsFileVoidStatus": {
+        "description": "Whether an Organizer's void of a results file is still going.",
+        "enum": [
+          "running",
+          "finished"
+        ],
+        "title": "ResultsFileVoidStatus",
+        "type": "string"
       },
       "ResultsIssueOut": {
         "description": "One issue or warning on a row: the columns it concerns (canonical\nnames such as ``playerB1Id``, empty for the whole row), a code, and a\nfixed message. Never a cell value.",
@@ -23164,6 +23254,248 @@
           }
         ],
         "summary": "Get Results File",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/organizer/results-files/{code}/void": {
+      "get": {
+        "description": "How far the void of a results file of your Event is.\n\nThe latest void_results_file of the file, by any member. status is\nrunning until every match has been handled, then finished. Each match\nis counted once: voided, already_voided, or refused, and total is how\nmany there are. corrected_matches lists the matches that replaced a\nvoided one of the file and still stand, in the order of the file.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. It needs no recent two-factor\nstep and works after the change window too. Anyone else gets 404, as\nfor an unknown code, and so does a file no member has voided.",
+        "operationId": "get_results_file_void",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a results_file. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "F-7K3M-QX9R"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a results_file. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "F-7K3M-QX9R"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultsFileVoidOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Results File Void",
+        "tags": [
+          "matches"
+        ]
+      },
+      "post": {
+        "description": "Void every match a results file of your Event recorded.\n\nUse it when the wrong file was uploaded. For a member, either role, of\nthe verified organizer that runs the Event, with two-factor\nauthentication, whoever uploaded the file, until 30 days after the\nEvent's end date (UTC). The work runs in the background: the response\nis 202, and get_results_file_void shows how far it is. Wait until its\nstatus is finished before you upload the corrected file: until then a\nrow that repeats a match not voided yet is a duplicate. A file that is\nstill being read stops first, with the error voided, and records no\nmore rows.\n\nEach match is voided under the rules of void_event_match, and one you\nmay not void is left as it is and counted as refused. That is a match\nyou played in that is disputed or whose dispute was settled: another\nmember can void it. During the organizer's trial, and for a match\nrecorded during it, only a pending match is voided: one the players\nconfirmed or disputed is refused. A disputed match that you may void\nis settled as voided.\n\nOnly the matches the file itself recorded are voided. When one was\ncorrected before, or a disputed void was restored, the match that\nreplaced it keeps counting and is listed in corrected_matches: void it\nwith void_event_match if it is wrong too.\n\nThe reason is required and is kept in the audit log of each match,\nwhich cannot be erased, so do not name a player in it. When the void\nhas finished, each player whose account is active hears about it once\nfor all their matches in the file: one email, and one push where the\nplayer turned it on, with an in-app notification for each match. For\n30 days a player can dispute the void of a match\n(dispute_match_void), unless it settled a dispute of the match.\nRefusals: 403 reauthentication_required when the session's latest\ntwo-factor step is older than a few minutes, before any lookup:\nconfirm through auth/2fa/reauthenticate or\nauth/webauthn/reauthenticate, then retry; 404 for anyone else or an\nunknown code; 409 change_window_closed; 409 conflict while an earlier\nvoid of this file is still running; 422 for a missing or bad reason.",
+        "operationId": "void_results_file",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a results_file. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "F-7K3M-QX9R"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a results_file. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "F-7K3M-QX9R"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultsFileVoidIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultsFileVoidOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `reauthentication_required` when the session's latest two-factor step (any sign-in step, without two-factor authentication) is older than a few minutes: confirm through `auth/2fa/reauthenticate` or `auth/webauthn/reauthenticate` (or `auth/reauthenticate` without two-factor authentication), then retry. It comes before any lookup, so an unknown code gets it too. Also a signed-in browser session request without a valid CSRF token. A caller who may not manage this file's Event gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
+            "x-error-codes": [
+              "change_window_closed",
+              "conflict"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Void Results File",
         "tags": [
           "matches"
         ]

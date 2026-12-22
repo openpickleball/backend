@@ -47,6 +47,7 @@ from pydantic_core import PydanticCustomError
 from apps.accounts.deleted import DELETED_PLAYER_NAME, is_deleted_email
 from apps.matches.models import (
     BestOf,
+    BulkVoidRun,
     ConfirmationDecision,
     Game,
     GameTarget,
@@ -70,8 +71,10 @@ from apps.matches.workflow import (
     MyMatchState,
     can_dispute,
     can_withdraw_dispute,
+    corrected_versions,
     dispute_opener_annotation,
     open_disputes_of,
+    submission_batch_matches,
     viewer_player_id,
     viewer_state,
     void_dispute_annotations,
@@ -324,6 +327,14 @@ class MatchVoidIn(Schema):
     """Why the Organizer voids its Event's match (#566). The reason is
     stored in the match's audit log, which cannot be erased, so it should
     not name a player."""
+
+    reason: ReasonText
+
+
+class ResultsFileVoidIn(Schema):
+    """Why the Organizer voids every match of its results file (#761). The
+    reason is stored in the audit log of each match, which cannot be
+    erased, so it should not name a player."""
 
     reason: ReasonText
 
@@ -927,7 +938,8 @@ class ResultsFileOut(Schema):
     ``status`` is ``pending``, ``done``, or ``failed``. ``error`` is the
     code of a file that failed as a whole (``not_utf8``, ``malformed``,
     ``bad_header``, ``no_rows``, ``too_many_rows``, ``expired``, or
-    ``voided``: a moderator voided the upload's matches), else null.
+    ``voided``: the Event's organizer or a moderator voided the upload's
+    matches while it was still pending), else null.
     ``rows`` holds the rows processed so far: a file that failed partway
     keeps them.
     """
@@ -992,6 +1004,64 @@ class ResultsFileSummaryOut(Schema):
     duplicates: int
     failed: int
     can_read_report: bool
+
+
+class ResultsFileVoidStatus(StrEnum):
+    """Whether an Organizer's void of a results file is still going."""
+
+    RUNNING = "running"
+    FINISHED = "finished"
+
+
+class ResultsFileVoidOut(Schema):
+    """How far an Organizer's void of one of its results files is (#761).
+
+    ``total`` is how many matches the file had recorded when the void was
+    asked for. Each of them ends in one of the three counts: ``voided`` by
+    this void, ``already_voided`` before it reached them, or ``refused``
+    because the rules do not let this member void them. The counts grow
+    while ``status`` is ``running``. ``corrected_matches`` holds the OPEN
+    Codes of the matches that replaced a voided one of the file and were
+    not voided with it. Neither the reason nor who asked is shown.
+    """
+
+    results_file: str
+    status: ResultsFileVoidStatus
+    total: int
+    voided: int
+    already_voided: int
+    refused: int
+    corrected_matches: list[str]
+    created_at: datetime
+    finished_at: datetime | None
+
+
+def results_file_void_out(
+    results_file: ResultsFile, run: BulkVoidRun
+) -> ResultsFileVoidOut:
+    """An Organizer's ``run`` on ``results_file`` for the API. Load the
+    file with its Submission Batch."""
+    batch = results_file.submission_batch
+    corrected = (
+        corrected_versions(batch.pk, batch.event_id)
+        if batch.event_id is not None
+        else []
+    )
+    return ResultsFileVoidOut(
+        results_file=results_file.public_code,
+        status=(
+            ResultsFileVoidStatus.RUNNING
+            if run.finished_at is None
+            else ResultsFileVoidStatus.FINISHED
+        ),
+        total=submission_batch_matches(batch).filter(pk__lte=run.last_match_id).count(),
+        voided=run.voided,
+        already_voided=run.skipped,
+        refused=run.refused,
+        corrected_matches=[match.public_code for match in corrected],
+        created_at=run.created_at,
+        finished_at=run.finished_at,
+    )
 
 
 def _rows_with(result: ResultRow) -> Func:

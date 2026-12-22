@@ -127,7 +127,12 @@ than 30 days after the Event's end date gets the 409
 during the Organizer's trial too. Only the uploader reads a report.
 ``list_event_results_files`` (#762) lists the Event's files for every such
 member, without their rows and without naming who uploaded them, and
-needs no recent two-factor step.
+needs no recent two-factor step. ``void_results_file`` (#761) starts the
+void of every match of one file, for any such member, whoever uploaded it
+(``workflow.start_results_file_void``): it needs a recent step, answers
+202, and ``apps.matches.tasks.run_bulk_void`` does the work, each match
+under the rules of ``void_event_match`` but one, that the trial does not
+stop a pending match. ``get_results_file_void`` shows how far it is.
 
 An Organizer's own match operations for its Event (#566) are on
 ``organizer_router`` too. ``list_event_matches`` lists every match of the
@@ -233,6 +238,8 @@ from apps.events.models import Event
 from apps.matches import results_files, workflow
 from apps.matches.models import (
     MATCH_LOCATION_MAX,
+    BulkVoidRun,
+    BulkVoidScope,
     GameTarget,
     Match,
     MatchFormat,
@@ -295,10 +302,13 @@ from apps.matches.schemas import (
     MatchVoidIn,
     ResultsFileOut,
     ResultsFileSummaryOut,
+    ResultsFileVoidIn,
+    ResultsFileVoidOut,
     VoidDisputeResolutionIn,
     VoidResolution,
     match_out,
     results_file_out,
+    results_file_void_out,
     with_event_match_details,
     with_match_details,
     with_results_file_counts,
@@ -315,6 +325,7 @@ from apps.matches.submission_format import (
     located,
     resolve_correction,
 )
+from apps.matches.tasks import queue_bulk_void
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
 from apps.platform_links.services import platform_player_resolver
@@ -1863,6 +1874,148 @@ def void_event_match(
     except MatchActionDenied:
         raise Http404 from None
     return match_out(_loaded(match, account), account)
+
+
+# An Organizer's void of a whole results file (#761).
+
+_RESULTS_FILE_VOID_OPENAPI = conflict_responses(
+    ConflictCode.CHANGE_WINDOW_CLOSED,
+    ConflictCode.CONFLICT,
+    extra={
+        "responses": {
+            403: {
+                "description": (
+                    f"{_STEP_UP_403} Also a signed-in browser session request "
+                    "without a valid CSRF token. A caller who may not manage "
+                    "this file's Event gets 404, as for an unknown code."
+                )
+            }
+        }
+    },
+)
+
+
+def _managed_results_file(account: "_User", code: str) -> ResultsFile:
+    """The Results File, whoever uploaded it, for a member
+    ``can_manage_events`` allows on its Event's Organizer; anyone else gets
+    the same 404 as an unknown code. The raw file and the report are not
+    loaded."""
+    results_file = get_by_public_code(
+        ResultsFile.objects.select_related("submission_batch__event").defer(
+            "content", "report"
+        ),
+        code,
+    )
+    event = results_file.submission_batch.event
+    if event is None or not can_manage_events(account, event.organizer_id):
+        raise Http404
+    return results_file
+
+
+@organizer_router.post(
+    "/results-files/{code}/void",
+    response={
+        202: ResultsFileVoidOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="void_results_file",
+    openapi_extra=_RESULTS_FILE_VOID_OPENAPI,
+)
+def void_results_file(
+    request: HttpRequest, code: ResultsFileCode, payload: ResultsFileVoidIn
+) -> Status[ResultsFileVoidOut]:
+    """Void every match a results file of your Event recorded.
+
+    Use it when the wrong file was uploaded. For a member, either role, of
+    the verified organizer that runs the Event, with two-factor
+    authentication, whoever uploaded the file, until 30 days after the
+    Event's end date (UTC). The work runs in the background: the response
+    is 202, and get_results_file_void shows how far it is. Wait until its
+    status is finished before you upload the corrected file: until then a
+    row that repeats a match not voided yet is a duplicate. A file that is
+    still being read stops first, with the error voided, and records no
+    more rows.
+
+    Each match is voided under the rules of void_event_match, and one you
+    may not void is left as it is and counted as refused. That is a match
+    you played in that is disputed or whose dispute was settled: another
+    member can void it. During the organizer's trial, and for a match
+    recorded during it, only a pending match is voided: one the players
+    confirmed or disputed is refused. A disputed match that you may void
+    is settled as voided.
+
+    Only the matches the file itself recorded are voided. When one was
+    corrected before, or a disputed void was restored, the match that
+    replaced it keeps counting and is listed in corrected_matches: void it
+    with void_event_match if it is wrong too.
+
+    The reason is required and is kept in the audit log of each match,
+    which cannot be erased, so do not name a player in it. When the void
+    has finished, each player whose account is active hears about it once
+    for all their matches in the file: one email, and one push where the
+    player turned it on, with an in-app notification for each match. For
+    30 days a player can dispute the void of a match
+    (dispute_match_void), unless it settled a dispute of the match.
+    Refusals: 403 reauthentication_required when the session's latest
+    two-factor step is older than a few minutes, before any lookup:
+    confirm through auth/2fa/reauthenticate or
+    auth/webauthn/reauthenticate, then retry; 404 for anyone else or an
+    unknown code; 409 change_window_closed; 409 conflict while an earlier
+    void of this file is still running; 422 for a missing or bad reason.
+    """
+    account = request_account(request)
+    # Before the file lookup, so every well-formed code gets one answer.
+    require_step_up(request)
+    results_file = _managed_results_file(account, code)
+    try:
+        with transaction.atomic():
+            run = workflow.start_results_file_void(
+                results_file, actor=account, reason=payload.reason
+            )
+            queue_bulk_void(run)
+    except MatchActionDenied:
+        raise Http404 from None
+    except results_files.ChangeWindowClosed:
+        raise Conflict(ConflictCode.CHANGE_WINDOW_CLOSED, WINDOW_MESSAGE) from None
+    return Status(202, results_file_void_out(results_file, run))
+
+
+@organizer_router.get(
+    "/results-files/{code}/void",
+    response={200: ResultsFileVoidOut, 404: ErrorResponse},
+    operation_id="get_results_file_void",
+)
+def get_results_file_void(
+    request: HttpRequest, code: ResultsFileCode
+) -> ResultsFileVoidOut:
+    """How far the void of a results file of your Event is.
+
+    The latest void_results_file of the file, by any member. status is
+    running until every match has been handled, then finished. Each match
+    is counted once: voided, already_voided, or refused, and total is how
+    many there are. corrected_matches lists the matches that replaced a
+    voided one of the file and still stand, in the order of the file.
+
+    For a member, either role, of the verified organizer that runs the
+    Event, with two-factor authentication. It needs no recent two-factor
+    step and works after the change window too. Anyone else gets 404, as
+    for an unknown code, and so does a file no member has voided.
+    """
+    account = request_account(request)
+    results_file = _managed_results_file(account, code)
+    run = (
+        BulkVoidRun.objects.filter(
+            scope=BulkVoidScope.ORGANIZER,
+            submission_batch_id=results_file.submission_batch_id,
+        )
+        .order_by("-pk")
+        .first()
+    )
+    if run is None:
+        raise Http404
+    return results_file_void_out(results_file, run)
 
 
 # Partner match endpoints (#32), mounted at /api/v1/partner/.
