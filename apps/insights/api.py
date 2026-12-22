@@ -15,6 +15,11 @@ format with their close games, points, streaks, and variety of play, as
 plain counts with no rating. Each part says whether it is empty, sparse
 (under its minimum, plain counts only), or ready.
 
+The season recap (``get_my_season_recap``, #737) gives one calendar year
+of counted matches, singles and doubles together, as plain counts, with
+the stored singles and doubles ratings before and after the year. The most
+frequent partner is a number of matches, never named.
+
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
@@ -34,6 +39,7 @@ from apps.insights.personal import (
     insights_summary,
     matches_per_day,
 )
+from apps.insights.recap import season_recap
 from apps.insights.schemas import (
     ActivityDayOut,
     ActivityOut,
@@ -41,7 +47,10 @@ from apps.insights.schemas import (
     InsightsSummaryOut,
     PredictionGroupOut,
     PredictionResultsOut,
+    RecapQuery,
+    SeasonRecapOut,
     SummaryQuery,
+    season_recap_out,
 )
 from apps.matches.api import request_account
 from apps.ratings.schemas import DEMONSTRATION_RATINGS
@@ -120,6 +129,38 @@ def get_my_insights(
     return InsightsSummaryOut.from_orm(
         insights_summary(request_account(request), query.format)
     )
+
+
+@me_router.get(
+    "/insights/recap", response=SeasonRecapOut, operation_id="get_my_season_recap"
+)
+@decorate_view(never_cache)
+def get_my_season_recap(
+    request: HttpRequest, query: Query[RecapQuery]
+) -> SeasonRecapOut:
+    """One calendar year of your matches, with your ratings before and after.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. Singles and doubles count
+    together. The year goes by the date played as recorded with the match,
+    and the year now under way is answered with what there is so far.
+
+    A close game is one won by 1 or 2 points. partner is how many doubles
+    matches you played with your most frequent partner: a number only, the
+    partner is never named.
+
+    The state is empty, sparse (under 5 matches: plain counts, no ratings),
+    or ready, with how many more matches it needs. The ratings before and
+    after the year are stored demonstration ratings, each with its
+    reliability. OPEN works out no difference between them. A format is
+    left out when OPEN has no stored rating for that time that still
+    matches your matches.
+
+    It covers your own matches only, and is empty when you have no player
+    yet. Not stored by clients: the answer is sent with Cache-Control:
+    no-store.
+    """
+    return season_recap_out(season_recap(request_account(request), query.year))
 
 
 @router.get(
