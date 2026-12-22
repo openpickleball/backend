@@ -159,6 +159,23 @@ def send_release_notices(match_ids: list[int]) -> int:
     return notices.send_release_notices(match_ids)
 
 
+@shared_task(
+    name="apps.matches.tasks.send_bulk_void_notices",
+    soft_time_limit=600,
+    time_limit=720,
+)
+def send_bulk_void_notices(run_id: int) -> int:
+    """Queue the void notices of one Organizer's bulk void run (#761).
+
+    Takes the run's row id only and returns only the count, so no personal
+    data passes through the broker or the worker log. Not retried. A
+    redelivery stores the same digest entries again, one per Account,
+    kind, and match (#37), but makes the notifications and pushes again
+    (at least once).
+    """
+    return notices.send_bulk_void_notices(run_id)
+
+
 # A bulk void run works in parts (#542, ADR 0125). Each part stops taking
 # new matches after BULK_VOID_PART_SECONDS and queues the next part at the
 # back of the queue. The worker runs one task at a time on every queue, so
@@ -190,7 +207,7 @@ class BulkVoidFailed(Exception):
 
 def bulk_void_lock_key(run: BulkVoidRun) -> str:
     """The cache key that keeps two runs on one scope from overlapping:
-    the batch, or the submitter (whatever its date), by row id. A
+    the batch (a moderator's run and an Organizer's share it), or the submitter (whatever its date), by row id. A
     revocation's run (#559) shares its application's key."""
     if run.submission_batch_id is not None:
         return f"matches:bulk_void:batch:{run.submission_batch_id}"
@@ -200,8 +217,9 @@ def bulk_void_lock_key(run: BulkVoidRun) -> str:
 
 
 def _run_bulk_void(self: "Task[..., None]", run_id: int) -> None:
-    """Run one part of the moderator bulk void run ``run_id`` (#542), or of
-    the run a revoked application's trial matches need (#559).
+    """Run one part of the moderator bulk void run ``run_id`` (#542), of
+    the run a revoked application's trial matches need (#559), or of an
+    Organizer's void of its results file (#761).
 
     Takes the run's row id only and returns nothing, so no reason, name,
     or email passes through the broker or the worker log. Safe to run

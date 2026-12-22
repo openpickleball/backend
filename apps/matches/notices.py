@@ -95,7 +95,10 @@ void notice and one ``match_voided`` notification for each participant
 whose Account is active. A member's correction
 (``edit_match`` with ``as_organizer=True``, or one settling a dispute)
 sends it only to the old match's players the correction dropped. A
-partner application's void or correction sends none.
+partner application's void or correction sends none. The void of a whole
+results upload (#761) schedules none for its matches: once its run has
+finished, ``send_bulk_void_notices`` stores each player's entries for the
+matches the run voided, with one push, so the digest sends one email.
 
 Void dispute notices (#586, ADR 0131): when a player's dispute of an
 Organizer's void opens a case, ``dispute_void`` calls
@@ -151,6 +154,7 @@ from apps.accounts.mfa import accounts_with_mfa
 from apps.clubs.models import OrganizerMember, not_held
 from apps.events.models import Event
 from apps.matches.models import (
+    BulkVoidRun,
     Match,
     MatchFlag,
     MatchParticipant,
@@ -254,6 +258,32 @@ def _enqueue_release_notices(match_ids: list[int]) -> None:
         task.delay(match_ids)
     except (OperationalError, OSError) as exc:
         logger.error("Could not queue release notices (%s).", type(exc).__name__)
+
+
+def schedule_bulk_void_notices(run_id: int) -> None:
+    """Queue the ``send_bulk_void_notices`` task for the Organizer's bulk
+    void run ``run_id`` (#761), once the transaction commits.
+
+    The transaction is the one that finishes the run, so the players hear
+    once, and never about a run still going. The run's row id only goes to
+    the broker.
+    """
+    transaction.on_commit(partial(_enqueue_bulk_void_notices, run_id))
+
+
+def _enqueue_bulk_void_notices(run_id: int) -> None:
+    """Queue the task. A broker error is logged by run id and class only,
+    and the run's notices are lost (ADR 0041)."""
+    from apps.matches.tasks import send_bulk_void_notices as task
+
+    try:
+        task.delay(run_id)
+    except (OperationalError, OSError) as exc:
+        logger.error(
+            "Could not queue void notices for bulk void run %s (%s).",
+            run_id,
+            type(exc).__name__,
+        )
 
 
 def schedule_batch_notices(batch_id: int) -> None:
@@ -934,6 +964,31 @@ def send_release_notices(match_ids: list[int]) -> int:
         notification_services.queue_push(made)
 
 
+def send_bulk_void_notices(run_id: int) -> int:
+    """Queue one void notice per player listing their matches that the
+    Organizer's bulk void run ``run_id`` voided (#761), in the order of the
+    file. Returns how many."""
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    made: list[int] = []
+    try:
+        run = BulkVoidRun.objects.only("notice_match_ids").get(pk=run_id)
+        matches = list(
+            Match.objects.filter(
+                pk__in=run.notice_match_ids, status=MatchStatus.VOIDED
+            ).order_by("sequence", "pk")
+        )
+        return _send_per_player(
+            matches, run_id, made, what="bulk void run", kind=NoticeKind.MATCH_VOIDED
+        )
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(run_id, exc, what="bulk void run")
+    finally:
+        notification_services.queue_push(made)
+
+
 def _send_recorded(
     matches: list[Match], log_pk: int, made: list[int], *, what: str
 ) -> int:
@@ -992,8 +1047,8 @@ def _player_notice(
     kind: str, player: Player, matches: list[Match], teams: dict[int, str]
 ) -> _Notice | None:
     """The player's notice, listing only the matches they may confirm or
-    dispute: a recorded notice, or a trial match's confirmation request
-    (#371). Only a recorded notice follows the player's
+    dispute: a recorded notice, a trial match's confirmation request
+    (#371), or the void notice of a whole upload (#761). Only a recorded notice follows the player's
     ``recorded_match_emails`` (#303)."""
     if not player.account.is_active:
         return None

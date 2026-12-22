@@ -31,6 +31,7 @@ NOTICE_FUNCTIONS = (
     "send_trial_notice",
     "send_batch_notices",
     "send_release_notices",
+    "send_bulk_void_notices",
 )
 
 

@@ -234,6 +234,7 @@ from apps.matches.models import (
 )
 from apps.matches.notices import (
     schedule_batch_notices,
+    schedule_bulk_void_notices,
     schedule_dispute_notices,
     schedule_recorded_notice,
     schedule_release_notices,
@@ -3780,7 +3781,8 @@ def run_bulk_void(
     counts, with the moderator's reason, and ``finished_at`` is set.
     The recorded match notices of the batches whose Results Files the
     run failed are queued in the same transaction, on commit
-    (``_notify_left_counting``).
+    (``_notify_left_counting``), and so are the void notices of the matches
+    an Organizer's run voided (``notices.schedule_bulk_void_notices``).
     """
     run = BulkVoidRun.objects.select_related("requested_by").get(pk=run_id)
     if run.finished_at is not None:
@@ -3918,6 +3920,9 @@ def _finish_run(run_id: int) -> BulkVoidResult:
         # Queued on commit, so the notices go out exactly when the run's
         # finish does, and never for a finish that rolled back.
         _notify_left_counting([int(batch_id) for batch_id in run.notice_batch_ids])
+        if run.notice_match_ids:
+            # An Organizer's run (#761) tells each player once, here.
+            schedule_bulk_void_notices(run.pk)
     return _run_result(run)
 
 
