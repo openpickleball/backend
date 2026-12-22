@@ -1635,9 +1635,11 @@ _EVENT_RESULTS_FILE_QUERY = QueryParam(
     None,
     description=(
         "The OPEN Code of one of the Event's results files: list only the "
-        "matches it recorded, in the order of the file. A correction is not "
-        "part of the file, so the file lists the voided match and not its "
-        "correction. It combines with status: a match must meet both."
+        "matches it recorded, in the order of the file. A match that "
+        "replaced one of them, by a correction or because a disputed void "
+        "was restored, is not part of the file: the file lists the voided "
+        "match and not the one that replaced it. It combines with status: a "
+        "match must meet both."
     ),
 )
 
@@ -1665,8 +1667,8 @@ def list_event_matches(
     Event, with two-factor authentication. This works during the
     organizer's trial too. Each match is shown as elsewhere, plus
     results_file, the OPEN Code of the CSV results file that recorded it,
-    or null, and event_label, its label, such as a round or a bracket
-    name. Anyone else gets 404, as for an unknown Event.
+    or null, and event_label, its label, such as a round. Anyone else
+    gets 404, as for an unknown Event.
     """
     account = request_account(request)
     event = _managed_event(account, code)

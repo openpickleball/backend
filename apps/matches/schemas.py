@@ -836,8 +836,9 @@ class EventMatchOut(MatchOut):
     results_file: str | None
     event_label: str = Field(
         description=(
-            "The match's label, such as a round or a bracket name: the event "
-            "column of a results file. Empty when it has none."
+            "The match's label, such as a round, from the event column of a "
+            "results file or from the app that sent the match. Empty when "
+            "there is none."
         )
     )
 

@@ -1213,7 +1213,7 @@
             ]
           },
           "event_label": {
-            "description": "The match's label, such as a round or a bracket name: the event column of a results file. Empty when it has none.",
+            "description": "The match's label, such as a round, from the event column of a results file or from the app that sent the match. Empty when there is none.",
             "title": "Event Label",
             "type": "string"
           },
@@ -19239,7 +19239,7 @@
     },
     "/api/v1/organizer/events/{code}/matches": {
       "get": {
-        "description": "The matches of your Event, filtered by status and results file.\n\nWithout a filter, every match is listed, in any status, newest first.\nWith results_file, only the matches that file recorded are listed, in\nthe order of the file. A code that is not one of this Event's results\nfiles gets 422, and so does an unknown status.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each match is shown as elsewhere, plus\nresults_file, the OPEN Code of the CSV results file that recorded it,\nor null, and event_label, its label, such as a round or a bracket\nname. Anyone else gets 404, as for an unknown Event.",
+        "description": "The matches of your Event, filtered by status and results file.\n\nWithout a filter, every match is listed, in any status, newest first.\nWith results_file, only the matches that file recorded are listed, in\nthe order of the file. A code that is not one of this Event's results\nfiles gets 422, and so does an unknown status.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each match is shown as elsewhere, plus\nresults_file, the OPEN Code of the CSV results file that recorded it,\nor null, and event_label, its label, such as a round. Anyone else\ngets 404, as for an unknown Event.",
         "operationId": "list_event_matches",
         "parameters": [
           {
@@ -19283,7 +19283,7 @@
             }
           },
           {
-            "description": "The OPEN Code of one of the Event's results files: list only the matches it recorded, in the order of the file. A correction is not part of the file, so the file lists the voided match and not its correction. It combines with status: a match must meet both.",
+            "description": "The OPEN Code of one of the Event's results files: list only the matches it recorded, in the order of the file. A match that replaced one of them, by a correction or because a disputed void was restored, is not part of the file: the file lists the voided match and not the one that replaced it. It combines with status: a match must meet both.",
             "in": "query",
             "name": "results_file",
             "required": false,
@@ -19296,7 +19296,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The OPEN Code of one of the Event's results files: list only the matches it recorded, in the order of the file. A correction is not part of the file, so the file lists the voided match and not its correction. It combines with status: a match must meet both.",
+              "description": "The OPEN Code of one of the Event's results files: list only the matches it recorded, in the order of the file. A match that replaced one of them, by a correction or because a disputed void was restored, is not part of the file: the file lists the voided match and not the one that replaced it. It combines with status: a match must meet both.",
               "title": "Results File"
             }
           },
