@@ -256,6 +256,62 @@
         "title": "CheckState",
         "type": "string"
       },
+      "CloseGamesOut": {
+        "description": "Your close games: those won by 1 or 2 points.",
+        "properties": {
+          "lost": {
+            "description": "Close games your team lost.",
+            "minimum": 0,
+            "title": "Lost",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close games you won, as a fraction from 0 to 1. Null unless the part is ready.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts close games: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Close games your team won, by 2 points or fewer.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won",
+          "lost",
+          "share"
+        ],
+        "title": "CloseGamesOut",
+        "type": "object"
+      },
       "ClubAdminOut": {
         "description": "One admin of a Club, as its admins see it.\n\n``player`` is the admin's Player's OPEN Code (the value the remove\noperation takes), or null when the Account has no Player.\n``display_name`` is that Player's display name, or null when there is\nnone or the Account is inactive. ``you`` marks the signed-in Account.\nNever an email.",
         "properties": {
@@ -3565,6 +3621,45 @@
         "title": "Input",
         "type": "object"
       },
+      "InsightsSummaryOut": {
+        "description": "Your matches in one format, with close games, points, streaks, and\nvariety of play. Plain counts only, no rating.",
+        "properties": {
+          "close_games": {
+            "$ref": "#/components/schemas/CloseGamesOut"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "The match format summed up."
+          },
+          "matches": {
+            "description": "Your matches that count toward ratings, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/SummaryMatchOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "points": {
+            "$ref": "#/components/schemas/PointsOut"
+          },
+          "streaks": {
+            "$ref": "#/components/schemas/StreaksOut"
+          },
+          "variety": {
+            "$ref": "#/components/schemas/VarietyOut"
+          }
+        },
+        "required": [
+          "format",
+          "matches",
+          "close_games",
+          "points",
+          "streaks",
+          "variety"
+        ],
+        "title": "InsightsSummaryOut",
+        "type": "object"
+      },
       "JsonValue": {},
       "LinkOwnerOut": {
         "description": "Who owns the application: an Organizer, by OPEN Code and name, or\na platform (both null).",
@@ -4564,6 +4659,16 @@
         ],
         "title": "MatchRatingChangeOut",
         "type": "object"
+      },
+      "MatchResult": {
+        "description": "A counted match's result from the player's side (``Outcome``).",
+        "enum": [
+          "win",
+          "loss",
+          "neither"
+        ],
+        "title": "MatchResult",
+        "type": "string"
       },
       "MatchStatus": {
         "description": "Where a Match is in confirmation.\n\nOnly ``record_match`` (the initial status) and the services in\n``apps.matches.workflow`` set it.",
@@ -8277,6 +8382,62 @@
         "title": "PlayerUpdateIn",
         "type": "object"
       },
+      "PointsOut": {
+        "description": "The points of your matches.",
+        "properties": {
+          "lost": {
+            "description": "The other teams' points.",
+            "minimum": 0,
+            "title": "Lost",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The points you won, as a fraction from 0 to 1. Null unless the part is ready and a point was played.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Your team's points over the matches.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won",
+          "lost",
+          "share"
+        ],
+        "title": "PointsOut",
+        "type": "object"
+      },
       "PredictionGroupOut": {
         "description": "The matches the engine gave a similar chance, and how they turned out.\n\nEvery chance and rate is a fraction from 0 to 1, as published.",
         "properties": {
@@ -9569,6 +9730,16 @@
         "title": "ServiceStatusOut",
         "type": "object"
       },
+      "ShownState": {
+        "description": "How much a summary part has to show.",
+        "enum": [
+          "empty",
+          "sparse",
+          "ready"
+        ],
+        "title": "ShownState",
+        "type": "string"
+      },
       "SignupDetailsOut": {
         "description": "The details given at signup that wait for the player to confirm or\nreplace them (#476, ADR 0094). An empty ``POST /api/v1/me/player``\nconfirms them; a body with profile fields replaces them.",
         "properties": {
@@ -9612,6 +9783,59 @@
           "region"
         ],
         "title": "SignupDetailsOut",
+        "type": "object"
+      },
+      "StreaksOut": {
+        "description": "Your runs of wins and losses, in the order played.\n\nA match that is neither a win nor a loss ends a run and starts none.",
+        "properties": {
+          "best_win": {
+            "description": "Your longest run of wins.",
+            "minimum": 0,
+            "title": "Best Win",
+            "type": "integer"
+          },
+          "current_length": {
+            "description": "How many matches the newest run has, 0 with none.",
+            "minimum": 0,
+            "title": "Current Length",
+            "type": "integer"
+          },
+          "current_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The result of your newest run, win or loss. Null when your newest match is neither or you have none."
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "current_result",
+          "current_length",
+          "best_win"
+        ],
+        "title": "StreaksOut",
         "type": "object"
       },
       "SubmissionFailureOut": {
@@ -9813,6 +10037,61 @@
         "title": "SubmittedMatchOut",
         "type": "object"
       },
+      "SummaryMatchOut": {
+        "description": "One of your matches that count toward ratings.",
+        "properties": {
+          "code": {
+            "description": "The match's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "played_on": {
+            "description": "The date played, as recorded.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "points_lost": {
+            "description": "The other team's points.",
+            "minimum": 0,
+            "title": "Points Lost",
+            "type": "integer"
+          },
+          "points_won": {
+            "description": "Your team's points in the match.",
+            "minimum": 0,
+            "title": "Points Won",
+            "type": "integer"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MatchResult",
+            "description": "win when your team won more games, loss when it won fewer, neither when both won as many, or the match has no game."
+          }
+        },
+        "required": [
+          "code",
+          "played_on",
+          "result",
+          "points_won",
+          "points_lost"
+        ],
+        "title": "SummaryMatchOut",
+        "type": "object"
+      },
+      "SummaryQuery": {
+        "description": "The match format to sum up.",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "singles or doubles. Doubles counts every doubles match: mixed, men's, and women's included."
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "SummaryQuery",
+        "type": "object"
+      },
       "Team": {
         "description": "One side of a Match.",
         "enum": [
@@ -9839,6 +10118,54 @@
           "b"
         ],
         "title": "TeamConfirmationsOut",
+        "type": "object"
+      },
+      "VarietyOut": {
+        "description": "How many different players you played with and against.",
+        "properties": {
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "opponents": {
+            "description": "Different opponents.",
+            "minimum": 0,
+            "title": "Opponents",
+            "type": "integer"
+          },
+          "partners": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Different partners. Null for singles.",
+            "title": "Partners"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "partners",
+          "opponents"
+        ],
+        "title": "VarietyOut",
         "type": "object"
       },
       "VerificationRequestStatus": {
@@ -14609,6 +14936,102 @@
           }
         ],
         "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/summary": {
+      "get": {
+        "description": "Your matches in one format, with close games, points, streaks, and variety.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\noldest first, each with its result and points.\n\nA close game is one won by 1 or 2 points. Streaks are runs of wins or\nlosses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_insights",
+        "parameters": [
+          {
+            "description": "Singles or doubles.\n\nThe values are the two base values of ``open_engine.RatingFormat``. The\nengine's doubles categories (mixed, men's, women's) are not stored here:\nthe engine adapter (``apps.ratings.engine_adapter``) derives them from\nthe players.",
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "description": "Singles or doubles.\n\nThe values are the two base values of ``open_engine.RatingFormat``. The\nengine's doubles categories (mixed, men's, women's) are not stored here:\nthe engine adapter (``apps.ratings.engine_adapter``) derives them from\nthe players.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "MatchFormat",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsSummaryOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Insights",
         "tags": [
           "insights"
         ]
@@ -26575,7 +26998,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {
