@@ -373,7 +373,9 @@ class PredictedMatches:
     wins for the team with that chance.
 
     Count each match once, for one team, never once per team: a match counted
-    for both would pass the minimums with half the matches (CS10, CS11)."""
+    for both would pass the minimums with half the matches (CS10, CS11).
+    Choose that team without looking at the result. Always taking the winner
+    would show 100 percent in every group."""
 
     chance_from: int = field(repr=False)
     chance_to: int = field(repr=False)
@@ -434,9 +436,9 @@ def matches_by_month(
     """The matches played in each month from ``first`` to ``last``.
 
     ``counts`` is keyed by the first day of the month. ``first`` and ``last``
-    are the caller's own fixed dates, before December 9999. Never take them from the matches: a
-    chart that starts at the first match would tell an empty month from one
-    with 9 (CS20).
+    are the caller's own fixed dates, before December 9999. Never take them
+    from the matches: a chart that starts at the first match would tell an
+    empty month from one with 9 (CS20).
     """
     # A datetime is a date to isinstance(), and does not compare with one.
     if type(first) is not date or type(last) is not date:
@@ -564,8 +566,10 @@ def _predictions(
 def upset_rate(groups: Sequence[PredictedMatches]) -> Disclosure:
     """How often the team with the lower chance won, by that team's chance.
 
-    The groups are ``UPSET_CHANCE_GROUPS``, so one above 50 is refused. Each
-    match counts once. A group that is not passed shows like an empty one
+    The groups are ``UPSET_CHANCE_GROUPS``, so one above 50 is refused. A
+    shared end belongs to the group above it: a chance of 40 is in 40 to 50.
+    An even match, with a chance of exactly 50, has no team with the lower
+    chance, so leave it out. Each match counts once. A group that is not passed shows like an empty one
     (CS20), but pass at least one, since the version comes from it. All must
     be of one engine and parameter version (CS11). The percentages are about
     matches, so CS19 does not cap them.
