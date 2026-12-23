@@ -1,13 +1,16 @@
-"""Releases of the community charts (#722, #723, ADR 0153).
+"""Releases of the community charts (#722, #723, #733, ADR 0153).
 
-``release_weekly_charts()`` (the beat task) reads the ratings and counts the
-matches, passes them through ``apps.insights.disclosure``, and replaces the
-one weekly ``CommunityRelease`` row. The ratings and the exact counts never
-leave it: they are not stored, returned, or logged (CS22).
+``release_weekly_charts()`` and ``release_monthly_charts()`` (the beat tasks)
+read the ratings and count the matches, pass them through
+``apps.insights.disclosure``, and replace the one ``CommunityRelease`` row of
+their cadence. The ratings, the exact counts, and the decrypted birth years,
+birth months, and gender divisions never leave them: they are not stored,
+returned, or logged (CS22).
 
-The rating spread counts the players of ``percentile_population()`` and
-nobody else (CS1), so a player who leaves rankings is gone at the next
-release (CS5).
+The weekly rating spread and the monthly ratings by age and by division count
+the players of ``percentile_population()`` and nobody else (CS1), so a player
+who leaves rankings is gone at the next release (CS5). A detail chart also
+leaves out a player who hides that detail (CS2).
 
 A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
@@ -22,7 +25,7 @@ until a release or a withdrawal commits.
 import hashlib
 import logging
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, timedelta
 from typing import Any, Final
@@ -34,13 +37,17 @@ from django.utils import timezone
 from apps.insights.disclosure import (
     METHODS_VERSION,
     MIXED_VERSIONS,
+    AgePlayer,
     CommunityChart,
     Disclosure,
+    DivisionPlayer,
     EngineVersion,
     matches_by_format,
     matches_by_month,
     matches_by_weekday,
     rating_spread,
+    ratings_by_age,
+    ratings_by_division,
 )
 from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import (
@@ -50,6 +57,8 @@ from apps.insights.schemas import (
     CommunityInsightsOut,
 )
 from apps.matches.models import Match, OfficialRatingFormat
+from apps.players.age import is_adult
+from apps.players.models import Visibility
 from apps.ratings.cache import cached_schema, invalidate_on_commit
 from apps.ratings.models import RatingReplay
 from apps.ratings.percentiles import percentile_population
@@ -100,18 +109,26 @@ def _last_replay_version() -> EngineVersion | None:
     return EngineVersion(engine_version=replay[0], parameters_version=replay[1])
 
 
+def _one_version(versions: Collection[EngineVersion]) -> EngineVersion | None:
+    """The one version of the ratings that were read (CS22).
+
+    A replay writes the versions of every rating, and a rating with a later
+    live update is provisional and not counted, so all rows have one version.
+    Two raise, and the last release stays. With no rating to count, the newest
+    replay gives the version, so that a stored release never tells nobody from
+    a few (CS17).
+    """
+    if len(versions) > 1:
+        raise ValueError(MIXED_VERSIONS)
+    return next(iter(versions), None) or _last_replay_version()
+
+
 def rating_spreads() -> list[Disclosure]:
     """The spread of the singles ratings, then of the doubles ratings.
 
     Only ``percentile_population()`` says who counts (CS1). One query for both
     formats, which selects no player and no encrypted field. ``all`` keeps
     equal ratings, which a plain union would count once.
-
-    A replay writes the versions of every rating, and a rating with a later
-    live update is provisional and not counted, so all rows have one version.
-    Two raise, and the last release stays (CS22). With no rating to count, the
-    newest replay gives the version, so that a stored release never tells
-    nobody from fewer than 10 (CS17).
     """
     columns = ("rating_format", "rating", "engine_version", "parameter_fingerprint")
     singles, doubles = (
@@ -131,12 +148,125 @@ def rating_spreads() -> list[Disclosure]:
         versions.add(
             EngineVersion(engine_version=engine, parameters_version=parameters)
         )
-    if len(versions) > 1:
-        raise ValueError(MIXED_VERSIONS)
-    version = versions.pop() if versions else _last_replay_version()
+    version = _one_version(versions)
     return [
         rating_spread(found, rating_format=rating_format, version=version)
         for rating_format, found in ratings.items()
+    ]
+
+
+def _last_monthly_groups() -> dict[str, list[str]]:
+    """The groups that were large enough in the last monthly release, by
+    ``_chart_key()`` (CS12). Empty with no release, and without the keys of a
+    withdrawn chart (CS21)."""
+    return (
+        CommunityRelease.objects.filter(cadence=ReleaseCadence.MONTHLY)
+        .values_list("large_enough", flat=True)
+        .first()
+        or {}
+    )
+
+
+def rating_details(today: date) -> list[Disclosure]:
+    """The ratings by age, then by division, each for singles, then doubles.
+
+    Run it only inside ``release_charts()``: it reads the last monthly
+    release's groups (CS12), and the release lock keeps a withdrawal or
+    another run from changing them meanwhile.
+
+    ``percentile_population()`` says who can count (CS1), and every one of
+    them is passed on with their own settings (CS2) and age (CS3, CS7), for
+    ``disclosure`` to leave out. One query for both formats, so the four
+    charts cannot disagree about a player, joined with ``all`` so that equal
+    rows all count. It selects no player's id, OPEN Code, or name. The birth
+    year, birth month, and gender division are decrypted here and go nowhere
+    but ``disclosure`` (CS22).
+    """
+    singles, doubles = (
+        percentile_population(rating_format)
+        .order_by()
+        .values_list(
+            "rating_format",
+            "rating",
+            "engine_version",
+            "parameter_fingerprint",
+            "player__birth_year",
+            "player__birth_month",
+            "player__gender_division",
+            "player__privacy__age_group_visibility",
+            "player__privacy__gender_division_visibility",
+        )
+        for rating_format in (
+            OfficialRatingFormat.SINGLES,
+            OfficialRatingFormat.DOUBLES,
+        )
+    )
+    by_age: dict[str, list[AgePlayer]] = {
+        OfficialRatingFormat.SINGLES: [],
+        OfficialRatingFormat.DOUBLES: [],
+    }
+    by_division: dict[str, list[DivisionPlayer]] = {
+        rating_format: [] for rating_format in by_age
+    }
+    versions: set[EngineVersion] = set()
+    for (
+        rating_format,
+        rating,
+        engine,
+        parameters,
+        birth_year,
+        birth_month,
+        division,
+        age_setting,
+        division_setting,
+    ) in singles.union(doubles, all=True):
+        versions.add(
+            EngineVersion(engine_version=engine, parameters_version=parameters)
+        )
+        # Never so in the population (CS1), but the columns allow it.
+        if birth_year is None or birth_month is None:
+            continue
+        by_age[rating_format].append(
+            AgePlayer(
+                birth_year=birth_year,
+                rating=rating,
+                shows_age=age_setting == Visibility.SIGNED_IN,
+            )
+        )
+        by_division[rating_format].append(
+            DivisionPlayer(
+                division=division,
+                rating=rating,
+                shows_division=division_setting == Visibility.SIGNED_IN,
+                adult_on_release_day=is_adult(birth_year, birth_month, today),
+            )
+        )
+    version = _one_version(versions)
+    kept = _last_monthly_groups()
+    return [
+        *(
+            ratings_by_age(
+                players,
+                rating_format=rating_format,
+                release_year=today.year,
+                previous=kept.get(
+                    _chart_key(CommunityChart.RATINGS_BY_AGE, rating_format), ()
+                ),
+                version=version,
+            )
+            for rating_format, players in by_age.items()
+        ),
+        *(
+            ratings_by_division(
+                players,
+                rating_format=rating_format,
+                previous=kept.get(
+                    _chart_key(CommunityChart.RATINGS_BY_DIVISION, rating_format), ()
+                ),
+                version=version,
+            )
+            for rating_format, players in by_division.items()
+        ),
     ]
 
 
@@ -175,6 +305,11 @@ def match_charts(today: date) -> list[Disclosure]:
 def weekly_charts(today: date) -> list[Disclosure]:
     """Every chart of the weekly release (CS21)."""
     return [*rating_spreads(), *match_charts(today)]
+
+
+def monthly_charts(today: date) -> list[Disclosure]:
+    """Every chart of the monthly release: the detail charts (CS21)."""
+    return rating_details(today)
 
 
 def _lock() -> None:
@@ -243,6 +378,12 @@ def release_weekly_charts() -> None:
     """This week's release of the rating spread and the match charts, unless
     it has one."""
     release_charts(ReleaseCadence.WEEKLY, weekly_charts)
+
+
+def release_monthly_charts() -> None:
+    """This month's release of the ratings by age and by division, unless it
+    has one."""
+    release_charts(ReleaseCadence.MONTHLY, monthly_charts)
 
 
 def withdraw_chart(chart: CommunityChart) -> bool:
