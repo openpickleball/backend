@@ -37,6 +37,7 @@ from apps.insights.tests.community_privacy import (
     NEXT_RELEASE,
     RATING_BANDS,
     STATES,
+    UNDER_18,
     Chart,
     Community,
     Key,
@@ -59,7 +60,11 @@ from apps.insights.tests.community_privacy import (
     released,
     undone,
 )
-from apps.matches.models import MatchQuerySet, OfficialRatingFormat
+from apps.matches.models import (
+    MatchParticipant,
+    MatchQuerySet,
+    OfficialRatingFormat,
+)
 from apps.partners.auth import PartnerAuth
 from apps.partners.scopes import Scope
 from apps.players.models import Player, PlayerPrivacy, Visibility
@@ -384,6 +389,50 @@ def _count_every_match(patch: Patch) -> None:
     patch.setattr(MatchQuerySet, "counted", lambda self: self)
 
 
+def _count_removed_birthdates(patch: Patch) -> None:
+    def population(rating_format: OfficialRatingFormat | str) -> Any:
+        return RatingState.objects.filter(
+            rating_format=rating_format,
+            established=True,
+            live_updates_since_recalculation=0,
+            player__account__is_active=True,
+            player__privacy__ranking_visibility=community_data.SHOWN,
+        )
+
+    patch.setattr(community, "percentile_population", population)
+
+
+def _narrow_the_matches(patch: Patch, narrow: Callable[[Any], Any]) -> None:
+    counted = MatchQuerySet.counted
+    patch.setattr(MatchQuerySet, "counted", lambda self: narrow(counted(self)))
+
+
+def _skip_matches_of(patch: Patch, skipped: Callable[[Player], bool]) -> None:
+    def narrow(counted: Any) -> Any:
+        played = MatchParticipant.objects.select_related("player__privacy")
+        return counted.exclude(
+            pk__in=[row.match_id for row in played if skipped(row.player)]
+        )
+
+    _narrow_the_matches(patch, narrow)
+
+
+def _skip_matches_of_private_players(patch: Patch) -> None:
+    _skip_matches_of(
+        patch, lambda player: player.privacy.ranking_visibility == Visibility.PRIVATE
+    )
+
+
+def _skip_matches_of_minors(patch: Patch) -> None:
+    _skip_matches_of(patch, lambda player: player.birth_year == UNDER_18)
+
+
+def _skip_category_matches(patch: Patch) -> None:
+    _narrow_the_matches(
+        patch, lambda counted: counted.filter(rating_format__in=OfficialRatingFormat)
+    )
+
+
 def _show_groups_of_five(patch: Patch) -> None:
     # Rounded to 10, a group of five would be a refused "0 or more".
     patch.setattr(disclosure, "MINIMUM_COUNT", 5)
@@ -540,6 +589,18 @@ def _rows(players: Community) -> None:
         (_count_private_players, check_left_out, "a counted batch|counts players"),
         (_count_every_match, _all_sizes, "wrong count"),
         (_count_every_match, check_left_out, "counts matches that are pending"),
+        (_count_removed_birthdates, check_left_out, "who are without a birth year"),
+        (
+            _skip_matches_of_private_players,
+            check_left_out,
+            "skips matches of players who are left rankings",
+        ),
+        (
+            _skip_matches_of_minors,
+            check_left_out,
+            "skips matches of players who are under 18",
+        ),
+        (_skip_category_matches, check_left_out, "skips matches in "),
         (_show_groups_of_five, _all_sizes, "a small group shows"),
         (_show_exact_counts, _published_sizes, "wrong count"),
         (

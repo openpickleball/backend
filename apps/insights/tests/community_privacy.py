@@ -42,7 +42,17 @@ from apps.accounts.tests.factories import UserFactory
 from apps.insights import community
 from apps.insights.models import CommunityRelease
 from apps.insights.tests.community_data import SHOWN, matches, rate
-from apps.matches.models import FlagReason, Match, MatchFlag, MatchStatus
+from apps.matches.models import (
+    OFFICIAL_RATING_FORMATS,
+    FlagReason,
+    Match,
+    MatchFlag,
+    MatchFormat,
+    MatchParticipant,
+    MatchStatus,
+    RatingFormat,
+    Team,
+)
 from apps.partners.scopes import Scope
 from apps.partners.tests.factories import approved_application
 from apps.players.age import is_adult
@@ -740,6 +750,8 @@ LEFT_OUT: Final[dict[str, Callable[[Sequence[Player]], object]]] = {
     "deleted": _delete_accounts,
     "provisional": partial(_change_ratings, live_updates_since_recalculation=1),
     "not established": partial(_change_ratings, established=False),
+    "without a birth year": partial(change, birth_year=None),
+    "without a birth month": partial(change, birth_month=None),
 }
 # Why no match chart counts a match (CS4).
 MATCHES_LEFT_OUT: Final[dict[str, Callable[[Sequence[Match]], object]]] = {
@@ -750,9 +762,22 @@ MATCHES_LEFT_OUT: Final[dict[str, Callable[[Sequence[Match]], object]]] = {
 }
 
 
+def _play(players: Sequence[Player], played: Sequence[Match]) -> None:
+    """Four of the players in each match."""
+    rows: models.QuerySet[Any] = models.QuerySet(MatchParticipant)
+    rows.bulk_create(
+        MatchParticipant(
+            match=match, player=players[(first + seat) % len(players)], team=team
+        )
+        for first, match in enumerate(played)
+        for seat, team in enumerate((Team.A, Team.A, Team.B, Team.B))
+    )
+
+
 def check_left_out(community: Community) -> None:
     """A batch that a chart must not count changes nothing in it, and the same
-    batch, counted, changes every chart that may count it."""
+    batch, counted, changes every chart that may count it. A match chart
+    still counts a match of players whom no player chart counts."""
 
     def charts_after(*steps: Change) -> dict[Key, Chart]:
         with undone():
@@ -779,6 +804,21 @@ def check_left_out(community: Community) -> None:
     for reason, leave_match_out in MATCHES_LEFT_OUT.items():
         changed = differ(charts_after(partial(leave_match_out, played)), without)
         assert changed == of_players, f"counts matches that are {reason}: {changed}"
+
+    # CS4: a match counts whoever played it, and in every doubles category.
+    still_counted: dict[str, list[Change]] = {
+        f"of players who are {reason}": [
+            partial(_play, players, played),
+            partial(leave_out, players),
+        ]
+        for reason, leave_out in LEFT_OUT.items()
+    }
+    for category in sorted(set(RatingFormat) - OFFICIAL_RATING_FORMATS):
+        values = {"format": MatchFormat.DOUBLES, "rating_format": category}
+        still_counted[f"in {category}"] = [partial(change, played, **values)]
+    for which, steps in still_counted.items():
+        changed = differ(charts_after(*steps), counted) - of_players
+        assert not changed, f"skips matches {which}: {changed}"
 
     # A detail setting takes a player out of the charts that read it, and of
     # no other. CS3's own check of the age does so in every detail chart.
