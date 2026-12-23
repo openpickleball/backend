@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       # Same image as compose.yaml. The open role is a superuser, so the
       # test runner can create test_open. No Valkey: tests use LocMemCache and
@@ -171,9 +171,10 @@ jobs:
       # COVERAGE_FILE. One shard's coverage says little, so the test job
       # applies the floor to all of it. --cov-report= prints no table only
       # when the addopts in pyproject.toml ask for none, so they are
-      # cleared and --cov is given here.
+      # cleared and --cov is given here. --durations names the slowest
+      # tests in the log of a shard that nears its time limit.
       - run: >-
-          uv run pytest -n auto --shard "$SHARD/4"
+          uv run pytest -n auto --shard "$SHARD/6" --durations=25
           -o addopts= --cov --cov-report= --cov-fail-under=0
         env:
           SHARD: ${{ matrix.shard }}
@@ -218,7 +219,7 @@ jobs:
           merge-multiple: true
       - name: Require coverage data from every shard
         run: |
-          for shard in 1 2 3 4; do
+          for shard in 1 2 3 4 5 6; do
             test -s ".coverage.shard-$shard"
           done
       - run: uv run coverage combine

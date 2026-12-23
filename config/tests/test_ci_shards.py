@@ -143,7 +143,8 @@ def test_the_shard_command_replaces_only_the_coverage_addopts() -> None:
     assert addopts == ["--cov", "--cov-report=term-missing"]
     (command,) = [run for run in _runs("test-shard") if "pytest" in run]
     assert command.split() == [
-        *("uv", "run", "pytest", "-n", "auto", "--shard", '"$SHARD/4"'),
+        *("uv", "run", "pytest", "-n", "auto", "--shard", '"$SHARD/6"'),
+        "--durations=25",
         *("-o", "addopts=", "--cov", "--cov-report=", "--cov-fail-under=0"),
     ]
 
@@ -204,7 +205,7 @@ def test_the_result_check_passes_only_on_two_successes(
     assert (result.returncode == 0) is (checks == shards == "success")
 
 
-@pytest.mark.parametrize("missing", [None, 1, 4])
+@pytest.mark.parametrize("missing", [None, 1, 6])
 def test_a_missing_shard_data_file_fails_the_job(
     missing: int | None, tmp_path: Path
 ) -> None:
