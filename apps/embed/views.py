@@ -323,23 +323,40 @@ def _linked_card(
     return _card(request, card_player(card, application, fetch_dest=dest))
 
 
-# Beside this module, not under static/: it has one address, with no hash, so
-# a website's page never has to change.
-CARD_SCRIPT: Final = Path(__file__).with_name("card.js").read_bytes()
-_CARD_SCRIPT_ETAG: Final = f'"{hashlib.sha256(CARD_SCRIPT).hexdigest()}"'
+# Beside this module, not under static/: each has one address, with no hash,
+# so a website's page never has to change.
 _CARD_SCRIPT_SECONDS: Final = 3600
+
+
+def _script(name: str) -> tuple[bytes, str]:
+    """A script's bytes and its ETag."""
+    content = Path(__file__).with_name(name).read_bytes()
+    return content, f'"{hashlib.sha256(content).hexdigest()}"'
+
+
+_CARD_SCRIPT: Final = _script("card.js")
+_LINKED_CARD_SCRIPT: Final = _script("card_v2.js")
 
 
 # Public, unlike a card: the same bytes for everyone, with nothing of a player.
 @csrf_exempt
 @require_safe
 def card_script(request: HttpRequest) -> HttpResponse:
-    """The script that defines ``<open-rating-card>``."""
-    response = HttpResponse(CARD_SCRIPT, content_type="text/javascript; charset=utf-8")
-    response["ETag"] = _CARD_SCRIPT_ETAG
+    """The first script, for the v1 card. It never changes."""
+    return _script_response(request, *_CARD_SCRIPT)
+
+
+@csrf_exempt
+@require_safe
+def linked_card_script(request: HttpRequest) -> HttpResponse:
+    """The script that defines ``<open-rating-card>`` for a signed card."""
+    return _script_response(request, *_LINKED_CARD_SCRIPT)
+
+
+def _script_response(request: HttpRequest, content: bytes, etag: str) -> HttpResponse:
+    response = HttpResponse(content, content_type="text/javascript; charset=utf-8")
+    response["ETag"] = etag
     patch_cache_control(response, public=True, max_age=_CARD_SCRIPT_SECONDS)
     # A 304 keeps these headers. A 412 gets none, so no cache keeps it.
-    conditional = get_conditional_response(
-        request, etag=_CARD_SCRIPT_ETAG, response=response
-    )
+    conditional = get_conditional_response(request, etag=etag, response=response)
     return response if conditional is None else conditional

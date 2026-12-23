@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from apps.embed.cards import card_token
+from apps.embed.cards import TOKEN_MAX_LENGTH, card_token
 from apps.embed.tests.browser import Open, Site
 from apps.embed.tests.cards import add_rating, card_app, link, shown_player
 from apps.matches.models import RatingFormat
@@ -158,6 +158,144 @@ def test_attributes_make_a_safe_address_and_a_title(open_page: Open) -> None:
         ]
         assert frame["names"] == 6
     assert not found["hacked"]
+
+
+def test_the_second_script_makes_a_safe_address_from_a_token(open_page: Open) -> None:
+    address = "/embed/v2/cards/{}?theme={}&size={}"
+    unknown = address.format("unknown", "auto", "compact")
+    token = card_token("made-up-client", "P-AAAA-AAAA")
+    longest = "a" * TOKEN_MAX_LENGTH
+    # The attributes, then the address after OPEN's host.
+    cases: list[tuple[dict[str, str], str]] = [
+        ({}, unknown),
+        ({"open-id": "P-1X2C-SRQ1"}, unknown),
+        ({"card": ""}, unknown),
+        ({"card": f" {token}\n"}, address.format(token, "auto", "compact")),
+        (
+            {"card": longest, "theme": "dark", "size": "full"},
+            address.format(longest, "dark", "full"),
+        ),
+        (
+            {"card": "zzz", "theme": "DARK&size=full", "size": "toString"},
+            address.format("zzz", "auto", "compact"),
+        ),
+        # A colon never reads as a scheme or a host.
+        (
+            {"card": "https:evil"},
+            address.format("https:evil", "auto", "compact"),
+        ),
+        (
+            {"card": "javascript:alert"},
+            address.format("javascript:alert", "auto", "compact"),
+        ),
+        *(
+            ({"card": bad}, unknown)
+            for bad in (
+                "a" * (TOKEN_MAX_LENGTH + 1),
+                "../../../admin",
+                "..",
+                "a/b",
+                "//evil.example/x",
+                "https://evil.example/",
+                "javascript:alert(1)",
+                "a?theme=dark",
+                "a#x",
+                "a%2F..",
+                "a b",
+                "a\nb",
+                "a\\b",
+                "\uff30-1",
+                '"><img src=x onerror="window.hacked=1">',
+            )
+        ),
+    ]
+    found = open_page(
+        f"const CASES = {[case[0] for case in cases]!r};"
+        """
+        report(async () => {
+          await loadScript(`${OPEN}/embed/v2/card.js?v=2#x`);
+          const frames = [];
+          for (const attributes of CASES) {
+            const card = newCard(attributes);
+            document.body.append(card);
+            await tick();
+            const frame = frameOf(card);
+            frames.push({
+              count: card.shadowRoot.querySelectorAll("iframe").length,
+              src: frame.src.replace(OPEN, ""),
+              title: frame.title,
+              other: ["sandbox", "loading", "referrerpolicy"].map(
+                (name) => frame.getAttribute(name)),
+              names: frame.getAttributeNames().length,
+            });
+            card.remove();
+          }
+          return { frames, hacked: "hacked" in window };
+        });
+        """
+    )
+
+    assert not found["hacked"]
+    for (attributes, src), frame in zip(cases, found["frames"], strict=True):
+        assert frame == {
+            "count": 1,
+            "src": src,
+            # Never the code: a page cannot tell it from the token.
+            "title": "OPEN rating",
+            "other": [
+                "allow-popups allow-popups-to-escape-sandbox",
+                "lazy",
+                "no-referrer",
+            ],
+            "names": 6,
+        }, attributes
+
+
+def test_the_second_element_follows_its_attributes(
+    open_page: Open, site: tuple[Site, str]
+) -> None:
+    found = open_page(
+        """
+        report(async () => {
+          const before = Object.getOwnPropertyNames(window).length;
+          const failures = [];
+          addEventListener("error", (event) => failures.push(event.message));
+          await loadScript(`${OPEN}/embed/v2/card.js`);
+          const defined = customElements.get("open-rating-card");
+          const card = newCard({ card: "aaa" });
+          const first = loaded(card);
+          document.body.prepend(card);
+          await first;
+          const second = loaded(card);
+          card.setAttribute("card", "a:b:c");
+          card.setAttribute("theme", "dark");
+          await second;
+          // A page uses one script or the other: the first one stays.
+          await loadScript(`${OPEN}/embed/v1/card.js`);
+          return {
+            src: frameOf(card).src.replace(OPEN, ""),
+            sameClass: customElements.get("open-rating-card") === defined,
+            newGlobals: Object.getOwnPropertyNames(window).length - before,
+            kept: [document.cookie, localStorage.length, sessionStorage.length],
+            failures,
+          };
+        });
+        """
+    )
+
+    assert found == {
+        "src": "/embed/v2/cards/a:b:c?theme=dark&size=compact",
+        "sameClass": True,
+        "newGlobals": 0,
+        "kept": ["", 0, 0],
+        "failures": [],
+    }
+    cards = [one for one in site[0].seen if one.path.startswith("/embed/v2/cards/")]
+    assert len(cards) == 2
+    for seen in cards:
+        assert "Referer" not in seen.headers
+        assert "Cookie" not in seen.headers
+        assert seen.headers["Sec-Fetch-Dest"] == "iframe"
 
 
 def test_the_element_lives_as_a_page_expects(
@@ -382,8 +520,8 @@ const needsOf = (frame, widths) => {
   return needs;
 };
 // How tall the element makes its frame at each width.
-const heightsOf = async (size, widths) => {
-  const card = newCard({ "open-id": "zzz", size });
+const heightsOf = async (token, size, widths) => {
+  const card = newCard({ card: token, size });
   card.style.maxWidth = "none";
   document.body.prepend(card);
   await tick();
@@ -397,11 +535,11 @@ const heightsOf = async (size, widths) => {
 };
 // Both, for every card of these sizes.
 const measure = async (tokens, sizes, widths) => {
-  await loadScript(`${OPEN}/embed/v1/card.js`);
+  await loadScript(`${OPEN}/embed/v2/card.js`);
   const rows = [];
   for (const size of sizes) {
     for (const [kind, token] of Object.entries(tokens)) {
-      const heights = await heightsOf(size, widths);
+      const heights = await heightsOf(token, size, widths);
       for (const theme of ["light", "dark"]) {
         const frame = await openCard(token, theme, size);
         const inside = frame.contentDocument;

@@ -56,8 +56,9 @@ _PATH_PARAMETER = re.compile(r"\{[^}]+\}")
 # holds, so the walk leaves them out. The batch rating lookup by body
 # takes its values in a JSON body because long platform player IDs do not
 # fit in a request line; it is a read under ``ratings:read`` and changes
-# nothing.
-READS_BY_BODY = {"lookup_partner_ratings_by_body"}
+# nothing. The rating cards (#717, ADR 0149) are signed addresses: nothing
+# is stored.
+READS_BY_BODY = {"lookup_partner_ratings_by_body", "create_rating_cards"}
 
 # The writes ``webhooks:manage`` allows: the application's own webhook
 # endpoints (#84), and nothing else.

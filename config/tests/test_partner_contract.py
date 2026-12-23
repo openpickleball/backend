@@ -54,8 +54,11 @@ def test_the_contract_is_every_partner_auth_operation_and_nothing_else() -> None
     assert ("get", "/api/v1/me") in kept
     assert ("get", "/api/v1/me/eligibility") in kept
     assert ("put", "/api/v1/me/platform-link") in kept
+    # The rating card addresses are the one other path (ADR 0149).
+    assert ("post", "/api/v1/rating-cards") in kept
     assert all(
-        path.startswith("/api/v1/partner/") or path.startswith("/api/v1/me")
+        path.startswith(("/api/v1/partner/", "/api/v1/me"))
+        or path == "/api/v1/rating-cards"
         for _, path in kept
     )
     # First-party operations are cut out.

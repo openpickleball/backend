@@ -9442,6 +9442,78 @@
         "title": "RankingQuery",
         "type": "object"
       },
+      "RatingCardOut": {
+        "description": "One player's rating card for your application.",
+        "properties": {
+          "card": {
+            "description": "The signed card token, for the `card` attribute of `<open-rating-card>`. Treat it as opaque text.",
+            "title": "Card",
+            "type": "string"
+          },
+          "player": {
+            "description": "The player's OPEN Code, in its standard form.",
+            "title": "Player",
+            "type": "string"
+          },
+          "url": {
+            "description": "The card's address, for the `src` of an iframe. You may add `?theme=` (`auto`, `light`, or `dark`) and `size=` (`compact` or `full`).",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "card",
+          "url"
+        ],
+        "title": "RatingCardOut",
+        "type": "object"
+      },
+      "RatingCardsIn": {
+        "additionalProperties": false,
+        "description": "The players to make card addresses for. No message repeats a value.",
+        "properties": {
+          "players": {
+            "description": "The players' OPEN Codes, 1 to 100. A repeated code gets an address each time.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Players",
+            "type": "array"
+          }
+        },
+        "required": [
+          "players"
+        ],
+        "title": "RatingCardsIn",
+        "type": "object"
+      },
+      "RatingCardsOut": {
+        "description": "The card addresses, in the order you sent the codes.",
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/RatingCardOut"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "expires_at": {
+            "description": "When these addresses stop showing a rating, one hour from now.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "cards"
+        ],
+        "title": "RatingCardsOut",
+        "type": "object"
+      },
       "RatingChangeKind": {
         "description": "What caused a change to a player's rating.",
         "enum": [
@@ -28495,6 +28567,111 @@
         ]
       }
     },
+    "/api/v1/rating-cards": {
+      "post": {
+        "description": "Card addresses for up to 100 players, to show their rating cards on\nyour website.\n\nCall it from your server with a client credentials token that has\n`ratings:read`, and put each `url` in an iframe, or each `card` in the\n`<open-rating-card>` element. An address works for one hour, so ask again\nwhen you build the page. Browsers show the card only on the sites in your\napplication's `card_origins`.\n\nEvery well-formed OPEN Code gets an address, whether or not a player has\nit: the answer never says who linked your application. The card shows a\nrating only while the player has your application linked with\n`ratings:read`. Otherwise it says \"Rating not available\".\n\nA malformed code is a 422 on its field. A player's token gets a 403.",
+        "operationId": "create_rating_cards",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingCardsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingCardsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "ratings:read"
+            ]
+          }
+        ],
+        "summary": "Create Rating Cards",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
     "/api/v1/status/email": {
       "get": {
         "description": "Whether OPEN is sending its emails.\n\nPublic, for the status page. ``delayed`` means an email OPEN queued\n(a sign-up code, a password reset, a match notice) has waited longer\nthan the threshold to be sent. Nothing waiting is ``ok``.",
@@ -28684,7 +28861,7 @@
   ],
   "tags": [
     {
-      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, list the Organizers it acts for, and register its webhook endpoints. Every operation takes PartnerAuth.",
+      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, make rating card addresses, list the Organizers it acts for, and register its webhook endpoints. Every operation takes PartnerAuth.",
       "name": "partner"
     },
     {

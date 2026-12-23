@@ -34,6 +34,8 @@ public rating status (`apps.ratings.api.status_router`, #140) is at
 (`apps.network.api.router`, #580) at /api/v1/status/network, all with no
 sign-in. Player rankings
 (`apps.ratings.api.rankings_router`, #259) are at /api/v1/rankings.
+A Partner Application's rating card addresses (`apps.embed.api.router`,
+#717, ADR 0149) are at /api/v1/rating-cards, with `PartnerAuth`.
 A Partner Application's match submission and reads of its own
 submissions (`apps.matches.api.partner_router`, #32) are at
 /api/v1/partner/matches, its correction and void of one of them (#33)
@@ -178,6 +180,7 @@ from apps.accounts.api import router as accounts_router
 from apps.clubs.api import organizer_router as clubs_organizer_router
 from apps.clubs.api import router as organizers_router
 from apps.clubs.club_api import club_router
+from apps.embed.api import router as rating_cards_router
 from apps.events.api import router as events_router
 from apps.events.club_api import club_events_router
 from apps.exports.api import me_router as exports_me_router
@@ -836,6 +839,7 @@ api.add_router("clubs", partners_club_router)
 api.add_router("clubs", club_events_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
+api.add_router("rating-cards", rating_cards_router)
 # No trailing slash: the linked player is GET /api/v1/me (#75), their age
 # and gender division GET /api/v1/me/eligibility (#563), and the platform's
 # link PUT /api/v1/me/platform-link.
