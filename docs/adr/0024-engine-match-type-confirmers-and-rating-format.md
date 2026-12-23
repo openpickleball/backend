@@ -8,6 +8,7 @@
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a direct match's type is the app's label, `tournament`, `league`, or `rec_verified`, with or without a Club; an app with direct authority, out of its trial, also confirms a player's pending match through the duplicate path, and that match stays `self_reported`; an app also corrects its own direct match with no Event and no Club, which is not a moderator action, and the match is not `self_reported`)
 - Amended by: #647 (a trusted submitter's confirmation still does not stand in for the players; OPEN lists such a match as waiting on the team that has not confirmed it, and rates it live when that team confirms)
 - Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (#712: an application's match no longer confirms a player's pending report, which is recorded beside it instead; only a trusted submission with no external ID and no batch still does)
+- Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: the API still does not return a match's rating format, but a viewer can now work out a doubles match's category from the change on a player's match list and that player's rating history)
 
 ## Context
 

@@ -7,6 +7,7 @@
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the stats and the rating history shows a player their own as another signed-in Account sees them)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: the category entries of the ratings and stats are category stats, not official OPEN ratings)
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; partner sharing of stats still needs its own decision)
+- Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: each match on a player's match list shows every signed-in Account the change it made to that player's rating, doubles included, so a viewer can tie a doubles change to its match and work out the match's category, and with it its players' gender divisions; the history's own match codes do not change)
 
 This answers issue #359.
 

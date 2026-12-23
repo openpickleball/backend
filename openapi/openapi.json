@@ -5248,7 +5248,7 @@
         "type": "string"
       },
       "MyMatchOut": {
-        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change your rating history shows for this\nmatch, in singles or in overall doubles, with the rating's provisional\nlabel and the demonstration label. It is null when the match did not\nchange your rating.",
+        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change your rating history shows for this\nmatch, in singles or in overall doubles, with the rating's provisional\nlabel and the demonstration label. It is null when no change can be\nshown, which does not mean that your rating stayed the same: a match\nthat left it the same has a delta of 0.",
         "properties": {
           "another_match": {
             "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",

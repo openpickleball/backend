@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: `list_player_matches` also carries a `rating_change`, the listed player's; `get_match` still shows only the viewer's own)
 
 This answers issue #500. It amends [ADR 0101](0101-rating-change-on-my-matches.md), which limited `rating_change` to the player's own match list, and builds on [ADR 0015](0015-first-party-match-endpoints.md) (who reads one match).
 

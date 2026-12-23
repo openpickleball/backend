@@ -36,8 +36,9 @@ class MyMatchOut(MatchOut):
 
     ``rating_change`` is the change your rating history shows for this
     match, in singles or in overall doubles, with the rating's provisional
-    label and the demonstration label. It is null when the match did not
-    change your rating.
+    label and the demonstration label. It is null when no change can be
+    shown, which does not mean that your rating stayed the same: a match
+    that left it the same has a delta of 0.
     """
 
     rating_change: MatchRatingChangeOut | None = Field(
