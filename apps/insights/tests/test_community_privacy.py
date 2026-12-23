@@ -53,6 +53,7 @@ from apps.insights.tests.community_privacy import (
     undone,
 )
 from apps.matches.models import MatchQuerySet, OfficialRatingFormat
+from apps.players.models import Player
 from apps.ratings.models import RatingState
 from config import urls
 from config.api import api
@@ -117,6 +118,24 @@ def test_every_chart_shows_only_groups_that_are_large_enough() -> None:
 
     check_every_chart_shows(release)
     check_sizes(release)
+
+
+def put_everyone_in_one_group() -> None:
+    """One rating band, one age band, and one state."""
+    models.QuerySet(RatingState).update(rating=3.1)
+    models.QuerySet(Player).update(birth_year=1990, region="Florida")
+
+
+@pytest.mark.usefixtures("players", "_charts")
+def test_a_chart_with_too_few_groups_is_withheld() -> None:
+    put_everyone_in_one_group()
+
+    release = released(FIRST_RELEASE, fresh=True)
+
+    check_sizes(release)
+    for (name, _), chart in release.charts.items():
+        if CHARTS[name].fewest_groups == 3:
+            assert chart["status"] == "sparse", name
 
 
 def check_one_release(players: Community) -> None:
@@ -295,7 +314,7 @@ def _show_a_spread_of_forty(patch: Patch) -> None:
 
 def _show_one_group(patch: Patch) -> None:
     patch.setattr(disclosure, "MINIMUM_GROUPS", 1)
-    models.QuerySet(RatingState).update(rating=3.1)
+    put_everyone_in_one_group()
 
 
 def _show_exact_progress(patch: Patch) -> None:
