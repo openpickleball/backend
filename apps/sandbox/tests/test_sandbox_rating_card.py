@@ -1,7 +1,7 @@
-"""One seeded player's public rating card in the sandbox (#96, ADR 0140).
+"""One seeded player's rating card in the sandbox (#96, ADR 0149).
 
-So a partner can see a card with ratings on it, and the neutral card for
-everyone else. Made-up data only.
+So a partner can see a card with ratings on it on their own page, and the
+neutral card for everyone else. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -11,10 +11,10 @@ import pytest
 from django.core.management import call_command
 from django.test import Client, override_settings
 
-from apps.audit.models import AuditAction, AuditEvent
-from apps.platform_links.models import PlatformPlayerLink
+from apps.embed.cards import card_token
+from apps.partners.models import LinkConsent, PartnerApplication
+from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import Player
-from apps.players.services import update_privacy
 from apps.sandbox import seed
 
 pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
@@ -28,42 +28,74 @@ def _setup() -> str:
 
 @pytest.fixture
 def seeded() -> Iterator[str]:
-    with override_settings(OPEN_SANDBOX=True, DEBUG=True):
+    # As sandbox/compose.yaml runs it.
+    with override_settings(OPEN_SANDBOX=True, DEBUG=True, RATING_CARDS_ENABLED=True):
         yield _setup()
 
 
-def _card_player() -> Player:
+def _player(platform_id: str) -> Player:
     return (
-        PlatformPlayerLink.objects.select_related("player__account", "player__privacy")
-        .get(platform_player_id=seed.SANDBOX_CARD_PLAYER)
+        PlatformPlayerLink.objects.select_related("player")
+        .get(platform_player_id=platform_id, source=LinkSource.ORGANIZER_CONFIRMED)
         .player
     )
 
 
-def test_only_that_player_turned_the_card_on(seeded: str) -> None:
-    player = _card_player()
+def test_only_that_player_links_the_app_and_only_for_ratings(seeded: str) -> None:
+    # So the consent page still asks for everything else.
+    [consent] = LinkConsent.objects.all()
 
-    assert list(Player.objects.filter(privacy__public_card=True)) == [player]
-    # Through the same service a player's own change takes.
-    [event] = AuditEvent.objects.filter(action=AuditAction.PRIVACY_CHANGE)
-    assert event.actor_user_id == player.account_id
-
-
-def test_the_setup_prints_a_card_that_shows_both_ratings(seeded: str) -> None:
-    [line] = [x for x in seeded.splitlines() if x.startswith("Rating card:")]
-    url = line.split()[-1]
-    code = _card_player().public_code
-    assert url == f"http://localhost:8000/embed/v1/players/{code}/card"
-
-    body = Client().get(url.removeprefix(seed.SANDBOX_BASE_URL)).content.decode()
-
-    assert code in body
-    assert "Singles" in body
-    assert "Doubles" in body
+    assert consent.account_id == _player(seed.SANDBOX_CARD_PLAYER).account_id
+    assert consent.scope == "ratings:read"
 
 
-def test_the_setup_prints_no_card_once_the_player_turned_it_off(seeded: str) -> None:
-    player = _card_player()
-    update_privacy(player=player, actor=player.account, changes={"public_card": False})
+def test_the_card_shows_on_the_sandbox_page_and_for_no_other_player(
+    seeded: str,
+) -> None:
+    client = Client()
+    shown, hidden = (
+        client.get(
+            "/embed/v2/cards/"
+            + card_token(seed.SANDBOX_CLIENT_ID, _player(platform_id).public_code)
+        )
+        for platform_id in (seed.SANDBOX_CARD_PLAYER, "sandbox-player-2")
+    )
 
-    assert "Rating card:" not in _setup()
+    assert b"Rating not available" not in shown.content
+    assert b"Reliability" in shown.content
+    assert b"Rating not available" in hidden.content
+    for card in (shown, hidden):
+        assert (
+            f"frame-ancestors {seed.SANDBOX_CARD_ORIGIN}"
+            in card["Content-Security-Policy"]
+        )
+
+
+def test_the_setup_prints_how_to_get_the_card(seeded: str) -> None:
+    code = _player(seed.SANDBOX_CARD_PLAYER).public_code
+
+    # The address itself lasts an hour, so it is never printed.
+    line = (
+        f"Rating card:    POST {seed.SANDBOX_BASE_URL}/api/v1/rating-cards for "
+        f"{code}, shown on {seed.SANDBOX_CARD_ORIGIN}\n"
+    )
+    assert line in seeded
+    assert line in _setup()
+    assert "/embed/" not in seeded
+
+
+def test_a_sandbox_seeded_before_it_says_to_reset(seeded: str) -> None:
+    PartnerApplication.objects.update(card_origins="")
+
+    out = _setup()
+
+    assert "Rating card: not set up in this sandbox. Reset it" in out
+    assert "/api/v1/rating-cards" not in out
+
+
+def test_a_deleted_card_player_needs_a_reset(seeded: str) -> None:
+    PlatformPlayerLink.objects.filter(
+        platform_player_id=seed.SANDBOX_CARD_PLAYER
+    ).delete()
+
+    assert "Rating card:    (Account deleted: reset to restore)" in _setup()

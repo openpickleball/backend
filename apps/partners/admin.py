@@ -403,6 +403,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "suspended_at",
         "revoked_at",
         "production_requested_at",
+        "card_origins",
         "linking_check",
         *LINKING_FIELDS,
         "direct_check",

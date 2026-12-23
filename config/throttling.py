@@ -33,7 +33,7 @@ to twice a limit across a window edge. Accepted.
   check passed on production (#62).
   The OAuth token, revoke, and authorize endpoints' throttle
   (``apps.partners.views``, ADR 0068) already keys on ``client_ip_bucket``, so it relies on the
-  same header. So does the public rating card's
+  same header. So does the rating card's
   (``apps.embed.views.CardThrottle``, #96, ADR 0140).
 - ``PartnerThrottle`` keys a partner operation's request by its Partner
   Application's primary key (``request.auth.application_id``, #119), so

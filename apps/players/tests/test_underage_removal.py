@@ -213,18 +213,6 @@ def test_a_player_in_the_ledger_is_kept_and_shown_as_after_account_deletion() ->
     assert not EmailAddress.objects.filter(user_id=pk).exists()
 
 
-def test_the_removal_turns_the_public_card_off() -> None:
-    """A kept Player's rating card is the neutral one (issue #96)."""
-    player = _player()
-    _played(player)
-    PlayerPrivacy.objects.filter(player=player).update(public_card=True)
-
-    result = remove_underage_player(player, moderator=_moderator())
-
-    assert result.player_kept is True
-    assert PlayerPrivacy.objects.get(player=player).public_card is False
-
-
 def test_an_unprotected_player_and_account_are_deleted() -> None:
     player = _player()
     pk = player.account_id

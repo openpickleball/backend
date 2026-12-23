@@ -28,6 +28,29 @@ _NO_LINKING = (
     "Log in with OPEN: not set up in this sandbox. Reset it with a newer "
     'image (docs/partners/sandbox.md, "Reset").'
 )
+# A sandbox seeded before #717 has no site for its cards.
+_NO_CARD = (
+    "Rating card: not set up in this sandbox. Reset it with a newer image "
+    '(docs/partners/sandbox.md, "Reset").'
+)
+
+
+def _card_line(summary: seed.SandboxSummary) -> str:
+    """How to get the seeded player's card. Never an address: one lasts an
+    hour."""
+    if not summary.card_origins:
+        return _NO_CARD
+    [code] = (
+        player.player_code
+        for player in summary.players
+        if player.platform_player_id == seed.SANDBOX_CARD_PLAYER
+    )
+    if code is None:
+        return f"Rating card:    {_DELETED}"
+    return (
+        f"Rating card:    POST {seed.SANDBOX_BASE_URL}/api/v1/rating-cards for "
+        f"{code}, shown on {' '.join(summary.card_origins)}"
+    )
 
 
 class Command(BaseCommand):
@@ -62,8 +85,7 @@ class Command(BaseCommand):
         write(f"Club code:      {summary.club_code}")
         write(f"Event code:     {summary.event_code}")
         write(f"Seeded matches: {summary.matches}")
-        if summary.card_url is not None:
-            write(f"Rating card:    {summary.card_url}")
+        write(_card_line(summary))
         if linking:
             write(
                 "Players (platform player ID, OPEN Code, sign-in email, made-up name):"

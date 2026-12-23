@@ -19,9 +19,17 @@ def _clear_throttles() -> Iterator[None]:
     cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _cards_on(settings: Any) -> None:
+    """``RATING_CARDS_ENABLED`` is off unless set, in tests too."""
+    settings.RATING_CARDS_ENABLED = True
+
+
 @pytest.fixture
 def site(settings: Any, live_server: LiveServer) -> Iterator[tuple[Site, str]]:
     settings.EMBED_CARD_THROTTLE_PER_MINUTE = 100_000
+    # The tests' pages are on plain http, which only a sandbox may list.
+    settings.OPEN_SANDBOX = True
     with serve(live_server.url.removeprefix("http://")) as serving:
         yield serving
 

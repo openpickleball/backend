@@ -41,7 +41,17 @@ Neither gives production access: only the approval service
   ``Conflict``. A request already open with no change
   returns False and records nothing. Another Account's application and an unknown ``client_id``
   get ``NotFound``. The owner cannot edit registration data after
-  registration: there is no operation for it.
+  registration: there is no operation for it, but for the card origins
+  below.
+- ``set_card_origins`` (#717, ADR 0149): the owner, with MFA, replaces the
+  list of sites that may frame the application's rating cards. It needs no
+  review: it only narrows where OPEN's own cards of the application may
+  show. ``card_origin`` is the one rule for an origin, shared by the API
+  schema, both services, and the card's ``frame-ancestors``. A change
+  records one ``oauth_app.card_origins`` Audit Event with the number of
+  origins before and after, never an origin; the same list again writes
+  nothing. A revoked application gets ``Conflict``; an unapproved or
+  suspended one may change its list.
 
 Every message is fixed text that never repeats an input.
 
@@ -52,8 +62,12 @@ Organizer row (``FOR NO KEY UPDATE``, so the admin and verified checks
 wait for a member change, verify, or unverify that holds it ``FOR
 UPDATE``), then the application row ``FOR UPDATE``: the same order as
 Account deletion, which takes the Account, then its Organizers (ADR 0048).
+``lock_own_application`` (the card origins, and ``apps.partners.secrets``)
+takes the Account and the application, and no Organizer: neither changes
+who acts for one.
 """
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -84,7 +98,7 @@ from apps.clubs.verification_requests import (
     https_link,
 )
 from apps.partners.approval import clear_pending_first_approval
-from apps.partners.models import REQUEST_FIELDS, PartnerApplication
+from apps.partners.models import CARD_FIELDS, REQUEST_FIELDS, PartnerApplication
 from apps.partners.scopes import GRANTED_SCOPE_SETS, SCOPE_SETS, ScopeSet
 from apps.public_ids.codes import CodeType, normalize
 from config.conflicts import ConflictCode
@@ -95,6 +109,16 @@ if TYPE_CHECKING:
 NAME_MAX_LENGTH: Final = 255
 PURPOSE_MAX_LENGTH: Final = 1000
 REDIRECT_URIS_MAX: Final = 10
+CARD_ORIGINS_MAX: Final = 10
+# A host name is at most 253 characters. Longer text is never matched.
+_ORIGIN_MAX_LENGTH: Final = len("https://") + 253 + len(":65535")
+_HOST_LABEL: Final = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_ORIGIN: Final = re.compile(
+    rf"(https?)://({_HOST_LABEL}(?:\.{_HOST_LABEL})*)(?::([1-9][0-9]{{0,4}}))?"
+)
+_DEFAULT_PORTS: Final = {"https": 443, "http": 80}
+# Where a partner's own page runs on the sandbox's machine (ADR 0149).
+_LOOPBACK_HOSTS: Final = frozenset({"localhost", "127.0.0.1"})
 # The client_id column's length. django-oauth-toolkit generates letters
 # and digits, but staff may set any value in the admin.
 CLIENT_ID_MAX_LENGTH: Final = 255
@@ -120,6 +144,7 @@ ORGANIZER_NOT_VERIFIED: Final = (
     "The organizer is not verified. Register the application without it, "
     "or ask a moderator to verify the organizer first."
 )
+INVALID_CARD_ORIGINS: Final = "The card origins are not valid."
 INVALID_REGISTRATION: Final = "The partner application registration is not valid."
 REVOKED_MESSAGE: Final = "This application is revoked. Revocation is permanent."
 SUSPENDED_MESSAGE: Final = (
@@ -184,6 +209,14 @@ class InvalidRegistration(ValueError):
         super().__init__(INVALID_REGISTRATION)
 
 
+class InvalidCardOrigins(ValueError):
+    """A card origin breaks a rule the API schema also checks. Fixed
+    text."""
+
+    def __init__(self) -> None:
+        super().__init__(INVALID_CARD_ORIGINS)
+
+
 class InvalidScopeSet(ValueError):
     """The requested Scope Set is refused (the API's 422 on
     ``requested_scope_set``). Fixed text."""
@@ -201,6 +234,7 @@ class Registration:
     security_contact_email: str
     redirect_uris: tuple[str, ...]
     organizer_code: str | None = None
+    card_origins: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -244,6 +278,7 @@ def register_application(
             client_type=PartnerApplication.CLIENT_CONFIDENTIAL,
             authorization_grant_type=PartnerApplication.GRANT_CLIENT_CREDENTIALS,
             redirect_uris=" ".join(registration.redirect_uris),
+            card_origins=" ".join(registration.card_origins),
             purpose=registration.purpose,
             security_contact_email=registration.security_contact_email,
             requested_scope_set=registration.requested_scope_set,
@@ -366,6 +401,51 @@ def request_production_access(
     return True
 
 
+def lock_own_application(actor: "_User", client_id: str) -> PartnerApplication:
+    """``actor``'s application ``client_id``, locked ``FOR UPDATE`` after
+    the Account is held, refused when revoked. Call inside the write
+    transaction."""
+    if not has_mfa(actor):
+        raise MFANeeded
+    if not is_client_id(client_id):
+        raise NotFound
+    if actor.pk is None or not hold_active_account(actor.pk):
+        raise NotFound
+    locked = (
+        PartnerApplication.objects.select_for_update()
+        .filter(client_id=client_id, user_id=actor.pk)
+        .first()
+    )
+    if locked is None:
+        raise NotFound
+    if locked.revoked_at is not None:
+        raise Conflict(ConflictCode.APPLICATION_REVOKED, REVOKED_MESSAGE)
+    return locked
+
+
+def set_card_origins(
+    *, actor: "_User", client_id: str, origins: tuple[str, ...]
+) -> None:
+    """Replace the card origins of ``actor``'s application. See the module
+    docstring."""
+    if not _card_origins_ok(origins):
+        raise InvalidCardOrigins
+    with transaction.atomic():
+        locked = lock_own_application(actor, client_id)
+        before = locked.card_origin_list
+        if before == list(origins):
+            return
+        locked.card_origins = " ".join(origins)
+        locked.save(update_fields=list(CARD_FIELDS))
+        record_event(
+            action=AuditAction.OAUTH_APP_CARD_ORIGINS,
+            target=locked,
+            actor=actor,
+            before={"card_origins": len(before)},
+            after={"card_origins": len(origins)},
+        )
+
+
 def _wanted_scope_set(
     locked: PartnerApplication, requested: ScopeSet | None
 ) -> ScopeSet:
@@ -427,6 +507,7 @@ def _check_registration(registration: Registration) -> None:
         and isinstance(uris, tuple)
         and len(uris) <= REDIRECT_URIS_MAX
         and all(redirect_uri(uri) == uri for uri in uris)
+        and _card_origins_ok(registration.card_origins)
     )
     if not ok:
         raise InvalidRegistration
@@ -439,3 +520,44 @@ def redirect_uri(value: object) -> str | None:
     if link is None or "#" in link:
         return None
     return link
+
+
+def _card_origins_ok(origins: object) -> bool:
+    """Whether ``origins`` is a list the API schema gives: at most
+    ``CARD_ORIGINS_MAX``, each as ``card_origin`` gives it, none twice."""
+    return (
+        isinstance(origins, tuple)
+        and len(origins) <= CARD_ORIGINS_MAX
+        and all(card_origin(origin) == origin for origin in origins)
+        and len(set(origins)) == len(origins)
+    )
+
+
+def card_origin(value: object) -> str | None:
+    """``value`` as the exact origin of a site that may frame the
+    application's rating cards (#717, ADR 0149), or None.
+
+    ``https://``, a host name in ASCII letters, digits, hyphens, and dots
+    (an internationalized one in its punycode form), and a port or none.
+    The case and a default port are normalized; anything else, a trailing
+    ``/`` included, is refused. The result goes into a
+    ``Content-Security-Policy`` header, so it can hold no wildcard, space,
+    ``;``, ``,``, or quote. Only in the local partner sandbox (ADR 0114),
+    ``http`` on a loopback host is allowed too.
+    """
+    if (
+        not isinstance(value, str)
+        or len(value) > _ORIGIN_MAX_LENGTH
+        # Before lower(), which turns some other letters into ASCII ones.
+        or not value.isascii()
+    ):
+        return None
+    found = _ORIGIN.fullmatch(value.lower())
+    if found is None:
+        return None
+    scheme, host, port = found.groups()
+    if scheme != "https" and not (settings.OPEN_SANDBOX and host in _LOOPBACK_HOSTS):
+        return None
+    if port is None or int(port) == _DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}" if int(port) <= 65535 else None

@@ -64,9 +64,12 @@ PAGES = (
     "/api/v1/openapi.json",
 )
 
-# The public rating card, the one route any site may frame (#96, ADR 0140).
-# A malformed code needs no database.
+# The rating cards, the only routes a site may frame (#96, ADR 0140, ADR
+# 0149): any site the v1 card, which never shows a rating, and only its own
+# application's sites a v2 card. Neither address here needs a database: a v2
+# card whose signature is bad is framed nowhere.
 CARD = "/embed/v1/players/zzz/card"
+CARD_V2 = "/embed/v2/cards/zzz"
 CARD_DIRECTIVES = {
     "default-src": "'none'",
     "style-src": "'self'",
@@ -74,7 +77,6 @@ CARD_DIRECTIVES = {
     "font-src": "'self'",
     "base-uri": "'none'",
     "form-action": "'none'",
-    "frame-ancestors": "*",
 }
 # Nothing is here: the exception covers the card's route, not its prefix.
 EMBED_NOT_FOUND = "/embed/v1/players/zzz/card/"
@@ -153,6 +155,7 @@ def _drive(values: dict[str, str], *, host: str, secure: bool) -> dict[str, Any]
             str(age_limit_date().year - 5),
             *PAGES,
             CARD,
+            CARD_V2,
             EMBED_NOT_FOUND,
         ],
         values,
@@ -235,28 +238,38 @@ def test_permissions_policy_turns_off_every_listed_feature(
     assert features == [f"{feature}=()" for feature in PERMISSIONS_POLICY_FEATURES]
 
 
-def _assert_card_headers(answer: dict[str, Any]) -> None:
+def _assert_card_headers(answers: dict[str, Any]) -> None:
+    for path, ancestors in ((CARD, "*"), (CARD_V2, "'none'")):
+        _assert_one_card(answers[path], ancestors, v2=path == CARD_V2)
+
+
+def _assert_one_card(answer: dict[str, Any], ancestors: str, *, v2: bool) -> None:
     headers = answer["headers"]
     assert answer["status"] == 200
-    assert _policy(headers[ENFORCED]) == CARD_DIRECTIVES
+    assert _policy(headers[ENFORCED]) == {
+        **CARD_DIRECTIVES,
+        "frame-ancestors": ancestors,
+    }
     assert REPORT_ONLY not in headers
     assert "X-Frame-Options" not in headers
     assert headers["Referrer-Policy"] == "no-referrer"
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Cache-Control"] == "private, max-age=300"
-    assert "Vary" not in headers
+    assert headers.get("Vary") == ("Sec-Fetch-Dest" if v2 else None)
     assert answer["cookies"] == {}
 
 
-def test_any_site_may_frame_the_rating_card(production: dict[str, Any]) -> None:
-    _assert_card_headers(production[CARD])
+def test_the_rating_cards_have_a_policy_of_their_own(
+    production: dict[str, Any],
+) -> None:
+    _assert_card_headers(production)
 
 
 def test_the_card_policy_is_enforced_in_report_only_mode_too(
     production_report_only: dict[str, Any], local: dict[str, Any]
 ) -> None:
-    _assert_card_headers(production_report_only[CARD])
-    _assert_card_headers(local[CARD])
+    _assert_card_headers(production_report_only)
+    _assert_card_headers(local)
 
 
 def test_a_404_under_embed_refuses_framing(

@@ -1,6 +1,6 @@
 # 0149. The rating card shows only on apps the player linked
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Amends: [ADR 0140](0140-public-rating-card.md) (who is shown, the card's address, who may frame it, and one added `Vary` header; the card's content, look, cookies rule, throttle, fonts, and `Cache-Control` stay)
 - Amends: [ADR 0141](0141-rating-card-script.md) (a v2 script whose element takes a signed card address in place of an OPEN Code; the heights and the rest stay)
@@ -8,14 +8,15 @@
 - Amends: [ADR 0009](0009-personal-data.md) (the `public_card` setting is gone; a Linked App with `ratings:read` can show a player's card, with their ratings, to whoever the app lets see it, with no OPEN sign-in)
 - Amends: [ADR 0031](0031-rating-lookup-and-history.md) (the one rating read without an OPEN sign-in is the card on a Linked App's registered sites, to whoever the app lets see it, not the card of an adult who turned it on)
 - Amends: [ADR 0040](0040-security-headers-and-cookies.md) (the v2 card's `frame-ancestors` is its application's own list of origins, not `*`)
-- Amends: [ADR 0051](0051-player-data-export.md) (`profile.privacy` loses `public_card`, so `format_version` is `"6"`)
+- Amends: [ADR 0051](0051-player-data-export.md) (`profile.privacy` loses `public_card`, so `format_version` is `"7"`)
+- Amends: [ADR 0064](0064-organizer-and-application-vetting.md) (the owner can change one part of an application's registration after registering it, its `card_origins`, with MFA and no review)
 - Amends: [ADR 0074](0074-player-rankings.md) (current ratings show on the card of a player who linked an app, adult or aged 13 to 17, without an OPEN sign-in, to whoever the app lets see it; rankings still need sign-in)
 - Amends: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (current ratings show on the card of a player who linked an app, adult or aged 13 to 17, without an OPEN sign-in, to whoever the app lets see it; everything else still needs sign-in)
 - Amends: [ADR 0115](0115-log-in-with-open.md) (the consent text for `ratings:read` says the app can show the player's rating card on the websites it registered with OPEN)
 - Amends: [ADR 0116](0116-remembered-link-consent.md) (a Link Consent that holds `ratings:read` also allows the app's rating cards of that player)
 - Amends: [ADR 0117](0117-player-removes-a-linked-app.md) (removing a Linked App also stops its rating cards of that player)
 
-This answers the first task of issue #717. It records the project owner's decision of 2026-12-19 (openpickleball/frontend#754, #95). Nothing in it is built yet.
+This answers the first task of issue #717. It records the project owner's decision of 2026-12-19 (openpickleball/frontend#754, #95). It was built in #717, with `RATING_CARDS_ENABLED` off.
 
 ## Context
 
@@ -108,7 +109,7 @@ Everyone else gets the neutral card of ADR 0140, "Rating not available". This re
 - Everything else in ADR 0140 and ADR 0141 stays for v2: no script in the card, no cookies (`EmbedCookiesMiddleware`), the per-IP limits, the neutral card with status 200 and the same body, the fonts, the fixed heights, and the content and look.
 - Partners are not pointed at either card until the build ships and a Privacy Policy version that covers it is live (#717, "Until this lands").
 
-**8. `public_card` goes.** The build removes the setting from the model (a migration drops the column), from the API (`GET` and `PATCH /api/v1/me/player`), from the data export (`profile.privacy` loses `public_card`, so `format_version` becomes `"6"`, as each removed key did before), from the sandbox data, and from the personal data inventory. No player changes anything about the card.
+**8. `public_card` goes.** The build removes the setting from the model (a migration drops the column), from the API (`GET` and `PATCH /api/v1/me/player`), from the data export (`profile.privacy` loses `public_card`, so `format_version` becomes `"7"`, as each removed key did before), from the sandbox data, and from the personal data inventory. No player changes anything about the card.
 
 ### The consent screen, and players who linked before
 
@@ -171,7 +172,12 @@ In "Cookies and browser storage", under a new heading "On partner websites":
 - **Asking every player who linked before the change again.** No real player exists yet, and the pilot reset erases every Account (point 9).
 - **An on or off setting.** The owner decided there is none.
 
-## Work left in #717 (not done here)
+## The work in #717
+
+This is the list the build followed. Two notes from it:
+
+- This record first planned `format_version` `"6"`. ADR 0150 (#746) was built first and took it, so this change takes `"7"`.
+- `create_rating_cards` refuses a player's token with a 403 `forbidden`.
 
 - `create_rating_cards` and its signed token, with `RATING_CARD_URL_SECONDS`, kept out of request logs and Sentry.
 - `card_origins` on the Partner Application (its migration, and its entry in `docs/privacy/personal-data-inventory.md`), set at registration, and its owner operation.
@@ -179,7 +185,7 @@ In "Cookies and browser storage", under a new heading "On partner websites":
 - The v1 card always neutral, and the v1 script showing it.
 - The one check function that replaces `public_card_shown()`, with the same queries for every hidden case.
 - `RATING_CARDS_ENABLED`, off unless set, and on in the sandbox setup.
-- Removing `public_card`: the migration, the API, the export (`format_version` `"6"`, and its history sentence in `docs/data-export.md`), the sandbox data, the personal data inventory, and its code in `apps/accounts/deletion.py`, `apps/players/services.py` (`_refuse_public_card`), and `apps/players/public_card.py`.
+- Removing `public_card`: the migration, the API, the export (`format_version` `"7"`, and its history sentence in `docs/data-export.md`), the sandbox data, the personal data inventory, and its code in `apps/accounts/deletion.py`, `apps/players/services.py` (`_refuse_public_card`), and `apps/players/public_card.py`.
 - The new consent text for `ratings:read`.
 - Tests for the new check's hidden cases. They replace `HIDDEN`'s `_opted_out` and `_no_privacy_row` (`apps/embed/tests/test_card_visibility.py`); `_minor` becomes a player under 13, and a player aged 13 to 17 is shown. Add: an app A token for a player who linked only app B, a Linked App with only `profile:read`, an Organizer's link only, `RATING_CARDS_ENABLED` off, a suspended app, an app with linking withdrawn, a Scope Set without `ratings:read`, a revoked application, a deleted application (its token gets `frame-ancestors 'none'`), an app the player removed (`revoke_linked_app`, which keeps revoked refresh tokens, so the card must still be neutral), an expired token, a bad signature, and `Sec-Fetch-Dest: document`.
 - `config/tests/test_security_headers.py` for the v2 route's `frame-ancestors`, including that app A's token is not framed on app B's `card_origins`.

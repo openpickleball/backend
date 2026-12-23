@@ -1,10 +1,16 @@
-"""The public rating card, framed by any website (issue #96, ADR 0140).
+"""The rating card, framed by the sites of an app the player linked (issue
+#96, ADR 0140; issue #717, ADR 0149).
 
-``GET /embed/v1/players/{code}/card?theme=&size=`` is the one place a rating
-is shown without sign-in, and only for a player ``public_card_shown``
-allows: an adult with an active Account who turned ``public_card`` on.
-Anyone else, and an unknown or malformed code, gets one neutral card, with
-the same status and headers, so the answer never says why.
+``GET /embed/v2/cards/{token}?theme=&size=`` is the one place a rating is
+shown without an OPEN sign-in, and only for a player ``card_player``
+(``apps.embed.cards``) allows on this application's card. Anyone else gets
+one neutral card, with the same status, body, and queries, and the same
+headers for every token of one application, so the answer never says why.
+Only the application's own ``card_origins`` may frame it.
+
+``GET /embed/v1/players/{code}/card`` is the first version, whose address
+named only a player. It is the neutral card for every code, for the pages
+that still use it.
 
 The card looks like the OPEN app's own ratings card (the frontend's
 ``ratings-card.svelte`` and ``reliability-meter``): the same tiles in the
@@ -12,8 +18,9 @@ same order, words, ring, and colors. Change them together.
 
 The page is plain HTML from Django, with no script. It reads and sets no
 cookie (``apps.embed.middleware``), and there is no JSON form of it and no
-CORS header. It is the one route any site may frame: its own policy
-replaces the site's, and it has no ``X-Frame-Options``. It only shows
+CORS header. The two cards are the only routes a site may frame: their own
+policy replaces the site's, and they have no ``X-Frame-Options``. It only
+shows
 values the engine gave and the backend stored, formatted for reading: no
 rating is computed here (hard rule 2).
 
@@ -24,28 +31,38 @@ nothing itself.
 
 import hashlib
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import wraps
 from pathlib import Path
-from typing import Final
+from typing import Concatenate, Final
 
 from csp.constants import NONE, SELF
 from csp.decorators import csp, csp_exempt
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseBase
 from django.template.loader import render_to_string
-from django.utils.cache import get_conditional_response, patch_cache_control
+from django.utils.cache import (
+    get_conditional_response,
+    patch_cache_control,
+    patch_vary_headers,
+)
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
 
+from apps.embed.cards import (
+    SignedCard,
+    card_application,
+    card_player,
+    read_card_token,
+)
 from apps.matches.models import RatingFormat
+from apps.partners.models import PartnerApplication
+from apps.partners.registration import card_origin
 from apps.players.models import Player
-from apps.players.public_card import public_card_shown
-from apps.public_ids.codes import CodeType, normalize
 from apps.ratings.cache import RESPONSE_SECONDS
 from apps.ratings.display import LEVEL_WORDS, two_decimals
 from apps.ratings.models import RatingState
@@ -59,10 +76,11 @@ from config.throttling import (
     client_ip_bucket,
 )
 
-# Any site may frame the card: it shows only what the player made public,
-# and has no form, script, or cookie to misuse. Nothing else is allowed but
-# OPEN's own stylesheet, images, and fonts.
-CARD_POLICY: Final = {
+# Any site may frame the v1 card: it shows nothing of anyone, and has no
+# form, script, or cookie to misuse. Nothing else is allowed but OPEN's own
+# stylesheet, images, and fonts. A v2 card names its own sites instead
+# (``_linked_policy``).
+CARD_POLICY: Final[Mapping[str, list[str]]] = {
     "default-src": [NONE],
     "style-src": [SELF],
     "img-src": [SELF],
@@ -152,32 +170,6 @@ def _card_rating(state: RatingState) -> CardRating:
     )
 
 
-def _shown_player(raw_code: str) -> Player | None:
-    """The player whose card may be shown, or None for anyone else.
-
-    An unknown code and a player who did not turn the card on run the same
-    one query.
-    """
-    code = normalize(raw_code, CodeType.PLAYER)
-    if code is None:
-        return None
-    player = (
-        Player.objects.select_related("account", "privacy")
-        .only(
-            "public_code",
-            "birth_year",
-            "birth_month",
-            "account__is_active",
-            "privacy__public_card",
-        )
-        .filter(public_code=code, privacy__public_card=True, account__is_active=True)
-        .first()
-    )
-    if player is None or not public_card_shown(player):
-        return None
-    return player
-
-
 def _tiles(player: Player) -> list[Tile]:
     """Doubles always has a tile, singles only with a rating: the app's rule."""
     ratings = {
@@ -200,8 +192,8 @@ def _choice[T: StrEnum](value: str | None, options: type[T], default: T) -> T:
         return default
 
 
-def _render(request: HttpRequest, raw_code: str | None) -> HttpResponse:
-    """The card for ``raw_code``, or the neutral card for None.
+def _render(request: HttpRequest, player: Player | None) -> HttpResponse:
+    """The card of ``player``, or the neutral card for None.
 
     Rendered without the request, so no context processor touches a user,
     a session, or a CSRF token.
@@ -210,7 +202,6 @@ def _render(request: HttpRequest, raw_code: str | None) -> HttpResponse:
         "theme": _choice(request.GET.get("theme"), Theme, Theme.AUTO),
         "size": _choice(request.GET.get("size"), Size, Size.COMPACT),
     }
-    player = None if raw_code is None else _shown_player(raw_code)
     if player is not None:
         code = str(player.public_code)
         tiles = _tiles(player)
@@ -225,15 +216,17 @@ def _render(request: HttpRequest, raw_code: str | None) -> HttpResponse:
     return HttpResponse(render_to_string("embed/card.html", context))
 
 
-type _CardView = Callable[[HttpRequest, str], HttpResponse]
+type _CardView[**P] = Callable[Concatenate[HttpRequest, P], HttpResponse]
 
 
-def _card_headers(view: _CardView) -> _CardView:
+def _card_headers[**P](view: _CardView[P]) -> _CardView[P]:
     """Headers of every card, the throttled one included."""
 
     @wraps(view)
-    def wrapped(request: HttpRequest, code: str) -> HttpResponse:
-        response = view(request, code)
+    def wrapped(
+        request: HttpRequest, /, *args: P.args, **kwargs: P.kwargs
+    ) -> HttpResponse:
+        response = view(request, *args, **kwargs)
         response["Referrer-Policy"] = "no-referrer"
         # A player's card is for the page that holds it, not a search result.
         response["X-Robots-Tag"] = "noindex"
@@ -242,13 +235,16 @@ def _card_headers(view: _CardView) -> _CardView:
     return wrapped
 
 
-def _throttled(view: _CardView) -> _CardView:
-    """Over the limit: the neutral card, as a 429 no cache keeps."""
+def _throttled[**P](view: _CardView[P]) -> _CardView[P]:
+    """Over the limit: the neutral card, as a 429 no cache keeps. Both
+    versions of the card count toward one budget."""
 
     @wraps(view)
-    def wrapped(request: HttpRequest, code: str) -> HttpResponse:
+    def wrapped(
+        request: HttpRequest, /, *args: P.args, **kwargs: P.kwargs
+    ) -> HttpResponse:
         if card_throttle.allow_request(request):
-            return view(request, code)
+            return view(request, *args, **kwargs)
         response = _render(request, None)
         response.status_code = 429
         response["Retry-After"] = str(max(1, math.ceil(card_throttle.wait() or 1)))
@@ -258,11 +254,19 @@ def _throttled(view: _CardView) -> _CardView:
     return wrapped
 
 
+def _card(request: HttpRequest, player: Player | None) -> HttpResponse:
+    response = _render(request, player)
+    # Private: a shared cache would go on showing the card to new visitors
+    # after the player removed the app.
+    response["Cache-Control"] = f"private, max-age={RESPONSE_SECONDS}"
+    return response
+
+
 # Read-only and cookie-free, so there is nothing for a CSRF check to protect;
 # with it, a POST would be a 403 before the 405.
 @csrf_exempt
 @require_safe
-@csp(CARD_POLICY)
+@csp(dict(CARD_POLICY))
 # Always enforced, so a report-only copy of the site's policy would only
 # report the framing the card allows. django-csp types a view as taking the
 # request only.
@@ -271,31 +275,89 @@ def _throttled(view: _CardView) -> _CardView:
 @_card_headers
 @_throttled
 def rating_card(request: HttpRequest, code: str) -> HttpResponse:
-    """A player's public rating card, or the neutral card."""
-    response = _render(request, code)
-    # Private: a shared cache would go on showing the card to new visitors
-    # after the player turned it off.
-    response["Cache-Control"] = f"private, max-age={RESPONSE_SECONDS}"
-    return response
+    """The neutral card, whatever ``code`` is. Its address names only a
+    player, so OPEN cannot tell whether the player linked the site that
+    shows it (ADR 0149)."""
+    return _card(request, None)
 
 
-# Beside this module, not under static/: it has one address, with no hash, so
-# a website's page never has to change.
-CARD_SCRIPT: Final = Path(__file__).with_name("card.js").read_bytes()
-_CARD_SCRIPT_ETAG: Final = f'"{hashlib.sha256(CARD_SCRIPT).hexdigest()}"'
+def _linked_policy(application: PartnerApplication | None) -> dict[str, list[str]]:
+    """The policy of an application's cards: only its own sites may frame
+    them, or none. Every origin is checked again on its way into the
+    header."""
+    stored = [] if application is None else application.card_origin_list
+    origins = [origin for origin in stored if card_origin(origin) == origin]
+    return {**CARD_POLICY, "frame-ancestors": origins or [NONE]}
+
+
+@csrf_exempt
+@require_safe
+@csp_exempt(REPORT_ONLY=True)  # type: ignore[arg-type]
+@xframe_options_exempt
+def linked_rating_card(request: HttpRequest, token: str) -> HttpResponseBase:
+    """An application's rating card of a player who linked it, or the
+    neutral card.
+
+    The framing depends only on the token's signature and its application,
+    never on the player or why the card is neutral, and is the same over the
+    limit.
+    """
+    card = read_card_token(token)
+    application = None if card is None else card_application(card.client_id)
+    response = _linked_card(request, card, application)
+    patch_vary_headers(response, ["Sec-Fetch-Dest"])
+    # What django-csp's own decorator does, with a policy known only now.
+    return csp(_linked_policy(application))(lambda _: response)(request)
+
+
+@_card_headers
+@_throttled
+def _linked_card(
+    request: HttpRequest,
+    card: SignedCard | None,
+    application: PartnerApplication | None,
+) -> HttpResponse:
+    if card is None or application is None:
+        return _card(request, None)
+    dest = request.headers.get("Sec-Fetch-Dest")
+    return _card(request, card_player(card, application, fetch_dest=dest))
+
+
+# Beside this module, not under static/: each has one address, with no hash,
+# so a website's page never has to change.
 _CARD_SCRIPT_SECONDS: Final = 3600
+
+
+def _script(name: str) -> tuple[bytes, str]:
+    """A script's bytes and its ETag."""
+    content = Path(__file__).with_name(name).read_bytes()
+    return content, f'"{hashlib.sha256(content).hexdigest()}"'
+
+
+_CARD_SCRIPT: Final = _script("card.js")
+_LINKED_CARD_SCRIPT: Final = _script("card_v2.js")
 
 
 # Public, unlike a card: the same bytes for everyone, with nothing of a player.
 @csrf_exempt
 @require_safe
 def card_script(request: HttpRequest) -> HttpResponse:
-    """The script that defines ``<open-rating-card>``."""
-    response = HttpResponse(CARD_SCRIPT, content_type="text/javascript; charset=utf-8")
-    response["ETag"] = _CARD_SCRIPT_ETAG
+    """The first script, for the v1 card. Only its heights may change, with
+    the second script's."""
+    return _script_response(request, *_CARD_SCRIPT)
+
+
+@csrf_exempt
+@require_safe
+def linked_card_script(request: HttpRequest) -> HttpResponse:
+    """The script that defines ``<open-rating-card>`` for a signed card."""
+    return _script_response(request, *_LINKED_CARD_SCRIPT)
+
+
+def _script_response(request: HttpRequest, content: bytes, etag: str) -> HttpResponse:
+    response = HttpResponse(content, content_type="text/javascript; charset=utf-8")
+    response["ETag"] = etag
     patch_cache_control(response, public=True, max_age=_CARD_SCRIPT_SECONDS)
     # A 304 keeps these headers. A 412 gets none, so no cache keeps it.
-    conditional = get_conditional_response(
-        request, etag=_CARD_SCRIPT_ETAG, response=response
-    )
+    conditional = get_conditional_response(request, etag=etag, response=response)
     return response if conditional is None else conditional

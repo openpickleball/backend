@@ -11,7 +11,8 @@ Django logs a 4xx or 5xx response that no exception produced only after
 the middleware chain returns, when the request ID is already reset. So
 this middleware logs it first, with Django's own ``log_response``, which
 marks the response as logged and Django then skips it. The logged path
-never holds a Log in with OPEN consent handle (#75).
+never holds a Log in with OPEN consent handle (#75) or a rating card's
+token (#717).
 """
 
 from collections.abc import Callable
@@ -21,7 +22,7 @@ from django.http import HttpRequest, HttpResponseBase
 from django.utils.log import log_response
 
 from config.logging import request_id
-from config.sentry import without_link_handle
+from config.sentry import without_path_tokens
 
 HEADER = "X-Request-ID"
 
@@ -41,7 +42,7 @@ class RequestIdMiddleware:
                 log_response(
                     "%s: %s",
                     response.reason_phrase,
-                    without_link_handle(request.path),
+                    without_path_tokens(request.path),
                     response=response,  # type: ignore[arg-type]
                     request=request,
                 )

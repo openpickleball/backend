@@ -246,6 +246,24 @@
         "title": "BulkSucceededOut",
         "type": "object"
       },
+      "CardOriginsIn": {
+        "additionalProperties": false,
+        "description": "The sites that may show your application's rating cards, replacing\nthe whole list: up to 10 exact https origins, such as\n``https://club.example.org`` (a port is allowed, a path or a wildcard is\nnot). An empty list lets no site show them.",
+        "properties": {
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_origins"
+        ],
+        "title": "CardOriginsIn",
+        "type": "object"
+      },
       "CheckState": {
         "description": "Where an automated check on a Verification Request stands (#373).",
         "enum": [
@@ -932,7 +950,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "6",
+            "const": "7",
             "title": "Format Version",
             "type": "string"
           },
@@ -2498,6 +2516,11 @@
             "title": "Authorization Grant Type",
             "type": "string"
           },
+          "card_origins": {
+            "description": "The sites that may show its rating cards, space separated.",
+            "title": "Card Origins",
+            "type": "string"
+          },
           "client_id": {
             "title": "Client Id",
             "type": "string"
@@ -2623,6 +2646,7 @@
           "redirect_uris",
           "post_logout_redirect_uris",
           "allowed_origins",
+          "card_origins",
           "client_type",
           "authorization_grant_type",
           "skip_authorization",
@@ -5541,7 +5565,7 @@
             "type": "string"
           },
           "name_format_locked": {
-            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, and privacy.picture_visibility cannot be changed to signed_in, and privacy.public_card cannot be turned on. Judged at the time of the request, so the app never works out an age.",
+            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, and privacy.picture_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
             "title": "Name Format Locked",
             "type": "boolean"
           },
@@ -6832,7 +6856,7 @@
         "type": "object"
       },
       "PartnerApplicationOut": {
-        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.\n``previous_secret_expires_at`` is when the previous client secret\nstops working after you rotated the secret, or null when there is\nnone or its overlap has ended.",
+        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.\n``previous_secret_expires_at`` is when the previous client secret\nstops working after you rotated the secret, or null when there is\nnone or its overlap has ended. ``card_origins`` are the sites that may\nshow its rating cards.",
         "properties": {
           "approved": {
             "title": "Approved",
@@ -6849,6 +6873,13 @@
               }
             ],
             "title": "Approved At"
+          },
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
           },
           "client_id": {
             "title": "Client Id",
@@ -6967,6 +6998,7 @@
           "purpose",
           "security_contact_email",
           "redirect_uris",
+          "card_origins",
           "requested_scope_set",
           "scope_set",
           "approved",
@@ -6984,8 +7016,15 @@
       },
       "PartnerApplicationRegisterIn": {
         "additionalProperties": false,
-        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff, to you, and to members of an Organizer that\n  owns or grants the application. Players see it when the\n  application asks to link their account (the Log in with OPEN\n  consent page), in their list of linked apps, and in their own data\n  export. If the application submits matches with no Event, every\n  signed-in player who can see one of them sees the name too. Do not\n  use a person's name.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` (read ratings, manage\n  webhooks), ``results_only`` (submit matches and read them back), or\n  ``submitter`` (both, and more). Approval grants it or a narrower\n  one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff, to you, and to members of an Organizer that\n  owns or grants the application. Players see it when the\n  application asks to link their account (the Log in with OPEN\n  consent page), in their list of linked apps, and in their own data\n  export. If the application submits matches with no Event, every\n  signed-in player who can see one of them sees the name too. Do not\n  use a person's name.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` (read ratings, manage\n  webhooks), ``results_only`` (submit matches and read them back), or\n  ``submitter`` (both, and more). Approval grants it or a narrower\n  one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``card_origins``: optional, the sites that may show your\n  application's rating cards, up to 10 exact https origins such as\n  ``https://club.example.org`` (a port is allowed, a path or a wildcard\n  is not). You can change them later with ``set_partner_card_origins``.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
         "properties": {
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
+          },
           "name": {
             "maxLength": 255,
             "title": "Name",
@@ -7055,6 +7094,13 @@
               }
             ],
             "title": "Approved At"
+          },
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
           },
           "client_id": {
             "title": "Client Id",
@@ -7177,6 +7223,7 @@
           "purpose",
           "security_contact_email",
           "redirect_uris",
+          "card_origins",
           "requested_scope_set",
           "scope_set",
           "approved",
@@ -8966,18 +9013,6 @@
             ],
             "description": "Who sees the player's profile picture: signed_in for every signed-in player, private for only the player. An adult starts with signed_in, a player aged 13 to 17 with private. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
-          "public_card": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Whether anyone on the internet, with no sign-in, can see the player's rating card, which any website can show: the OPEN Code and the singles and doubles ratings with their reliability, never the name. Off for every player until they turn it on. Only the player can change it, and only from age 18: turning it on before that, or while the birth year and month are not known, gets a 422. Turning it off is always accepted; a browser that already loaded the card may show it for up to five more minutes.",
-            "title": "Public Card"
-          },
           "ranking_visibility": {
             "anyOf": [
               {
@@ -9045,11 +9080,6 @@
             "$ref": "#/components/schemas/Visibility",
             "description": "Who sees the player's profile picture: signed_in for every signed-in player, private for only the player. An adult starts with signed_in, a player aged 13 to 17 with private. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
-          "public_card": {
-            "description": "Whether anyone on the internet, with no sign-in, can see the player's rating card, which any website can show: the OPEN Code and the singles and doubles ratings with their reliability, never the name. Off for every player until they turn it on. Only the player can change it, and only from age 18: turning it on before that, or while the birth year and month are not known, gets a 422. Turning it off is always accepted; a browser that already loaded the card may show it for up to five more minutes.",
-            "title": "Public Card",
-            "type": "boolean"
-          },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
             "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
@@ -9072,7 +9102,6 @@
           "ranking_visibility",
           "area_ranking_visibility",
           "picture_visibility",
-          "public_card",
           "name_format"
         ],
         "title": "PrivacyOut",
@@ -9393,6 +9422,78 @@
           "rating_format"
         ],
         "title": "RankingQuery",
+        "type": "object"
+      },
+      "RatingCardOut": {
+        "description": "One player's rating card for your application.",
+        "properties": {
+          "card": {
+            "description": "The signed card token, for the `card` attribute of `<open-rating-card>`. Treat it as opaque text.",
+            "title": "Card",
+            "type": "string"
+          },
+          "player": {
+            "description": "The player's OPEN Code, in its standard form.",
+            "title": "Player",
+            "type": "string"
+          },
+          "url": {
+            "description": "The card's address, for the `src` of an iframe. You may add `?theme=` (`auto`, `light`, or `dark`) and `size=` (`compact` or `full`).",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "card",
+          "url"
+        ],
+        "title": "RatingCardOut",
+        "type": "object"
+      },
+      "RatingCardsIn": {
+        "additionalProperties": false,
+        "description": "The players to make card addresses for. No message repeats a value.",
+        "properties": {
+          "players": {
+            "description": "The players' OPEN Codes, 1 to 100. A repeated code gets an address each time.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Players",
+            "type": "array"
+          }
+        },
+        "required": [
+          "players"
+        ],
+        "title": "RatingCardsIn",
+        "type": "object"
+      },
+      "RatingCardsOut": {
+        "description": "The card addresses, in the order you sent the codes.",
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/RatingCardOut"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "expires_at": {
+            "description": "When these addresses stop showing a rating, one hour from now.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "cards"
+        ],
+        "title": "RatingCardsOut",
         "type": "object"
       },
       "RatingChangeKind": {
@@ -18018,6 +18119,129 @@
           }
         ],
         "summary": "Get My Partner Application",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications/{client_id}/card-origins": {
+      "put": {
+        "description": "Set the sites that may show your application's rating cards.\n\nReplaces the whole list with up to 10 exact https origins. A browser\nrefuses to show one of your cards on any other site, and on every site\nwhile the list is empty. The next card a browser asks OPEN for\nfollows the new list, but a browser may use a card it saved for up to\nfive minutes. Needs two-factor authentication on your Account (403\n`mfa_required` otherwise, before the application is looked up). No\nmoderator reviews the list, and you can set it before your application\nis approved. 409 for a revoked application. Another Account's\napplication, or an unknown client ID, is a 404.",
+        "operationId": "set_partner_card_origins",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardOriginsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `application_revoked`: the application is revoked.",
+            "x-error-codes": [
+              "application_revoked"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set Partner Card Origins",
         "tags": [
           "partner applications"
         ]
@@ -28325,6 +28549,111 @@
         ]
       }
     },
+    "/api/v1/rating-cards": {
+      "post": {
+        "description": "Card addresses for up to 100 players, to show their rating cards on\nyour website.\n\nCall it from your server with a client credentials token that has\n`ratings:read`, and put each `url` in an iframe, or each `card` in the\n`<open-rating-card>` element. An address works for one hour, so ask again\nwhen you build the page. Browsers show the card only on the sites in your\napplication's `card_origins`.\n\nEvery well-formed OPEN Code gets an address, whether or not a player has\nit: the answer never says who linked your application. The card shows a\nrating only while the player has your application linked with\n`ratings:read`. Otherwise it says \"Rating not available\".\n\nA malformed code is a 422 on its field. A player's token gets a 403.",
+        "operationId": "create_rating_cards",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingCardsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingCardsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "ratings:read"
+            ]
+          }
+        ],
+        "summary": "Create Rating Cards",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
     "/api/v1/status/email": {
       "get": {
         "description": "Whether OPEN is sending its emails.\n\nPublic, for the status page. ``delayed`` means an email OPEN queued\n(a sign-up code, a password reset, a match notice) has waited longer\nthan the threshold to be sent. Nothing waiting is ``ok``.",
@@ -28514,7 +28843,7 @@
   ],
   "tags": [
     {
-      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, list the Organizers it acts for, and register its webhook endpoints. Every operation takes PartnerAuth.",
+      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, make rating card addresses, list the Organizers it acts for, and register its webhook endpoints. Every operation takes PartnerAuth.",
       "name": "partner"
     },
     {

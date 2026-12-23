@@ -31,8 +31,10 @@ urlpatterns = [
     # How to report a security problem (RFC 9116, #105). Its path is
     # SECURITY_TXT_PATH in settings, without the leading slash.
     path(".well-known/security.txt", security_txt, name="security_txt"),
-    # The public rating card other websites frame (#96, ADR 0140).
+    # The rating card on the sites of an app the player linked (#717, ADR
+    # 0149), and the first version, which shows no rating (#96, ADR 0140).
     path("embed/v1/", include("apps.embed.urls")),
+    path("embed/v2/", include("apps.embed.urls_v2")),
     # Only the token and revoke views (apps/partners/urls.py).
     path("oauth/", include("apps.partners.urls")),
     # OPEN's replacements for some allauth headless views, at allauth's own

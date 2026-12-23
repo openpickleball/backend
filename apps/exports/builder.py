@@ -669,6 +669,7 @@ def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]
             redirect_uris=row.redirect_uris,
             post_logout_redirect_uris=row.post_logout_redirect_uris,
             allowed_origins=row.allowed_origins,
+            card_origins=row.card_origins,
             client_type=row.client_type,
             authorization_grant_type=row.authorization_grant_type,
             skip_authorization=row.skip_authorization,

@@ -102,13 +102,15 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Your application may not do this, for example submit a match for "
         "this Event, or a match with no Event without approval to submit "
         "matches directly or with a Club that has not granted your "
-        "application. It never says which rule refused it.",
+        "application. It never says which rule refused it. Creating rating "
+        "cards answers it for a player's token.",
         Retry.AFTER_CHANGE,
         "Check that the Event's Organizer owns or granted your application "
         "and is verified, and that the match's Club allows that Organizer. "
         "For a match with no Event, check that your application is approved "
         "to submit matches directly, and that the Club it names grants your "
-        "application, or leave out `club`. Do not retry until that changes.",
+        "application, or leave out `club`. Do not retry until that changes. "
+        "To create rating cards, use a client credentials token.",
     ),
     ErrorCode(
         "insufficient_scope",
@@ -646,6 +648,8 @@ NOT_PARTNER_FIELD_CODES: Final[dict[str, str]] = {
 # every module that holds a partner operation's view, and the schemas
 # and services they read input with.
 FIELD_CODE_MODULES: Final[tuple[str, ...]] = (
+    "apps/embed/api.py",
+    "apps/embed/schemas.py",
     "apps/matches/api.py",
     "apps/matches/partner_reads.py",
     "apps/matches/partner_submissions.py",

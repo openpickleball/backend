@@ -39,7 +39,6 @@ from apps.players.models import (
     normalize_input,
 )
 from apps.players.names import display_name_for
-from apps.players.public_card import is_known_adult
 from apps.ratings.cache import invalidate_on_commit, player_scope
 
 if TYPE_CHECKING:
@@ -180,8 +179,7 @@ def create_player(
     (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) are written with the same
     level as before, so the previous release behaves the same during a
     deploy; nothing reads them since ADR 0123, and a later change may drop
-    them. Turning 18 later changes no setting. ``public_card`` (issue #96)
-    starts off for everyone.
+    them. Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
     none. Records no Audit Event: creating a Player changes no privacy
     setting.
@@ -235,9 +233,6 @@ FULL_NAME_FROM_18_MESSAGE = "Your full last name can be shown only from age 18."
 SEARCH_FROM_18_MESSAGE = "You can be found in player search only from age 18."
 CITY_REGION_FROM_18_MESSAGE = (
     "Your city and region can be shown to other players only from age 18."
-)
-PUBLIC_CARD_FROM_18_MESSAGE = (
-    "You can show your rating card on other websites only from age 18."
 )
 RANKINGS_FROM_18_MESSAGE = "You can appear in rankings only from age 18."
 GENDER_DIVISION_FROM_18_MESSAGE = (
@@ -420,19 +415,6 @@ def _refuse_widening_before_18(
         )
 
 
-def _refuse_public_card(player: Player) -> None:
-    """Refuse turning on ``public_card`` unless the player is a known adult
-    (issue #96, ADR 0140). Fixed message."""
-    if not is_known_adult(player):
-        raise ValidationError(
-            {
-                "public_card": ValidationError(
-                    PUBLIC_CARD_FROM_18_MESSAGE, code="invalid"
-                )
-            }
-        )
-
-
 def _rebuild_display_name(player: Player, name_format: str) -> None:
     """Rebuild and save the display name from the stored names.
 
@@ -466,9 +448,8 @@ def update_privacy(
     any setting in ``_WIDEN_FROM_18_MESSAGES`` (``search_visibility``,
     ``city_region_visibility``, ``ranking_visibility``,
     ``gender_division_visibility``, and ``picture_visibility``, issue #323,
-    ADR 0097, ADR 0107) follows ``_refuse_widening_before_18``, and
-    turning on ``public_card`` (issue #96, ADR 0140) needs a known adult
-    (``is_known_adult``), all checked before anything is written. A
+    ADR 0097, ADR 0107) follows ``_refuse_widening_before_18``, all checked
+    before anything is written. A
     ``name_format`` change rebuilds the display name from the stored first
     and last name in the same transaction (issue #354, ADR 0062). The
     Audit Event targets the Player, so it is one of the events about that
@@ -490,9 +471,6 @@ def update_privacy(
             setattr(privacy, name, value)
         privacy.full_clean()
         new = snapshot(privacy, PlayerPrivacy.FIELDS)
-        # On the cleaned values, so no other form of true gets past it.
-        if new["public_card"] and not old["public_card"]:
-            _refuse_public_card(locked)
         changed = sorted(
             name for name in PlayerPrivacy.FIELDS if new[name] != old[name]
         )

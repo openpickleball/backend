@@ -8,11 +8,12 @@ import pytest
 from django.test import Client
 
 
+@pytest.mark.parametrize("path", ["/embed/v1/players/zzz/card", "/embed/v2/cards/zzz"])
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
-def test_another_method_is_405_with_the_csrf_check_on(method: str) -> None:
+def test_another_method_is_405_with_the_csrf_check_on(method: str, path: str) -> None:
     client = Client(enforce_csrf_checks=True)
 
-    response = client.generic(method, "/embed/v1/players/zzz/card")
+    response = client.generic(method, path)
 
     assert response.status_code == 405
     assert response["Allow"] == "GET, HEAD"
