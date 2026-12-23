@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from django.conf import settings
@@ -389,14 +390,35 @@ def test_cs09_a_group_gives_its_ends_as_numbers_that_match_its_name() -> None:
 
 
 @pytest.mark.parametrize("version", [VERSION, None])
-def test_cs22_a_spread_carries_the_version_of_its_ratings(
+@pytest.mark.parametrize(
+    ("publish", "enough", "too_few"),
+    [
+        (
+            lambda counts, version: spread(counts, version=version),
+            {2.0: 20, 3.0: 20, 4.0: 20},
+            {2.0: 20},
+        ),
+        (
+            lambda counts, version: ages(counts, version=version),
+            {"18 to 29": 25, "30 to 39": 25, "40 to 49": 25},
+            {"18 to 29": 25},
+        ),
+        (
+            lambda counts, version: divisions(counts, version=version),
+            {"mens": 25, "womens": 25},
+            {"mens": 25},
+        ),
+    ],
+    ids=["spread", "age", "division"],
+)
+def test_cs22_a_chart_of_ratings_carries_the_version_of_its_ratings(
+    publish: Callable[[Any, EngineVersion | None], Disclosure],
+    enough: dict[Any, int],
+    too_few: dict[Any, int],
     version: EngineVersion | None,
 ) -> None:
-    shown = spread({2.0: 20, 3.0: 20, 4.0: 20}, version=version)
-    sparse = spread({2.0: 20}, version=version)
-
-    assert published(shown).version == version
-    assert withheld(sparse).version == version
+    assert published(publish(enough, version)).version == version
+    assert withheld(publish(too_few, version)).version == version
 
 
 @pytest.mark.parametrize(
@@ -451,6 +473,7 @@ def ages(
     previous: tuple[str, ...] = (),
     rating_format: str = "doubles",
     extra: tuple[AgePlayer, ...] = (),
+    version: EngineVersion | None = VERSION,
 ) -> Disclosure:
     players = [p for band, count in counts.items() for p in age_players(band, count)]
     return ratings_by_age(
@@ -458,6 +481,7 @@ def ages(
         rating_format=rating_format,
         release_year=RELEASE_YEAR,
         previous=previous,
+        version=version,
     )
 
 
@@ -479,12 +503,16 @@ def divisions(
     previous: tuple[str, ...] = (),
     rating_format: str = "doubles",
     extra: tuple[DivisionPlayer, ...] = (),
+    version: EngineVersion | None = VERSION,
 ) -> Disclosure:
     players = [
         p for name, count in counts.items() for p in division_players(name, count)
     ]
     return ratings_by_division(
-        [*players, *extra], rating_format=rating_format, previous=previous
+        [*players, *extra],
+        rating_format=rating_format,
+        previous=previous,
+        version=version,
     )
 
 

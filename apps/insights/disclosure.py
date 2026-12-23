@@ -832,11 +832,13 @@ def ratings_by_age(
     rating_format: str,
     release_year: int,
     previous: Collection[str],
+    version: EngineVersion | None,
 ) -> Disclosure:
     """The ratings of each age band, by the age on January 1 (CS7).
 
     ``previous`` is ``large_enough`` of the last release of this chart and
     format, and empty when there is none or it was withdrawn (CS12, CS21).
+    ``version`` is as for ``rating_spread`` (CS22).
     """
     rating_format = _official(rating_format)
     bands: list[list[float]] = [[] for _ in AGE_BANDS]
@@ -856,16 +858,21 @@ def ratings_by_age(
         demonstration=DEMONSTRATION_RATINGS,
         groups=map(_rating_group, _shown(groups, large)),
         large_enough=large,
+        version=version,
     )
 
 
 def ratings_by_division(
-    players: Iterable[DivisionPlayer], *, rating_format: str, previous: Collection[str]
+    players: Iterable[DivisionPlayer],
+    *,
+    rating_format: str,
+    previous: Collection[str],
+    version: EngineVersion | None,
 ) -> Disclosure:
     """The ratings of the men's and the women's division: both or neither
     (CS16). A player with another division, or none, is left out.
 
-    ``previous`` is as for ``ratings_by_age``.
+    ``previous`` and ``version`` are as for ``ratings_by_age``.
     """
     rating_format = _official(rating_format)
     ratings: dict[str, list[float]] = {division: [] for division in DIVISIONS}
@@ -886,6 +893,7 @@ def ratings_by_division(
         groups=map(_rating_group, large if len(large) == len(groups) else []),
         large_enough=large,
         note=DIVISION_NOTE,
+        version=version,
     )
 
 

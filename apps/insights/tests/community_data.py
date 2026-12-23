@@ -108,6 +108,7 @@ def detail_charts(
             rating_format="doubles",
             release_year=today.year,
             previous=kept.get("ratings_by_age:doubles", ()),
+            version=None,
         ),
         ratings_by_division(
             [
@@ -121,6 +122,7 @@ def detail_charts(
             ],
             rating_format="doubles",
             previous=kept.get("ratings_by_division:doubles", ()),
+            version=None,
         ),
         players_by_state(
             [

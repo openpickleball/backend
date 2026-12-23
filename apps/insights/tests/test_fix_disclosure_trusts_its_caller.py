@@ -112,10 +112,14 @@ def test_cs12_a_percentage_refuses_a_flag_that_is_not_true_or_false(flag: Any) -
     "publish",
     [
         lambda previous: ratings_by_age(
-            [], rating_format="doubles", release_year=2026, previous=previous
+            [],
+            rating_format="doubles",
+            release_year=2026,
+            previous=previous,
+            version=None,
         ),
         lambda previous: ratings_by_division(
-            [], rating_format="doubles", previous=previous
+            [], rating_format="doubles", previous=previous, version=None
         ),
         lambda previous: players_by_state(
             [], rating_format="doubles", previous=previous
