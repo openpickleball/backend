@@ -1,7 +1,7 @@
 # 0141. The rating card script shows the hosted card in a frame
 
 - Status: Proposed
-- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: a v2 script takes the signed card address in a `card` attribute; the v1 script shows the neutral card, not built yet)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: a v2 script takes the signed card address in a `card` attribute; the v1 script shows the neutral card)
 - Amends: [ADR 0140](0140-public-rating-card.md) (a script that puts the card on a page, served beside it)
 - Date: 2026-12-18
 - Updated: 2026-12-19 (#96: shorter heights for the compact card)

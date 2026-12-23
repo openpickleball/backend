@@ -33,7 +33,7 @@ These are different things and stay: a match's `external_id`, which is the sendi
 - Removing the field breaks the partner contract. ADR 0121 allows that with a changelog entry until the first Partner Application is approved for production.
 - A webhook event stored before the deploy keeps its version 1 body. Later events have version 2.
 - The rating lookup's cached answer changes shape, so `KEY_VERSION` is 4.
-- ADR 0149 planned `format_version` `"6"` for its own change. Whichever is built second takes the next number.
+- ADR 0149 planned `format_version` `"6"` for its own change. It was built second, before any release had `"6"`, so both changes share that number.
 - The player app must stop reading the field before this is deployed (openpickleball/frontend#820).
 - The migration drops columns that the old code reads. The deploy runs `migrate` in its pre-deploy job, so rating reads and live updates of the old release fail until it is replaced. This is accepted while OPEN has no real players, as in ADR 0070.
 - A new player's first ratings rest only on their OPEN matches, so a strong or weak newcomer takes some matches to reach their level.

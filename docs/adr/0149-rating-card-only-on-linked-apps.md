@@ -1,6 +1,6 @@
 # 0149. The rating card shows only on apps the player linked
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Amends: [ADR 0140](0140-public-rating-card.md) (who is shown, the card's address, who may frame it, and one added `Vary` header; the card's content, look, cookies rule, throttle, fonts, and `Cache-Control` stay)
 - Amends: [ADR 0141](0141-rating-card-script.md) (a v2 script whose element takes a signed card address in place of an OPEN Code; the heights and the rest stay)
@@ -15,7 +15,7 @@
 - Amends: [ADR 0116](0116-remembered-link-consent.md) (a Link Consent that holds `ratings:read` also allows the app's rating cards of that player)
 - Amends: [ADR 0117](0117-player-removes-a-linked-app.md) (removing a Linked App also stops its rating cards of that player)
 
-This answers the first task of issue #717. It records the project owner's decision of 2026-12-19 (openpickleball/frontend#754, #95). Nothing in it is built yet.
+This answers the first task of issue #717. It records the project owner's decision of 2026-12-19 (openpickleball/frontend#754, #95). It was built in #717, with `RATING_CARDS_ENABLED` off.
 
 ## Context
 
@@ -171,7 +171,12 @@ In "Cookies and browser storage", under a new heading "On partner websites":
 - **Asking every player who linked before the change again.** No real player exists yet, and the pilot reset erases every Account (point 9).
 - **An on or off setting.** The owner decided there is none.
 
-## Work left in #717 (not done here)
+## The work in #717
+
+This is the list the build followed. Two notes from it:
+
+- `format_version` was already `"6"` when the build began (ADR 0150, #746), and no release has shipped it: v0.2.0 has `"5"`. So this change is part of `"6"`, not a new number.
+- `create_rating_cards` refuses a player's token with a 403 `forbidden`.
 
 - `create_rating_cards` and its signed token, with `RATING_CARD_URL_SECONDS`, kept out of request logs and Sentry.
 - `card_origins` on the Partner Application (its migration, and its entry in `docs/privacy/personal-data-inventory.md`), set at registration, and its owner operation.
