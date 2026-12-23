@@ -134,7 +134,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 
 ### What the charts can still tell someone
 
-The rules lower the risk. They do not remove it. Someone who already knows most of a small group can learn a little about the rest. Someone who compares two releases, two charts, or a chart with OPEN's other stats and rankings can sometimes narrow down a number that one chart hides. ADR 0153 lists each case under "Consequences" and says why it is accepted. Anything beyond that list is a security bug: report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says.
+The rules lower the risk. They do not remove it. Someone who already knows most of a small group can learn a little about the rest. Someone who compares two releases, two charts, or a chart with OPEN's other stats and rankings can sometimes narrow down a number that one chart hides, and in rare cases work it out exactly. ADR 0153 lists each case under "Consequences" and says why it is accepted. Anything beyond that list is a security bug: report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says.
 
 ## Limits
 
