@@ -217,7 +217,7 @@ Migrations and tests need the Postgres that `DATABASE_URL` points to. When `DIRE
 
 ### Tests
 
-`uv run pytest` reports coverage and fails if it drops below the floor set in `pyproject.toml`. That floor counts all of `apps` and `config`, so when you run only some tests (one file, or `-k`), add `--no-cov`. Add `-n auto` to run the tests in parallel, one worker per CPU. Each worker creates its own test database. CI also splits the tests into four shards: add `--shard 1/4 --no-cov` to run only the first.
+`uv run pytest` reports coverage and fails if it drops below the floor set in `pyproject.toml`. That floor counts all of `apps` and `config`, so when you run only some tests (one file, or `-k`), add `--no-cov`. Add `-n auto` to run the tests in parallel, one worker per CPU. Each worker creates its own test database. CI also splits the tests into six shards: add `--shard 1/6 --no-cov` to run only the first.
 
 ### Background tasks
 
