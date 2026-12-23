@@ -106,7 +106,7 @@ Check these before you upload. OPEN cannot see them:
 
 You can check a file before you upload it (`POST /api/v1/organizer/events/{code}/results-files/preview`, #760, ADR 0155). Send the same file with the same options. The answer is the report the upload would give now, with the same results, codes, messages, and warnings (see "The report"). OPEN records no match and does not keep the file. To record the matches, upload the file.
 
-- `recorded` means the row would be recorded. It names no match, because there is none yet. A row that repeats an earlier row of the file is a `duplicate`, and names no match either.
+- `recorded` means the row would be recorded. It names no match, because there is none yet. A `duplicate` of a match that an earlier row of the file would add names none either.
 - `error` is the code of a file that would fail as a whole, such as `too_many_rows`. Then there are no rows.
 - The check does not reserve anything. A match, a player, or the Event can change before you upload. The upload's own report is the one that counts.
 - The same people may use it, with the same recent two-factor step, size limit, and last day (see "Who may upload, and until when").

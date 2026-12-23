@@ -16,18 +16,18 @@ A results file is harder to check than a partner's request. A row is judged agai
 ## Decision
 
 - **One operation.** `POST /api/v1/organizer/events/{code}/results-files/preview` (`preview_results_file`) takes the upload's form and gives the report the upload would give, as `ResultsPreviewOut`: the error of a file that would fail as a whole, the counts, and the rows. `recorded` means the row would be recorded.
-- **The upload's own access checks,** in its order: a recent two-factor step (ADR 0057), one 404 for anyone who may not manage the Event, the size limit before the body is read, the options, and the change window (ADR 0126).
+- **The upload's own access checks,** in the upload's order: a recent two-factor step (ADR 0057), one 404 for anyone who may not manage the Event, the size and option limits, and the change window (ADR 0126). The request body limit also covers the new path, so an oversized body is refused before it is read.
 - **Shared code, not a copy.** The option checks, the parser, the player lookups, the mapping of each outcome to a row result, and the held-match warning are functions the upload calls too. In place of `record_match()`, the preview runs its model rules (`draft_match`) and its duplicate decision (`check_duplicates`, through `check_file_row`). It never runs `record_match()` and rolls back.
 - **The rows before a row are kept in memory.** `repeats.DayLedger` holds what is stored for the file's lineups and dates, and each match the file would add, with the flags it would get and the holds a refused row would end. A `Claim` that carries one is judged by the same rules as any other. The hold rule has a form in Python for these unsaved matches (`MatchFlag.holds`), and a test compares it with `holding_flag_q`.
 - **Read once.** What is the same for every row, and the stored matches of every lineup, are read once for the file. In the ordinary cases the number of queries does not grow with the rows.
-- **Nothing written, no lock.** Everything runs in ADR 0092's read-only transaction, always rolled back. Tests count every table's rows and look for signals, callbacks, tasks, and locks.
-- **The one difference from the upload's report** is the OPEN Code of a match that does not exist yet. A `recorded` row names none, and neither does a duplicate of an earlier row of the file.
+- **Nothing written, no lock.** Once the options pass, everything runs in ADR 0092's read-only transaction, always rolled back. Tests count every table's rows and look for signals, callbacks, tasks, and locks.
+- **The one difference from the upload's report** is the OPEN Code of a match that does not exist yet. A `recorded` row names none, and neither does a duplicate of a match that an earlier row of the file would add.
 
 ## Consequences
 
 - A preview is advisory. The Ledger, a player, the Event, or the member's access can change before the upload, whose own report is the one that counts.
 - A rule added to `record_match()` or `check_match_submission()` must also reach the preview. A test runs both on the same files, fixed and random ones, and compares each row.
-- A preview of 1000 rows took under a second in the ordinary cases when this was built, and about 4 seconds for 1000 rows of one lineup and date beside 1000 stored matches, against a request limit of 30 seconds. The parser reads a file with more rows than the limit to its end, but checks and keeps no row past it.
+- A preview of 1000 rows took under a second in the ordinary cases when this was built, and about 4 seconds for 1000 rows of one lineup and date beside 1000 stored matches, against a request limit of 30 seconds. That was on a developer's machine, not on a production-size instance. The parser reads a file with more rows than the limit to its end, but checks and keeps no row past it.
 - **It shows whether a stored match exists,** as the upload does and as ADR 0092 accepted for partners: a member can learn that some match with these players and date is stored, and a preview leaves no record and is not audited. It names a code only where the upload would (ADR 0011). Asking needs a member of the Event's verified Organizer with a recent two-factor step and the players' OPEN Codes. The Account throttle counts each preview once.
 
 ## Alternatives considered
