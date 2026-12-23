@@ -29,8 +29,10 @@ change through the workflow services, the opt-outs through
 ``update_privacy()``, and the deletion through ``delete_account()``.
 Ratings come from one ``recompute_ratings()`` after the last match, not
 from live updates, so they are the same in every run with one seed; then
-the percentiles and the network snapshot are refreshed, and the weekly
-community charts, the rating spread included, are released (#722, #723).
+the percentiles and the network snapshot are refreshed, and the
+community charts are released: the weekly ones, the rating spread included
+(#722, #723), and the monthly ones, the ratings by age and by division
+(#733).
 
 The scheduled matches are dated over the past year, past the 30-day
 limit on a new match (#594, ADR 0133). Each passes the day it was played
@@ -69,7 +71,7 @@ from apps.devdata.seed import (
     verify_login_address,
 )
 from apps.events.models import EventKind
-from apps.insights.community import release_weekly_charts
+from apps.insights.community import release_monthly_charts, release_weekly_charts
 from apps.insights.models import CommunityRelease
 from apps.matches.models import (
     BestOf,
@@ -546,10 +548,12 @@ def seed_insights(*, level: Level, password: str, logins: int) -> InsightsSummar
     recompute_ratings()
     refresh_percentiles()
     refresh_network_snapshot()
-    # A week gets one release (ADR 0153, CS21), and the local beat or an
-    # earlier seed may have made it without these matches. Development only.
+    # A week or a month gets one release (ADR 0153, CS21), and the local beat
+    # or an earlier seed may have made it without these matches. Development
+    # only.
     CommunityRelease.objects.all().delete()
     release_weekly_charts()
+    release_monthly_charts()
 
     ours = Match.objects.filter(pk__in=builder.matches)
     flags = open_duplicate_flags()
