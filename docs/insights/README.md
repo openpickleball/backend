@@ -83,9 +83,13 @@ The [report](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f2
 | Chart | Minimum | What it counts | Period | Groups | A group that is too small |
 | --- | --- | --- | --- | --- | --- |
 | `rating_spread` | 50 players in the format | Players by rating, once for singles and once for doubles | Ratings on the release day | Bands of 0.5, from 2.0 to 8.0 | Merges with a neighbor |
+| `ratings_by_age` | None for the whole chart, only for its groups | Players by age, with the median rating and the middle half, once for singles and once for doubles | Ratings on the release day, and the age on January 1 of that year | 18 to 29, then ten years each, up to 70 and over | Merges with a neighbor |
+| `ratings_by_division` | None for the whole chart, only for its groups | Players by gender division, with the same statistics, once for singles and once for doubles | Ratings on the release day | Men's and women's divisions | The chart is withheld |
 | `matches_by_month` | 10 matches | Counted matches | 12 calendar months, up to the month of the release (UTC) | Months | Shows "fewer than 10" |
 | `matches_by_weekday` | 100 matches | Counted matches | Every match so far | Monday to Sunday | Shows "fewer than 10" |
 | `matches_by_format` | 100 matches | Counted matches | Every match so far | Singles and doubles | Shows "fewer than 10" |
+
+The charts by age and by division have no minimum of their own. A group needs 25 players to appear, and stays while it has 20 and the last release had it. The age chart then needs three groups, and the division chart both.
 
 The match charts count singles and doubles together. For months, only the matches in those 12 months count toward the minimum. The last month was not over at the release, so its number is only so far.
 
@@ -95,8 +99,6 @@ The match charts count singles and doubles together. For months, only the matche
 
 | Chart | Minimum | Issue |
 | --- | --- | --- |
-| `ratings_by_age` | None for the whole chart, only for its groups | [#733](https://github.com/openpickleball/backend/issues/733) |
-| `ratings_by_division` | None for the whole chart, only for its groups | [#733](https://github.com/openpickleball/backend/issues/733) |
 | `matches_by_hour` | 200 matches with a start time | [#739](https://github.com/openpickleball/backend/issues/739) |
 | `upset_rate` | 200 predicted matches | [#735](https://github.com/openpickleball/backend/issues/735) |
 | `live_predictions` | 200 predicted matches | [#735](https://github.com/openpickleball/backend/issues/735) |
@@ -110,11 +112,11 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 - **Who is counted.** A chart about players counts only those a percentile counts: they show in rankings, and their rating is established and not provisional. A chart by age, division, or state also needs the player to show that detail. No chart about players counts anyone under 18. A chart about matches counts every counted match and says nothing about who played.
 - **Opting out.** A player who leaves rankings is gone from every chart about players at the next release. One who hides their age, division, or place is gone from the chart by that detail. Match charts still count their matches.
 - **Minimums.** A chart shows only when it has enough players or matches, and a group only when it is large enough.
-- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. Rating statistics are rounded to 0.1.
+- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. A rating statistic is a stored rating of the group, picked by its position and never averaged, then rounded to 0.1.
 - **Merging.** A rating or age band that is too small joins its neighbor.
 - **A second hidden group.** Other groups of players that are too small are hidden. Then the smallest group that would have shown is hidden too, so the first cannot be found by subtraction. The division chart has only two groups, so it shows both or neither.
 - **At least three groups.** A chart about players with fewer is withheld. The division chart is the exception.
-- **Sparse.** A withheld chart has the status `sparse` and never says which group was too small. The charts served today can also give `progress`, a rounded count toward the minimum. Once the minimum is met there is no `progress`, even if the chart is still withheld.
+- **Sparse.** A withheld chart has the status `sparse` and never says which group was too small. The rating spread and the match charts can also give `progress`, a rounded count toward the minimum. Once the minimum is met there is no `progress`, even if the chart is still withheld. A chart by age or division never gives any.
 - **Matches need less.** Match charts hide no group and may have fewer than three, because a match count names nobody.
 
 **Raw counts never leave the task.** The release task counts in memory and passes the counts to `disclosure.py`. Only what that module returns is kept. An exact count would show when one person joins or leaves, and none of the rules above would protect it in a log, a task result, a table, or a backup. So raw counts are never logged, stored, returned, or put in a task's arguments.
@@ -122,8 +124,9 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 ### When charts are made
 
 - `apps.insights.tasks.release_weekly_charts` runs every day at 05:05 UTC. The first run of a week, which starts on Monday in UTC, makes the release. Later runs that week do nothing, so a failed Monday is repeated on Tuesday.
-- Charts are never live. A week that has a release never gets a second one. If one chart fails, the whole release waits and the last one stays.
-- Only the latest release is kept: one `CommunityRelease` row for the weekly charts. The API reads the stored release, never a match or a rating.
+- `apps.insights.tasks.release_monthly_charts` runs every day at 05:20 UTC and does the same for a calendar month in UTC. It makes the charts by age and by division.
+- Charts are never live. A week or a month that has a release never gets a second one. If one chart fails, the whole release of that cadence waits and the last one stays.
+- Only the latest release is kept: one `CommunityRelease` row for the weekly charts and one for the monthly ones. The API reads the stored releases, never a match, a player, or a rating.
 - A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release.
 
 ### Reading the rating spread
@@ -131,6 +134,13 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 - **Players who just played can be missing.** A match makes a rating provisional until the next full replay, and provisional ratings are not counted.
 - **The replay and the release are not tied together.** The scheduled replay runs once the last replay is 7 days old, on whatever weekday that is. The release is on Monday. After a replay on a Thursday, players who play that weekend are missing on Monday, unless something else causes a replay first. If many players turn out to be missing, tying the two together is the fix.
 - **Bands change.** Merged bands can be wider than 0.5, and can differ from one week to the next. Read `rating_from` and `rating_to`, never a fixed list.
+
+### Reading the ratings by age and by division
+
+- **Players who just played can be missing**, as in the rating spread.
+- **Age is the age on January 1** of the release's year. A birthday moves nobody during the year, and every January the bands move by one birth year. A player who turns 18 is in the age chart from the next year on, but in the division chart from the next release.
+- **The division chart has a note**: players who hide their division are left out. It is fixed text, so it does not say that anyone does. Show it with the chart.
+- **A difference is not a cause.** A higher median in one group does not say that age or division makes anyone play better. The players who are counted chose to show that detail.
 
 ### What the charts can still tell someone
 
@@ -176,21 +186,22 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 1. **Check ADR 0153.** If it does not cover the chart, write a new record first.
 2. **Publish it through `apps/insights/disclosure.py`**, the only module that may merge, hide, round, or withhold. Use the function that is there, or add one with its own `CommunityChart` name and a fixed list of groups. Change `METHODS_VERSION` with any change to what the module publishes.
-3. **Read the rows** in `apps/insights/community.py`. `match_charts()` and `rating_spreads()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
-   - A chart by age, division, or state also passes each player's own settings.
-   - A chart that shows ratings must carry the one `EngineVersion` of the ratings it read, as `rating_spreads()` does. Raise when there are two. When there is no rating to read, use the newest replay's version. `ratings_by_age()` and `ratings_by_division()` take no version yet, so add it.
-4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age or division is monthly. `ReleaseCadence.MONTHLY` exists, but nothing uses it yet: the first such chart (#733) adds the build, the task, and the beat entry. Its build must also read the last release's `large_enough` for the same chart and format and pass it as `previous`, or an empty list when there is none.
-5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has only counts today, so a chart with a size, a median, or a percentage also needs new fields in `CommunityGroupOut` and in `_stored_charts()`. A chart with a `note`, such as `ratings_by_division`, needs that field in `CommunityChartOut` and in `_stored_charts()`: today both drop it, and no test notices. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
+3. **Read the rows** in `apps/insights/community.py`. `match_charts()`, `rating_spreads()`, and `rating_details()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
+   - A chart by age, division, or state also passes each player's own settings. Pass every player of the population, and let `disclosure.py` leave out the ones who hide the detail.
+   - A chart that shows ratings must carry the one `EngineVersion` of the ratings it read. `_one_version()` gives it: it raises when there are two, and uses the newest replay's version when there is no rating to read.
+4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age, division, or state is monthly: add it to `monthly_charts()`. Its build must also pass the last monthly release's `large_enough` for the same chart and format as `previous`, or an empty list when there is none. `rating_details()` shows how.
+5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has a count, a size, a median, and a middle half, so a chart with a percentage also needs a new field in `CommunityGroupOut` and in `_stored_charts()`. The privacy checks fail when a published value is missing from the answer. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
 6. **Test it.**
    - `test_disclosure.py`: a test for each rule that applies, named `test_csNN_...` for its rule.
    - `test_disclosure_hidden_counts.py`: add every chart about players to the search for a hidden count.
    - `community_privacy.py`: add a row to `CHARTS`, with limits taken from the ADR and never from `disclosure.py`. The made-up community must be large enough for the chart to show.
-   - `test_community_privacy.py`: once a chart by age, division, or state is released, filter it out inside `add_detail_charts()`. Leave its helper `detail_charts()` in `community_data.py` as it is: another test uses it. If the chart stays, the stand-in can hide the real chart from the checks, and no test notices.
+   - `test_community_privacy.py`: `add_state_chart()` adds a stand-in for the state chart, which no release builds. Remove it once the real chart is released: a stand-in can hide the real chart from the checks, and no test notices. Leave its helper `detail_charts()` in `community_data.py` as it is: another test uses it.
+   - No privacy check can see that `previous` came from the wrong format or cadence. `test_community_rating_details.py` tests that for the charts by age and division: do the same for a new one.
    - `test_insights_docs.py`: a served chart goes under "Community charts" in `MEASURES`, if it has a minimum. Any other new limit goes in `OTHER_LIMITS`.
    - Then run the whole suite: see [When a test fails](#when-a-test-fails).
-7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes only the weekly release today, so a monthly chart needs its own call there.
+7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes the weekly and the monthly release.
 8. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
-9. **Update the docs**: this page, the list of built charts in ADR 0153, `.claude/rules/insights.md`, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Community Stats in `CONTEXT.md`, the `insights` tag in `config/api_docs.py`, the docstrings that describe the charts in `apps/insights/api.py` and `config/api.py`, and `docs/privacy/personal-data-inventory.md`. There, update "Community stats", `insights.CommunityRelease`, and the row of every field the chart reads, the privacy settings included: no test notices when one is out of date. For a chart about players, also update `.claude/rules/ratings.md` and the description of each setting that leaves the chart, in `apps/players/schemas.py`. For the first monthly chart, also update the runbook, which describes weekly releases only.
+9. **Update the docs**: this page, the list of built charts in ADR 0153, `.claude/rules/insights.md`, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Community Stats in `CONTEXT.md`, the `insights` tag in `config/api_docs.py`, the docstrings that describe the charts in `apps/insights/api.py` and `config/api.py`, and `docs/privacy/personal-data-inventory.md`. There, update "Community stats", `insights.CommunityRelease`, and the row of every field the chart reads, the privacy settings included: no test notices when one is out of date. For a chart about players, also update `.claude/rules/ratings.md` and the description of each setting that leaves the chart, in `apps/players/schemas.py`.
 10. **Check the Privacy Policy.** It must describe the chart before the chart goes live.
 
 `withdraw_community_chart` takes every `CommunityChart` name, so it needs no change.
@@ -199,8 +210,8 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 The lists above name the main tests and the places we know no test checks. Run the whole suite to find others.
 
-- **A test that pins a version, a list of charts, or how releases are stored.** Update it. Examples are `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, the seed, and a test that expects exactly one `CommunityRelease` row, which the first monthly release changes.
-- **A case in `test_community_privacy.py` that breaks a rule on purpose, in a stand-in from `add_detail_charts()`.** Once the real chart replaces the stand-in, make the case break the same rule in the real chart.
+- **A test that pins a version, a list of charts, or how releases are stored.** Update it. Examples are `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, the seed.
+- **A case in `test_community_privacy.py` that breaks a rule on purpose, in the stand-in from `add_state_chart()`.** Once the real chart replaces the stand-in, make the case break the same rule in the real chart.
 - **A rule test or a privacy check.** Fix the chart. Never loosen what a check requires.
 
 ## How the engine works

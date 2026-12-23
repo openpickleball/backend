@@ -436,13 +436,20 @@ def _stored_charts() -> CommunityInsightsOut:
             methods_version=release["methods_version"],
             demonstration=stored["demonstration"],
             progress=stored.get("progress"),
+            note=stored.get("note"),
             groups=[
                 CommunityGroupOut(
                     name=group["name"],
                     # Only a rating band has ends.
                     rating_from=group.get("rating_from"),
                     rating_to=group.get("rating_to"),
-                    count=group["count"],
+                    # A detail chart has a size range and statistics in
+                    # place of a count.
+                    count=group.get("count"),
+                    size=group.get("size"),
+                    median=group.get("median"),
+                    middle_low=group.get("middle_low"),
+                    middle_high=group.get("middle_high"),
                 )
                 for group in stored.get("groups", [])
             ],

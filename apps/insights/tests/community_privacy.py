@@ -912,11 +912,16 @@ def check_answer(answer: dict[str, Any], served: Sequence[str]) -> None:
             )
             published = {
                 "progress": None,
+                # A sparse chart has none.
+                "note": None,
                 **stored,
                 "groups": stored.get("groups", []),
                 "released_on": release.released_on.isoformat(),
                 "methods_version": release.methods_version,
             }
+            # Every key but the version, which is never returned.
+            left_out = set(published) - {"version"} - set(chart)
+            assert not left_out, f"{key}: {left_out} is published and not answered"
             for name, value in {**chart, "groups": groups}.items():
                 assert value == published[name], f"{key}: {name} is not as published"
             name = ":".join(filter(None, key))

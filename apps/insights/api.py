@@ -24,9 +24,10 @@ frequent partner is a number of matches, never named.
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
 no match and no player. The community charts (``get_community_insights``,
-#722, #723, ADR 0153) are the last weekly release of how the ratings are
-spread and of rounded match counts, over all of OPEN, read from the stored
-release and never from a rating or a match.
+#722, #723, #733, ADR 0153) are the last weekly release of how the ratings
+are spread and of rounded match counts, and the last monthly release of the
+ratings by age and by division, over all of OPEN. They are read from the
+stored releases and never from a rating, a player, or a match.
 """
 
 from django.http import HttpRequest
@@ -211,7 +212,7 @@ def get_prediction_results(request: HttpRequest) -> PredictionResultsOut:
 )
 @decorate_view(never_cache)
 def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
-    """Charts about OPEN as a whole: how ratings are spread, and matches played.
+    """Charts about OPEN as a whole: how players are rated, and matches played.
 
     The same for everyone signed in, and no chart names anybody.
 
@@ -230,6 +231,25 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
     as the API gives it, before rounding it for display: a rating of 3.496
     is in 3.0 to 3.5, even when the app shows it as 3.50.
 
+    ratings_by_age and ratings_by_division also come twice, and show how the
+    players of each group are rated: the median and the middle half, rounded
+    to 0.1, and a size range. They count the players of rating_spread who
+    also show that detail and are 18 or older. A player leaves ratings_by_age
+    by setting age_group_visibility to private, and ratings_by_division by
+    setting gender_division_visibility to private, from the next release on.
+    Setting ranking_visibility to private leaves both.
+
+    Age is the age on January 1 of the year of released_on, so a birthday
+    moves nobody during the year. A player who turns 18 is in ratings_by_age
+    from the next year on. Age bands with too few players are merged with a
+    neighbor, so they can change from one release to the next.
+    ratings_by_division shows both groups or neither. Show its note.
+
+    When one of these two is sparse, there is no progress. Say only that
+    there is not enough data yet, and do not say which group is too small:
+    the answer does not tell. A difference between groups does not mean that
+    age or division causes it, so do not say that it does.
+
     The other charts count every match that counts toward ratings, singles
     and doubles together. matches_by_month covers 12 calendar months. The
     last one was not over on released_on, so mark it as so far. The other
@@ -241,8 +261,9 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
     none. Do not show it as zero, and do not add the counts up: the total
     would be wrong.
 
-    The charts are made at most once a week and never live, so a new match
-    or rating shows up with the next release. A chart is sparse until OPEN
+    ratings_by_age and ratings_by_division are made at most once a month, and
+    the others at most once a week. They are never live, so a new match,
+    rating, or setting shows up with the next release. A chart is sparse until OPEN
     has enough players or matches for it. A chart that is missing from the
     list has no release now, because none was made yet or because it was
     withdrawn: say that it is not available, not that there are too few

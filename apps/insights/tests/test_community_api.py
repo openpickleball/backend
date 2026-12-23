@@ -1,6 +1,7 @@
-"""The community charts, GET /api/v1/insights/community (#722, #723, ADR 0153).
+"""The community charts, GET /api/v1/insights/community (#722, #723, #733,
+ADR 0153).
 
-It reads one stored row, never a match or a rating, and answers from the cache
+It reads the stored rows, never a match or a rating, and answers from the cache
 until a release or a withdrawal clears it. Sign-in and no-store are in
 ``test_cs23_every_operation_...``. Made-up data only.
 """
@@ -19,6 +20,7 @@ from django.test.utils import CaptureQueriesContext
 
 from apps.insights.community import (
     match_charts,
+    monthly_charts,
     release_charts,
     weekly_charts,
     withdraw_chart,
@@ -28,6 +30,7 @@ from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.tests.community_data import made_up_chart, matches, rated
 from apps.matches.models import MatchFormat, RatingFormat
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.tests.factories import make_replay
 from config.api import api
 
 pytestmark = pytest.mark.django_db
@@ -36,6 +39,7 @@ URL = "/api/v1/insights/community"
 MONDAY = date(2026, 6, 29)
 NEXT_MONDAY = date(2026, 7, 6)
 WEEKLY = ReleaseCadence.WEEKLY
+MONTHLY = ReleaseCadence.MONTHLY
 HIDDEN = "Made-up hidden group"
 FEWER = {"at_least": None, "fewer_than": 10}
 
@@ -61,6 +65,21 @@ def _charts(client: Client) -> list[dict[str, Any]]:
     assert list(body) == ["charts"]
     charts: list[dict[str, Any]] = body["charts"]
     return charts
+
+
+def _group(name: str, **values: Any) -> dict[str, Any]:
+    """A group in the answer: every field that is not given is null."""
+    return {
+        "name": name,
+        "rating_from": None,
+        "rating_to": None,
+        "count": None,
+        "size": None,
+        "median": None,
+        "middle_low": None,
+        "middle_high": None,
+        **values,
+    }
 
 
 def _release(today: date = MONDAY) -> None:
@@ -90,29 +109,15 @@ def test_a_published_chart_shows_its_rounded_groups(client: Client) -> None:
         "methods_version": "1",
         "demonstration": False,
         "progress": None,
+        "note": None,
         "groups": [
-            {
-                "name": "singles",
-                "rating_from": None,
-                "rating_to": None,
-                "count": {"at_least": 30, "fewer_than": None},
-            },
-            {
-                "name": "doubles",
-                "rating_from": None,
-                "rating_to": None,
-                "count": {"at_least": 90, "fewer_than": None},
-            },
+            _group("singles", count={"at_least": 30, "fewer_than": None}),
+            _group("doubles", count={"at_least": 90, "fewer_than": None}),
         ],
     }
     assert months["chart"] == "matches_by_month"
     assert len(months["groups"]) == 12
-    assert months["groups"][0] == {
-        "name": "2025-07",
-        "rating_from": None,
-        "rating_to": None,
-        "count": FEWER,
-    }
+    assert months["groups"][0] == _group("2025-07", count=FEWER)
     assert weekdays["chart"] == "matches_by_weekday"
     assert weekdays["groups"][0]["name"] == "monday"
     assert "137" not in client.get(URL).content.decode()
@@ -161,6 +166,7 @@ def test_the_rating_spread_comes_first_in_both_formats(client: Client) -> None:
             "so_far": {"at_least": 40, "fewer_than": None},
             "minimum": 50,
         },
+        "note": None,
         "groups": [],
     }
     assert charts[1] == {
@@ -171,27 +177,118 @@ def test_the_rating_spread_comes_first_in_both_formats(client: Client) -> None:
         "methods_version": "1",
         "demonstration": True,
         "progress": None,
+        "note": None,
         "groups": [
-            {
-                "name": "2.0 to 3.0",
-                "rating_from": 2.0,
-                "rating_to": 3.0,
-                "count": {"at_least": 20, "fewer_than": None},
-            },
-            {
-                "name": "3.0 to 4.0",
-                "rating_from": 3.0,
-                "rating_to": 4.0,
-                "count": {"at_least": 30, "fewer_than": None},
-            },
-            {
-                "name": "4.0 to 8.0",
-                "rating_from": 4.0,
-                "rating_to": 8.0,
-                "count": {"at_least": 10, "fewer_than": None},
-            },
+            _group(
+                "2.0 to 3.0",
+                rating_from=2.0,
+                rating_to=3.0,
+                count={"at_least": 20, "fewer_than": None},
+            ),
+            _group(
+                "3.0 to 4.0",
+                rating_from=3.0,
+                rating_to=4.0,
+                count={"at_least": 30, "fewer_than": None},
+            ),
+            _group(
+                "4.0 to 8.0",
+                rating_from=4.0,
+                rating_to=8.0,
+                count={"at_least": 10, "fewer_than": None},
+            ),
         ],
     }
+
+
+def _players(count: int, age: int, division: str, rating: float) -> None:
+    rated(
+        count,
+        rating,
+        birth_year=MONDAY.year - age - 1,
+        birth_month=1,
+        gender_division=division,
+    )
+
+
+def _details(client: Client) -> dict[tuple[str, str], dict[str, Any]]:
+    release_charts(MONTHLY, monthly_charts, today=MONDAY)
+    cache.clear()
+    return {
+        (chart["chart"], chart["rating_format"]): chart for chart in _charts(client)
+    }
+
+
+def test_the_charts_by_age_and_division_show_sizes_and_statistics(
+    client: Client,
+) -> None:
+    _players(27, 22, "mens", 3.14)
+    _players(31, 35, "womens", 3.65)
+    _players(33, 45, "womens", 4.2)
+
+    charts = _details(client)
+
+    assert list(charts) == [
+        ("ratings_by_age", "singles"),
+        ("ratings_by_age", "doubles"),
+        ("ratings_by_division", "singles"),
+        ("ratings_by_division", "doubles"),
+    ]
+    shown = {
+        "rating_format": "doubles",
+        "status": "published",
+        "released_on": "2026-06-29",
+        "methods_version": "1",
+        "demonstration": True,
+        "progress": None,
+    }
+    small, large = {"size": "20 to 49"}, {"size": "50 to 99"}
+    low = {"median": 3.1, "middle_low": 3.1, "middle_high": 3.1}
+    middle = {"median": 3.7, "middle_low": 3.7, "middle_high": 3.7}
+    high = {"median": 4.2, "middle_low": 4.2, "middle_high": 4.2}
+    assert charts["ratings_by_age", "doubles"] == {
+        "chart": "ratings_by_age",
+        **shown,
+        "note": None,
+        "groups": [
+            _group("18 to 29", **small, **low),
+            _group("30 to 39", **small, **middle),
+            _group("40 and over", **small, **high),
+        ],
+    }
+    assert charts["ratings_by_division", "doubles"] == {
+        "chart": "ratings_by_division",
+        **shown,
+        "note": "Players who hide their gender division are left out.",
+        "groups": [
+            _group("mens", **small, **low),
+            _group("womens", **large, **{**high, "middle_low": 3.7}),
+        ],
+    }
+
+
+@pytest.mark.parametrize(("men", "women"), [(24, 40), (40, 24), (0, 0)])
+def test_cs17_a_sparse_detail_chart_gives_no_hint_of_which_group_was_short(
+    client: Client, men: int, women: int
+) -> None:
+    _players(men, 22, "mens", 3.1)
+    _players(women, 22, "womens", 3.1)
+    make_replay()
+
+    charts = _details(client)
+
+    for name in ("ratings_by_age", "ratings_by_division"):
+        assert charts[name, "doubles"] == {
+            "chart": name,
+            "rating_format": "doubles",
+            "status": "sparse",
+            "released_on": "2026-06-29",
+            "methods_version": "1",
+            "demonstration": True,
+            "progress": None,
+            "note": None,
+            "groups": [],
+        }
 
 
 def test_a_release_from_before_the_rating_spread_is_still_served(
@@ -221,12 +318,7 @@ def test_a_release_from_before_the_rating_spread_is_still_served(
     [chart] = _charts(client)
 
     assert chart["rating_format"] is None
-    assert chart["groups"][0] == {
-        "name": "singles",
-        "rating_from": None,
-        "rating_to": None,
-        "count": FEWER,
-    }
+    assert chart["groups"][0] == _group("singles", count=FEWER)
 
 
 def test_the_description_says_who_counts_and_how_to_leave() -> None:
@@ -236,6 +328,16 @@ def test_the_description_says_who_counts_and_how_to_leave() -> None:
     assert "ranking_visibility" in text
     assert "next release" in text
     assert "demonstration ratings" in text
+    for part in (
+        "age_group_visibility",
+        "gender_division_visibility",
+        "January 1",
+        "once a month",
+        "Show its note",
+        "do not say which group",
+        "does not mean that age or division causes",
+    ):
+        assert part in text
 
 
 @pytest.mark.parametrize("schema", ["PrivacyIn", "PrivacyOut"])
@@ -245,6 +347,23 @@ def test_cs05_the_ranking_setting_says_it_leaves_community_stats(schema: str) ->
     assert "community stats" in fields["ranking_visibility"]["description"]
     # The area setting only decides the area rankings.
     assert "community stats" not in fields["area_ranking_visibility"]["description"]
+
+
+@pytest.mark.parametrize("schema", ["PrivacyIn", "PrivacyOut"])
+@pytest.mark.parametrize(
+    ("setting", "chart"),
+    [
+        ("age_group_visibility", "ratings_by_age"),
+        ("gender_division_visibility", "ratings_by_division"),
+    ],
+)
+def test_cs05_a_detail_setting_says_which_chart_it_leaves(
+    schema: str, setting: str, chart: str
+) -> None:
+    fields = api.get_openapi_schema()["components"]["schemas"][schema]["properties"]
+
+    assert f"{chart} chart" in fields[setting]["description"]
+    assert "from its next release" in fields[setting]["description"]
 
 
 def test_before_the_first_release_the_list_is_empty(client: Client) -> None:

@@ -55,8 +55,9 @@ logger = logging.getLogger(__name__)
 # are never read after the deploy. 2: the items carry ``reliability_level``
 # (#488). 3: the lookup's items carry ``percentile`` (#57). 4: the items
 # no longer carry ``imported_reliability`` (#746). 5: the community charts
-# carry ``rating_format`` and the band ends (#723).
-KEY_VERSION: Final = 5
+# carry ``rating_format`` and the band ends (#723). 6: they carry the note,
+# the size, the median, and the middle half (#733).
+KEY_VERSION: Final = 6
 # How long a cached response lives. Clearing is the main way an entry
 # goes stale; this bounds an entry whose clear failed. The public rating
 # card's max-age is the same number (ADR 0140), though it is never cached

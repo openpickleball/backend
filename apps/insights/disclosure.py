@@ -169,7 +169,9 @@ class CommunityChart(StrEnum):
 
 
 class SizeRange(StrEnum):
-    """How many players a group of a detail chart has (CS13)."""
+    """About how many players a group has, instead of a count."""
+
+    # CS13. The text above is in the API document.
 
     FROM_20 = "20 to 49"
     FROM_50 = "50 to 99"

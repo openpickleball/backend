@@ -575,6 +575,27 @@ def _name_a_hidden_group(patch: Patch) -> None:
     _change_the_answer(patch, add_name)
 
 
+def _drop_the_note(patch: Patch) -> None:
+    def drop(answer: CommunityInsightsOut) -> None:
+        for chart in answer.charts:
+            chart.note = None
+
+    _change_the_answer(patch, drop)
+
+
+def _forget_the_note_field(patch: Patch) -> None:
+    """As if the answer had no such field."""
+    read = read_answer
+
+    def without(viewer: Any) -> dict[str, Any]:
+        answer = read(viewer)
+        for chart in answer["charts"]:
+            del chart["note"]
+        return answer
+
+    patch.setitem(globals(), "read_answer", without)
+
+
 def _change_for_the_viewer(
     patch: Patch,
     change: Callable[[CommunityInsightsOut, Any], None],
@@ -692,6 +713,8 @@ def _rows(players: Community) -> None:
         ),
         (_show_the_engine_version, _answer, "methods_version is not as published"),
         (_name_a_hidden_group, _answer, "groups is not as published"),
+        (_drop_the_note, _answer, "ratings_by_division.*note is not as published"),
+        (_forget_the_note_field, _answer, "{'note'} is published and not answered"),
         (_forget_a_row, _rows, "no row in CHARTS: {'matches_by_format'}"),
     ],
 )
