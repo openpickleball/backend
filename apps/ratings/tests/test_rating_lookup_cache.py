@@ -503,4 +503,11 @@ def test_the_key_version_moved_when_the_community_charts_gained_the_spread() -> 
     # Issue #723 added rating_format and the band ends to the community
     # charts, so entries cached under version 4 lack them and must never be
     # read after the deploy.
-    assert ratings_cache.KEY_VERSION == 5
+    assert ratings_cache.KEY_VERSION >= 5
+
+
+def test_the_key_version_moved_when_the_community_charts_gained_the_details() -> None:
+    # Issue #733 added the note, the size, the median, and the middle half to
+    # the community charts, so entries cached under version 5 lack them and
+    # must never be read after the deploy.
+    assert ratings_cache.KEY_VERSION == 6

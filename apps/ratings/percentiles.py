@@ -31,7 +31,9 @@ while other players' values move at the next refresh.
 
 No response holds a position, a rank, or the exact size of this population
 (ADR 0074 decision 1). The community rating spread counts it in rounded
-numbers (ADR 0153, #723). The public network stats hold a rounded count of
+numbers (ADR 0153, #723). The community ratings by age and by division
+count the players in it who also show that detail, and give only size
+ranges and rounded statistics (#733). The public network stats hold a rounded count of
 all rated players, a wider population (ADR 0143). Logs hold counts only,
 never a player.
 """

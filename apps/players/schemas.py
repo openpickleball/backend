@@ -121,7 +121,10 @@ _GENDER_DIVISION_VISIBILITY = (
     "hides the player's mixed, men's, and women's doubles category stats, "
     "and their rows in the rating history, from other players (ADR 0097). "
     "Rankings exist only for singles and doubles, and follow their own "
-    "settings. It does not cover a partner application the player allowed to "
+    "settings. It also decides the ratings_by_division chart "
+    "(GET /api/v1/insights/community): private leaves the player out of it "
+    "from its next release. It does not cover a partner application the "
+    "player allowed to "
     "see their gender division through Log in with OPEN."
 )
 _AGE_GROUP_VISIBILITY = (
@@ -129,7 +132,9 @@ _AGE_GROUP_VISIBILITY = (
     "for any signed-in player, private for only the player. A player who "
     "joined at 13 to 17 starts with private and keeps it at 18 until they "
     "change it; the player may change it at any age. Neither is shown to "
-    "anyone before 18, whatever this setting. It does not cover a partner "
+    "anyone before 18, whatever this setting. It also decides the "
+    "ratings_by_age chart (GET /api/v1/insights/community): private leaves "
+    "the player out of it from its next release. It does not cover a partner "
     "application the player allowed to see their age through Log in with OPEN."
 )
 

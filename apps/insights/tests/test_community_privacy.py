@@ -1,11 +1,11 @@
 """No community chart reveals one person, and these tests can fail (#728).
 
-The first half runs the checks of ``community_privacy.py`` on the real release
-and the real answer. The three detail charts have no release yet, so the
-checks run a second time with them added: a new chart is covered in the same
-way, with one row in ``CHARTS``. The second half breaks one rule of ADR 0153 at
-a time and requires the check to fail. Never loosen a check to let a chart
-through. Made-up data only.
+The first half runs the checks of ``community_privacy.py`` on the real weekly
+and monthly releases and the real answer. The state chart has no release yet
+(#734), so the checks run a second time with it added: a new chart is covered
+in the same way, with one row in ``CHARTS``. The second half breaks one rule
+of ADR 0153 at a time and requires the check to fail. Never loosen a check to
+let a chart through. Made-up data only.
 """
 
 from collections import Counter
@@ -27,10 +27,11 @@ from ninja.decorators import decorate_view
 
 from apps.insights import api as insights_api
 from apps.insights import community, disclosure
-from apps.insights.disclosure import Disclosure, Progress
-from apps.insights.models import CommunityRelease
+from apps.insights.disclosure import CommunityChart, Disclosure, Progress
+from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import SERVED_CHARTS, CommunityInsightsOut
 from apps.insights.tests import community_data
+from apps.insights.tests.community_data import SHOWN
 from apps.insights.tests.community_privacy import (
     CHARTS,
     FIRST_RELEASE,
@@ -58,8 +59,10 @@ from apps.insights.tests.community_privacy import (
     publish,
     read_answer,
     released,
+    set_privacy,
     undone,
 )
+from apps.insights.tests.community_privacy import change as write
 from apps.matches.models import (
     MatchParticipant,
     MatchQuerySet,
@@ -96,22 +99,29 @@ def players(shared_community: Community) -> Iterator[Community]:
     cache.clear()
 
 
-def add_detail_charts(patch: Patch) -> None:
-    """Release the three detail charts with the weekly ones."""
-    weekly = community.weekly_charts
+def add_state_chart(patch: Patch) -> None:
+    """Release the state chart, which no release builds, with the monthly
+    ones. Only that one: a stand-in for a real chart would hide it."""
+    monthly = community.monthly_charts
 
-    def with_details(today: date) -> list[Disclosure]:
-        previous = CommunityRelease.objects.values_list("large_enough", flat=True)
-        details = community_data.detail_charts(today, previous.first())
-        return [*weekly(today), *details]
+    def with_states(today: date) -> list[Disclosure]:
+        previous = CommunityRelease.objects.filter(cadence=ReleaseCadence.MONTHLY)
+        [states] = [
+            found
+            for found in community_data.detail_charts(
+                today, previous.values_list("large_enough", flat=True).first()
+            )
+            if found.chart.chart == CommunityChart.PLAYERS_BY_STATE
+        ]
+        return [*monthly(today), states]
 
-    patch.setattr(community, "weekly_charts", with_details)
+    patch.setattr(community, "monthly_charts", with_states)
 
 
-@pytest.fixture(params=["the charts of today", "with the detail charts"])
+@pytest.fixture(params=["the charts of today", "with the state chart"])
 def _charts(request: pytest.FixtureRequest, monkeypatch: Patch) -> None:
-    if request.param == "with the detail charts":
-        add_detail_charts(monkeypatch)
+    if request.param == "with the state chart":
+        add_state_chart(monkeypatch)
 
 
 # The real charts
@@ -133,6 +143,20 @@ def test_every_chart_shows_only_groups_that_are_large_enough() -> None:
     release = released(FIRST_RELEASE, fresh=True)
 
     check_every_chart_shows(release)
+    check_sizes(release)
+
+
+@pytest.mark.usefixtures("_charts")
+def test_every_chart_of_a_larger_community_shows_in_both_formats(
+    players: Community,
+) -> None:
+    """With the batch, the singles charts show too."""
+    set_privacy(players.batch, ranking_visibility=SHOWN)
+
+    release = released(FIRST_RELEASE, fresh=True)
+
+    sparse = {k for k, chart in release.charts.items() if chart["status"] == "sparse"}
+    assert not sparse
     check_sizes(release)
 
 
@@ -168,7 +192,7 @@ def check_one_release(players: Community) -> None:
 def test_no_hidden_count_follows_from_any_pair_of_charts(
     players: Community, monkeypatch: Patch
 ) -> None:
-    add_detail_charts(monkeypatch)
+    add_state_chart(monkeypatch)
 
     check_one_release(players)
 
@@ -178,7 +202,7 @@ def test_no_hidden_count_follows_from_two_releases(
 ) -> None:
     """One player joins or leaves between them. The reader does not know who,
     so any other change could have been made in any similar community."""
-    add_detail_charts(monkeypatch)
+    add_state_chart(monkeypatch)
     second_changes = one_player_changes(players)
 
     def histories(before: Release) -> list[tuple[Release, Release]]:
@@ -469,25 +493,52 @@ def _show_exact_progress(patch: Patch) -> None:
     patch.setattr(disclosure, "_progress", exact)
 
 
-def _count_hidden_details(patch: Patch) -> None:
-    add_detail_charts(patch)
+def _count_hidden_ages(patch: Patch) -> None:
     shown = disclosure.AgePlayer
     patch.setattr(
-        community_data,
-        "AgePlayer",
-        lambda **values: shown(**values | {"shows_age": True}),
+        community, "AgePlayer", lambda **values: shown(**values | {"shows_age": True})
     )
 
 
+def _count_hidden_divisions(patch: Patch) -> None:
+    shown = disclosure.DivisionPlayer
+    patch.setattr(
+        community,
+        "DivisionPlayer",
+        lambda **values: shown(**values | {"shows_division": True}),
+    )
+
+
+def _take_the_age_on_the_release_day(patch: Patch) -> None:
+    """Everyone was born in January, so by June each is a year older. The
+    youngest band holds only players who turned 18 this year."""
+    youngest = {FIRST_RELEASE.year - age - 1 for age in range(18, 30)}
+    young = [p for p in Player.objects.all() if p.birth_year in youngest]
+    write(young, birth_year=FIRST_RELEASE.year - 18)
+    set_privacy(young, ranking_visibility=SHOWN)
+    check_sizes(released(FIRST_RELEASE, fresh=True))
+    by_age = disclosure.ratings_by_age
+
+    def a_year_older(players: Any, *, release_year: int, **values: Any) -> Disclosure:
+        return by_age(players, release_year=release_year + 1, **values)
+
+    patch.setattr(community, "ratings_by_age", a_year_older)
+
+
 def _let_one_detail_hide_the_others(patch: Patch) -> None:
-    add_detail_charts(patch)
+    details = community.rating_details
 
     def shows_age(rating_format: OfficialRatingFormat | str) -> Any:
         return percentile_population(rating_format).filter(
             player__privacy__age_group_visibility=community_data.SHOWN
         )
 
-    patch.setattr(community_data, "percentile_population", shows_age)
+    def filtered(today: date) -> list[Disclosure]:
+        with pytest.MonkeyPatch.context() as inner:
+            inner.setattr(community, "percentile_population", shows_age)
+            return details(today)
+
+    patch.setattr(community, "rating_details", filtered)
 
 
 def _release_every_day(patch: Patch) -> None:
@@ -515,13 +566,34 @@ def _show_the_engine_version(patch: Patch) -> None:
 
 
 def _name_a_hidden_group(patch: Patch) -> None:
-    add_detail_charts(patch)
+    add_state_chart(patch)
 
     def add_name(answer: CommunityInsightsOut) -> None:
-        [names] = CommunityRelease.objects.values_list("large_enough", flat=True)
+        names = community_data.stored(ReleaseCadence.MONTHLY).large_enough
         answer.charts[1].groups[0].name = names["players_by_state:doubles"][-1]
 
     _change_the_answer(patch, add_name)
+
+
+def _drop_the_note(patch: Patch) -> None:
+    def drop(answer: CommunityInsightsOut) -> None:
+        for chart in answer.charts:
+            chart.note = None
+
+    _change_the_answer(patch, drop)
+
+
+def _forget_the_note_field(patch: Patch) -> None:
+    """As if the answer had no such field."""
+    read = read_answer
+
+    def without(viewer: Any) -> dict[str, Any]:
+        answer = read(viewer)
+        for chart in answer["charts"]:
+            del chart["note"]
+        return answer
+
+    patch.setitem(globals(), "read_answer", without)
 
 
 def _change_for_the_viewer(
@@ -577,8 +649,11 @@ def _forget_a_row(patch: Patch) -> None:
 
 def _rows(players: Community) -> None:
     publish(FIRST_RELEASE, fresh=True)
-    [charts] = CommunityRelease.objects.values_list("charts", flat=True)
-    keys = [(chart["chart"], chart["rating_format"]) for chart in charts]
+    keys = [
+        (chart["chart"], chart["rating_format"])
+        for release in CommunityRelease.objects.all()
+        for chart in release.charts
+    ]
     check_every_chart_has_a_row(keys, SERVED_CHARTS)
 
 
@@ -601,7 +676,7 @@ def _rows(players: Community) -> None:
             "skips matches of players who are under 18",
         ),
         (_skip_category_matches, check_left_out, "skips matches in "),
-        (_show_groups_of_five, _all_sizes, "a small group shows"),
+        (_show_groups_of_five, _published_sizes, "a small group shows"),
         (_show_exact_counts, _published_sizes, "wrong count"),
         (
             _show_exact_counts,
@@ -612,11 +687,21 @@ def _rows(players: Community) -> None:
         (_show_one_group, _all_sizes, "shown with too few groups"),
         (_withhold_eight_groups, _all_sizes, "sparse with enough groups"),
         (_show_exact_progress, _all_sizes, "wrong progress"),
-        (_count_hidden_details, check_left_out, "counts a hidden age_group_visibility"),
+        (_count_hidden_ages, check_left_out, "counts a hidden age_group_visibility"),
+        (
+            _count_hidden_divisions,
+            check_left_out,
+            "counts a hidden gender_division_visibility",
+        ),
         (
             _let_one_detail_hide_the_others,
             check_left_out,
-            "a hidden age_group_visibility changes another chart",
+            "a hidden age_group_visibility changes another chart: .*by_division",
+        ),
+        (
+            _take_the_age_on_the_release_day,
+            _all_sizes,
+            "'ratings_by_age', 'doubles'.*a small group shows",
         ),
         (_release_every_day, check_not_live, "changed in a period"),
         (_add_own_rating_after_the_cache, check_same_for_everyone, "not the same"),
@@ -628,6 +713,8 @@ def _rows(players: Community) -> None:
         ),
         (_show_the_engine_version, _answer, "methods_version is not as published"),
         (_name_a_hidden_group, _answer, "groups is not as published"),
+        (_drop_the_note, _answer, "ratings_by_division.*note is not as published"),
+        (_forget_the_note_field, _answer, "{'note'} is published and not answered"),
         (_forget_a_row, _rows, "no row in CHARTS: {'matches_by_format'}"),
     ],
 )

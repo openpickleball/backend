@@ -1,5 +1,6 @@
 """Made-up matches, ratings, and releases for the community chart tests
-(#722, #723), and the detail charts, which no release builds yet."""
+(#722, #723, #733), and a second way to build the detail charts: the state
+chart, which no release builds yet, and the others to compare with."""
 
 from collections.abc import Collection, Mapping
 from datetime import date
@@ -108,6 +109,7 @@ def detail_charts(
             rating_format="doubles",
             release_year=today.year,
             previous=kept.get("ratings_by_age:doubles", ()),
+            version=None,
         ),
         ratings_by_division(
             [
@@ -121,6 +123,7 @@ def detail_charts(
             ],
             rating_format="doubles",
             previous=kept.get("ratings_by_division:doubles", ()),
+            version=None,
         ),
         players_by_state(
             [

@@ -217,11 +217,12 @@ CHARTS: Final[dict[str, ChartRow]] = {
 
 @dataclass(frozen=True)
 class Community:
-    """124 counted adults and 155 counted matches, and spare ones that no
-    chart counts until a check changes them."""
+    """124 counted adults, 49 of them in singles too, and 155 counted matches,
+    and spare ones that no chart counts until a check changes them."""
 
     viewer: "User"
-    # 30 players and 30 matches, enough to change every chart.
+    # 30 players and 30 matches, enough to change every chart. With them, the
+    # singles charts show too.
     batch: list[Player]
     batch_matches: list[Match]
     # One for the change that is made, one for a change that might have been.
@@ -234,6 +235,23 @@ class Community:
 # 2026, and by weekday. Exactly one month has fewer than 10, and one weekday.
 BY_RATING: Final = (9, 10, 12, 0, 14, 0, 4, 5, 9, 25, 3, 33)
 BY_AGE: Final = dict(zip((22, 35, 45, 55, 65, 75), (27, 9, 34, 26, 8, 20), strict=True))
+# The singles players by age band and division: one under the spread's 50. The
+# batch adds 15 aged 22 and 15 aged 45, which makes three age groups of 25 or
+# more, and a second division of 25 or more.
+SINGLES: Final = {
+    (22, "mens"): 6,
+    (22, "womens"): 6,
+    (35, "mens"): 3,
+    (35, "womens"): 2,
+    (45, "mens"): 3,
+    (45, "womens"): 3,
+    (55, "mens"): 7,
+    (55, "womens"): 7,
+    (65, "mens"): 3,
+    (65, "womens"): 2,
+    (75, "mens"): 3,
+    (75, "womens"): 4,
+}
 BY_MONTH: Final = (12, 14, 6, 15, 13, 16, 12, 14, 13, 15, 12, 13)
 BY_WEEKDAY: Final = (24, 7, 22, 25, 24, 27, 26)
 
@@ -270,12 +288,19 @@ def make_community() -> Community:
     for values in (ages, states, divisions, weekdays):
         chance.shuffle(values)
     ratings = _repeated((2.1 + band / 2, count) for band, count in enumerate(BY_RATING))
-    for number, person in enumerate(zip(ratings, ages, states, divisions, strict=True)):
-        player = _player(*person)
-        if number % 3 == 0:
-            # 42 players, under the spread's 50.
-            rate(player, 2.1 + number // 3 % 12 / 2, "singles")
-    spares = [_player(6.6, 45, "Georgia", "mens") for _ in range(30)]
+    in_singles: Counter[tuple[int, str]] = Counter()
+    for rating, age, state, division in zip(
+        ratings, ages, states, divisions, strict=True
+    ):
+        player = _player(rating, age, state, division)
+        if in_singles[age, division] < SINGLES[age, division]:
+            rate(player, 2.1 + in_singles.total() % 12 / 2, "singles")
+            in_singles[age, division] += 1
+    assert in_singles == SINGLES
+    spares = [
+        _player(6.6, age, "Georgia", division)
+        for age, division in _repeated((((22, "womens"), 15), ((45, "mens"), 15)))
+    ]
     for player in spares:
         rate(player, 3.1, "singles")
     joiners = [_player(3.1, 35, "Utah", "womens") for _ in range(2)]
@@ -355,7 +380,7 @@ def publish(day: date, *, fresh: bool = False) -> None:
     clock = SimpleNamespace(now=lambda: datetime.combine(day, time(5, 5), UTC))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(community, "timezone", clock)
-        for task in tasks:
+        for task in sorted(tasks):
             import_string(task).apply(throw=True)
     # on_commit does not run in a test's transaction.
     cache.clear()
@@ -370,7 +395,8 @@ def released(day: date, *, fresh: bool = False) -> Release:
     publish(day, fresh=fresh)
     charts = {
         (chart["chart"], chart["rating_format"]): chart
-        for release in CommunityRelease.objects.all()
+        # The weekly charts first.
+        for release in CommunityRelease.objects.order_by("-cadence")
         for chart in release.charts
     }
     return Release(day, charts, true_counts(day), kept)
@@ -432,7 +458,13 @@ def true_counts(day: date) -> dict[Key, Counter[str | None]]:
 
 def one_row_changes(community: Community) -> list[Change]:
     """One counted player or match moved to each other cell, added, or
-    removed. ``community.joiner`` is left alone."""
+    removed. ``community.joiner`` is left alone.
+
+    Each change costs a release, so none leaves the community as it is, and
+    only doubles players change their age, state, or division. Some of them
+    play singles too, and with the players who leave they are enough for the
+    singles charts: ``check_hidden_counts`` fails when a change is missing.
+    """
     changes: list[Change] = []
     in_band: dict[tuple[str, str], RatingState] = {}
     in_age: dict[str | None, Player] = {}
@@ -455,14 +487,17 @@ def one_row_changes(community: Community) -> list[Change]:
     changes += [
         partial(change, player, birth_year=_birth_year(age))
         for player, age in product(in_age.values(), BY_AGE)
+        if player.birth_year != _birth_year(age)
     ]
     changes += [
         partial(change, player, region=region)
         for player, region in product(in_state.values(), [*STATES, NO_STATE])
+        if player.region != region
     ]
     changes += [
         partial(change, player, gender_division=division)
         for player, division in product(in_division.values(), DIVISIONS)
+        if player.gender_division != division
     ]
     changes += [partial(leave, state.player) for state in in_band.values()]
     changes += [partial(join, community.other_joiner, rating) for rating in ratings]
@@ -885,11 +920,16 @@ def check_answer(answer: dict[str, Any], served: Sequence[str]) -> None:
             )
             published = {
                 "progress": None,
+                # A sparse chart has none.
+                "note": None,
                 **stored,
                 "groups": stored.get("groups", []),
                 "released_on": release.released_on.isoformat(),
                 "methods_version": release.methods_version,
             }
+            # Every key but the version, which is never returned.
+            left_out = set(published) - {"version"} - set(chart)
+            assert not left_out, f"{key}: {left_out} is published and not answered"
             for name, value in {**chart, "groups": groups}.items():
                 assert value == published[name], f"{key}: {name} is not as published"
             name = ":".join(filter(None, key))

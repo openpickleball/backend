@@ -216,19 +216,22 @@ def test_sparse(capsys: pytest.CaptureFixture[str]) -> None:
     assert charts["matches_by_weekday"] == charts["matches_by_format"] == "sparse"
     assert charts["rating_spread:singles"] == "sparse"
     assert charts["rating_spread:doubles"] == "sparse"
+    for name in ("ratings_by_age", "ratings_by_division"):
+        assert charts[f"{name}:singles"] == charts[f"{name}:doubles"] == "sparse"
     _assert_special_cases(out)
     assert len(_printed_logins(out)) == DEV_LOGINS
     assert f"{counted.count()} counted matches" in out
 
 
 def _community_charts() -> dict[str, str]:
-    """The status of each chart of the weekly community release (#722), with
-    the format after the name of a rating spread (#723)."""
-    release = CommunityRelease.objects.get(cadence=ReleaseCadence.WEEKLY)
+    """The status of each chart of the weekly (#722) and the monthly (#733)
+    community release, with the format after the name of a chart of ratings."""
+    assert CommunityRelease.objects.count() == len(ReleaseCadence.values)
     return {
         ":".join(filter(None, (chart["chart"], chart["rating_format"]))): chart[
             "status"
         ]
+        for release in CommunityRelease.objects.all()
         for chart in release.charts
     }
 
@@ -397,6 +400,10 @@ def test_full(capsys: pytest.CaptureFixture[str]) -> None:
     assert _community_charts() == {
         "rating_spread:singles": "published",
         "rating_spread:doubles": "published",
+        "ratings_by_age:singles": "published",
+        "ratings_by_age:doubles": "published",
+        "ratings_by_division:singles": "published",
+        "ratings_by_division:doubles": "published",
         "matches_by_month": "published",
         "matches_by_weekday": "published",
         "matches_by_format": "published",

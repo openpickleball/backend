@@ -612,6 +612,8 @@
           "chart": {
             "enum": [
               "rating_spread",
+              "ratings_by_age",
+              "ratings_by_division",
               "matches_by_month",
               "matches_by_weekday",
               "matches_by_format"
@@ -637,6 +639,18 @@
             "title": "Methods Version",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence to show with the chart. Set on a published ratings_by_division, whether or not anyone hides their division, and null otherwise.",
+            "title": "Note"
+          },
           "progress": {
             "anyOf": [
               {
@@ -646,7 +660,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set only on a sparse chart. Null there once the minimum is met: a rating_spread stays sparse while its players are in fewer than three bands."
+            "description": "Set only on a sparse rating_spread or chart of matches. Null there once the minimum is met: a rating_spread stays sparse while its players are in fewer than three bands. Always null for ratings_by_age and ratings_by_division."
           },
           "rating_format": {
             "anyOf": [
@@ -657,7 +671,7 @@
                 "type": "null"
               }
             ],
-            "description": "Which rating a rating_spread is about, singles or doubles: show the one the viewer picks. Null for a chart of matches, which covers both together."
+            "description": "Which rating a chart of ratings is about, singles or doubles: show the one the viewer picks. Null for a chart of matches, which covers both together."
           },
           "released_on": {
             "description": "The UTC date the chart was made. The numbers do not change until the next release.",
@@ -683,19 +697,64 @@
           "methods_version",
           "demonstration",
           "progress",
+          "note",
           "groups"
         ],
         "title": "CommunityChartOut",
         "type": "object"
       },
       "CommunityGroupOut": {
-        "description": "One group of a chart, and how many players or matches it has.",
+        "description": "One group of a chart: a rounded count, or a size range and how its\nplayers are rated.",
         "properties": {
           "count": {
-            "$ref": "#/components/schemas/RoundedCountOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundedCountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many players or matches the group has, rounded. Null in ratings_by_age and ratings_by_division, which give a size."
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The middle rating of the group, rounded to 0.1: about half of its players are rated at or under it. Set only in ratings_by_age and ratings_by_division.",
+            "title": "Median"
+          },
+          "middle_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The high end of the middle half: about three quarters of the group's players are rated at or under it. Rounded to 0.1. Set only in ratings_by_age and ratings_by_division.",
+            "title": "Middle High"
+          },
+          "middle_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The low end of the middle half: about a quarter of the group's players are rated at or under it. Rounded to 0.1. Set only in ratings_by_age and ratings_by_division.",
+            "title": "Middle Low"
           },
           "name": {
-            "description": "A rating band such as 3.0 to 3.5, a month as YYYY-MM, a weekday in English from monday to sunday, or singles or doubles.",
+            "description": "A rating band such as 3.0 to 3.5, an age band such as 18 to 29, or 70 and over, a division (mens or womens), a month as YYYY-MM, a weekday in English from monday to sunday, or singles or doubles. Age bands merge like rating bands, so show the name as it is, never a fixed list.",
             "title": "Name",
             "type": "string"
           },
@@ -708,7 +767,7 @@
                 "type": "null"
               }
             ],
-            "description": "The lower end of a rating band, which the band holds. Null in a chart of matches.",
+            "description": "The lower end of a rating band, which the band holds. Null in every chart but rating_spread.",
             "title": "Rating From"
           },
           "rating_to": {
@@ -720,15 +779,30 @@
                 "type": "null"
               }
             ],
-            "description": "The upper end of a rating band. A rating of exactly this is in the next band, except that the last band also holds 8.0. Null in a chart of matches.",
+            "description": "The upper end of a rating band. A rating of exactly this is in the next band, except that the last band also holds 8.0. Null in every chart but rating_spread.",
             "title": "Rating To"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SizeRange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how many players the group has, as a range. Set only in ratings_by_age and ratings_by_division."
           }
         },
         "required": [
           "name",
           "rating_from",
           "rating_to",
-          "count"
+          "count",
+          "size",
+          "median",
+          "middle_low",
+          "middle_high"
         ],
         "title": "CommunityGroupOut",
         "type": "object"
@@ -8824,7 +8898,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
+            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
           },
           "area_ranking_visibility": {
             "anyOf": [
@@ -8857,7 +8931,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -8945,7 +9019,7 @@
         "properties": {
           "age_group_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
+            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -8957,7 +9031,7 @@
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -10355,6 +10429,19 @@
         ],
         "title": "SignupDetailsOut",
         "type": "object"
+      },
+      "SizeRange": {
+        "description": "About how many players a group has, instead of a count.",
+        "enum": [
+          "20 to 49",
+          "50 to 99",
+          "100 to 249",
+          "250 to 499",
+          "500 to 999",
+          "1,000 or more"
+        ],
+        "title": "SizeRange",
+        "type": "string"
       },
       "StoredRatingOut": {
         "description": "A player's rating as it was stored at one time, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show\nits reliability next to it.",
@@ -13455,7 +13542,7 @@
     },
     "/api/v1/insights/community": {
       "get": {
-        "description": "Charts about OPEN as a whole: how ratings are spread, and matches played.\n\nThe same for everyone signed in, and no chart names anybody.\n\nrating_spread comes twice, for singles and for doubles (rating_format),\nand counts players by rating in bands. Only players in the rankings with\nan established rating that is up to date count: a rating that changed\nsince the last full recalculation is left out until the next one. A\nplayer leaves the chart by setting ranking_visibility to private, from\nthe next release on. Players aged 13 to 17 are never in it. These are\ndemonstration ratings, so label them.\n\nA band holds its lower end, and the last one also holds 8.0. A band with\ntoo few players is merged with its neighbor, so bands can differ in width\nand change from one release to the next: read rating_from and rating_to.\nUse them to mark where the viewer's own rating falls. Compare the rating\nas the API gives it, before rounding it for display: a rating of 3.496\nis in 3.0 to 3.5, even when the app shows it as 3.50.\n\nThe other charts count every match that counts toward ratings, singles\nand doubles together. matches_by_month covers 12 calendar months. The\nlast one was not over on released_on, so mark it as so far. The other\ntwo match charts cover every match so far. Each match goes by the date\nplayed as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nThe charts are made at most once a week and never live, so a new match\nor rating shows up with the next release. A chart is sparse until OPEN\nhas enough players or matches for it. A chart that is missing from the\nlist has no release now, because none was made yet or because it was\nwithdrawn: say that it is not available, not that there are too few\nplayers or matches. The list can be empty. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
+        "description": "Charts about OPEN as a whole: how players are rated, and matches played.\n\nThe same for everyone signed in, and no chart names anybody.\n\nrating_spread comes twice, for singles and for doubles (rating_format),\nand counts players by rating in bands. Only players in the rankings with\nan established rating that is up to date count: a rating that changed\nsince the last full recalculation is left out until the next one. A\nplayer leaves the chart by setting ranking_visibility to private, from\nthe next release on. Players aged 13 to 17 are never in it. These are\ndemonstration ratings, so label them.\n\nA band holds its lower end, and the last one also holds 8.0. A band with\ntoo few players is merged with its neighbor, so bands can differ in width\nand change from one release to the next: read rating_from and rating_to.\nUse them to mark where the viewer's own rating falls. Compare the rating\nas the API gives it, before rounding it for display: a rating of 3.496\nis in 3.0 to 3.5, even when the app shows it as 3.50.\n\nratings_by_age and ratings_by_division also come twice, and show how the\nplayers of each group are rated: the median and the middle half, rounded\nto 0.1, and a size range. They count the players of rating_spread who\nalso show that detail and are 18 or older. A player leaves ratings_by_age\nby setting age_group_visibility to private, and ratings_by_division by\nsetting gender_division_visibility to private, from the next release on.\nSetting ranking_visibility to private leaves both.\n\nAge is the age on January 1 of the year of released_on, so a birthday\nmoves nobody during the year. Age bands with too few players are merged\nwith a neighbor, so they can change from one release to the next.\nratings_by_division shows both groups or neither. Show its note.\n\nA player who turns 18 can first be counted in ratings_by_division from\nthe next release, and in ratings_by_age from the year after. Neither\nhappens by itself: a player who joined at 13 to 17 starts with these\nsettings private, and is counted only once they set ranking_visibility\nand the setting for that detail to signed_in.\n\nWhen one of these two is sparse, there is no progress. Say only that\nthere is not enough data yet, and do not say which group is too small:\nthe answer does not tell. A difference between groups does not mean that\nage or division causes it, so do not say that it does.\n\nThe other charts count every match that counts toward ratings, singles\nand doubles together. matches_by_month covers 12 calendar months. The\nlast one was not over on released_on, so mark it as so far. The other\ntwo match charts cover every match so far. Each match goes by the date\nplayed as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nratings_by_age and ratings_by_division are made at most once a month, and\nthe others at most once a week. They are never live, so a new match,\nrating, or setting shows up with the next release. A chart is sparse\nuntil OPEN has enough players or matches for it. A chart that is missing\nfrom the list has no release now, because none was made yet or because it\nwas withdrawn: say that it is not available, not that there are too few\nplayers or matches. The list can be empty. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
         "operationId": "get_community_insights",
         "parameters": [],
         "responses": {
@@ -28447,7 +28534,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, and weekly charts of how ratings are spread and of the matches played across OPEN. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

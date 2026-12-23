@@ -6,6 +6,7 @@ from typing import Final, Literal, get_args
 from ninja import Schema
 from pydantic import Field
 
+from apps.insights.disclosure import SizeRange
 from apps.insights.personal import (
     ACTIVITY_MAX_DAYS,
     CLOSE_GAME_MARGIN,
@@ -320,22 +321,48 @@ class RoundedCountOut(Schema):
 
 
 class CommunityGroupOut(Schema):
-    """One group of a chart, and how many players or matches it has."""
+    """One group of a chart: a rounded count, or a size range and how its
+    players are rated."""
 
     name: str = Field(
-        description="A rating band such as 3.0 to 3.5, a month as YYYY-MM, a "
-        "weekday in English from monday to sunday, or singles or doubles."
+        description="A rating band such as 3.0 to 3.5, an age band such as 18 to "
+        "29, or 70 and over, a division (mens or womens), a month as YYYY-MM, a "
+        "weekday in English from monday to sunday, or singles or doubles. Age "
+        "bands merge like rating bands, so show the name as it is, never a "
+        "fixed list."
     )
     rating_from: float | None = Field(
         description="The lower end of a rating band, which the band holds. Null "
-        "in a chart of matches."
+        "in every chart but rating_spread."
     )
     rating_to: float | None = Field(
         description="The upper end of a rating band. A rating of exactly this is "
-        "in the next band, except that the last band also holds 8.0. Null in a "
-        "chart of matches."
+        "in the next band, except that the last band also holds 8.0. Null in "
+        "every chart but rating_spread."
     )
-    count: RoundedCountOut
+    count: RoundedCountOut | None = Field(
+        description="How many players or matches the group has, rounded. Null in "
+        "ratings_by_age and ratings_by_division, which give a size."
+    )
+    size: SizeRange | None = Field(
+        description="About how many players the group has, as a range. Set only "
+        "in ratings_by_age and ratings_by_division."
+    )
+    median: float | None = Field(
+        description="The middle rating of the group, rounded to 0.1: about half "
+        "of its players are rated at or under it. Set only in ratings_by_age "
+        "and ratings_by_division."
+    )
+    middle_low: float | None = Field(
+        description="The low end of the middle half: about a quarter of the "
+        "group's players are rated at or under it. Rounded to 0.1. Set only in "
+        "ratings_by_age and ratings_by_division."
+    )
+    middle_high: float | None = Field(
+        description="The high end of the middle half: about three quarters of "
+        "the group's players are rated at or under it. Rounded to 0.1. Set only "
+        "in ratings_by_age and ratings_by_division."
+    )
 
 
 class CommunityProgressOut(Schema):
@@ -349,7 +376,12 @@ class CommunityProgressOut(Schema):
 
 
 ServedChart = Literal[
-    "rating_spread", "matches_by_month", "matches_by_weekday", "matches_by_format"
+    "rating_spread",
+    "ratings_by_age",
+    "ratings_by_division",
+    "matches_by_month",
+    "matches_by_weekday",
+    "matches_by_format",
 ]
 # The charts the operation gives, in the order it gives them.
 SERVED_CHARTS: Final[tuple[ServedChart, ...]] = get_args(ServedChart)
@@ -360,9 +392,9 @@ class CommunityChartOut(Schema):
 
     chart: ServedChart
     rating_format: OfficialRatingFormat | None = Field(
-        description="Which rating a rating_spread is about, singles or doubles: "
-        "show the one the viewer picks. Null for a chart of matches, which "
-        "covers both together."
+        description="Which rating a chart of ratings is about, singles or "
+        "doubles: show the one the viewer picks. Null for a chart of matches, "
+        "which covers both together."
     )
     status: Literal["published", "sparse"] = Field(
         description="published: show the groups. sparse: OPEN has too few "
@@ -381,9 +413,15 @@ class CommunityChartOut(Schema):
         "predictions. False for a chart of plain match counts."
     )
     progress: CommunityProgressOut | None = Field(
-        description="Set only on a sparse chart. Null there once the minimum is "
-        "met: a rating_spread stays sparse while its players are in fewer than "
-        "three bands."
+        description="Set only on a sparse rating_spread or chart of matches. "
+        "Null there once the minimum is met: a rating_spread stays sparse while "
+        "its players are in fewer than three bands. Always null for "
+        "ratings_by_age and ratings_by_division."
+    )
+    note: str | None = Field(
+        description="A sentence to show with the chart. Set on a published "
+        "ratings_by_division, whether or not anyone hides their division, and "
+        "null otherwise."
     )
     groups: list[CommunityGroupOut] = Field(
         description="Every group of the chart, in the order to show them. Empty "

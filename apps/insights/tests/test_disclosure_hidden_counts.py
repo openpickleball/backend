@@ -233,6 +233,7 @@ def test_no_band_in_a_merged_age_group_can_be_worked_out() -> None:
                 rating_format="doubles",
                 release_year=RELEASE_YEAR,
                 previous=previous,
+                version=None,
             ).chart
 
         chart = publish(people)
@@ -418,6 +419,7 @@ def _ages(sizes: Sizes, previous: Previous) -> Disclosure:
         rating_format="doubles",
         release_year=RELEASE_YEAR,
         previous=previous,
+        version=None,
     )
 
 
@@ -436,6 +438,7 @@ def _divisions(sizes: Sizes, previous: Previous) -> Disclosure:
         ],
         rating_format="doubles",
         previous=previous,
+        version=None,
     )
 
 
