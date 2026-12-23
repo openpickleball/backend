@@ -14,19 +14,25 @@ clients, ahead of allauth's URLconf.
   other sessions and app tokens, all in one transaction. The session
   that made the change stays signed in.
 - ``ResetPasswordView`` (``auth/password/reset``): allauth's reset from a
-  key, then one ``password.change`` Audit Event, the removal of every
-  passkey (audited, ADR 0056), and the end of every session of the
-  Account, in one transaction. It answers after the
+  key, checked again once the Account is locked so that one key resets
+  one time (#768), then one ``password.change`` Audit Event, the removal
+  of every passkey (audited, ADR 0056) and of every provider account
+  (audited, ADR 0151), and the end of every session of the Account, in
+  one transaction. One provider account stays when the Account had no
+  password and the reset came from a browser signed in through it
+  (``provider_proven_by_session``, #768). It answers after the
   sessions ended, so a session signed in to the Account is told it is
   signed out.
 
 A refused input changes nothing and records nothing: allauth answers it
-before ``post`` runs.
+before ``post`` runs, and ``ResetPasswordView`` answers a key that no
+longer holds under the lock the same way, before it writes anything.
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from allauth.account.internal.flows.logout import logout
+from allauth.headless.account.inputs import ResetPasswordKeyInput
 from allauth.headless.account.views import (
     ChangePasswordView as BaseChangePasswordView,
 )
@@ -46,7 +52,11 @@ from apps.accounts.sessions import (
     public_session_id,
     sessions_by_public_id,
 )
-from apps.accounts.social_adapter import disconnect_providers_after_reset
+from apps.accounts.social_adapter import (
+    disconnect_providers_after_reset,
+    lock_account,
+    provider_proven_by_session,
+)
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.notifications.subscriptions import follow_session_key
@@ -166,8 +176,21 @@ class ResetPasswordView(BaseResetPasswordView):
     """allauth's password reset from a key, audited, ending every session."""
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
-        account = cast("_User", self.input.user)
         with transaction.atomic():
+            # allauth checked the key before this lock. A reset, a password
+            # change, or a login that committed since makes it invalid, so
+            # check it again: one key never resets twice (#768).
+            lock_account(self.input.user.pk)
+            checked = ResetPasswordKeyInput({"key": self.input.cleaned_data["key"]})
+            if not checked.is_valid():
+                refused: HttpResponse = self.handle_invalid_input(checked)
+                return refused
+            # The Account as read under the lock, for allauth to save.
+            self.input.user = checked.user
+            account = cast("_User", checked.user)
+            # Before the reset below sets the password: this reads whether
+            # the Account had one.
+            keep = provider_proven_by_session(request, account, client=self.client)
             super().post(request, *args, **kwargs)
             record_event(
                 action=AuditAction.PASSWORD_CHANGE,
@@ -179,8 +202,9 @@ class ResetPasswordView(BaseResetPasswordView):
             # (#117, ADR 0056).
             remove_passkeys_after_reset(account)
             # And so does a provider account connected with it (#176,
-            # decision 3, ADR 0151).
-            disconnect_providers_after_reset(account)
+            # decision 3, ADR 0151), except the one a player with no
+            # password is signed in with here (#768).
+            disconnect_providers_after_reset(account, keep=keep)
             end_all_sessions(request, account)
             if getattr(request.user, "pk", None) == account.pk:
                 # Signed in to this Account without a user session row:
