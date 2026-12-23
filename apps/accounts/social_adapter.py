@@ -201,9 +201,11 @@ def provider_proven_by_session(
 
     Having had no password is not enough: someone can sign up with their
     own provider account and another person's address, and the mailbox
-    owner's reset must lock them out. Only the last provider login the
-    session records counts, never an earlier one: a login the player
-    abandoned can leave its record in the same session.
+    owner's reset must lock them out. Only the last sign-in the session
+    records counts, second factors aside, and only when it is a provider
+    login. An earlier one never does: a provider login abandoned at the
+    second factor leaves its record, and the player can then sign in with
+    a passkey, or through another provider account, in the same session.
     """
     lock_account(account.pk)
     if client != Client.BROWSER:
@@ -216,14 +218,16 @@ def provider_proven_by_session(
     stored = get_user_model()._default_manager.filter(pk=account.pk).first()
     if stored is None or stored.has_usable_password():
         return None
-    logins = [
+    sign_ins = [
         record
         for record in get_authentication_records(request, stored)
-        if record.get("method") == "socialaccount"
+        # Not a second factor or a reauthentication with one, which follow
+        # a sign-in. A passkey sign-in is recorded as passwordless.
+        if record.get("method") != "mfa" or record.get("passwordless")
     ]
-    if not logins:
+    if not sign_ins or sign_ins[-1].get("method") != "socialaccount":
         return None
-    provider, uid = logins[-1].get("provider"), logins[-1].get("uid")
+    provider, uid = sign_ins[-1].get("provider"), sign_ins[-1].get("uid")
     if not (isinstance(provider, str) and provider and isinstance(uid, str) and uid):
         return None
     return provider, uid
