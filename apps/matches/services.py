@@ -96,7 +96,7 @@ no such input (CLAUDE.md, hard rule 7).
 import dataclasses
 import hashlib
 import json
-from collections.abc import Callable, Collection, Hashable, Sequence
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -192,6 +192,7 @@ _KNOWN_DIVISIONS = frozenset({_MENS, _WOMENS, ""})
 _UNKNOWN_DIVISION = "A player's gender division is not a known division."
 _UNKNOWN_FORMAT = "The match format is not singles or doubles."
 _REFUSED_PLAN = "A match that the plan refused is never written."
+_NOT_REFUSED = "The plan refuses no match."
 
 BATCH_REFUSED = "This submission batch does not fit this match."
 MATCH_TYPE_REQUIRED = "A match with no Event needs a match type."
@@ -236,17 +237,25 @@ def derive_rating_format(
 
 
 def _stored_rating_format(
-    format: str, keys_a: Sequence[int], keys_b: Sequence[int]
+    format: str,
+    keys_a: Sequence[int],
+    keys_b: Sequence[int],
+    divisions: Mapping[int, str] | None = None,
 ) -> RatingFormat:
-    """The rating format from the players' divisions as stored now, in one query.
+    """The rating format from the players' divisions as stored now, in one
+    query, or from ``divisions``, the ones the caller has just read.
 
     A player whose row is gone gets the format's base value here, so the
     model rules that run next (``_clean_all``) report the missing player
     as a ``MatchValidationError``, as they would without this lookup.
     """
-    stored = dict(
-        Player.objects.filter(pk__in=[*keys_a, *keys_b]).values_list(
-            "pk", "gender_division"
+    stored = (
+        divisions
+        if divisions is not None
+        else dict(
+            Player.objects.filter(pk__in=[*keys_a, *keys_b]).values_list(
+                "pk", "gender_division"
+            )
         )
     )
     if any(key not in stored for key in (*keys_a, *keys_b)):
@@ -1074,7 +1083,11 @@ def _player_keys(team: object) -> list[int]:
 
 
 def _clean_all(
-    match: Match, participants: Sequence[MatchParticipant], games: Sequence[Game]
+    match: Match,
+    participants: Sequence[MatchParticipant],
+    games: Sequence[Game],
+    *,
+    links_read: bool = False,
 ) -> None:
     """Run every model's field and clean() rules, before anything is written.
 
@@ -1083,16 +1096,26 @@ def _clean_all(
     conflict that slips past the checks becomes ``DuplicateMatchError`` on
     insert. A game's issues go under ``games.<i>`` and a participant's
     under its team's field.
+
+    ``links_read`` says that the caller has just read the submitting
+    Account, the Event, and the players (``KnownFacts``), so the queries
+    that check that they exist are left out, and nothing else.
     """
     issues: list[MatchIssue] = []
     try:
-        match.full_clean(validate_constraints=False)
+        match.full_clean(
+            exclude=["submitted_by_user", "event"] if links_read else None,
+            validate_constraints=False,
+        )
     except ValidationError as error:
         issues.extend(_issues_from_validation_error(error))
     for participant in participants:
         field = "team_a" if participant.team == Team.A else "team_b"
         try:
-            participant.full_clean(exclude=["match"], validate_constraints=False)
+            participant.full_clean(
+                exclude=["match", "player"] if links_read else ["match"],
+                validate_constraints=False,
+            )
         except ValidationError as error:
             issues.extend(
                 MatchIssue(field, issue.code, issue.message)
@@ -1168,6 +1191,22 @@ class MatchDraft:
     keys_b: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class KnownFacts:
+    """What ``draft_match`` would read for each match of one Event, read
+    once by the results file preview (#760) for all its rows.
+
+    Only for a caller that has just read the Event, the submitting Account,
+    and every player, in the same transaction.
+    """
+
+    # The Event's start and end date and its kind, as stored.
+    event_dates: tuple[date, date]
+    event_kind: str
+    # Each player's gender division, by row id.
+    divisions: Mapping[int, str]
+
+
 def _event_dates(event: "Event | None") -> tuple[date, date] | None:
     """The stored start and end dates of ``event``, read by id.
 
@@ -1208,6 +1247,7 @@ def draft_match(
     match_type: str | None = None,
     match_number: int | None = None,
     earliest: date | None,
+    known: KnownFacts | None = None,
 ) -> MatchDraft:
     """Validate a match and run every model rule, with no lock or write.
 
@@ -1231,6 +1271,10 @@ def draft_match(
     used only with no Event. Otherwise the type comes from the Event or
     the Club (``_stored_match_type``). The caller checks the label first
     (``direct_match_type_issues``).
+
+    ``known`` holds the stored facts the caller has read already, for a
+    match with an Event. Only the results file preview passes it (#760),
+    since it records nothing: a path that writes reads them again.
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
@@ -1245,20 +1289,25 @@ def draft_match(
         scoring_type=scoring_type,
         win_by=win_by,
         score_cap=score_cap,
-        event_dates=_event_dates(event),
+        event_dates=_event_dates(event) if known is None else known.event_dates,
         earliest=earliest,
     )
     fingerprint = match_fingerprint(
         keys_a, keys_b, validated.played_on, validated.games
     )
+    if known is not None:
+        match_type = known.event_kind
+    elif match_type is None or event is not None:
+        match_type = _stored_match_type(event, club)
     match = Match(
         format=validated.format,
-        rating_format=_stored_rating_format(validated.format, keys_a, keys_b),
-        match_type=(
-            match_type
-            if match_type is not None and event is None
-            else _stored_match_type(event, club)
+        rating_format=_stored_rating_format(
+            validated.format,
+            keys_a,
+            keys_b,
+            None if known is None else known.divisions,
         ),
+        match_type=match_type,
         played_on=validated.played_on,
         best_of=validated.best_of,
         game_target=validated.game_target,
@@ -1291,7 +1340,7 @@ def draft_match(
     ]
     # Every model rule runs before any lock, duplicate lookup, or write. Among other
     # things this strips external_id, so the lookups use the stored form.
-    _clean_all(match, participants, game_rows)
+    _clean_all(match, participants, game_rows, links_read=known is not None)
     return MatchDraft(
         match=match,
         participants=tuple(participants),
@@ -1794,7 +1843,8 @@ class UnrecordedMatches:
 def check_duplicates(draft: MatchDraft, claim: Claim) -> RepeatPlan:
     """``record_match()``'s duplicate lookups, in its order. ``record_match``
     and the partner bulk check (``check_would_record``, #296, ADR 0092)
-    both call it, so the two cannot drift apart.
+    both call it, so the two cannot drift apart. So does the results file
+    preview (``check_file_row``, #760).
 
     First an external id the application already used, in any status
     (``check_external_id``, which raises and names the code). Then
@@ -1811,6 +1861,46 @@ def check_duplicates(draft: MatchDraft, claim: Claim) -> RepeatPlan:
     return plan_repeat(claim)
 
 
+def refusal_error(
+    plan: RepeatPlan, claim: Claim, submitter: "Actor | None"
+) -> DuplicateMatchError:
+    """The error for a claim that ``plan`` refused, with what an Organizer
+    can change and whether it answers a hold (``repeats.restated_flags``)."""
+    if plan.refused_by is None:
+        raise ValueError(_NOT_REFUSED)
+    return duplicate_error(
+        plan.refused_by,
+        submitter,
+        hint=plan.hint,
+        restated=claim if restated_flags(claim) else None,
+    )
+
+
+def check_file_row(draft: MatchDraft, claim: Claim) -> RepeatPlan:
+    """``record_match()``'s duplicate decision for a row of a results file
+    that is only previewed (#760): the plan for a match it would record, or
+    the ``DuplicateMatchError`` it would raise.
+
+    A row that repeats an earlier row of the file names no code, since that
+    match has none. Takes no lock, writes nothing, and settles no hold.
+    """
+    plan = check_duplicates(draft, claim)
+    if plan.refused_by is not None:
+        raise refusal_error(plan, claim, draft.match.submitted_by_user)
+    return plan
+
+
+def event_counts_at_once(event_id: int) -> bool:
+    """Whether a match of this Event counts when its Organizer records it,
+    from a plain read: the Organizer is verified and out of its trial.
+    ``hold_organizer_trial`` reads the same under the row's lock."""
+    return Organizer.objects.filter(
+        events__pk=event_id,
+        verified_at__isnull=False,
+        trial_ended_at__isnull=False,
+    ).exists()
+
+
 def _counts_at_once(draft: MatchDraft) -> bool:
     """Whether ``record_match`` would count an application's ``draft`` at
     once, from plain reads: no trial of the Event's Organizer or of the
@@ -1818,11 +1908,7 @@ def _counts_at_once(draft: MatchDraft) -> bool:
     match = draft.match
     application = match.submitted_by_application
     if match.event_id is not None:
-        return Organizer.objects.filter(
-            events__pk=match.event_id,
-            verified_at__isnull=False,
-            trial_ended_at__isnull=False,
-        ).exists()
+        return event_counts_at_once(match.event_id)
     return (
         application is not None
         and not in_direct_trial(application)
@@ -2528,12 +2614,7 @@ def record_match(
                     return RecordedMatch(match=confirmed, created=False)
                 plan = check_duplicates(draft, claim)
         if plan.refused_by is not None:
-            raise duplicate_error(
-                plan.refused_by,
-                submitter,
-                hint=plan.hint,
-                restated=claim if restated_flags(claim) else None,
-            )
+            raise refusal_error(plan, claim, submitter)
 
         status = MatchStatus.CONFIRMED if confirms else MatchStatus.PENDING
         before = day_before(near_duplicates(draft))
