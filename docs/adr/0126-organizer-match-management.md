@@ -9,6 +9,7 @@
 - Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: players may dispute a void made by the Organizer's operation for 30 days, and the void notice says so)
 - Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a new match played more than 30 days ago is refused on every path, so changing an Event's dates no longer lets old matches in; the window itself does not change)
 - Amended by: [ADR 0154](0154-organizers-void-a-results-upload.md) (issue #761: a member may void every match of a results file at once, also a pending trial match, and the players then get one void notice for the whole file)
+- Amended by: [ADR 0155](0155-previewing-a-results-file.md) (issue #760: the preview of a results file applies the change window as the upload does)
 
 This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
 

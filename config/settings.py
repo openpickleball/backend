@@ -1271,8 +1271,8 @@ MIDDLEWARE = [
     # route before anything reads it (ADR 0040). After CorsMiddleware, so
     # the 413 carries CORS headers, and before CsrfViewMiddleware.
     "config.body_limits.RequestBodyLimitMiddleware",
-    # Refuses an oversized body on the CSV results upload route before
-    # anything reads it (#71). It must come before CsrfViewMiddleware.
+    # Refuses an oversized body on the CSV results upload route and its
+    # preview's (#760) before anything reads it (#71). It must come before CsrfViewMiddleware.
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
     # The same for the profile picture upload route (#169, ADR 0107).
     "apps.players.upload_limits.PictureBodyLimitMiddleware",
@@ -1877,8 +1877,8 @@ ORGANIZER_INVITE_DAYS = _days("ORGANIZER_INVITE_DAYS", 7)
 # How recent a second factor step (an MFA login, MFA reauthentication, or
 # enrollment) must be for a change to who may act for an Organizer or Club
 # (the operations that call config.auth.require_step_up), or a results
-# file upload. Whole seconds from
-# 30 to 86400. Unset or empty gives 300.
+# file upload or its preview. Whole seconds from 30 to 86400. Unset or empty
+# gives 300.
 ORGANIZER_STEP_UP_SECONDS = _seconds("ORGANIZER_STEP_UP_SECONDS", 300, minimum=30)
 # Hours a member who joins a verified Organizer by invite waits before it
 # has any Organizer authority (the New Member Hold). Whole hours from 0 to

@@ -44,7 +44,7 @@ the arguments ``record_submission`` passes, then
 makes), with no lock and no write. An item that repeats the external ID
 of an earlier item that passed (``UnrecordedMatches``) fails as the bulk request would fail it, but
 names no code: no match exists yet. Every check runs in one read-only
-transaction that is always rolled back (``_read_only``), so a check that
+transaction that is always rolled back (``read_only``), so a check that
 tried to write or take a row lock would fail instead. Postgres still
 allows advisory locks there: the check takes none because it never
 calls ``lock_draft`` or ``record_match()`` (a test scans its SQL).
@@ -52,12 +52,11 @@ calls ``lock_draft`` or ``record_match()`` (a test scans its SQL).
 No step reads payment status (hard rule 7).
 """
 
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from django.db import connection, transaction
+from django.db import transaction
 from ninja.errors import ValidationError as NinjaValidationError
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
@@ -70,6 +69,7 @@ from apps.matches.permissions import (
     can_submit_direct,
     can_submit_for_event,
 )
+from apps.matches.read_only import read_only
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
@@ -384,28 +384,6 @@ def submit_partner_bulk(
     return PartnerBulkSubmissionOut(succeeded=succeeded, failed=failed)
 
 
-@contextmanager
-def _read_only() -> Iterator[None]:
-    """A block whose queries run in a read-only transaction, always
-    rolled back.
-
-    Postgres refuses any write in it, and any row lock (``FOR UPDATE``,
-    ``FOR SHARE``). It does not refuse an advisory lock
-    (``pg_advisory_xact_lock``): keep those out of the block's callers.
-    The setting ends with the block's transaction or savepoint. The
-    block is also always rolled back, so even a write the setting missed
-    could never be kept. Nothing in it was written, so the rollback
-    undoes nothing.
-    """
-    with transaction.atomic():
-        with connection.cursor() as cursor:
-            cursor.execute("SET LOCAL transaction_read_only = on")
-        try:
-            yield
-        finally:
-            transaction.set_rollback(True)
-
-
 def _check_item(
     application: "PartnerApplication",
     item: object,
@@ -459,7 +437,7 @@ def check_partner_bulk(
     own. A pass is advisory: the Ledger, the Organizer's authority, the
     platform links, and the players can change before the submission.
 
-    Every check runs inside ``_read_only``, which refuses writes and row
+    Every check runs inside ``read_only``, which refuses writes and row
     locks. Writes nothing: no row, no signal, no on_commit callback. It
     takes no advisory lock because it never calls ``lock_draft`` or
     ``record_match()``; the read-only setting would not stop one, so a
@@ -468,7 +446,7 @@ def check_partner_bulk(
     passed: list[BulkCheckPassedOut] = []
     failed: list[SubmissionFailureOut] = []
     unrecorded = UnrecordedMatches()
-    with _read_only():
+    with read_only():
         for index, item in enumerate(items):
             try:
                 external_id = _check_item(

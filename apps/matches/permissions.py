@@ -199,8 +199,8 @@ is True when it refuses nothing. ``workflow.edit_match`` and
 a whole results upload (#761, ``pending_in_trial``) is the one caller the
 trial does not stop for a match that is still pending. Its window
 rule (``window_closed_after``, on the end date it reads with the trial in
-one query) is a public helper. The CSV upload
-(``apps.matches.results_files``) applies only the window, through
+one query) is a public helper. The CSV upload and its preview
+(``apps.matches.results_files``) apply only the window, through
 ``change_window_closed``, not the trial rule.
 
 A refused workflow action raises ``MatchActionDenied``, with fixed text
@@ -1200,8 +1200,9 @@ def change_window_closed(event_id: int, *, today: date | None = None) -> bool:
     ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's stored end date
     (#566, #585). Read from the database by id; a missing Event is closed.
 
-    The CSV upload (``apps.matches.results_files.create_results_file``)
-    calls it. ``organizer_change_refusal`` reads the end date with the
+    The CSV upload and its preview (``create_results_file`` and
+    ``preview_results_file`` in ``apps.matches.results_files``) call it.
+    ``organizer_change_refusal`` reads the end date with the
     trial in one query and applies the same rule, ``window_closed_after``.
     """
     end_date = (

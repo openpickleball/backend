@@ -336,8 +336,10 @@ def holding_flag_q(held: str, other: str) -> Q:
     counting until a player on each team confirmed it with other scores,
     and a match told by both counts once, as the trusted one.
 
-    This is the only copy of the rule. Every query that asks what a flag
-    holds uses it, ``counted()`` first.
+    Every query that asks what a flag holds uses it, ``counted()`` first.
+    ``MatchFlag.holds`` is the same rule for one flag in Python, for matches
+    that are not stored (#760). A test compares the two, and there is no
+    other copy.
     """
     let_off = told_again_q(f"{other}_id") | (
         player_report_q(f"{other}__")
@@ -1644,6 +1646,24 @@ class MatchFlag(_LinkMessagesModel):
             return None
         report, trusted = (one, other) if one.is_player_report else (other, one)
         return None if trusted.status == MatchStatus.VOIDED else (report, trusted)
+
+    @staticmethod
+    def holds(held: Match, other: Match, *, told_again: Collection[int]) -> bool:
+        """True when an open ``possible_duplicate`` flag between the two
+        matches holds ``held`` because of ``other``, whichever is newer.
+
+        ``holding_flag_q`` for one flag, from its matches' own fields.
+        ``told_again`` are the row ids of the reports told again
+        (``told_again_q``), which the two matches alone do not tell.
+        """
+        if other.status == MatchStatus.VOIDED:
+            return False
+        lets_off = other.pk in told_again or (
+            other.is_player_report
+            and not held.is_player_report
+            and other.status != MatchStatus.CONFIRMED
+        )
+        return not lets_off
 
 
 class MatchVouch(_LinkMessagesModel, _InsertOnlyModel):

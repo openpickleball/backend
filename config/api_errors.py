@@ -78,10 +78,10 @@ operation but the few that `config.auth.account_auth_unheld` protects.
 An operation that needs a recent reauthentication (Account deletion,
 `config.auth.ReauthenticationRequired`, #116) gets 403 with code
 "reauthentication_required", fixed text, and no items. The Organizer and
-Club admin changes and the results file upload (#232, ADR 0057) get the
-same code when the session's latest two-factor step is older than
-`ORGANIZER_STEP_UP_SECONDS`, before any lookup of the path's records:
-with the fixed text `config.auth.STEP_UP_MESSAGE` for an Account with
+Club admin changes, the results file upload (#232, ADR 0057), and its
+preview (#760) get the same code when the session's latest two-factor
+step is older than `ORGANIZER_STEP_UP_SECONDS`, before any lookup of the
+path's records: with the fixed text `config.auth.STEP_UP_MESSAGE` for an Account with
 MFA, and the general reauthentication text for one without.
 
 Every other 409 is a `config.conflicts.Conflict`, an `HttpError` that

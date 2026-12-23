@@ -1,6 +1,7 @@
-"""Step-up for Organizer and Club admin changes and results uploads (#232).
+"""Step-up for Organizer and Club admin changes, results uploads, and their
+previews (#232, #760).
 
-The eleven operations need a second factor step within
+The twelve operations need a second factor step within
 ``ORGANIZER_STEP_UP_SECONDS`` in the session behind the request. A
 session whose latest step is older gets 403 ``reauthentication_required``
 with fixed text, before any lookup of the path's records, so an unknown
@@ -280,6 +281,17 @@ CASES = [
         204,
     ),
     Case(
+        "preview_results_file",
+        "post",
+        lambda s: f"/organizer/events/{s['event'].public_code}/results-files/preview",
+        lambda s: f"/organizer/events/{_unknown(CodeType.EVENT)}/results-files/preview",
+        lambda s: {
+            "file": SimpleUploadedFile("results.csv", _csv(), "text/csv"),
+        },
+        200,
+        multipart=True,
+    ),
+    Case(
         "create_results_file",
         "post",
         lambda s: f"/organizer/events/{s['event'].public_code}/results-files",
@@ -302,6 +314,7 @@ SETUPS: dict[str, Callable[[], dict[str, Any]]] = {
     "remove_club_admin": _club_setup,
     "grant_club_organizer": _club_setup,
     "remove_club_organizer_grant": _club_setup,
+    "preview_results_file": _event_setup,
     "create_results_file": _event_setup,
 }
 
@@ -393,8 +406,8 @@ def test_a_password_reauthentication_does_not_count_for_an_account_with_mfa() ->
 
 
 def test_an_account_without_mfa_counts_a_recent_login_on_the_upload() -> None:
-    """The upload is the one operation an Account without MFA reaches: a
-    recent login counts, and it then gets the lookup's 404."""
+    """The upload and its preview are the only operations an Account without
+    MFA reaches: a recent login counts, and it then gets the lookup's 404."""
     setup = _event_setup()
     account = _account()
     client = _signed_in(account)

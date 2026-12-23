@@ -102,6 +102,15 @@ Check these before you upload. OPEN cannot see them:
   - You corrected a date or a player. The row is recorded again as it was, with or without a number, and both count, as before.
   - You voided a match. The row is recorded again and counts, as before. Take it out of the file. If you voided the whole file, see "Voiding a file".
 
+## Checking a file first
+
+You can check a file before you upload it (`POST /api/v1/organizer/events/{code}/results-files/preview`, #760, ADR 0155). Send the same file with the same options. The answer is the report the upload would give now, with the same results, codes, messages, and warnings (see "The report"). OPEN records no match and does not keep the file. To record the matches, upload the file.
+
+- `recorded` means the row would be recorded. It names no match, because there is none yet. A `duplicate` of a match that an earlier row of the file would add names none either.
+- `error` is the code of a file that would fail as a whole, such as `too_many_rows`. Then there are no rows.
+- The check does not reserve anything. A match, a player, or the Event can change before you upload. The upload's own report is the one that counts.
+- The same people may use it, with the same recent two-factor step, size limit, and last day (see "Who may upload, and until when").
+
 ## Values set once per upload
 
 The file does not carry these. The upload (#71) sets them for the whole file.
@@ -218,9 +227,9 @@ Each example starts from a valid doubles row and changes one thing.
 
 The upload is `apps/matches/results_files.py` (ADR 0036). It does what this section asks, records each row as one match of the upload's Submission Batch, and reports an exact duplicate of an existing match as `duplicate`, except beside a player's unconfirmed report: an upload never confirms a pending match. `apps/matches/repeats.py` decides it (ADR 0148).
 
-- Read files only through `apps.matches.csv_format.parse_results_csv(data, game_target=...)`. It raises `CsvFileError` (with `code` and `message`) for a file it cannot read, and `ValueError` for a game target outside 11, 15, and 21.
+- Read files only through `apps.matches.csv_format.parse_results_csv(data, game_target=...)`. It raises `CsvFileError` (with `code` and `message`) for a file it cannot read or, with `max_rows`, one with more match rows than that, and `ValueError` for a game target outside 11, 15, and 21.
 - Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, game target, and match number. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
 - Record each row with `record_match()` in its own transaction, passing `sequence`, `event_label`, and the upload's Event and location.
 - A parsed `CsvMatch` can still be refused by `record_match()`: the model's limits (such as the largest score a Game stores), the submitter's permission, or a duplicate. Handle `MatchValidationError`, `DuplicateMatchError`, and `MatchPermissionDenied` (and `record_match()`'s batch refusal, a `ValueError`, as `forbidden`) for each row and report them on that row.
-- The parser does not check players' ages, file size, or row count. The upload checks the size and row count. It asks for no age confirmation: a player ID it finds names a player 13 or older (#565).
+- The parser does not check players' ages or file size. The upload checks the size, and passes the row limit as `max_rows`. It asks for no age confirmation: a player ID it finds names a player 13 or older (#565).
 - Change this page, the template, and the parser together.
