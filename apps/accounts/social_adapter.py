@@ -155,7 +155,8 @@ def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
 
 def lock_account(pk: int) -> None:
     """Take the Account row ``FOR UPDATE``, as Account deletion does first,
-    so a connect or disconnect and a deletion never interleave."""
+    so a connect, a disconnect, a password reset, and a deletion never
+    interleave."""
     list(
         get_user_model()
         ._default_manager.select_for_update()
@@ -191,9 +192,9 @@ def provider_proven_by_session(
     """The provider account, as ``(provider, uid)``, that a password reset
     from a key keeps, or None to keep none (#768, ADR 0151).
 
-    Call first in the reset's transaction, before the password is set: the
+    Call in the reset's transaction, before the password is set: the
     Account row is locked, then everything is read fresh, since
-    ``account`` and ``request.user`` were loaded before the lock. There is
+    ``request.user`` was loaded before the lock. There is
     one only when the Account has no usable password yet, and the browser
     that resets is signed in to this Account through that provider
     account (allauth's own record in the session). The app client never

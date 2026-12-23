@@ -27,7 +27,7 @@ from django.contrib.auth import HASH_SESSION_KEY
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
 
-from apps.accounts import social_adapter
+from apps.accounts import session_views, social_adapter
 from apps.accounts.social_adapter import provider_proven_by_session
 from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
 from apps.accounts.tests.headless import (
@@ -335,13 +335,14 @@ def _before_the_lock(
             change()
         lock_account(pk)
 
-    monkeypatch.setattr(social_adapter, "lock_account", changed_then_locked)
+    monkeypatch.setattr(session_views, "lock_account", changed_then_locked)
     return ran
 
 
-def test_a_password_set_before_the_lock_keeps_nothing(
+def test_a_password_set_before_the_lock_refuses_the_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The key was for the Account as it was, so nothing is written."""
     account = _account(password=False)
     session = _provider_session(UIDS[0])
     accounts = type(account).objects.filter(pk=account.pk)
@@ -349,9 +350,30 @@ def test_a_password_set_before_the_lock_keeps_nothing(
         monkeypatch, lambda: accounts.update(password=make_password(PASSWORD))
     )
 
-    _reset_from(session)
+    response = _reset_from(session)
 
     assert ran
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "invalid_password_reset"
+    assert accounts.get().check_password(PASSWORD)
+    assert _connected(account) == UIDS
+    assert _disconnects() == 0
+    assert UserSession.objects.filter(user=account).exists()
+
+
+def test_an_account_deactivated_before_the_lock_stays_deactivated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """allauth saves the whole Account, so it must be given the row read
+    under the lock, not the one the request loaded."""
+    account = _account(password=False)
+    accounts = type(account).objects.filter(pk=account.pk)
+    ran = _before_the_lock(monkeypatch, lambda: accounts.update(is_active=False))
+
+    _reset(BROWSER)
+
+    assert ran
+    assert not accounts.get().is_active
     assert _connected(account) == []
 
 
@@ -370,9 +392,10 @@ def test_a_session_ended_before_the_lock_keeps_nothing(
 
 
 def test_the_password_and_the_signed_in_account_are_each_checked() -> None:
-    """The session's auth hash alone stops these over HTTP. Here it
-    matches, so each check stands on its own: the password is read from
-    the database, not from the objects the request loaded."""
+    """The key check under the lock and the session's auth hash stop these
+    over HTTP. Here neither does, so each check stands on its own: the
+    password is read from the database, not from the objects the request
+    loaded."""
     account = _account(password=False)
     store = _provider_session(UIDS[0]).store()
 
