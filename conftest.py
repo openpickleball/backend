@@ -27,6 +27,8 @@ period edge falls between making a code and using it (#642).
 every test.
 `_task_results_can_be_read` turns Celery's join flag off in every test, so
 reading a task's result does not depend on the tests that ran before it (#146).
+`django_db_setup` also turns autovacuum and JIT off in the test database, so a
+query's plan does not depend on when autovacuum comes (#780).
 """
 
 import time
@@ -36,8 +38,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from celery.result import allow_join_result
 from django.core.cache import cache
+from django.db import connection
 from django.test import Client
 from ninja.testing import TestClient
+from pytest_django import DjangoDbBlocker
 
 from apps.accounts import breached
 from apps.accounts.mfa import has_mfa
@@ -57,6 +61,7 @@ from apps.webhooks import services as webhook_services
 from apps.webhooks.tests.receiver import FakeReceiver
 from apps.webhooks.tests.resolver import FakeResolver
 from config.api import api
+from config.tests.planner_statistics import turn_off_autovacuum, turn_off_jit
 from config.tests.sharding import parse_shard, shard_of
 from config.throttling import MINUTE, FixedWindowThrottle
 
@@ -96,6 +101,17 @@ def pytest_collection_modifyitems(
     if deselected:
         config.hook.pytest_deselected(items=deselected)
     items[:] = kept
+
+
+@pytest.fixture(scope="session")
+def django_db_setup(django_db_setup: None, django_db_blocker: DjangoDbBlocker) -> None:
+    """pytest-django's test database, with autovacuum and JIT off.
+
+    Runs once in each pytest-xdist worker, on the worker's own database.
+    """
+    with django_db_blocker.unblock(), connection.cursor() as cursor:
+        turn_off_autovacuum(cursor)
+        turn_off_jit(cursor)
 
 
 @pytest.fixture
