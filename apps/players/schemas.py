@@ -201,18 +201,6 @@ _PICTURE_VISIBILITY = (
 )
 
 
-_PUBLIC_CARD = (
-    "Whether anyone on the internet, with no sign-in, can see the player's "
-    "rating card, which any website can show: the OPEN Code and the singles "
-    "and doubles ratings with their reliability, never the name. Off for "
-    "every player until they turn it on. Only the player can change it, and "
-    "only from age 18: turning it on before that, or while the birth year "
-    "and month are not known, gets a 422. Turning it off is always accepted; "
-    "a browser that already loaded the card may show it for up to five more "
-    "minutes."
-)
-
-
 _NAME_FORMAT = (
     'How the display name shows the last name: full ("First Last") or '
     'first_last_initial ("First L."), built from the first and last name '
@@ -253,7 +241,6 @@ class PrivacyIn(Schema):
         None, description=_AREA_RANKING_VISIBILITY
     )
     picture_visibility: Visibility | None = Field(None, description=_PICTURE_VISIBILITY)
-    public_card: StrictBool | None = Field(None, description=_PUBLIC_CARD)
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
 
@@ -323,7 +310,6 @@ class PrivacyOut(Schema):
     ranking_visibility: Visibility = Field(description=_RANKING_VISIBILITY)
     area_ranking_visibility: Visibility = Field(description=_AREA_RANKING_VISIBILITY)
     picture_visibility: Visibility = Field(description=_PICTURE_VISIBILITY)
-    public_card: bool = Field(description=_PUBLIC_CARD)
     name_format: NameFormat = Field(description=_NAME_FORMAT)
 
 
@@ -331,8 +317,7 @@ _NAME_FORMAT_LOCKED = (
     "True while the player is 13 to 17: privacy.name_format cannot be changed "
     "to full, and privacy.city_region_visibility, privacy.search_visibility, "
     "privacy.ranking_visibility, privacy.gender_division_visibility, and "
-    "privacy.picture_visibility cannot be changed to signed_in, and "
-    "privacy.public_card cannot be turned on. Judged "
+    "privacy.picture_visibility cannot be changed to signed_in. Judged "
     "at the time of the request, so the app never works out an age."
 )
 

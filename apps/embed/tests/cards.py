@@ -10,7 +10,7 @@ from apps.embed.cards import card_token
 from apps.matches.models import RatingFormat
 from apps.partners.models import LinkConsent, PartnerApplication
 from apps.partners.tests.factories import linking_application
-from apps.players.models import Player, PlayerPrivacy
+from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingState
 from apps.ratings.tests.factories import make_state
@@ -83,6 +83,5 @@ def shown_player(**kwargs: Any) -> Player:
     """An adult with a doubles rating who linked ``card_app()``."""
     player = link(PlayerFactory.create(**kwargs))
     # What the v1 card asked for, so its tests still mean something.
-    PlayerPrivacy.objects.filter(player=player).update(public_card=True)
     add_rating(player)
     return player

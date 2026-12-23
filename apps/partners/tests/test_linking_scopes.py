@@ -58,6 +58,14 @@ def test_the_consent_text_for_eligibility_names_what_is_shared_and_why() -> None
     )
 
 
+def test_the_consent_text_for_ratings_names_the_card() -> None:
+    # ADR 0149: linking an app is what lets its sites show the card.
+    assert CONSENT_DESCRIPTIONS[Scope.RATINGS_READ] == (
+        "See OPEN ratings, yours included, and show your rating card on the "
+        "websites it registered with OPEN."
+    )
+
+
 def test_no_other_consent_text_mentions_age_or_division() -> None:
     for scope, description in CONSENT_DESCRIPTIONS.items():
         if scope != Scope.ELIGIBILITY_READ:

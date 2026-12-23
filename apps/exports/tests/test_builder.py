@@ -167,8 +167,9 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["first_name"] == FIRST_NAME
     assert profile["last_name"] == LAST_NAME
     assert profile["privacy"]["name_format"] == "full"
-    # Whether anyone may see the rating card (issue #96).
-    assert profile["privacy"]["public_card"] is False
+    # ADR 0149 removed the setting: a player shows a rating card by linking an
+    # app.
+    assert "public_card" not in profile["privacy"]
     assert profile["name_format_locked"] is False
 
 

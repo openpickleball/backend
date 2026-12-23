@@ -88,6 +88,7 @@ def test_every_app_service_is_a_sandbox_with_debug_on() -> None:
         environment = _environment(_services()[name])
         assert environment["OPEN_SANDBOX"] == "true", name
         assert environment["DJANGO_DEBUG"] == "true", name
+        assert environment["RATING_CARDS_ENABLED"] == "true", name
         assert environment["DJANGO_ALLOWED_HOSTS"] == "localhost,127.0.0.1", name
 
 

@@ -32,6 +32,7 @@ x-app: &app
   environment:
     OPEN_SANDBOX: "true"
     DJANGO_DEBUG: "true"
+    RATING_CARDS_ENABLED: "true"
     DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
     DATABASE_URL: postgres://open@db:5432/open
     DIRECT_DATABASE_URL: ""
