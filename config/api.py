@@ -16,7 +16,8 @@ disputed matches of the signed-in Account's verified Organizers' Events,
 and the signed-in Account's own Player, at /api/v1/organizer/events
 the Events of the signed-in Account's Organizers (list, create, change,
 delete), at /api/v1/organizer/ the CSV results upload
-(/api/v1/organizer/events/{code}/results-files) and its report
+(/api/v1/organizer/events/{code}/results-files), its preview
+(/api/v1/organizer/events/{code}/results-files/preview), and its report
 (/api/v1/organizer/results-files/{code}) and the signed-in Account's own
 Organizer memberships (/api/v1/organizer/organizers), and at
 /api/v1/organizers/ a report of a verified Organizer to OPEN Moderators
@@ -431,8 +432,8 @@ _MFA_REQUIRED_DESCRIPTION = (
     "still use allauth's endpoints to set it up or sign in with it. "
     "Code `reauthentication_required`: the operation needs a recent "
     "reauthentication, or for an admin change to an Organizer or Club and "
-    "a results upload a recent two-factor step (any sign-in step for an "
-    "Account without two-factor authentication); confirm through allauth's "
+    "a results upload or its preview a recent two-factor step (any "
+    "sign-in step for an Account without two-factor authentication); confirm through allauth's "
     "`auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or "
     "`auth/reauthenticate`, then retry. Only operations whose description "
     "says so return it."

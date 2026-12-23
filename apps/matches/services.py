@@ -2293,7 +2293,10 @@ def check_match_submission(
     it alone, through ``submission_format.check_submission``, then
     ``check_would_record``, the duplicate lookups ``record_match`` also
     makes, without the locks, so its answer may be stale by the time the
-    match is submitted.
+    match is submitted. The preview of a results file
+    (``results_files.preview_results_file``, #760) does not: it does these
+    checks once for the whole file, then calls ``draft_match`` for each
+    row, so a new check here must be added there too.
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)

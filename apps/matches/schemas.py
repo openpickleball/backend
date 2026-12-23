@@ -923,7 +923,9 @@ class ResultsRowOut(Schema):
     ``sequence`` the row's place among the match rows. ``match`` is the
     Match's OPEN Code: the recorded match, the row's match that was voided
     later (issue code ``voided``), or, for a duplicate, the earlier match
-    when the uploader may know it."""
+    when the uploader may know it. In a preview ``match`` is null for a
+    ``recorded`` row, and for a duplicate of an earlier row of the file:
+    those matches do not exist."""
 
     row: int
     sequence: int

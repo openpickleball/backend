@@ -46,8 +46,8 @@ change. allauth's own endpoints are not behind either list.
 MFA, the general reauthentication text for one without) unless the
 session behind the request took a second factor step (any
 authentication step, for an Account without MFA) within
-``ORGANIZER_STEP_UP_SECONDS``. Organizer and Club admin changes and the
-results file upload call it.
+``ORGANIZER_STEP_UP_SECONDS``. Organizer and Club admin changes, the
+results file upload, and the upload's preview (#760) call it.
 
 `auth_session(request)` returns the session behind the request's
 authentication: the session the `X-Session-Token` names for the app

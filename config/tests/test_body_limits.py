@@ -2,7 +2,8 @@
 
 A declared Content-Length over DATA_UPLOAD_MAX_MEMORY_SIZE gets a 413
 ErrorResponse before anything reads the body, signed in or not. A POST
-to the CSV results upload keeps its own limit (apps/matches/upload_limits).
+to the CSV results upload or its preview keeps its own limit
+(apps/matches/upload_limits).
 """
 
 from typing import TYPE_CHECKING
