@@ -264,14 +264,19 @@ def _scrub(value: Any) -> Any:
 
 # The values in a path that let whoever holds them act or read while they
 # live: the consent handle in a Log in with OPEN consent path (#75), and the
-# token in a rating card's address (#717, ADR 0149).
-_PATH_TOKEN: Final = re.compile(r"(/me/link-requests/|/embed/v2/cards/)[^/?#\s\"]+")
+# token in a rating card's address (#717, ADR 0149). A client can send any
+# path, so nothing after the prefix is trusted to end the secret, and the
+# prefix may hold more slashes or another case.
+_PATH_TOKEN: Final = re.compile(
+    r"(/me/+link-requests/+|/embed/+v2/+cards/+).+", re.IGNORECASE | re.DOTALL
+)
 
 
 def without_path_tokens(text: str) -> str:
-    """``text`` with the handle of every consent path
-    (``/api/v1/me/link-requests/<handle>``) and the token of every rating
-    card address (``/embed/v2/cards/<token>``) replaced."""
+    """``text`` with everything after the start of a consent path
+    (``/api/v1/me/link-requests/<handle>``) or a rating card address
+    (``/embed/v2/cards/<token>``) replaced, to the end of the text. What
+    follows the address is lost with it."""
     return _PATH_TOKEN.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
 
 
