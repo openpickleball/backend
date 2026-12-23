@@ -163,6 +163,7 @@ uv run pre-commit run --all-files
 - `docs/partners/match-payload.md`: the open submission format, version 1 (#80): the one match payload every partner path uses, its fields, errors, and the CSV column map. `apps/matches/submission_format.py` is its code.
 - `docs/partners/webhooks.md`: registering webhook endpoints (#84): the operations, the URL rules, the events, checking the signature, the retries, and rotating the signing secret.
 - `docs/partners/rating-card.md`: the public rating card (#96, #121): the script or iframe to copy, its options and size, and what "Rating not available" means.
+- `docs/insights/README.md`: what each Insights number means and its minimum, how the community charts protect players, and how to add a personal insight or a community chart (#730).
 - `docs/csv-format.md`: the CSV results format organizers upload (#70, #71), with its column-to-field map and common errors. `docs/csv-results-template.csv` is its template, with made-up players.
 - GitHub issue #1: the backend plan's decisions (Q1 to Q16, F1 to F11) and checked package versions.
 - Organization-wide policy lives in the `openpickleball/.github` repository: charter, governance, roadmap, contributing guide, security policy, licensing. A local checkout may exist at `../OPEN-pickleball`.
