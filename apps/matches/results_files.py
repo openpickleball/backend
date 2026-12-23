@@ -1036,15 +1036,22 @@ def _preview_rows(
     file_rows = _file_rows(rows, players)
     ledger = DayLedger.load(file_rows)
     permitted = can_create_match(account, MatchSubmission(event, None, frozenset()))
-    start_date, end_date, kind = Event.objects.values_list(
-        "start_date", "end_date", "kind"
-    ).get(pk=event.pk)
+    counts_at_once = event_counts_at_once(event.pk)
+    # Nothing is locked, so the Event may be gone since the checks. Read
+    # after everything else that reads it.
+    stored = (
+        Event.objects.filter(pk=event.pk)
+        .values_list("start_date", "end_date", "kind")
+        .first()
+    )
+    if stored is None:
+        raise MatchPermissionDenied
+    start_date, end_date, kind = stored
     known = KnownFacts(
         event_dates=(start_date, end_date),
         event_kind=kind,
         divisions={player.pk: player.gender_division for player in players.values()},
     )
-    counts_at_once = event_counts_at_once(event.pk)
     earliest = earliest_played_on(timezone.now().astimezone(UTC).date())
 
     def check(*, file_rows: Sequence[FileRow], **match: Any) -> None:
