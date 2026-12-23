@@ -246,6 +246,24 @@
         "title": "BulkSucceededOut",
         "type": "object"
       },
+      "CardOriginsIn": {
+        "additionalProperties": false,
+        "description": "The sites that may show your application's rating cards, replacing\nthe whole list: up to 10 exact https origins, such as\n``https://club.example.org`` (a port is allowed, a path or a wildcard is\nnot). An empty list lets no site show them.",
+        "properties": {
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_origins"
+        ],
+        "title": "CardOriginsIn",
+        "type": "object"
+      },
       "CheckState": {
         "description": "Where an automated check on a Verification Request stands (#373).",
         "enum": [
@@ -2498,6 +2516,11 @@
             "title": "Authorization Grant Type",
             "type": "string"
           },
+          "card_origins": {
+            "description": "The sites that may show its rating cards, space separated.",
+            "title": "Card Origins",
+            "type": "string"
+          },
           "client_id": {
             "title": "Client Id",
             "type": "string"
@@ -2623,6 +2646,7 @@
           "redirect_uris",
           "post_logout_redirect_uris",
           "allowed_origins",
+          "card_origins",
           "client_type",
           "authorization_grant_type",
           "skip_authorization",
@@ -6832,7 +6856,7 @@
         "type": "object"
       },
       "PartnerApplicationOut": {
-        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.\n``previous_secret_expires_at`` is when the previous client secret\nstops working after you rotated the secret, or null when there is\nnone or its overlap has ended.",
+        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.\n``previous_secret_expires_at`` is when the previous client secret\nstops working after you rotated the secret, or null when there is\nnone or its overlap has ended. ``card_origins`` are the sites that may\nshow its rating cards.",
         "properties": {
           "approved": {
             "title": "Approved",
@@ -6849,6 +6873,13 @@
               }
             ],
             "title": "Approved At"
+          },
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
           },
           "client_id": {
             "title": "Client Id",
@@ -6967,6 +6998,7 @@
           "purpose",
           "security_contact_email",
           "redirect_uris",
+          "card_origins",
           "requested_scope_set",
           "scope_set",
           "approved",
@@ -6984,8 +7016,15 @@
       },
       "PartnerApplicationRegisterIn": {
         "additionalProperties": false,
-        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff, to you, and to members of an Organizer that\n  owns or grants the application. Players see it when the\n  application asks to link their account (the Log in with OPEN\n  consent page), in their list of linked apps, and in their own data\n  export. If the application submits matches with no Event, every\n  signed-in player who can see one of them sees the name too. Do not\n  use a person's name.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` (read ratings, manage\n  webhooks), ``results_only`` (submit matches and read them back), or\n  ``submitter`` (both, and more). Approval grants it or a narrower\n  one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff, to you, and to members of an Organizer that\n  owns or grants the application. Players see it when the\n  application asks to link their account (the Log in with OPEN\n  consent page), in their list of linked apps, and in their own data\n  export. If the application submits matches with no Event, every\n  signed-in player who can see one of them sees the name too. Do not\n  use a person's name.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` (read ratings, manage\n  webhooks), ``results_only`` (submit matches and read them back), or\n  ``submitter`` (both, and more). Approval grants it or a narrower\n  one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``card_origins``: optional, the sites that may show your\n  application's rating cards, up to 10 exact https origins such as\n  ``https://club.example.org`` (a port is allowed, a path or a wildcard\n  is not). You can change them later with ``set_partner_card_origins``.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
         "properties": {
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
+          },
           "name": {
             "maxLength": 255,
             "title": "Name",
@@ -7055,6 +7094,13 @@
               }
             ],
             "title": "Approved At"
+          },
+          "card_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Origins",
+            "type": "array"
           },
           "client_id": {
             "title": "Client Id",
@@ -7177,6 +7223,7 @@
           "purpose",
           "security_contact_email",
           "redirect_uris",
+          "card_origins",
           "requested_scope_set",
           "scope_set",
           "approved",
@@ -18018,6 +18065,129 @@
           }
         ],
         "summary": "Get My Partner Application",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications/{client_id}/card-origins": {
+      "put": {
+        "description": "Set the sites that may show your application's rating cards.\n\nReplaces the whole list with up to 10 exact https origins. A browser\nrefuses to show one of your cards on any other site, and on every site\nwhile the list is empty. The next card a page loads follows the new\nlist. Needs two-factor authentication on your Account (403\n`mfa_required` otherwise, before the application is looked up). No\nmoderator reviews the list, and you can set it before your application\nis approved. 409 for a revoked application. Another Account's\napplication, or an unknown client ID, is a 404.",
+        "operationId": "set_partner_card_origins",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardOriginsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `application_revoked`: the application is revoked.",
+            "x-error-codes": [
+              "application_revoked"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set Partner Card Origins",
         "tags": [
           "partner applications"
         ]

@@ -23,6 +23,10 @@ Through ``apps.partners.registration``:
   an approved one already holding the requested set a 409, and a
   Scope Set that does not hold the one already requested a 422 on
   ``body.requested_scope_set``.
+- ``PUT .../{client_id}/card-origins`` (``set_partner_card_origins``, #717,
+  ADR 0149): replaces the sites that may frame the application's rating
+  cards. MFA before any lookup, as above; then a 404 as above, and a 409
+  for a revoked application.
 
 Through ``apps.partners.secrets`` (#118), both with ADR 0057's order:
 MFA (403 ``mfa_required``), then a recent two-factor step (403
@@ -74,6 +78,7 @@ from apps.partners import club_grants, grants, registration, secrets
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.models import ClubApplicationGrant, PartnerApplication
 from apps.partners.schemas import (
+    CardOriginsIn,
     PartnerApplicationOut,
     PartnerApplicationRegisteredOut,
     PartnerApplicationRegisterIn,
@@ -242,6 +247,7 @@ def register_partner_application(
                 requested_scope_set=payload.requested_scope_set,
                 security_contact_email=payload.security_contact_email,
                 redirect_uris=tuple(payload.redirect_uris),
+                card_origins=tuple(payload.card_origins),
                 organizer_code=payload.organizer,
             ),
         )
@@ -357,6 +363,47 @@ def request_partner_production_access(
         raise Conflict(error.code, str(error)) from None
     except registration.InvalidScopeSet as error:
         raise _field_error("requested_scope_set", str(error)) from None
+    return _out(_one(account, client_id))
+
+
+@me_router.put(
+    "/partner-applications/{client_id}/card-origins",
+    response={
+        200: PartnerApplicationOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="set_partner_card_origins",
+    openapi_extra=conflict_responses(ConflictCode.APPLICATION_REVOKED),
+)
+def set_partner_card_origins(
+    request: HttpRequest, client_id: str, payload: CardOriginsIn
+) -> PartnerApplicationOut:
+    """Set the sites that may show your application's rating cards.
+
+    Replaces the whole list with up to 10 exact https origins. A browser
+    refuses to show one of your cards on any other site, and on every site
+    while the list is empty. The next card a page loads follows the new
+    list. Needs two-factor authentication on your Account (403
+    `mfa_required` otherwise, before the application is looked up). No
+    moderator reviews the list, and you can set it before your application
+    is approved. 409 for a revoked application. Another Account's
+    application, or an unknown client ID, is a 404.
+    """
+    account = request_account(request)
+    try:
+        registration.set_card_origins(
+            actor=account, client_id=client_id, origins=tuple(payload.card_origins)
+        )
+    except registration.MFANeeded:
+        raise MFARequired from None
+    except registration.NotFound:
+        raise Http404 from None
+    except registration.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    except registration.InvalidCardOrigins as error:
+        raise _field_error("card_origins", str(error)) from None
     return _out(_one(account, client_id))
 
 

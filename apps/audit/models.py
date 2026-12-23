@@ -105,6 +105,10 @@ class AuditAction(models.TextChoices):
         "oauth_app.secret_revoke",
         "OAuth application previous client secret revoked",
     )
+    OAUTH_APP_CARD_ORIGINS = (
+        "oauth_app.card_origins",
+        "OAuth application card origins changed",
+    )
     WEBHOOK_CREATE = "webhook.create", "Webhook endpoint created"
     WEBHOOK_UPDATE = "webhook.update", "Webhook endpoint changed"
     WEBHOOK_DISABLE = "webhook.disable", "Webhook endpoint turned off by OPEN"

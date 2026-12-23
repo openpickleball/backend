@@ -270,6 +270,9 @@ class ExportPartnerApplicationOut(Schema):
     redirect_uris: str
     post_logout_redirect_uris: str
     allowed_origins: str
+    card_origins: str = Field(
+        description="The sites that may show its rating cards, space separated."
+    )
     client_type: str
     authorization_grant_type: str
     skip_authorization: bool

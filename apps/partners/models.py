@@ -36,6 +36,10 @@ A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
 the old secret's stored hash in ``previous_client_secret`` until
 ``previous_client_secret_expires_at`` (``SECRET_ROTATION_FIELDS``),
 written the same way, only through ``update_fields``.
+
+``card_origins`` (``CARD_FIELDS``, #717, ADR 0149) lists the sites that
+may frame the application's rating cards. The owner sets it at
+registration and changes it through ``apps.partners.registration``.
 """
 
 from collections.abc import Collection
@@ -109,17 +113,24 @@ SECRET_ROTATION_FIELDS = (
     "previous_client_secret",
     "previous_client_secret_expires_at",
 )
+# The sites that may frame the application's rating cards (#717, ADR 0149):
+# on an existing row, written only through update_fields, by
+# apps.partners.registration.set_card_origins. A full save never writes
+# it, so a stale copy cannot bring back an origin the owner removed; a new
+# application may start with some.
+CARD_FIELDS = ("card_origins",)
 # Left out of a full save of an existing application: the review fields,
-# the request, the previous secret, and is_sandbox, which approval sets
-# (a stale copy must not put an approved application back in the sandbox:
-# the owner's MFA rule in apps.accounts.mfa reads it). The admin reads it
-# too, to know which fields a save writes (#615).
+# the request, the previous secret, the card origins, and is_sandbox, which
+# approval sets (a stale copy must not put an approved application back in
+# the sandbox: the owner's MFA rule in apps.accounts.mfa reads it). The
+# admin reads it too, to know which fields a save writes (#615).
 NOT_IN_FULL_SAVE = (
     *REVIEW_FIELDS,
     *LINKING_FIELDS,
     *DIRECT_FIELDS,
     *REQUEST_FIELDS,
     *SECRET_ROTATION_FIELDS,
+    *CARD_FIELDS,
     "is_sandbox",
 )
 # The permission to approve, reject, suspend, unsuspend, and revoke an
@@ -338,6 +349,13 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     previous_client_secret_expires_at = models.DateTimeField(
         null=True, blank=True, editable=False
     )
+    # The origins of the sites that may frame its rating cards (#717, ADR
+    # 0149), space separated like redirect_uris, each as
+    # apps.partners.registration.card_origin gives it. The database default
+    # lets code from before the column insert rows.
+    card_origins = models.TextField(
+        blank=True, default="", db_default="", editable=False
+    )
 
     class Meta(AbstractApplication.Meta):
         swappable = "OAUTH2_PROVIDER_APPLICATION_MODEL"
@@ -521,6 +539,11 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             self.direct_approved_at is not None and self.direct_trial_ended_at is None
         )
 
+    @property
+    def card_origin_list(self) -> list[str]:
+        """The stored card origins, in the owner's order."""
+        return self.card_origins.split()
+
     def redirect_uri_registered(self, uri: str) -> bool:
         """Whether ``uri`` is, as the exact string, one of the registered
         redirect URIs, and django-oauth-toolkit allows it too. Its own
@@ -678,7 +701,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         revocation), the Log in with OPEN approval (``LINKING_FIELDS``,
         #75), the direct submission approval (``DIRECT_FIELDS``, #554), the
         production access request (``REQUEST_FIELDS``),
-        the previous client secret (``SECRET_ROTATION_FIELDS``, #118), and
+        the previous client secret (``SECRET_ROTATION_FIELDS``, #118), the
+        card origins (``CARD_FIELDS``, #717), and
         ``is_sandbox``, which approval sets, so an instance
         loaded before a review cannot write the old value back (a stale
         copy cannot unsuspend, un-revoke, bring back a revoked previous
