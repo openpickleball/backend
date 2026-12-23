@@ -43,7 +43,10 @@ player's current ratings and rating history are shown to the viewer
 (``apps.ratings.stats.rating_shown_to``: their Account is active; the
 delta, the scores, and the public engine config would let it solve for
 their rating at the match date). Otherwise
-``match`` is null; the stored ``delta`` is still shown.
+``match`` is null; the stored ``delta`` is still shown. A doubles Match's
+code stays out although the match list, which shows each Match's rating
+change, now lets a viewer work its category out in some cases (ADR 0156,
+accepted by the owner).
 
 A player's stats (``get_player_stats``, issue #359) follow the player's
 ``stats_visibility`` the same way, with the same 404. They count counted
@@ -452,11 +455,14 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     confirmed match (the caller has already checked that the player's
     history is shown to it). And only for a singles match: a doubles
     match's rating format names its players' gender divisions (ADR 0024),
-    which the match history would then tie to its four players. And only
-    when it may see every other player's current ratings and rating
-    history (``rating_shown_to``, ADR 0097: their Account is active): the
-    delta and values, the scores, and the public engine config would let
-    it solve for their rating at the match date.
+    which the match history would then tie to its four players. The code
+    stays out although the match list, which shows each match's rating
+    change, now lets a viewer work the category out in some cases (ADR
+    0156, accepted by the owner). And only when it may see every other
+    player's current ratings and rating history (``rating_shown_to``, ADR
+    0097: their Account is active): the delta and values, the scores, and
+    the public engine config would let it solve for their rating at the
+    match date.
     """
     live = Q(kind=RatingChangeKind.LIVE_UPDATE)
     code = F("match__public_code")

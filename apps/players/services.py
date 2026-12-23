@@ -246,7 +246,9 @@ PICTURE_FROM_18_MESSAGE = (
 # main ranking switch, so its lock keeps every player aged 13 to 17 out of
 # every ranking (ADR 0097). ``gender_division_visibility`` also decides who
 # sees the player's doubles category stats, which name the division, so
-# a player aged 13 to 17 keeps both hidden from other players.
+# OPEN shows neither to other players for a player aged 13 to 17. Another
+# player can still work the division out from a doubles match when another
+# player in it shows theirs (ADR 0156, accepted by the owner).
 _WIDEN_FROM_18_MESSAGES = {
     "search_visibility": SEARCH_FROM_18_MESSAGE,
     "city_region_visibility": CITY_REGION_FROM_18_MESSAGE,

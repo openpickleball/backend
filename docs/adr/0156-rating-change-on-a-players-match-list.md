@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 
-This answers issue #787. It amends [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (which rating changes another Account can tie to a match), [ADR 0101](0101-rating-change-on-my-matches.md) and [ADR 0106](0106-rating-change-on-a-single-match.md) (which match responses carry `rating_change`). It also adds a way to learn what [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) and [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) keep out of the API's answers: a doubles match's category.
+This answers issue #787. It amends [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (which rating changes another Account can tie to a match), [ADR 0101](0101-rating-change-on-my-matches.md) and [ADR 0106](0106-rating-change-on-a-single-match.md) (which match responses carry `rating_change`). It also adds a way to learn what [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md), [ADR 0080](0080-profile-age-group-and-gender-division.md), and [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) keep out of the API's answers: a doubles match's category.
 
 ## Context
 
