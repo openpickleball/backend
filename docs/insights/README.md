@@ -65,7 +65,7 @@ Each part has a `state`:
 `get_my_season_recap` takes a `year` and covers singles and doubles together, by the date played. It gives matches, days played, the longest run of wins within the year, and close games won and lost.
 
 - `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
-- `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then your first rating of the year, or null when that is also the last one of the year.
+- `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
 - A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
 
 ## Prediction results
@@ -138,7 +138,7 @@ The rules lower the risk. They do not remove it. Someone who already knows most 
 
 ## Limits
 
-The other limits in the code, by the name of the constant.
+Other limits, by the name of the constant in the code.
 
 | Constant | Value | What it limits |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
 3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
 4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player, and the answer must not name anyone else.
-5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. A new operation is also in the sign-in check of `test_community_privacy.py`. If it has a required parameter, add a value to `QUERY` in `community_privacy.py`.
+5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. Then run the whole suite: see [When a test fails](#when-a-test-fails).
 6. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
 7. **Update the docs**: this page, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Personal Insights in `CONTEXT.md`, and the `insights` tag in `config/api_docs.py`. A new operation also goes in "Operations" above, and in the docstrings of `apps/insights/api.py` and `config/api.py`. Say in the pull request whether the Privacy Policy already covers it.
 
@@ -182,18 +182,24 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age or division is monthly. `ReleaseCadence.MONTHLY` exists, but nothing uses it yet: the first such chart (#733) adds the build, the task, and the beat entry. Its build must also read the last release's `large_enough` for the same chart and format and pass it as `previous`, or an empty list when there is none.
 5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has only counts today, so a chart with a size, a median, or a percentage also needs new fields in `CommunityGroupOut` and in `_stored_charts()`. A chart with a `note`, such as `ratings_by_division`, needs that field in `CommunityChartOut` and in `_stored_charts()`: today both drop it, and no test notices. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
 6. **Test it.**
-   - `test_disclosure.py`: a test for each rule that applies, named `test_csNN_...` for its rule. Add a new function to `every_chart()` there.
+   - `test_disclosure.py`: a test for each rule that applies, named `test_csNN_...` for its rule.
    - `test_disclosure_hidden_counts.py`: add every chart about players to the search for a hidden count.
-   - `community_privacy.py`: add a row to `CHARTS`, with limits taken from the ADR and never from `disclosure.py`. Add any new field to `CHART_KEYS` or `GROUP_KEYS`. The made-up community must be large enough for the chart to show.
-   - `test_community_privacy.py`: `add_detail_charts()` adds the charts by age, division, and state that are not released yet. Take a chart out of it once the real release has it.
+   - `community_privacy.py`: add a row to `CHARTS`, with limits taken from the ADR and never from `disclosure.py`. The made-up community must be large enough for the chart to show.
    - `test_insights_docs.py`: a served chart goes under "Community charts" in `MEASURES`, if it has a minimum. Any other new limit goes in `OTHER_LIMITS`.
-   - If a privacy check fails, fix the chart. Never loosen the check.
+   - Then run the whole suite: see [When a test fails](#when-a-test-fails).
 7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes only the weekly release today, so a monthly chart needs its own call there.
 8. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
-9. **Update the docs**: this page, the list of built charts in ADR 0153, `.claude/rules/insights.md`, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Community Stats in `CONTEXT.md`, the `insights` tag in `config/api_docs.py`, and "Community stats" and `insights.CommunityRelease` in `docs/privacy/personal-data-inventory.md`. For a chart about players, also update `.claude/rules/ratings.md` and the description of each setting that leaves the chart, in `apps/players/schemas.py`. For the first monthly chart, also update the runbook, which describes weekly releases only.
+9. **Update the docs**: this page, the list of built charts in ADR 0153, `.claude/rules/insights.md`, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Community Stats in `CONTEXT.md`, the `insights` tag in `config/api_docs.py`, the docstrings that describe the charts in `apps/insights/api.py` and `config/api.py`, and "Community stats" and `insights.CommunityRelease` in `docs/privacy/personal-data-inventory.md`. For a chart about players, also update `.claude/rules/ratings.md` and the description of each setting that leaves the chart, in `apps/players/schemas.py`. For the first monthly chart, also update the runbook, which describes weekly releases only.
 10. **Check the Privacy Policy.** It must describe the chart before the chart goes live.
 
 `withdraw_community_chart` takes every `CommunityChart` name, so it needs no change.
+
+## When a test fails
+
+The lists above name what no test would catch, and the main tests. The suite finds the rest.
+
+- Some tests hold an exact version or an exact list of charts on purpose: `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, and the seed. Update each one that fails because of the new number. Never change one that fails for another reason.
+- When a rule test or a privacy check fails, fix the chart. Never loosen the check.
 
 ## How the engine works
 
