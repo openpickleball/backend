@@ -33,7 +33,7 @@ number, or an allowed value. No message ever holds a submitted value
 import csv
 import io
 import re
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Final, cast
@@ -138,8 +138,9 @@ UNKNOWN_PLAYER_MESSAGE: Final = "No player has this OPEN player ID."
 class CsvFileError(Exception):
     """The file as a whole cannot be read. ``message`` is fixed text.
 
-    ``code`` is ``not_utf8``, ``malformed``, ``bad_header``, or
-    ``no_rows``.
+    ``code`` is ``not_utf8``, ``malformed``, ``bad_header``, ``no_rows``,
+    or ``too_many_rows``. A file with several problems gives the first of
+    them in that order.
     """
 
     def __init__(self, code: str, message: str) -> None:
@@ -262,7 +263,8 @@ def _check_header(record: list[str]) -> tuple[str, ...]:
     return columns
 
 
-def _records(data: bytes) -> list[list[str]]:
+def _records(data: bytes) -> Iterator[list[str]]:
+    """The file's records, one at a time: a small file can hold very many."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -271,7 +273,7 @@ def _records(data: bytes) -> list[list[str]]:
     if "\x00" in text:
         raise malformed
     try:
-        return list(csv.reader(io.StringIO(text, newline=""), strict=True))
+        yield from csv.reader(io.StringIO(text, newline=""), strict=True)
     except csv.Error:
         raise malformed from None
 
@@ -578,6 +580,7 @@ def parse_results_csv(
     game_target: GameTarget = GameTarget.ELEVEN,
     win_by: WinBy = WinBy.TWO,
     score_cap: int | None = None,
+    max_rows: int | None = None,
 ) -> ParsedResults:
     """Read a results file and check every data row.
 
@@ -587,6 +590,10 @@ def parse_results_csv(
     caller's bug) and ``CsvFileError`` when the file as a whole cannot be
     read. A row's problems never raise: they come back as a
     ``CsvRowError``.
+
+    A file with more than ``max_rows`` match rows raises ``too_many_rows``.
+    No row past that many is checked or kept, but the file is read to its
+    end, so what is wrong with it as a whole still comes first.
     """
     if game_target not in GameTarget.values:
         raise ValueError("game_target must be a GameTarget value.")
@@ -600,13 +607,22 @@ def parse_results_csv(
     rows: list[CsvMatch | CsvRowError] = []
     columns: tuple[str, ...] | None = None
     sequence = 0
-    for row_number, record in enumerate(_records(data), start=1):
+    records = enumerate(_records(data), start=1)
+    for row_number, record in records:
         if _is_blank(record):
             continue
         if columns is None:
-            columns = _check_header(record)
+            try:
+                columns = _check_header(record)
+            except CsvFileError:
+                # A malformed record further on is the file's first problem.
+                for _ in records:
+                    pass
+                raise
             continue
         sequence += 1
+        if max_rows is not None and sequence > max_rows:
+            continue
         rows.append(
             _parse_row(
                 record,
@@ -618,6 +634,8 @@ def parse_results_csv(
                 columns=columns,
             )
         )
-    if not rows:
+    if not sequence:
         raise CsvFileError("no_rows", "The file has no match rows.")
+    if max_rows is not None and sequence > max_rows:
+        raise CsvFileError("too_many_rows", "The file has too many match rows.")
     return ParsedResults(rows=tuple(rows))

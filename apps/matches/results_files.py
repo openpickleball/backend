@@ -188,7 +188,6 @@ WINDOW_MESSAGE: Final = (
     "The Event ended more than 30 days ago, so its matches cannot change."
 )
 
-TOO_MANY_ROWS: Final = "too_many_rows"
 EXPIRED: Final = "expired"
 VOIDED: Final = "voided"
 
@@ -426,11 +425,10 @@ def _read_rows(
             game_target=GameTarget(results_file.game_target),
             win_by=WinBy(results_file.win_by),
             score_cap=results_file.score_cap,
+            max_rows=MAX_ROWS,
         )
     except CsvFileError as error:
         return (), error.code
-    if len(parsed.rows) > MAX_ROWS:
-        return (), TOO_MANY_ROWS
     return parsed.rows, ""
 
 
