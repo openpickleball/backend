@@ -197,10 +197,11 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 ## When a test fails
 
-The lists above name what no test would catch, and the main tests. The suite finds the rest.
+The lists above name the main tests and the places we know no test checks. Run the whole suite to find others.
 
-- Some tests hold an exact version or an exact list of charts on purpose: `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, and the seed. Update each one that fails because of the new number. Never change one that fails for another reason.
-- When a rule test or a privacy check fails, fix the chart. Never loosen the check.
+- **A test that pins a version, a list of charts, or how releases are stored.** Update it. Examples are `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, the seed, and a test that expects exactly one `CommunityRelease` row, which the first monthly release changes.
+- **A case in `test_community_privacy.py` that breaks a rule on purpose, in a stand-in from `add_detail_charts()`.** Once the real chart replaces the stand-in, make the case break the same rule in the real chart.
+- **A rule test or a privacy check.** Fix the chart. Never loosen what a check requires.
 
 ## How the engine works
 
