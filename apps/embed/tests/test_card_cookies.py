@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from apps.accounts.sessions import SESSION_SEEN_KEY
 from apps.embed.middleware import EmbedCookiesMiddleware
-from apps.embed.tests.cards import card_url, shown_player
+from apps.embed.tests.cards import card_url, path_of, shown_player
 
 pytestmark = pytest.mark.django_db
 
@@ -48,7 +48,7 @@ def test_a_signed_in_session_is_neither_read_nor_refreshed(user_client: Client) 
 
     assert not response.cookies
     assert _stored_seen(user_client) == seen
-    assert "Vary" not in response
+    assert response["Vary"] == "Sec-Fetch-Dest"
     assert response.content == Client().get(url).content
     # The same session on any other route is refreshed.
     assert user_client.get(OTHER).cookies
@@ -68,7 +68,9 @@ def test_an_expired_session_is_left_alone(user_client: Client) -> None:
     assert Session.objects.filter(session_key=key).exists()
 
 
-@pytest.mark.parametrize("path", [card_url("zzz"), "/embed/v1/nothing-here"])
+@pytest.mark.parametrize(
+    "path", [path_of("zzz"), "/embed/v1/players/zzz/card", "/embed/v1/nothing-here"]
+)
 def test_an_unknown_session_id_is_not_deleted(path: str) -> None:
     client = Client()
     client.cookies[settings.SESSION_COOKIE_NAME] = "not-a-session"

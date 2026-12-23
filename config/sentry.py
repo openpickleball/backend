@@ -204,8 +204,8 @@ _MAX_TEXT: Final = 16384
 
 
 def scrub_text(text: str) -> str:
-    """Replace emails, tokens, named secrets, IP addresses, and Log in
-    with OPEN consent handles in text."""
+    """Replace emails, tokens, named secrets, IP addresses, Log in with OPEN
+    consent handles, and rating card tokens in text."""
     if len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + " [truncated]"
     # Emails first: an address on an IP host goes whole. IPv4 before
@@ -218,7 +218,7 @@ def scrub_text(text: str) -> str:
     text = _DETAIL.sub(f"DETAIL: {FILTERED}", text)
     text = _INPUT_VALUE.sub(f"input_value={FILTERED}", text)
     text = _KEY_DETAIL.sub(lambda match: f"{match.group(1)}=({FILTERED})", text)
-    text = without_link_handle(text)
+    text = without_path_tokens(text)
     return _IPV6.sub(_ipv6, text)
 
 
@@ -262,15 +262,17 @@ def _scrub(value: Any) -> Any:
     return f"<{type(value).__name__}>"
 
 
-# The consent handle in a Log in with OPEN consent path (#75): a bearer
-# value for its Account's pending request while it lives.
-_LINK_HANDLE: Final = re.compile(r"(/me/link-requests/)[^/?#\s\"]+")
+# The values in a path that let whoever holds them act or read while they
+# live: the consent handle in a Log in with OPEN consent path (#75), and the
+# token in a rating card's address (#717, ADR 0149).
+_PATH_TOKEN: Final = re.compile(r"(/me/link-requests/|/embed/v2/cards/)[^/?#\s\"]+")
 
 
-def without_link_handle(text: str) -> str:
+def without_path_tokens(text: str) -> str:
     """``text`` with the handle of every consent path
-    (``/api/v1/me/link-requests/<handle>``) replaced."""
-    return _LINK_HANDLE.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
+    (``/api/v1/me/link-requests/<handle>``) and the token of every rating
+    card address (``/embed/v2/cards/<token>``) replaced."""
+    return _PATH_TOKEN.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
 
 
 def _without_query(url: str) -> str:
@@ -279,8 +281,8 @@ def _without_query(url: str) -> str:
     except ValueError:
         return FILTERED
     if not parts.scheme:
-        return without_link_handle(url)
-    return without_link_handle(f"{parts.scheme}://{parts.netloc}{parts.path}")
+        return without_path_tokens(url)
+    return without_path_tokens(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
 def _origin(url: object) -> str:
@@ -353,7 +355,7 @@ def _span_attribute(
             return True, _origin(value)
         return True, _without_query(value)
     if key == "url.path" and isinstance(value, str):
-        return True, without_link_handle(value)
+        return True, without_path_tokens(value)
     return True, _scrub(value)
 
 

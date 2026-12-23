@@ -228,9 +228,6 @@ class SandboxSummary:
     event_code: str
     matches: int
     players: tuple[SeededPlayer, ...]
-    # The rating card of ``SANDBOX_CARD_PLAYER``, or None once the player
-    # turned it off or deleted their Account.
-    card_url: str | None
 
 
 def _birth(age: int) -> tuple[int, int]:
@@ -440,9 +437,8 @@ def _summary(*, created: bool) -> SandboxSummary:
             application=application,
             organizer=organizer,
             source=LinkSource.ORGANIZER_CONFIRMED,
-        ).select_related("player__privacy")
+        ).select_related("player")
     }
-    card_player = links.get(SANDBOX_CARD_PLAYER)
     return SandboxSummary(
         created=created,
         client_id=application.client_id,
@@ -477,11 +473,6 @@ def _summary(*, created: bool) -> SandboxSummary:
                 email=spec.email,
             )
             for spec in SANDBOX_PLAYERS
-        ),
-        card_url=(
-            f"{SANDBOX_BASE_URL}/embed/v1/players/{card_player.public_code}/card"
-            if card_player is not None and card_player.privacy.public_card
-            else None
         ),
     )
 

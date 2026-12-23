@@ -87,6 +87,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
     "PROFILE_PICTURES_ENABLED": False,
     "RATING_CHANGE_EMAILS_ENABLED": False,
     "MATCH_PREDICTIONS_ENABLED": False,
+    "RATING_CARDS_ENABLED": False,
     "STATUS_CHECKS_ALERT_ENABLED": False,
     "PASSWORD_HASHERS": [
         "django.contrib.auth.hashers.MD5PasswordHasher",

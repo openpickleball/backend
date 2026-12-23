@@ -62,8 +62,6 @@ class Command(BaseCommand):
         write(f"Club code:      {summary.club_code}")
         write(f"Event code:     {summary.event_code}")
         write(f"Seeded matches: {summary.matches}")
-        if summary.card_url is not None:
-            write(f"Rating card:    {summary.card_url}")
         if linking:
             write(
                 "Players (platform player ID, OPEN Code, sign-in email, made-up name):"

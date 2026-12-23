@@ -173,7 +173,11 @@ def _handler(site: Site) -> type[BaseHTTPRequestHandler]:
             )
             upstream = http.client.HTTPConnection(site.upstream, timeout=30)
             try:
-                upstream.request("GET", path)
+                # Where the browser shows it: a card answers by it (ADR 0149).
+                dest = self.headers.get("Sec-Fetch-Dest")
+                upstream.request(
+                    "GET", path, headers={"Sec-Fetch-Dest": dest} if dest else {}
+                )
                 response = upstream.getresponse()
                 kept = {
                     name: value

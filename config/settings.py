@@ -2811,6 +2811,11 @@ RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", False)
 # Turn it on only once a published Privacy Policy describes predictions.
 MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", False)
 
+# Ratings on the rating card (#717, ADR 0149). Off unless set, in every
+# environment, and while off every card says "Rating not available". Turn it
+# on only once a published Privacy Policy describes the card.
+RATING_CARDS_ENABLED = _flag("RATING_CARDS_ENABLED", False)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

@@ -9,9 +9,11 @@ from typing import Any
 
 import pytest
 
+from apps.embed.cards import card_token
 from apps.embed.tests.browser import Open, Site
-from apps.embed.tests.cards import add_rating, turn_card_on
+from apps.embed.tests.cards import add_rating, card_app, link, shown_player
 from apps.matches.models import RatingFormat
+from apps.partners.models import PartnerApplication
 from apps.players.tests.factories import PlayerFactory
 
 SCRIPT = "/embed/v1/card.js"
@@ -25,8 +27,9 @@ pytestmark = pytest.mark.django_db(transaction=True)
 SCROLLBAR = 17
 
 
-def _players() -> dict[str, str]:
-    """A code for each kind of card. The date is the widest one measured, and
+def _tokens(address: str) -> dict[str, str]:
+    """A card token for each kind of card, which the page at ``address`` may
+    frame. The date is the widest one measured, and
     so is the level, "Building". Every rating is provisional, one more line,
     but for those of "settled"."""
     when = datetime(2040, 5, 30, 12, tzinfo=UTC)
@@ -41,7 +44,7 @@ def _players() -> dict[str, str]:
         "calculated_as_of": date(2040, 5, 29),
     }
     two, settled_two, doubles, singles, none = (
-        turn_card_on(PlayerFactory.create()) for _ in range(5)
+        link(PlayerFactory.create()) for _ in range(5)
     )
     add_rating(two, **widest)
     add_rating(two, RatingFormat.SINGLES, **widest)
@@ -49,14 +52,25 @@ def _players() -> dict[str, str]:
     add_rating(settled_two, RatingFormat.SINGLES, **settled)
     add_rating(doubles, **widest)
     add_rating(singles, RatingFormat.SINGLES, **widest)
-    return {
-        "two": str(two.public_code),
-        "settled": str(settled_two.public_code),
-        "doubles": str(doubles.public_code),
-        "singles": str(singles.public_code),
-        "none": str(none.public_code),
+    _shown_on(address)
+    codes = {
+        "two": two.public_code,
+        "settled": settled_two.public_code,
+        "doubles": doubles.public_code,
+        "singles": singles.public_code,
+        "none": none.public_code,
         "unavailable": "zzz",
     }
+    return {
+        kind: card_token(card_app().client_id, code) for kind, code in codes.items()
+    }
+
+
+def _shown_on(*origins: str) -> None:
+    """Let the app's cards show on these sites and no other."""
+    PartnerApplication.objects.filter(pk=card_app().pk).update(
+        card_origins=" ".join(origins)
+    )
 
 
 def test_attributes_make_a_safe_address_and_a_title(open_page: Open) -> None:
@@ -328,10 +342,10 @@ def test_it_works_under_a_strict_policy(
 # where it may look inside.
 MEASURE = """
 // A card in a frame of the page's own, as wide as its code gets.
-const openCard = async (code, theme, size) => {
+const openCard = async (token, theme, size) => {
   const frame = document.createElement("iframe");
   frame.style.cssText = "border: 0; height: 3000px";
-  frame.src = `/embed/v1/players/${code}/card?theme=${theme}&size=${size}`;
+  frame.src = `/embed/v2/cards/${token}?theme=${theme}&size=${size}`;
   document.body.prepend(frame);
   await new Promise((resolve) => { frame.onload = resolve; });
   const inside = frame.contentDocument;
@@ -368,8 +382,8 @@ const needsOf = (frame, widths) => {
   return needs;
 };
 // How tall the element makes its frame at each width.
-const heightsOf = async (code, size, widths) => {
-  const card = newCard({ "open-id": code, size });
+const heightsOf = async (size, widths) => {
+  const card = newCard({ "open-id": "zzz", size });
   card.style.maxWidth = "none";
   document.body.prepend(card);
   await tick();
@@ -382,14 +396,14 @@ const heightsOf = async (code, size, widths) => {
   return heights;
 };
 // Both, for every card of these sizes.
-const measure = async (players, sizes, widths) => {
+const measure = async (tokens, sizes, widths) => {
   await loadScript(`${OPEN}/embed/v1/card.js`);
   const rows = [];
   for (const size of sizes) {
-    for (const [kind, code] of Object.entries(players)) {
-      const heights = await heightsOf(code, size, widths);
+    for (const [kind, token] of Object.entries(tokens)) {
+      const heights = await heightsOf(size, widths);
       for (const theme of ["light", "dark"]) {
-        const frame = await openCard(code, theme, size);
+        const frame = await openCard(token, theme, size);
         const inside = frame.contentDocument;
         rows.push({
           size, theme, kind, heights,
@@ -407,12 +421,16 @@ const measure = async (players, sizes, widths) => {
 
 
 def _measure(
-    open_page: Open, sizes: list[str], widths: list[int], text_size: int = 16
+    open_page: Open,
+    address: str,
+    sizes: list[str],
+    widths: list[int],
+    text_size: int = 16,
 ) -> list[dict[str, Any]]:
     """Each card's ``heights`` (the frame's) and ``needs`` (the content's),
     by width."""
     rows: list[dict[str, Any]] = open_page(
-        f"{MEASURE} report(() => measure({_players()!r}, {sizes!r}, {widths!r}));",
+        f"{MEASURE} report(() => measure({_tokens(address)!r}, {sizes!r}, {widths!r}));",
         text_size=text_size,
     )
     assert len(rows) == len(sizes) * 2 * 6
@@ -426,10 +444,12 @@ def _measure(
 
 
 @pytest.mark.parametrize("text_size", [16, 20, 24])
-def test_every_card_fits_the_height(open_page: Open, text_size: int) -> None:
+def test_every_card_fits_the_height(
+    open_page: Open, site: tuple[Site, str], text_size: int
+) -> None:
     """The frame's height at each width holds the real card, whoever it is of."""
     widths = list(range(240, 601))
-    rows = _measure(open_page, ["compact", "full"], widths, text_size)
+    rows = _measure(open_page, site[1], ["compact", "full"], widths, text_size)
 
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
@@ -471,8 +491,8 @@ def test_every_card_fits_the_height(open_page: Open, text_size: int) -> None:
             assert max(spare) <= (4 if text_size == 16 else 7), name
 
 
-def test_the_compact_card_is_short(open_page: Open) -> None:
-    rows = _measure(open_page, ["compact"], [271, 272, 320, 343, 500])
+def test_the_compact_card_is_short(open_page: Open, site: tuple[Site, str]) -> None:
+    rows = _measure(open_page, site[1], ["compact"], [271, 272, 320, 343, 500])
     # The room below the content, at most. The neutral card is in the middle,
     # so half of its room is above it.
     room = {
@@ -504,10 +524,10 @@ OLD_HEIGHTS = ((0, 42.5), (14, 37), (15, 35), (30.1, 24.375))
 
 @pytest.mark.parametrize("text_size", [16, 20, 24])
 def test_the_card_fits_the_heights_already_in_use(
-    open_page: Open, text_size: int
+    open_page: Open, site: tuple[Site, str], text_size: int
 ) -> None:
     widths = list(range(240, 601))
-    for row in _measure(open_page, ["compact"], widths, text_size):
+    for row in _measure(open_page, site[1], ["compact"], widths, text_size):
         name = (row["theme"], row["kind"])
         needs = row["needs"]
         for width in widths:
@@ -527,14 +547,19 @@ def test_the_card_fits_the_heights_already_in_use(
 
 
 @pytest.mark.parametrize("text_size", [16, 17, 24])
-def test_the_neutral_card_is_in_the_middle(open_page: Open, text_size: int) -> None:
+def test_the_neutral_card_is_in_the_middle(
+    open_page: Open, site: tuple[Site, str], text_size: int
+) -> None:
+    _shown_on(site[1])
+    token = card_token(card_app().client_id, "zzz")
     found = open_page(
         MEASURE
+        + f"const TOKEN = {token!r};"
         + """
         report(async () => {
           const rows = [];
           for (const size of ["compact", "full"]) {
-            const frame = await openCard("zzz", "light", size);
+            const frame = await openCard(TOKEN, "light", size);
             const inside = frame.contentDocument;
             const root = inside.documentElement;
             for (const width of [240, 320.5, 343, 500]) {
@@ -573,3 +598,39 @@ def test_the_neutral_card_is_in_the_middle(open_page: Open, text_size: int) -> N
             # The full card's is at the top, as it was.
             assert row["above"] == text_size, row
             assert row["before"] == text_size, row
+
+
+def test_the_card_shows_on_a_listed_site_and_on_no_other(
+    open_page: Open, site: tuple[Site, str]
+) -> None:
+    """One address, two sites. This page is at 127.0.0.1, and localhost is
+    another site to a browser. A frame of OPEN's own that the browser refused
+    has an error page inside, so its document is out of reach."""
+    pages, address = site
+    here, other = address, address.replace("127.0.0.1", "localhost")
+    token = card_token(card_app().client_id, shown_player().public_code)
+    script = (
+        f"const CARD = '/embed/v2/cards/{token}';"
+        """
+        report(async () => {
+          const frame = document.createElement("iframe");
+          frame.src = CARD;
+          document.body.append(frame);
+          await new Promise((resolve) => { frame.onload = resolve; });
+          const text = frame.contentDocument?.body.textContent ?? "refused";
+          const tab = await (await fetch(CARD)).text();
+          return { framed: text.includes("3.51"), refused: text === "refused",
+                   fetched: tab.includes("3.51") };
+        });
+        """
+    )
+
+    _shown_on(here)
+    assert open_page(script) == {"framed": True, "refused": False, "fetched": False}
+    _shown_on(other)
+    assert open_page(script) == {"framed": False, "refused": True, "fetched": False}
+    _shown_on()
+    assert open_page(script) == {"framed": False, "refused": True, "fetched": False}
+    assert {
+        seen.headers["Sec-Fetch-Dest"] for seen in pages.seen if token in seen.path
+    } == {"iframe", "empty"}

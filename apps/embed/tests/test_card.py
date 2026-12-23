@@ -1,4 +1,4 @@
-"""What the public rating card shows (issue #96, ADR 0140).
+"""What the rating card shows (issue #96, ADR 0140, ADR 0149).
 
 Plain HTML with no script, in the OPEN app's own display: Doubles first,
 each rating with its reliability level, its provisional status, and the
@@ -19,8 +19,8 @@ from apps.embed.tests.cards import (
     THEMES,
     add_rating,
     card_url,
+    link,
     shown_player,
-    turn_card_on,
 )
 from apps.matches.models import RatingFormat
 from apps.players.models import GenderDivision, Player
@@ -76,7 +76,7 @@ def _page(player: Player, query: str = "") -> _Page:
 
 
 def test_the_card_shows_the_code_and_the_rating_with_its_labels() -> None:
-    player = turn_card_on(PlayerFactory.create())
+    player = link(PlayerFactory.create())
     add_rating(
         player,
         RatingFormat.SINGLES,
@@ -181,7 +181,7 @@ def test_the_full_card_dates_each_rating_and_explains_the_labels() -> None:
 def test_reliability_is_the_level_in_words_and_a_ring_with_no_number(
     reliability: float, *, established: bool, level: str, filled: int
 ) -> None:
-    player = turn_card_on(PlayerFactory.create())
+    player = link(PlayerFactory.create())
     add_rating(player, reliability=reliability, established=established)
 
     page = _page(player, "?size=full")
@@ -212,7 +212,7 @@ def test_reliability_is_the_level_in_words_and_a_ring_with_no_number(
 def test_doubles_always_has_a_tile_and_singles_only_when_rated(
     rated: tuple[str, ...], tiles: list[str], size: str, theme: str
 ) -> None:
-    player = turn_card_on(PlayerFactory.create())
+    player = link(PlayerFactory.create())
     for rating_format in rated:
         add_rating(player, rating_format)
     query = f"?size={size}&theme={theme}"
@@ -229,7 +229,7 @@ def test_doubles_always_has_a_tile_and_singles_only_when_rated(
 
 @pytest.mark.parametrize("size", SIZES)
 def test_a_card_with_no_rating_labels_dates_and_explains_nothing(size: str) -> None:
-    player = turn_card_on(PlayerFactory.create())
+    player = link(PlayerFactory.create())
 
     assert _page(player, f"?size={size}").text == (
         f"OPEN {player.public_code} Ratings Doubles No Doubles rating yet "
@@ -260,7 +260,7 @@ def test_no_text_is_smaller_than_14_pixels() -> None:
 def test_provisional_until_established_and_replayed(
     *, established: bool, live_updates: int, provisional: bool
 ) -> None:
-    player = turn_card_on(PlayerFactory.create())
+    player = link(PlayerFactory.create())
     add_rating(
         player,
         established=established,
@@ -273,7 +273,7 @@ def test_provisional_until_established_and_replayed(
 
 def test_a_doubles_category_is_never_shown() -> None:
     # It would name the player's gender division (ADR 0024).
-    player = turn_card_on(PlayerFactory.create(gender_division=GenderDivision.WOMENS))
+    player = link(PlayerFactory.create(gender_division=GenderDivision.WOMENS))
     add_rating(player, RatingFormat.DOUBLES)
     add_rating(player, RatingFormat.DOUBLES_WOMEN, rating=2.222)
     add_rating(player, RatingFormat.MIXED_DOUBLES, rating=2.333)
@@ -289,9 +289,9 @@ def test_a_doubles_category_is_never_shown() -> None:
 
 
 def test_a_rating_only_in_a_category_shows_nothing_of_it() -> None:
-    player = turn_card_on(PlayerFactory.create(gender_division=GenderDivision.MENS))
+    player = link(PlayerFactory.create(gender_division=GenderDivision.MENS))
     add_rating(player, RatingFormat.DOUBLES_MEN)
-    other = turn_card_on(PlayerFactory.create())
+    other = link(PlayerFactory.create())
 
     # The same as no rating at all.
     assert _html(player).replace(player.public_code, "CODE") == _html(other).replace(
@@ -365,4 +365,4 @@ def test_the_neutral_card_says_only_that_there_is_no_rating() -> None:
     assert page.named("a") == []
     assert page.named("main") == [{"class": "unavailable"}]
     # Only this card is in the middle of its frame, not one with no rating.
-    assert _page(turn_card_on(PlayerFactory.create())).named("main") == [{}]
+    assert _page(link(PlayerFactory.create())).named("main") == [{}]
