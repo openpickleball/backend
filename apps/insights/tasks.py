@@ -1,10 +1,11 @@
-"""The background task for the community charts (#722, ADR 0153).
+"""The background tasks for the community charts (#722, #733, ADR 0153).
 
-It runs on the ``ratings`` queue and is safe to run twice: a week that has
-a release never gets another.
+They run on the ``ratings`` queue and are safe to run twice: a week or a
+month that has a release never gets another.
 """
 
 import logging
+from collections.abc import Callable
 
 from celery import Task, shared_task
 
@@ -25,11 +26,8 @@ class CommunityReleaseFailed(Exception):
         self.error_class = error_class
 
 
-def _release_weekly_charts(self: "Task[..., None]") -> None:
-    """Release this week's community charts, unless they are released.
-
-    Takes no arguments and returns nothing, so no count passes through the
-    broker or the worker log (CS22).
+def _release(task: "Task[..., None]", release: Callable[[], None]) -> None:
+    """Run ``release``, and hide the text of an error in a worker.
 
     In a worker, any error is logged once with the error class, and
     replaced by a fixed-text ``CommunityReleaseFailed`` with no context. In
@@ -38,16 +36,30 @@ def _release_weekly_charts(self: "Task[..., None]") -> None:
     release stays until then (CS21).
     """
     try:
-        community.release_weekly_charts()
+        release()
     except Exception as exc:
-        if self.request.is_eager:
+        if task.request.is_eager:
             raise
         error_class = type(exc).__name__
         logger.error("Community release task failed (%s).", error_class)
         raise CommunityReleaseFailed(error_class) from None
 
 
-# Named explicitly, so moving the function strands no queued message. The
+# The tasks take no arguments and return nothing, so no count passes through
+# the broker or the worker log (CS22).
+
+
+def _release_weekly_charts(self: "Task[..., None]") -> None:
+    """Release this week's community charts, unless they are released."""
+    _release(self, community.release_weekly_charts)
+
+
+def _release_monthly_charts(self: "Task[..., None]") -> None:
+    """Release this month's community charts, unless they are released."""
+    _release(self, community.release_monthly_charts)
+
+
+# Named explicitly, so moving a function strands no queued message. The
 # limits stay well under the broker's visibility timeout.
 release_weekly_charts: "Task[..., None]" = shared_task(
     bind=True,
@@ -55,3 +67,9 @@ release_weekly_charts: "Task[..., None]" = shared_task(
     soft_time_limit=240,
     time_limit=300,
 )(_release_weekly_charts)
+release_monthly_charts: "Task[..., None]" = shared_task(
+    bind=True,
+    name="apps.insights.tasks.release_monthly_charts",
+    soft_time_limit=240,
+    time_limit=300,
+)(_release_monthly_charts)

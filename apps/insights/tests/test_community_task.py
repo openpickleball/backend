@@ -1,6 +1,7 @@
-"""The weekly community release task and its beat entry (#722, ADR 0153).
+"""The weekly and monthly community release tasks and their beat entries (#722,
+#733, ADR 0153).
 
-The task returns nothing, so no count reaches the worker log. In a worker
+A task returns nothing, so no count reaches the worker log. In a worker
 an error is logged by class once and replaced by a fixed-text
 ``CommunityReleaseFailed``; in eager mode the original error propagates.
 Made-up data only.
@@ -15,12 +16,12 @@ from celery.schedules import crontab
 from django.conf import settings
 
 from apps.insights import community, tasks
-from apps.insights.models import CommunityRelease
+from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.tasks import CommunityReleaseFailed
 from apps.insights.tests.community_data import stored
 from config.celery import app as celery_app
 
-TASK_NAME = "apps.insights.tasks.release_weekly_charts"
+TASKS = ["release_weekly_charts", "release_monthly_charts"]
 SECRET = "made-up secret detail"
 
 
@@ -32,8 +33,8 @@ def _fail() -> None:
     raise MadeUpError(SECRET)
 
 
-def _run(*, is_eager: bool) -> Any:
-    task = tasks.release_weekly_charts
+def _run(name: str, *, is_eager: bool) -> Any:
+    task = getattr(tasks, name)
     task.push_request(is_eager=is_eager)
     try:
         return task.run()
@@ -41,43 +42,52 @@ def _run(*, is_eager: bool) -> Any:
         task.pop_request()
 
 
-def test_the_task_has_its_name_queue_and_limits() -> None:
-    task = tasks.release_weekly_charts
-    assert task.name == TASK_NAME
-    assert celery_app.amqp.router.route({}, TASK_NAME)["queue"].name == "ratings"
+@pytest.mark.parametrize("name", TASKS)
+def test_the_task_has_its_name_queue_and_limits(name: str) -> None:
+    task = getattr(tasks, name)
+    assert task.name == f"apps.insights.tasks.{name}"
+    assert celery_app.amqp.router.route({}, task.name)["queue"].name == "ratings"
     assert (task.soft_time_limit, task.time_limit) == (240, 300)
 
 
 def test_cs21_the_beat_entry_runs_daily_so_a_failed_run_is_repeated() -> None:
     entry = settings.CELERY_BEAT_SCHEDULE["release-community-charts"]
-    assert entry["task"] == TASK_NAME
+    assert entry["task"] == "apps.insights.tasks.release_weekly_charts"
     assert entry["schedule"] == crontab(hour=5, minute=5)
     assert entry["options"] == {"expire_seconds": 3600}
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "cadence"),
+    [
+        ("release_weekly_charts", ReleaseCadence.WEEKLY),
+        ("release_monthly_charts", ReleaseCadence.MONTHLY),
+    ],
+)
 def test_cs22_the_task_releases_once_and_returns_nothing(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, name: str, cadence: ReleaseCadence
 ) -> None:
     for day in (29, 30):
         now = datetime(2026, 6, day, 5, 5, tzinfo=UTC)
         monkeypatch.setattr("apps.insights.community.timezone.now", lambda now=now: now)
-        assert tasks.release_weekly_charts.delay().get() is None
+        assert getattr(tasks, name).delay().get() is None
 
     assert CommunityRelease.objects.count() == 1
-    assert stored().released_on.day == 29
+    assert stored(cadence).released_on.day == 29
 
 
+@pytest.mark.parametrize("name", TASKS)
 def test_cs22_a_worker_failure_raises_fixed_text_only(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, name: str
 ) -> None:
-    monkeypatch.setattr(community, "release_weekly_charts", _fail)
+    monkeypatch.setattr(community, name, _fail)
 
     with (
         caplog.at_level(logging.INFO, logger="apps.insights"),
         pytest.raises(CommunityReleaseFailed) as caught,
     ):
-        _run(is_eager=False)
+        _run(name, is_eager=False)
 
     error = caught.value
     assert str(error) == "Community release failed (MadeUpError)."
@@ -88,10 +98,11 @@ def test_cs22_a_worker_failure_raises_fixed_text_only(
     assert line.exc_info is None
 
 
+@pytest.mark.parametrize("name", TASKS)
 def test_an_eager_failure_raises_the_original_error(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    monkeypatch.setattr(community, "release_weekly_charts", _fail)
+    monkeypatch.setattr(community, name, _fail)
 
     with pytest.raises(MadeUpError):
-        _run(is_eager=True)
+        _run(name, is_eager=True)
