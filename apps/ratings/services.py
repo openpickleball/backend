@@ -114,6 +114,10 @@ class RatingApplyError(ValueError):
     """``apply_rating()`` refused its input. The message is fixed text."""
 
 
+class MatchNotCounted(RatingApplyError):
+    """``apply_rating()`` refused a live update for a Match that does not count."""
+
+
 def _is_saved(instance: Player | Match | RatingReplay) -> bool:
     return instance.pk is not None and not instance._state.adding
 
@@ -166,7 +170,7 @@ def _check(
         raise RatingApplyError("The player did not play in the match.")
     # Only a Match that counts moves a rating (hard rule 8).
     if not Match.objects.counted().filter(pk=match.pk).exists():
-        raise RatingApplyError("The match does not count.")
+        raise MatchNotCounted("The match does not count.")
     # The engine feeds a category doubles match (mixed, men's, women's)
     # into overall doubles too, so a doubles match may update either its
     # own format or overall doubles.
@@ -248,7 +252,8 @@ def apply_rating(
 
     Raises ``RatingApplyError`` (fixed text) before any write for input
     that names the wrong player, format, or cause: a live update needs a
-    Match that counts (``Match.objects.counted()``), and a replay change
+    Match that counts (``Match.objects.counted()``, else its subclass
+    ``MatchNotCounted``), and a replay change
     needs a summary from its replay (the same date, config version,
     parameter set, and fingerprint, and no live updates since). Raises
     ``ValidationError`` for a value the models refuse, before any write.
@@ -632,6 +637,11 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
     snapshot. A failure anywhere rolls back the ratings and the snapshot
     together, so the task can run again.
 
+    A new hold does not wait for these locks. One that commits while the
+    engine records the Match makes ``apply_rating()`` raise
+    ``MatchNotCounted``: what this update wrote rolls back, and it returns
+    ``not_counted``. The hold requested its own replay (``match_changed``).
+
     Writes nothing for a Match that does not exist (``missing``), that no
     longer counts (``not_counted``), that the stored snapshot already holds
     (``unchanged``: a redelivery, or a Match a replay counted; checked
@@ -748,7 +758,12 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
             return LiveUpdateOutcome.LATE
 
         try:
-            return _record_and_apply(row, match, players)
+            # A savepoint, so a hold found partway undoes every apply.
+            with transaction.atomic():
+                return _record_and_apply(row, match, players)
+        except MatchNotCounted:
+            logger.info("Live update skipped, match %s was held.", match.public_code)
+            return LiveUpdateOutcome.NOT_COUNTED
         # Any error: log the Match id and the class only (the text can quote
         # values), then let the task fail; the transaction rolls back.
         except Exception as exc:
