@@ -10,8 +10,10 @@ through. Made-up data only.
 
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from django.core.cache import cache
@@ -40,6 +42,7 @@ from apps.insights.tests.community_privacy import (
     check_every_chart_has_a_row,
     check_hidden_counts,
     check_left_out,
+    check_no_hidden_text,
     check_not_live,
     check_sign_in,
     check_sizes,
@@ -53,10 +56,14 @@ from apps.insights.tests.community_privacy import (
     undone,
 )
 from apps.matches.models import MatchQuerySet, OfficialRatingFormat
+from apps.partners.auth import PartnerAuth
+from apps.partners.scopes import Scope
 from apps.players.models import Player
 from apps.ratings.models import RatingState
+from apps.ratings.percentiles import percentile_population
 from config import urls
 from config.api import api
+from config.auth import account_auth
 
 pytestmark = pytest.mark.django_db
 
@@ -225,14 +232,20 @@ def test_every_insights_operation_needs_a_signed_in_active_account(
 # The accepted case of two totals (ADR 0153)
 
 
+TEN_GROUPS = ("2.0 to 3.0", *RATING_BANDS[2:10], "7.0 to 8.0")
+
+
 def _made_up_release(
-    states: Sequence[str], hidden: int = 0, first: int = 10
+    states: Sequence[str],
+    names: Sequence[str] = TEN_GROUPS,
+    *,
+    at_least: int = 10,
+    in_states: int = 0,
+    in_bands: int = 10,
 ) -> Release:
-    """Ten rating groups of 10 or more, and states of these sizes. ``hidden``
-    is how many players each hidden state has, and ``first`` how many are in
-    the first band of each merged group."""
-    names = ["2.0 to 3.0", *RATING_BANDS[2:10], "7.0 to 8.0"]
-    count = {"at_least": 20 if hidden else 10, "fewer_than": None}
+    """Rating groups with these names and one rounded count, and states of
+    these sizes. ``in_states`` and ``in_bands`` are the true counts."""
+    count = {"at_least": at_least, "fewer_than": None}
     spread: Key = ("rating_spread", "doubles")
     by_state: Key = ("players_by_state", "doubles")
     return Release(
@@ -251,21 +264,21 @@ def _made_up_release(
             },
         },
         {
-            spread: Counter(dict.fromkeys(RATING_BANDS, first)),
-            by_state: Counter(dict.fromkeys(STATES, hidden)),
+            spread: Counter(dict.fromkeys(RATING_BANDS, in_bands)),
+            by_state: Counter(dict.fromkeys(STATES, in_states)),
         },
     )
 
 
 def test_only_totals_that_meet_excuse_a_pair() -> None:
     """The spread has at most 190 players. States of at least 190 leave no
-    player for the hidden ones, and states of at least 160 do."""
+    player for the hidden ones, and states of at least 140 do."""
     meet = ["100 to 249", "50 to 99", "20 to 49", "20 to 49"]
     for sizes, excused in ((meet, 3), ([*meet[1:], "50 to 99"], 0)):
         base = (_made_up_release(sizes),)
         others = [
-            (_made_up_release(sizes, hidden=1),),
-            (_made_up_release(sizes, first=9),),
+            (_made_up_release(sizes, at_least=20, in_states=1),),
+            (_made_up_release(sizes, in_bands=9),),
         ]
         if excused:
             assert check_hidden_counts(base, others)["totals meet"] == excused
@@ -274,11 +287,55 @@ def test_only_totals_that_meet_excuse_a_pair() -> None:
                 check_hidden_counts(base, others)
 
 
+def test_a_regrouped_band_excuses_only_its_own_chart() -> None:
+    """The spread alone has another possible count for each hidden band, and
+    only the state chart rules it out."""
+    sizes, others = ["20 to 49"] * 4, ["50 to 99"] * 4
+    groupings = (("2.0 to 3.0", *RATING_BANDS[2:]), RATING_BANDS)
+
+    def history(sizes: Sequence[str], **counts: int) -> list[Release]:
+        return [_made_up_release(sizes, names, **counts) for names in groupings]
+
+    possible = [history(others, in_bands=9), history(sizes, in_states=1)]
+
+    with pytest.raises(
+        AssertionError, match=r"2\.0 to 2\.5, with \('players_by_state'"
+    ):
+        check_hidden_counts(history(sizes), possible)
+
+
+@pytest.mark.parametrize("text", ["engine 9.9.9", "without Utah"])
+def test_a_note_may_not_name_a_version_or_a_hidden_group(text: str) -> None:
+    """The comparison with the stored chart cannot see this."""
+    chart = {
+        "chart": "players_by_state",
+        "note": text,
+        "version": {"engine_version": "9.9.9", "parameters_version": "abc"},
+        "groups": [{"name": "Ohio", "size": "20 to 49"}],
+    }
+    answer = {name: value for name, value in chart.items() if name != "version"}
+
+    with pytest.raises(AssertionError, match="in the answer"):
+        check_no_hidden_text(answer, chart, ["Ohio", "Utah"])
+    check_no_hidden_text(answer | {"note": "fixed text"}, chart, ["Ohio", "Utah"])
+
+
 # Each check fails when a rule is broken
 
 
 def _all_sizes(players: Community) -> None:
     check_sizes(released(FIRST_RELEASE, fresh=True))
+
+
+def _published_sizes(players: Community) -> None:
+    """Without the sparse charts, whose progress would fail first."""
+    release = released(FIRST_RELEASE, fresh=True)
+    shown = {
+        key: chart
+        for key, chart in release.charts.items()
+        if chart["status"] == "published"
+    }
+    check_sizes(replace(release, charts=shown))
 
 
 def _answer(players: Community) -> None:
@@ -317,6 +374,10 @@ def _show_one_group(patch: Patch) -> None:
     put_everyone_in_one_group()
 
 
+def _withhold_eight_groups(patch: Patch) -> None:
+    patch.setattr(disclosure, "MINIMUM_GROUPS", 9)
+
+
 def _show_exact_progress(patch: Patch) -> None:
     rounded = disclosure._progress
 
@@ -337,6 +398,17 @@ def _count_hidden_details(patch: Patch) -> None:
         "AgePlayer",
         lambda **values: shown(**values | {"shows_age": True}),
     )
+
+
+def _let_one_detail_hide_the_others(patch: Patch) -> None:
+    add_detail_charts(patch)
+
+    def shows_age(rating_format: OfficialRatingFormat | str) -> Any:
+        return percentile_population(rating_format).filter(
+            player__privacy__age_group_visibility=community_data.SHOWN
+        )
+
+    patch.setattr(community_data, "percentile_population", shows_age)
 
 
 def _release_every_day(patch: Patch) -> None:
@@ -391,13 +463,23 @@ def _rows(players: Community) -> None:
         (_count_private_players, check_left_out, "a counted batch|counts players"),
         (_count_every_match, _all_sizes, "wrong count"),
         (_count_every_match, check_left_out, "counts matches that are pending"),
-        (_show_groups_of_five, _all_sizes, "a small group shows|wrong count"),
-        (_show_exact_counts, _all_sizes, "wrong"),
-        (_show_exact_counts, check_one_release, "month.*with .*matches_by_format"),
+        (_show_groups_of_five, _all_sizes, "a small group shows"),
+        (_show_exact_counts, _published_sizes, "wrong count"),
+        (
+            _show_exact_counts,
+            check_one_release,
+            r"\('matches_by_month', None\), [\d-]+, with \('matches_by_format', None\)",
+        ),
         (_show_a_spread_of_forty, _all_sizes, "shown under its minimum"),
         (_show_one_group, _all_sizes, "shown with too few groups"),
+        (_withhold_eight_groups, _all_sizes, "sparse with enough groups"),
         (_show_exact_progress, _all_sizes, "wrong progress"),
-        (_count_hidden_details, check_left_out, "a hidden age_group_visibility"),
+        (_count_hidden_details, check_left_out, "counts a hidden age_group_visibility"),
+        (
+            _let_one_detail_hide_the_others,
+            check_left_out,
+            "a hidden age_group_visibility changes another chart",
+        ),
         (_release_every_day, check_not_live, "changed in a period"),
         (_show_the_engine_version, _answer, "methods_version is not as published"),
         (_name_a_hidden_group, _answer, "groups is not as published"),
@@ -417,13 +499,23 @@ def test_a_broken_rule_fails_its_check(
         check(players)
 
 
-@pytest.mark.parametrize("in_schema", [True, False])
-def test_an_open_operation_fails_the_sign_in_check(
-    players: Community, settings: Any, in_schema: bool
-) -> None:
-    open_api = NinjaAPI(urls_namespace=f"made-up-{in_schema}")
+PARTNER_TOO = [*account_auth, PartnerAuth(scopes=[Scope.RATINGS_READ])]
 
-    @open_api.get("/insights/made-up", include_in_schema=in_schema)
+
+@pytest.mark.parametrize(
+    ("auth", "in_schema", "failure"),
+    [
+        (None, True, "is open signed out"),
+        (None, False, "is open signed out"),
+        (PARTNER_TOO, True, "is open to a partner"),
+    ],
+)
+def test_an_open_operation_fails_the_sign_in_check(
+    players: Community, settings: Any, auth: Any, in_schema: bool, failure: str
+) -> None:
+    open_api = NinjaAPI(urls_namespace=f"made-up-{uuid4()}")
+
+    @open_api.get("/insights/made-up", auth=auth, include_in_schema=in_schema)
     @decorate_view(never_cache)
     def made_up(request: HttpRequest) -> dict[str, str]:
         return {}
@@ -431,6 +523,6 @@ def test_an_open_operation_fails_the_sign_in_check(
     settings.ROOT_URLCONF = (path("made-up/", open_api.urls), *urls.urlpatterns)
 
     with pytest.raises(
-        AssertionError, match="GET /made-up/insights/made-up is open signed out"
+        AssertionError, match=f"GET /made-up/insights/made-up {failure}"
     ):
         check_sign_in(open_api, players.viewer)

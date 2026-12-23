@@ -521,6 +521,23 @@ def _rounded(count: int) -> dict[str, int | None]:
     return {"at_least": count // 10 * 10, "fewer_than": None}
 
 
+def _most_groups(row: ChartRow, counts: Sequence[int]) -> int:
+    """How many groups a first release can show (CS12, CS14, CS15)."""
+    if row.of_matches:
+        return len(counts)
+    limit = 25 if row.settings else 10
+    if row.merges:
+        groups = held = 0
+        for count in counts:
+            held += count
+            if held >= limit:
+                groups, held = groups + 1, 0
+        return groups
+    large = sum(count >= limit for count in counts)
+    # The division chart shows both or neither. Another hides a second group.
+    return large if large == len(counts) or row.fewest_groups == 2 else large - 1
+
+
 def check_sizes(release: Release) -> None:
     """CS10, CS11, CS13, CS16, CS17, and CS20, against the true counts."""
     assert release.charts, "nothing was released"
@@ -533,8 +550,10 @@ def check_sizes(release: Release) -> None:
             assert chart["progress"] == (expected if total < row.minimum else None), (
                 f"{key}: wrong progress"
             )
-            if row.of_matches:
-                assert total < row.minimum, f"{key}: sparse with enough matches"
+            assert total < row.minimum or (
+                _most_groups(row, [truth[cell] for cell in row.cells(release.day)])
+                < row.fewest_groups
+            ), f"{key}: sparse with enough groups"
             continue
         groups = chart["groups"]
         assert total >= row.minimum, f"{key}: shown under its minimum"
@@ -625,7 +644,8 @@ def check_hidden_counts(
 
     For each hidden count of a chart, and for that chart alone and with each
     other one, ``others`` must hold a community with a different count there
-    that gives exactly the same charts. Returns how many it checked, and how
+    that gives exactly the same charts. A regrouped band excuses only what its
+    own chart gives away, never what a second one adds. Returns how many it checked, and how
     many each accepted case excused.
     """
     result: Counter[str] = Counter()
@@ -646,7 +666,7 @@ def check_hidden_counts(
                 continue
             if any(totals_meet(release, key, second) for release in history):
                 result["totals meet"] += 1
-            elif regrouped(history, key, cell):
+            elif not witnesses and regrouped(history, key, cell):
                 result["regrouped"] += 1
             else:
                 leaks.append(f"{key}, {cell}, with {second}")
@@ -747,7 +767,8 @@ def check_left_out(community: Community) -> None:
         after = charts_after(step)
         changed = differ(after, without) & leaves
         assert not changed, f"counts a hidden {hidden}: {changed}"
-        assert not differ(after, counted) & (of_players - details), hidden
+        others = differ(after, counted) & (of_players - leaves)
+        assert not others, f"a hidden {hidden} changes another chart: {others}"
 
 
 # Every key the answer may have. A chart of details adds none to these.
@@ -801,21 +822,23 @@ def check_answer(answer: dict[str, Any], served: Sequence[str]) -> None:
             }
             for name, value in {**chart, "groups": groups}.items():
                 assert value == published[name], f"{key}: {name} is not as published"
-            _check_no_hidden_text(chart, stored, release)
+            name = ":".join(filter(None, key))
+            check_no_hidden_text(chart, stored, release.large_enough.get(name, ()))
     assert set(found) == expected, "a chart that is not released"
 
 
-def _check_no_hidden_text(
-    chart: Chart, stored: Chart, release: CommunityRelease
+def check_no_hidden_text(
+    chart: Chart, stored: Chart, large_enough: Iterable[str]
 ) -> None:
-    text = json.dumps(chart)
-    assert "large_enough" not in text
+    """No text of ``chart`` holds a version, or the name of a group that was
+    large enough and is hidden, even one that the release stored there."""
+    shown = {group["name"] for group in stored.get("groups", ())}
+    # The names of the groups are as published, and one can hold another.
+    text = json.dumps({**chart, "groups": []})
     for version in (stored.get("version") or {}).values():
         assert version not in text, "an engine or parameter version in the answer"
-    name = ":".join(filter(None, (stored["chart"], stored["rating_format"])))
-    shown = {group["name"] for group in stored.get("groups", ())}
-    for group in set(release.large_enough.get(name, ())) - shown:
-        assert f'"{group}"' not in text, "the name of a hidden group in the answer"
+    for name in set(large_enough) - shown:
+        assert name not in text, "the name of a hidden group in the answer"
 
 
 def check_not_live(community: Community) -> None:
