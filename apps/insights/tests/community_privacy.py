@@ -703,6 +703,10 @@ def _delete_ratings(players: Sequence[Player]) -> None:
     models.QuerySet(RatingState).filter(player__in=players).delete()
 
 
+def _change_ratings(players: Sequence[Player], **values: Any) -> None:
+    models.QuerySet(RatingState).filter(player__in=players).update(**values)
+
+
 def _delete_accounts(players: Sequence[Player]) -> None:
     for player in players:
         account = player.account
@@ -734,6 +738,8 @@ LEFT_OUT: Final[dict[str, Callable[[Sequence[Player]], object]]] = {
         [player.account for player in players if player.account], is_active=False
     ),
     "deleted": _delete_accounts,
+    "provisional": partial(_change_ratings, live_updates_since_recalculation=1),
+    "not established": partial(_change_ratings, established=False),
 }
 # Why no match chart counts a match (CS4).
 MATCHES_LEFT_OUT: Final[dict[str, Callable[[Sequence[Match]], object]]] = {
@@ -865,6 +871,28 @@ def check_no_hidden_text(
         assert name not in text, "the name of a hidden group in the answer"
 
 
+def check_same_for_everyone(community: Community) -> None:
+    """CS24: a player's own Account, rating, settings, and age change nothing."""
+    counted = _counted_ratings()[0].player
+    left, minor = community.batch[:2]
+    with undone():
+        change(minor, birth_year=UNDER_18)
+        publish(FIRST_RELEASE, fresh=True)
+        viewers = [community.viewer]
+        viewers += [p.account for p in (counted, left, minor) if p.account]
+        assert len(viewers) == 4
+        answers = []
+        for viewer in viewers:
+            cache.clear()
+            answers.append(read_answer(viewer))
+        # And from one cache.
+        answers += [read_answer(viewer) for viewer in viewers]
+    assert answers[0]["charts"], "nothing was released"
+    assert all(answer == answers[0] for answer in answers), (
+        "the answer is not the same for everyone"
+    )
+
+
 def check_not_live(community: Community) -> None:
     """CS21: nothing that happens later in a period changes the answer."""
     with undone():
@@ -930,7 +958,8 @@ def check_sign_in(api: NinjaAPI, account: "User") -> list[str]:
         assert status(client) == 200, f"{method} {path} refuses a player"
         assert status(Client(), session) == 200, f"{method} {path} refuses a player"
         assert status(Client()) == 401, f"{method} {path} is open signed out"
-        assert status(Client(), partner) == 401, f"{method} {path} is open to a partner"
+        to_partner = status(Client(), partner)
+        assert to_partner == 401, f"{method} {path} is open to a partner ({to_partner})"
     with undone():
         change(account, is_active=False)
         for method, path in operations:

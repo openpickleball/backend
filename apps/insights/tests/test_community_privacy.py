@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import date
+from types import ModuleType
 from typing import Any
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ from django.views.decorators.cache import never_cache
 from ninja import NinjaAPI
 from ninja.decorators import decorate_view
 
+from apps.insights import api as insights_api
 from apps.insights import community, disclosure
 from apps.insights.disclosure import Disclosure, Progress
 from apps.insights.models import CommunityRelease
@@ -45,6 +47,7 @@ from apps.insights.tests.community_privacy import (
     check_left_out,
     check_no_hidden_text,
     check_not_live,
+    check_same_for_everyone,
     check_sign_in,
     check_sizes,
     hidden_cells,
@@ -64,7 +67,7 @@ from apps.ratings.models import RatingState
 from apps.ratings.percentiles import percentile_population
 from config import urls
 from config.api import api
-from config.auth import account_auth
+from config.auth import SessionAuth, account_auth
 
 pytestmark = pytest.mark.django_db
 
@@ -210,6 +213,10 @@ def test_the_answer_holds_only_what_was_published(players: Community) -> None:
     publish(FIRST_RELEASE, fresh=True)
 
     check_answer(read_answer(players.viewer), SERVED_CHARTS)
+
+
+def test_everyone_gets_the_same_answer(players: Community) -> None:
+    check_same_for_everyone(players)
 
 
 def test_the_answer_never_changes_within_a_period(players: Community) -> None:
@@ -468,6 +475,33 @@ def _name_a_hidden_group(patch: Patch) -> None:
     _change_the_answer(patch, add_name)
 
 
+def _add_own_rating(patch: Patch, module: ModuleType, name: str) -> None:
+    """The answer of ``name`` in ``module`` holds the viewer's own rating."""
+    viewers: list[Any] = []
+    sign_in, build = SessionAuth.__call__, getattr(module, name)
+
+    def signed_in(auth: SessionAuth, request: HttpRequest) -> Any:
+        viewers.append(request.user)
+        return sign_in(auth, request)
+
+    def with_rating() -> CommunityInsightsOut:
+        answer: CommunityInsightsOut = build().model_copy(deep=True)
+        own = RatingState.objects.filter(player__account=viewers[-1]).first()
+        answer.charts[0].methods_version += f" {own and own.rating}"
+        return answer
+
+    patch.setattr(SessionAuth, "__call__", signed_in)
+    patch.setattr(module, name, with_rating)
+
+
+def _add_own_rating_after_the_cache(patch: Patch) -> None:
+    _add_own_rating(patch, insights_api, "community_insights")
+
+
+def _add_own_rating_before_the_cache(patch: Patch) -> None:
+    _add_own_rating(patch, community, "_stored_charts")
+
+
 def _forget_a_row(patch: Patch) -> None:
     patch.delitem(CHARTS, "matches_by_format")
 
@@ -504,6 +538,8 @@ def _rows(players: Community) -> None:
             "a hidden age_group_visibility changes another chart",
         ),
         (_release_every_day, check_not_live, "changed in a period"),
+        (_add_own_rating_after_the_cache, check_same_for_everyone, "not the same"),
+        (_add_own_rating_before_the_cache, check_same_for_everyone, "not the same"),
         (_show_the_engine_version, _answer, "methods_version is not as published"),
         (_name_a_hidden_group, _answer, "groups is not as published"),
         (_forget_a_row, _rows, "no row in CHARTS: {'matches_by_format'}"),
@@ -530,7 +566,7 @@ PARTNER_TOO = [*account_auth, PartnerAuth(scopes=[Scope.RATINGS_READ])]
     [
         (None, True, "is open signed out"),
         (None, False, "is open signed out"),
-        (PARTNER_TOO, True, "is open to a partner"),
+        (PARTNER_TOO, True, r"is open to a partner \(200\)"),
     ],
 )
 def test_an_open_operation_fails_the_sign_in_check(
