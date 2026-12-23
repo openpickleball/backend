@@ -18,19 +18,14 @@ from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.insights.disclosure import (
-    AgePlayer,
     Disclosure,
-    DivisionPlayer,
     PublishedChart,
-    StatePlayer,
     WithheldChart,
     matches_by_format,
     matches_by_month,
-    players_by_state,
     rating_spread,
-    ratings_by_age,
-    ratings_by_division,
 )
+from apps.insights.tests import community_data
 from apps.matches.models import (
     FlagReason,
     Match,
@@ -42,7 +37,6 @@ from apps.matches.models import (
 from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.partners.scopes import Scope
 from apps.partners.tests.factories import approved_application
-from apps.players.age import is_adult
 from apps.players.models import Player, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
@@ -167,55 +161,8 @@ def test_cs03_a_player_under_18_is_not_in_the_spread() -> None:
 
 
 def detail_charts() -> dict[str, Disclosure]:
-    """The three detail charts, from the population and its settings."""
-    today = timezone.now().date()
-    rows = list(percentile_population("doubles").select_related("player__privacy"))
-    people = [(row.rating, row.player, row.player.privacy) for row in rows]
-    return {
-        "age": ratings_by_age(
-            [
-                AgePlayer(
-                    birth_year=player.birth_year,
-                    rating=rating,
-                    shows_age=privacy.age_group_visibility == SHOWN,
-                )
-                for rating, player, privacy in people
-            ],
-            rating_format="doubles",
-            release_year=today.year,
-            previous=(),
-        ),
-        "division": ratings_by_division(
-            [
-                DivisionPlayer(
-                    division=player.gender_division,
-                    rating=rating,
-                    shows_division=privacy.gender_division_visibility == SHOWN,
-                    adult_on_release_day=is_adult(
-                        player.birth_year, player.birth_month, today
-                    ),
-                )
-                for rating, player, privacy in people
-            ],
-            rating_format="doubles",
-            previous=(),
-        ),
-        "state": players_by_state(
-            [
-                StatePlayer(
-                    state=player.region,
-                    shows_region=privacy.city_region_visibility == SHOWN,
-                    shows_in_area_rankings=privacy.area_ranking_visibility == SHOWN,
-                    adult_on_release_day=is_adult(
-                        player.birth_year, player.birth_month, today
-                    ),
-                )
-                for _, player, privacy in people
-            ],
-            rating_format="doubles",
-            previous=(),
-        ),
-    }
+    found = community_data.detail_charts(timezone.now().date())
+    return dict(zip(("age", "division", "state"), found, strict=True))
 
 
 def test_cs02_hiding_one_detail_leaves_only_that_chart() -> None:
