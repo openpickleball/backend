@@ -458,19 +458,24 @@ def true_counts(day: date) -> dict[Key, Counter[str | None]]:
 
 def one_row_changes(community: Community) -> list[Change]:
     """One counted player or match moved to each other cell, added, or
-    removed. ``community.joiner`` is left alone."""
+    removed. ``community.joiner`` is left alone.
+
+    Each change costs a release, so none leaves the community as it is, and
+    only doubles players change their age, state, or division. Some of them
+    play singles too, and with the players who leave they are enough for the
+    singles charts: ``check_hidden_counts`` fails when a change is missing.
+    """
     changes: list[Change] = []
     in_band: dict[tuple[str, str], RatingState] = {}
-    in_age: dict[tuple[str, str | None], Player] = {}
+    in_age: dict[str | None, Player] = {}
     in_state: dict[str, Player] = {}
-    in_division: dict[tuple[str, str], Player] = {}
+    in_division: dict[str, Player] = {}
     for state in _counted_ratings():
-        kind, player = state.rating_format, state.player
-        in_band.setdefault((kind, _rating_band(state)), state)
-        in_age.setdefault((kind, _age_band(state, FIRST_RELEASE)), player)
-        in_division.setdefault((kind, player.gender_division), player)
-        if kind == "doubles":
-            in_state.setdefault(player.region, player)
+        in_band.setdefault((state.rating_format, _rating_band(state)), state)
+        if state.rating_format == "doubles":
+            in_age.setdefault(_age_band(state, FIRST_RELEASE), state.player)
+            in_state.setdefault(state.player.region, state.player)
+            in_division.setdefault(state.player.gender_division, state.player)
     ratings = [2.1 + band / 2 for band in range(12)]
     # A move out of a shown group changes the spread, and tells nothing of
     # another chart. So the next band up and down is enough.
@@ -482,14 +487,17 @@ def one_row_changes(community: Community) -> list[Change]:
     changes += [
         partial(change, player, birth_year=_birth_year(age))
         for player, age in product(in_age.values(), BY_AGE)
+        if player.birth_year != _birth_year(age)
     ]
     changes += [
         partial(change, player, region=region)
         for player, region in product(in_state.values(), [*STATES, NO_STATE])
+        if player.region != region
     ]
     changes += [
         partial(change, player, gender_division=division)
         for player, division in product(in_division.values(), DIVISIONS)
+        if player.gender_division != division
     ]
     changes += [partial(leave, state.player) for state in in_band.values()]
     changes += [partial(join, community.other_joiner, rating) for rating in ratings]
