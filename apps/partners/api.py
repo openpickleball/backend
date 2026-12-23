@@ -384,8 +384,9 @@ def set_partner_card_origins(
 
     Replaces the whole list with up to 10 exact https origins. A browser
     refuses to show one of your cards on any other site, and on every site
-    while the list is empty. The next card a page loads follows the new
-    list. Needs two-factor authentication on your Account (403
+    while the list is empty. The next card a browser asks OPEN for
+    follows the new list, but a browser may use a card it saved for up to
+    five minutes. Needs two-factor authentication on your Account (403
     `mfa_required` otherwise, before the application is looked up). No
     moderator reviews the list, and you can set it before your application
     is approved. 409 for a revoked application. Another Account's

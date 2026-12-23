@@ -91,7 +91,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
     data = _json(build_export(account))
 
-    assert data["format_version"] == "6"
+    assert data["format_version"] == "7"
     assert data["account"]["email"] == account.email
     assert data["profile"] is None
     assert data["matches"] == []
@@ -270,7 +270,7 @@ def test_a_direct_match_names_the_app_that_sent_it() -> None:
         from_event.public_code: None,
         own.public_code: None,
     }
-    assert data["format_version"] == "6"
+    assert data["format_version"] == "7"
     # The submitted matches are the player's own, so they name no app.
     assert data["submitted_matches"] == [
         {"match": own.public_code, "submitted_at": mock.ANY}

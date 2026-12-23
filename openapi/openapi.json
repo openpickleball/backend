@@ -950,7 +950,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "6",
+            "const": "7",
             "title": "Format Version",
             "type": "string"
           },
@@ -18126,7 +18126,7 @@
     },
     "/api/v1/me/partner-applications/{client_id}/card-origins": {
       "put": {
-        "description": "Set the sites that may show your application's rating cards.\n\nReplaces the whole list with up to 10 exact https origins. A browser\nrefuses to show one of your cards on any other site, and on every site\nwhile the list is empty. The next card a page loads follows the new\nlist. Needs two-factor authentication on your Account (403\n`mfa_required` otherwise, before the application is looked up). No\nmoderator reviews the list, and you can set it before your application\nis approved. 409 for a revoked application. Another Account's\napplication, or an unknown client ID, is a 404.",
+        "description": "Set the sites that may show your application's rating cards.\n\nReplaces the whole list with up to 10 exact https origins. A browser\nrefuses to show one of your cards on any other site, and on every site\nwhile the list is empty. The next card a browser asks OPEN for\nfollows the new list, but a browser may use a card it saved for up to\nfive minutes. Needs two-factor authentication on your Account (403\n`mfa_required` otherwise, before the application is looked up). No\nmoderator reviews the list, and you can set it before your application\nis approved. 409 for a revoked application. Another Account's\napplication, or an unknown client ID, is a 404.",
         "operationId": "set_partner_card_origins",
         "parameters": [
           {

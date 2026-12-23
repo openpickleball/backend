@@ -102,10 +102,9 @@ def card_player(
     """The player the card shows, or None for the neutral card.
 
     ``fetch_dest`` is the browser's ``Sec-Fetch-Dest``, or None without one.
-    Every query runs whatever the answer will be, and each condition is
-    judged only after them, so neither the queries nor the time they take
-    tells a hidden player and an unknown code apart. Anything missing means
-    None.
+    The same queries run whatever the answer will be, and each condition is
+    judged only after them, so the queries do not tell a hidden player and an
+    unknown code apart. Anything missing means None.
     """
     player = (
         Player.objects.select_related("account")

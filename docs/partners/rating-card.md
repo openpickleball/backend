@@ -35,6 +35,7 @@ The answer has one item per code, in the order you sent them:
 ```
 
 - A card token works for one hour. Ask for new ones each time you build the page, and do not keep a page with a card in a cache (such as a CDN) for longer than that. After the hour the card says "Rating not available".
+- On a page left open for more than an hour, a card that loads late, when the visitor scrolls to it, or one whose `theme` or `size` you change, asks with the old token and says "Rating not available". Set a new `card` value first, or reload the page.
 - Every well-formed OPEN Code gets an answer, even one nobody has or a player who did not link your app. The answer never tells you which. The card does not either.
 - Never put your client secret or access token in a page. The card token is made to be seen there.
 
@@ -81,7 +82,7 @@ script-src https://api.openpb.org; frame-src https://api.openpb.org
 
 ## If the card does not show
 
-- If the browser shows an error or an empty frame in place of the card, check that the page's origin is in `card_origins`, exactly. If your page is itself inside a frame, every page around it must be on a listed origin too.
+- If the browser shows its own error or an empty frame in place of the card, it refused to show it. Check that the `card` value is there and is exactly what OPEN sent: a missing or changed one is refused on every site. Then check that the page's origin is in `card_origins`, exactly. With an empty list, no site can show your cards. If your page is itself inside a frame, every page around it must be on a listed origin too.
 - Use `/embed/v2/card.js` or `/embed/v1/card.js` on a page, never both.
 - Load the script from OPEN, not from a copy. A copy looks for the cards on your own server.
 - Use a plain script tag. `type="module"`, `crossorigin`, and `integrity` do not work. OPEN updates the script in place.

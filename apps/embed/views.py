@@ -342,7 +342,8 @@ _LINKED_CARD_SCRIPT: Final = _script("card_v2.js")
 @csrf_exempt
 @require_safe
 def card_script(request: HttpRequest) -> HttpResponse:
-    """The first script, for the v1 card. It never changes."""
+    """The first script, for the v1 card. Only its heights may change, with
+    the second script's."""
     return _script_response(request, *_CARD_SCRIPT)
 
 
