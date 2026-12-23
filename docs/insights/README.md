@@ -185,6 +185,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
    - `test_disclosure.py`: a test for each rule that applies, named `test_csNN_...` for its rule.
    - `test_disclosure_hidden_counts.py`: add every chart about players to the search for a hidden count.
    - `community_privacy.py`: add a row to `CHARTS`, with limits taken from the ADR and never from `disclosure.py`. The made-up community must be large enough for the chart to show.
+   - `test_community_privacy.py`: once a chart by age, division, or state is released, take it out of `add_detail_charts()`. If it stays, the stand-in can hide the real chart from the checks, and no test notices.
    - `test_insights_docs.py`: a served chart goes under "Community charts" in `MEASURES`, if it has a minimum. Any other new limit goes in `OTHER_LIMITS`.
    - Then run the whole suite: see [When a test fails](#when-a-test-fails).
 7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes only the weekly release today, so a monthly chart needs its own call there.
