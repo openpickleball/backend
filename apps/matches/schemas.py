@@ -23,10 +23,11 @@ disputed, though a participant can sometimes infer it (ADR 0015).
 """
 
 import unicodedata
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from django.db.models import (
     Case,
@@ -66,7 +67,7 @@ from apps.matches.models import (
     direct_match_q,
 )
 from apps.matches.permissions import void_disputable_until
-from apps.matches.results_files import ResultRow
+from apps.matches.results_files import ResultRow, ResultsPreview
 from apps.matches.workflow import (
     MyMatchState,
     can_dispute,
@@ -960,13 +961,43 @@ class ResultsFileOut(Schema):
     rows: list[ResultsRowOut]
 
 
+class ResultsPreviewOut(Schema):
+    """What uploading a results file would report now. Nothing is stored.
+
+    The fields are as in ``ResultsFileOut``. ``recorded`` counts the rows
+    whose match would be recorded, and such a row's ``match`` is null.
+    ``error`` is the code of a file that would fail as a whole
+    (``not_utf8``, ``malformed``, ``bad_header``, ``no_rows``, or
+    ``too_many_rows``), with no rows, else null.
+    """
+
+    error: str | None
+    recorded: int
+    duplicates: int
+    failed: int
+    rows: list[ResultsRowOut]
+
+
+def _counted_rows(report: Sequence[object]) -> dict[str, Any]:
+    """A stored report's rows and how many had each result, as fields."""
+    rows = [ResultsRowOut.model_validate(row) for row in report]
+    counts = Counter(row.result for row in rows)
+    return {
+        "recorded": counts[ResultRow.RECORDED],
+        "duplicates": counts[ResultRow.DUPLICATE],
+        "failed": counts[ResultRow.FAILED],
+        "rows": rows,
+    }
+
+
+def results_preview_out(preview: ResultsPreview) -> ResultsPreviewOut:
+    return ResultsPreviewOut(
+        error=preview.error_code or None, **_counted_rows(preview.report)
+    )
+
+
 def results_file_out(results_file: ResultsFile) -> ResultsFileOut:
     """``results_file`` for the API. Load it with its batch's Event."""
-    rows = [ResultsRowOut.model_validate(row) for row in results_file.report]
-
-    def count(result: ResultRow) -> int:
-        return sum(1 for row in rows if row.result == result)
-
     event = results_file.submission_batch.event
     return ResultsFileOut(
         code=results_file.public_code,
@@ -979,10 +1010,7 @@ def results_file_out(results_file: ResultsFile) -> ResultsFileOut:
         location=results_file.location,
         created_at=results_file.created_at,
         processed_at=results_file.processed_at,
-        recorded=count(ResultRow.RECORDED),
-        duplicates=count(ResultRow.DUPLICATE),
-        failed=count(ResultRow.FAILED),
-        rows=rows,
+        **_counted_rows(results_file.report),
     )
 
 

@@ -120,7 +120,9 @@ mounted at /api/v1/organizer/. A member of the Event's verified Organizer
 whose Account has MFA (``permissions.can_manage_events``, ADR 0043)
 uploads a file
 (``create_results_file``), which ``apps.matches.results_files`` stores and
-a worker processes, and reads its report (``get_results_file``). Anyone
+a worker processes, and reads its report (``get_results_file``).
+``preview_results_file`` (#760) takes the same form and answers with the
+report the upload would give, storing nothing. Anyone
 else, and an unknown Event or file, gets the same 404. An upload more
 than 30 days after the Event's end date gets the 409
 ``change_window_closed`` (``permissions.change_window_closed``, #585),
@@ -220,7 +222,8 @@ No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -304,11 +307,13 @@ from apps.matches.schemas import (
     ResultsFileSummaryOut,
     ResultsFileVoidIn,
     ResultsFileVoidOut,
+    ResultsPreviewOut,
     VoidDisputeResolutionIn,
     VoidResolution,
     match_out,
     results_file_out,
     results_file_void_out,
+    results_preview_out,
     with_event_match_details,
     with_match_details,
     with_results_file_counts,
@@ -1386,6 +1391,44 @@ EventCode = Annotated[str, PublicCodePath(CodeType.EVENT)]
 ResultsFileCode = Annotated[str, PublicCodePath(CodeType.RESULTS_FILE)]
 
 
+def _sent_file(
+    request: HttpRequest, code: str, file: UploadedFile
+) -> tuple["_User", Event, bytes]:
+    """The Account, the Event, and the content of a results file sent for an
+    upload or a preview, once the Account may send it and its size passes.
+
+    The recent two-factor step comes before the Event lookup, so every
+    well-formed code gets one answer, and anyone who may not manage the
+    Event's matches gets the unknown code's 404."""
+    account = request_account(request)
+    require_step_up(request)
+    event = get_by_public_code(Event.objects.only("pk", "organizer_id"), code)
+    if not can_manage_events(account, event.organizer_id):
+        raise Http404
+    if file.size is None or file.size > results_files.MAX_FILE_BYTES:
+        raise HttpError(413, results_files.FILE_TOO_LARGE)
+    content = file.read(results_files.MAX_FILE_BYTES + 1)
+    if len(content) > results_files.MAX_FILE_BYTES:
+        raise HttpError(413, results_files.FILE_TOO_LARGE)
+    return account, event, content
+
+
+@contextmanager
+def _results_file_errors() -> Iterator[None]:
+    """What ``results_files`` refuses an upload or a preview with, as the
+    API's errors. It checks the Account's authority again: a 404."""
+    try:
+        yield
+    except MatchPermissionDenied:
+        raise Http404 from None
+    except results_files.ChangeWindowClosed:
+        raise Conflict(
+            ConflictCode.CHANGE_WINDOW_CLOSED, results_files.WINDOW_MESSAGE
+        ) from None
+    except DjangoValidationError as error:
+        raise model_validation_error(error, prefix=("form",)) from None
+
+
 @organizer_router.post(
     "/events/{code}/results-files",
     response={
@@ -1438,18 +1481,8 @@ def create_results_file(
     duplicate, and one with other scores is held.
     A row may name your own player: a member may upload matches they played in.
     """
-    account = request_account(request)
-    # Before the Event lookup, so every well-formed code gets one answer.
-    require_step_up(request)
-    event = get_by_public_code(Event.objects.only("pk", "organizer_id"), code)
-    if not can_manage_events(account, event.organizer_id):
-        raise Http404
-    if file.size is None or file.size > results_files.MAX_FILE_BYTES:
-        raise HttpError(413, results_files.FILE_TOO_LARGE)
-    content = file.read(results_files.MAX_FILE_BYTES + 1)
-    if len(content) > results_files.MAX_FILE_BYTES:
-        raise HttpError(413, results_files.FILE_TOO_LARGE)
-    try:
+    account, event, content = _sent_file(request, code, file)
+    with _results_file_errors():
         results_file = results_files.create_results_file(
             account=account,
             event=event,
@@ -1459,21 +1492,69 @@ def create_results_file(
             score_cap=score_cap,
             location=location,
         )
-    except MatchPermissionDenied:
-        # Checked again under the Event row's lock.
-        raise Http404 from None
-    except results_files.ChangeWindowClosed:
-        raise Conflict(
-            ConflictCode.CHANGE_WINDOW_CLOSED, results_files.WINDOW_MESSAGE
-        ) from None
-    except DjangoValidationError as error:
-        raise model_validation_error(error, prefix=("form",)) from None
     stored = (
         ResultsFile.objects.select_related("submission_batch__event")
         .defer("content")
         .get(pk=results_file.pk)
     )
     return Status(202, results_file_out(stored))
+
+
+@organizer_router.post(
+    "/events/{code}/results-files/preview",
+    response={
+        200: ResultsPreviewOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+        413: ErrorResponse,
+    },
+    operation_id="preview_results_file",
+    openapi_extra=conflict_responses(ConflictCode.CHANGE_WINDOW_CLOSED),
+)
+def preview_results_file(
+    request: HttpRequest,
+    code: EventCode,
+    file: File[UploadedFile],
+    game_target: Form[GameTarget] = GameTarget.ELEVEN,
+    win_by: Form[WinBy] = WinBy.TWO,
+    score_cap: Form[int | None] = None,
+    location: FormEx[str, P(max_length=MATCH_LOCATION_MAX)] = "",
+) -> ResultsPreviewOut:
+    """See what uploading a CSV results file would do, without recording it.
+
+    Takes the same file and options as create_results_file, and answers at
+    once with the report that upload would give: each row's result, its
+    issues, and its warnings. Nothing is stored, not even the file. To
+    record the matches, send the same file to create_results_file.
+
+    A row with the result `recorded` would be recorded. Its ``match`` is
+    null, since the match does not exist yet, and a duplicate of an earlier
+    row of the same file names no code for the same reason. ``error`` is
+    set, with no rows, for a file that would fail as a whole.
+
+    The answer is advisory. Matches, players, and the Event can change
+    before you upload, so the upload's own report is the one that counts.
+
+    Who may use it, and what it refuses, is as for create_results_file: a
+    session whose latest two-factor step is older than a few minutes gets
+    403 with code `reauthentication_required`, anyone who may not manage
+    the Event's matches gets the same 404 as an unknown Event, a file over
+    1 MiB gets 413, and an Event that ended more than 30 days ago (UTC)
+    gets 409 with code `change_window_closed`.
+    """
+    account, event, content = _sent_file(request, code, file)
+    with _results_file_errors():
+        preview = results_files.preview_results_file(
+            account=account,
+            event=event,
+            content=content,
+            game_target=game_target,
+            win_by=win_by,
+            score_cap=score_cap,
+            location=location,
+        )
+    return results_preview_out(preview)
 
 
 @organizer_router.get(

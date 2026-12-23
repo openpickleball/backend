@@ -10053,6 +10053,50 @@
         "title": "ResultsIssueOut",
         "type": "object"
       },
+      "ResultsPreviewOut": {
+        "description": "What uploading a results file would report now. Nothing is stored.\n\nThe fields are as in ``ResultsFileOut``. ``recorded`` counts the rows\nwhose match would be recorded, and such a row's ``match`` is null.\n``error`` is the code of a file that would fail as a whole\n(``not_utf8``, ``malformed``, ``bad_header``, ``no_rows``, or\n``too_many_rows``), with no rows, else null.",
+        "properties": {
+          "duplicates": {
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ResultsRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "recorded",
+          "duplicates",
+          "failed",
+          "rows"
+        ],
+        "title": "ResultsPreviewOut",
+        "type": "object"
+      },
       "ResultsRowOut": {
         "description": "One match row's result. ``row`` is the CSV record number and\n``sequence`` the row's place among the match rows. ``match`` is the\nMatch's OPEN Code: the recorded match, the row's match that was voided\nlater (issue code ``voided``), or, for a duplicate, the earlier match\nwhen the uploader may know it.",
         "properties": {
@@ -20239,6 +20283,206 @@
           }
         ],
         "summary": "Create Results File",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/organizer/events/{code}/results-files/preview": {
+      "post": {
+        "description": "See what uploading a CSV results file would do, without recording it.\n\nTakes the same file and options as create_results_file, and answers at\nonce with the report that upload would give: each row's result, its\nissues, and its warnings. Nothing is stored, not even the file. To\nrecord the matches, send the same file to create_results_file.\n\nA row with the result `recorded` would be recorded. Its ``match`` is\nnull, since the match does not exist yet, and a duplicate of an earlier\nrow of the same file names no code for the same reason. ``error`` is\nset, with no rows, for a file that would fail as a whole.\n\nThe answer is advisory. Matches, players, and the Event can change\nbefore you upload, so the upload's own report is the one that counts.\n\nWho may use it, and what it refuses, is as for create_results_file: a\nsession whose latest two-factor step is older than a few minutes gets\n403 with code `reauthentication_required`, anyone who may not manage\nthe Event's matches gets the same 404 as an unknown Event, a file over\n1 MiB gets 413, and an Event that ended more than 30 days ago (UTC)\ngets 409 with code `change_window_closed`.",
+        "operationId": "preview_results_file",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "E-7K3M-QX9S"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "E-7K3M-QX9S"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "title": "File",
+                    "type": "string"
+                  },
+                  "game_target": {
+                    "allOf": [
+                      {
+                        "description": "The points a game is played to (decision F15 in #1).\n\nThe values are the points in the engine's ``ALL_GAME_FORMATS``.",
+                        "enum": [
+                          11,
+                          15,
+                          21
+                        ],
+                        "title": "GameTarget",
+                        "type": "integer"
+                      }
+                    ],
+                    "default": 11
+                  },
+                  "location": {
+                    "default": "",
+                    "maxLength": 200,
+                    "title": "Location",
+                    "type": "string"
+                  },
+                  "score_cap": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Score Cap"
+                  },
+                  "win_by": {
+                    "allOf": [
+                      {
+                        "description": "The margin a game is won by (#564). The engine's ``GameFormat.win_by``.",
+                        "enum": [
+                          1,
+                          2
+                        ],
+                        "title": "WinBy",
+                        "type": "integer"
+                      }
+                    ],
+                    "default": 2
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "title": "MultiPartBodyParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultsPreviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change.",
+            "x-error-codes": [
+              "change_window_closed"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Preview Results File",
         "tags": [
           "matches"
         ]
