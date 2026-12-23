@@ -116,6 +116,8 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # Ratings have none either: every signed-in Account sees them (ADR 0097).
 # ``gender_division_visibility`` and ``age_group_visibility`` cover the
 # gender division, and the age and age group, on the profile (#404, #563).
+# They also decide who the community ratings by division and by age count
+# (#733, ADR 0153).
 # ``search_visibility`` decides whether the player appears in player
 # search at all (#323): it hides no detail, but is a visibility level like
 # the rest. The two ranking settings (#322, ADR 0077, ADR 0103) decide
@@ -123,9 +125,9 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # switch for every ranking, and ``area_ranking_visibility`` covers rankings
 # with an area filter. ``ranking_visibility`` also decides whether the
 # player has a rating percentile and whether their rating counts in other
-# players' percentiles (#57, ADR 0109), and whether the player counts in the
-# community rating spread (#723, ADR 0153). Each later setting is added at
-# the end, so the earlier order is kept.
+# players' percentiles (#57, ADR 0109), and whether the player counts in any
+# community chart about players (#723, #733, ADR 0153). Each later setting is
+# added at the end, so the earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
     "stats_visibility",
@@ -644,7 +646,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     # The gender division, and the age with its group, on the profile
-    # (issues #404 and #563). ``age_group_visibility`` covers both.
+    # (issues #404 and #563). ``age_group_visibility`` covers both. Each
+    # also decides whether the community ratings by that detail count the
+    # player, from the next release (#733, ADR 0153).
     # The gender division setting also covers the doubles category stats
     # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
     # widen it (``update_privacy``, PR #487); the age is an ordinary
@@ -688,8 +692,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # percentile (#57, ADR 0109): at ``PRIVATE`` the player has none and
     # their rating counts in nobody else's, read through
     # ``ranking_candidates`` too. It also decides whether the player counts
-    # in the community rating spread (#723, ADR 0153), from the next
-    # release. Their model default is private, so a row made
+    # in any community chart about players (#723, #733, ADR 0153), from its
+    # next release. Their model default is private, so a row made
     # outside ``create_player()`` (and every row that existed before them)
     # starts out of every ranking; ``create_player()`` sets them for an
     # adult.

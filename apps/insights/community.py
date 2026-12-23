@@ -238,6 +238,9 @@ def rating_details(today: date) -> list[Disclosure]:
                 division=division,
                 rating=rating,
                 shows_division=division_setting == Visibility.SIGNED_IN,
+                # The UTC release day is never before the UTC-12 date that
+                # opens the ranking setting at 18, so this leaves out nobody
+                # whom that setting lets in (CS3).
                 adult_on_release_day=is_adult(birth_year, birth_month, today),
             )
         )

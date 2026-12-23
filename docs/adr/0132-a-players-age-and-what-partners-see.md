@@ -4,7 +4,7 @@
 - Date: 2026-12-12
 - Amends: [ADR 0009](0009-personal-data.md), [ADR 0064](0064-organizer-and-application-vetting.md) (the partner sharing rules), [ADR 0080](0080-profile-age-group-and-gender-division.md) (replaces its "never the age" rule and its age bands), [ADR 0086](0086-partner-rating-reads.md), [ADR 0115](0115-log-in-with-open.md), [ADR 0121](0121-partner-api-versioning-and-deprecation.md) (a third Log in with OPEN operation is in the partner contract), and [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md)
 - Amended by: issue #627 (the consent text says "gender", as the app does: "See your OPEN player ID, age, and gender, to check which events you can enter, whatever your OPEN privacy settings say." It still names all three things shared.)
-- Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: a community chart may group adults who show their age into bands of 10 years or more, by their age on January 1; no list of players shows an age; not built yet)
+- Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: a community chart may group adults who show their age into bands of 10 years or more, by their age on January 1; no list of players shows an age; built in #733)
 
 This answers issue #563.
 

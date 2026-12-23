@@ -263,10 +263,10 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
 
     ratings_by_age and ratings_by_division are made at most once a month, and
     the others at most once a week. They are never live, so a new match,
-    rating, or setting shows up with the next release. A chart is sparse until OPEN
-    has enough players or matches for it. A chart that is missing from the
-    list has no release now, because none was made yet or because it was
-    withdrawn: say that it is not available, not that there are too few
+    rating, or setting shows up with the next release. A chart is sparse
+    until OPEN has enough players or matches for it. A chart that is missing
+    from the list has no release now, because none was made yet or because it
+    was withdrawn: say that it is not available, not that there are too few
     players or matches. The list can be empty. Not stored by clients: the
     answer is sent with Cache-Control: no-store.
     """

@@ -3,9 +3,9 @@
 The first half runs the checks of ``community_privacy.py`` on the real weekly
 and monthly releases and the real answer. The state chart has no release yet
 (#734), so the checks run a second time with it added: a new chart is covered
-in the same way, with one row in ``CHARTS``. The second half breaks one rule of ADR 0153 at
-a time and requires the check to fail. Never loosen a check to let a chart
-through. Made-up data only.
+in the same way, with one row in ``CHARTS``. The second half breaks one rule
+of ADR 0153 at a time and requires the check to fail. Never loosen a check to
+let a chart through. Made-up data only.
 """
 
 from collections import Counter
