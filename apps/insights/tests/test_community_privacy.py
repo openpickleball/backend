@@ -62,7 +62,7 @@ from apps.insights.tests.community_privacy import (
 from apps.matches.models import MatchQuerySet, OfficialRatingFormat
 from apps.partners.auth import PartnerAuth
 from apps.partners.scopes import Scope
-from apps.players.models import Player
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.ratings.models import RatingState
 from apps.ratings.percentiles import percentile_population
 from config import urls
@@ -475,8 +475,14 @@ def _name_a_hidden_group(patch: Patch) -> None:
     _change_the_answer(patch, add_name)
 
 
-def _add_own_rating(patch: Patch, module: ModuleType, name: str) -> None:
-    """The answer of ``name`` in ``module`` holds the viewer's own rating."""
+def _change_for_the_viewer(
+    patch: Patch,
+    change: Callable[[CommunityInsightsOut, Any], None],
+    module: ModuleType = insights_api,
+    name: str = "community_insights",
+) -> None:
+    """``change`` the answer of ``name`` in ``module`` for each viewer. The
+    default is after the cache."""
     viewers: list[Any] = []
     sign_in, build = SessionAuth.__call__, getattr(module, name)
 
@@ -484,22 +490,36 @@ def _add_own_rating(patch: Patch, module: ModuleType, name: str) -> None:
         viewers.append(request.user)
         return sign_in(auth, request)
 
-    def with_rating() -> CommunityInsightsOut:
+    def changed() -> CommunityInsightsOut:
         answer: CommunityInsightsOut = build().model_copy(deep=True)
-        own = RatingState.objects.filter(player__account=viewers[-1]).first()
-        answer.charts[0].methods_version += f" {own and own.rating}"
+        change(answer, viewers[-1])
         return answer
 
     patch.setattr(SessionAuth, "__call__", signed_in)
-    patch.setattr(module, name, with_rating)
+    patch.setattr(module, name, changed)
+
+
+def _add_own_rating(answer: CommunityInsightsOut, viewer: Any) -> None:
+    own = RatingState.objects.filter(player__account=viewer).first()
+    answer.charts[0].methods_version += f" {own and own.rating}"
 
 
 def _add_own_rating_after_the_cache(patch: Patch) -> None:
-    _add_own_rating(patch, insights_api, "community_insights")
+    _change_for_the_viewer(patch, _add_own_rating)
 
 
 def _add_own_rating_before_the_cache(patch: Patch) -> None:
-    _add_own_rating(patch, community, "_stored_charts")
+    _change_for_the_viewer(patch, _add_own_rating, community, "_stored_charts")
+
+
+def _show_less_to_a_private_viewer(patch: Patch) -> None:
+    def drop_spread(answer: CommunityInsightsOut, viewer: Any) -> None:
+        if PlayerPrivacy.objects.filter(
+            player__account=viewer, age_group_visibility=Visibility.PRIVATE
+        ).exists():
+            answer.charts = [c for c in answer.charts if c.chart != "rating_spread"]
+
+    _change_for_the_viewer(patch, drop_spread)
 
 
 def _forget_a_row(patch: Patch) -> None:
@@ -540,6 +560,11 @@ def _rows(players: Community) -> None:
         (_release_every_day, check_not_live, "changed in a period"),
         (_add_own_rating_after_the_cache, check_same_for_everyone, "not the same"),
         (_add_own_rating_before_the_cache, check_same_for_everyone, "not the same"),
+        (
+            _show_less_to_a_private_viewer,
+            check_same_for_everyone,
+            "not the same for everyone: .*age_group_visibility",
+        ),
         (_show_the_engine_version, _answer, "methods_version is not as published"),
         (_name_a_hidden_group, _answer, "groups is not as published"),
         (_forget_a_row, _rows, "no row in CHARTS: {'matches_by_format'}"),

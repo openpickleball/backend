@@ -669,8 +669,8 @@ def check_hidden_counts(
     For each hidden count of a chart, and for that chart alone and with each
     other one, ``others`` must hold a community with a different count there
     that gives exactly the same charts. The case accepted over two releases
-    excuses only what a chart gives away on its own, never what a second one adds. Returns how many it checked, and how
-    many each accepted case excused.
+    excuses only what a chart gives away on its own, never what a second one
+    adds. Returns how many it checked, and how many each accepted case excused.
     """
     result: Counter[str] = Counter()
     leaks: list[str] = []
@@ -871,26 +871,51 @@ def check_no_hidden_text(
         assert name not in text, "the name of a hidden group in the answer"
 
 
+def visibility_settings() -> list[str]:
+    """Every privacy setting that hides something, a new one included."""
+    return [
+        field.name
+        for field in PlayerPrivacy._meta.concrete_fields
+        if field.choices == Visibility.choices
+    ]
+
+
 def check_same_for_everyone(community: Community) -> None:
     """CS24: a player's own Account, rating, settings, and age change nothing."""
-    counted = _counted_ratings()[0].player
-    left, minor = community.batch[:2]
+    names = visibility_settings()
+    of_charts = {name for row in CHARTS.values() for name in row.settings}
+    assert {"ranking_visibility", *of_charts} <= set(names), "a setting is missing"
+    shown = dict.fromkeys(names, SHOWN)
+    hidden = dict.fromkeys(names, Visibility.PRIVATE)
+    player, minor = _counted_ratings()[0].player, community.batch[0]
+    assert player.account
+    assert minor.account
+    settings_of_player = {
+        "everything shown": shown,
+        "everything private": hidden,
+        **{f"private {name}": shown | {name: hidden[name]} for name in names},
+    }
+
+    def read_all() -> Iterator[tuple[str, dict[str, Any]]]:
+        yield "no player", read_answer(community.viewer)
+        yield "under 18", read_answer(minor.account)
+        for viewer, values in settings_of_player.items():
+            set_privacy(player, **values)
+            yield viewer, read_answer(player.account)
+
     with undone():
         change(minor, birth_year=UNDER_18)
         publish(FIRST_RELEASE, fresh=True)
-        viewers = [community.viewer]
-        viewers += [p.account for p in (counted, left, minor) if p.account]
-        assert len(viewers) == 4
-        answers = []
-        for viewer in viewers:
-            cache.clear()
-            answers.append(read_answer(viewer))
-        # And from one cache.
-        answers += [read_answer(viewer) for viewer in viewers]
-    assert answers[0]["charts"], "nothing was released"
-    assert all(answer == answers[0] for answer in answers), (
-        "the answer is not the same for everyone"
-    )
+        first = read_answer(community.viewer)
+        assert first["charts"], "nothing was released"
+        different = set()
+        for clear in (cache.clear, lambda: None):
+            clear()
+            for viewer, answer in read_all():
+                if answer != first:
+                    different.add(viewer)
+                clear()
+    assert not different, f"the answer is not the same for everyone: {different}"
 
 
 def check_not_live(community: Community) -> None:
