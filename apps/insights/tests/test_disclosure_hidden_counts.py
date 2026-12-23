@@ -49,7 +49,7 @@ from apps.insights.schemas import SERVED_CHARTS
 from apps.insights.tests.community_privacy import (
     FIRST_RELEASE,
     Release,
-    regrouped,
+    accepted_over_two,
     released,
 )
 
@@ -281,11 +281,6 @@ class TwoReleases:
     charts: tuple[Chart, Chart]
 
 
-# Whether ADR 0153 accepts that the count of a group (by its number), hidden
-# in the first (0) or the second (1) release, follows from the two.
-type Accepts = Callable[[TwoReleases, int, int], bool]
-
-
 def one_player_more_or_fewer(sizes: Sizes) -> Iterator[Sizes]:
     for index, size in enumerate(sizes):
         for step in (1, -1):
@@ -338,9 +333,7 @@ def follows_from_two(
     return True
 
 
-def check_two_releases(
-    publish: Publish, names: tuple[str, ...], sizes: Sizes, accepts: Accepts
-) -> int:
+def check_two_releases(publish: Publish, names: tuple[str, ...], sizes: Sizes) -> int:
     """Look at every count hidden in either release, in cases from a fixed
     seed. Returns how many followed and are accepted."""
     chance = random.Random(SEED)  # noqa: S311 - test data, not a secret
@@ -357,40 +350,31 @@ def check_two_releases(
             (previous, first.large_enough),
             (first.chart, second.chart),
         )
+        key = (str(first.chart.chart), "doubles")
+        history = [
+            Release(
+                FIRST_RELEASE,
+                {key: asdict(chart)},
+                {key: Counter(dict(zip(names, counts, strict=True)))},
+                {key: kept},
+            )
+            for chart, counts, kept in zip(
+                pair.charts, pair.sizes, pair.previous, strict=True
+            )
+        ]
         for release, hidden in product((0, 1), range(len(names))):
             if names[hidden] in shown_in(pair.charts[release]):
                 continue
             checked += 1
             if follows_from_two(pair, release, hidden, publish):
-                assert accepts(pair, release, hidden), (pair, release, names[hidden])
+                assert accepted_over_two(history, key, release, names[hidden]), (
+                    pair,
+                    release,
+                    names[hidden],
+                )
                 accepted += 1
     assert checked > 100
     return accepted
-
-
-def never(pair: TwoReleases, release: int, hidden: int) -> bool:
-    return False
-
-
-def in_a_regrouped_band(pair: TwoReleases, release: int, hidden: int) -> bool:
-    key = (str(pair.charts[0].chart), "doubles")
-    history = [
-        Release(FIRST_RELEASE, {key: asdict(chart)}, {key: Counter()})
-        for chart in pair.charts
-    ]
-    return regrouped(history, key, pair.names[hidden])
-
-
-def at_its_own_limit(pair: TwoReleases, release: int, hidden: int) -> bool:
-    """The division chart appeared or disappeared because this group did, so
-    its count was just under the limit it needed (CS12)."""
-    limit = 20 if pair.names[hidden] in pair.previous[release] else 25
-    other_release = pair.sizes[1 - release][hidden]
-    return (
-        bool(shown_in(pair.charts[1 - release]))
-        and pair.sizes[release][hidden] == limit - 1
-        and other_release == limit
-    )
 
 
 @cache
@@ -465,47 +449,44 @@ STATE_SIZES = (0, 5, 19, 20, 21, 24, 25, 26, 40, 70)
 
 
 @pytest.mark.parametrize(
-    ("publish", "names", "sizes", "accepts"),
+    ("publish", "names", "sizes"),
     [
         (
             _spread,
             RATING_NAMES,
             (0, 0, 1, 4, 9, 10, 11, 19, 20, 30),
-            in_a_regrouped_band,
         ),
         (
             _ages,
             tuple(AGE_BANDS),
             (0, 0, 1, 5, 19, 20, 24, 25, 26, 40, 49, 50),
-            in_a_regrouped_band,
         ),
         (
             _divisions,
             DIVISIONS,
             (0, 5, 18, 19, 20, 21, 24, 25, 26, 49, 50, 99),
-            at_its_own_limit,
         ),
     ],
     ids=["spread", "age", "division"],
 )
 def test_only_an_accepted_count_follows_from_two_releases(
-    publish: Publish, names: tuple[str, ...], sizes: Sizes, accepts: Accepts
+    publish: Publish, names: tuple[str, ...], sizes: Sizes
 ) -> None:
-    """ADR 0153, "Two releases compared". The accepted case must occur here,
+    """ADR 0153, "Two releases compared". An accepted case must occur here,
     or the exception would not be needed."""
-    assert check_two_releases(publish, names, sizes, accepts) > 0
+    assert check_two_releases(publish, names, sizes) > 0
 
 
 def test_no_hidden_state_follows_from_two_releases() -> None:
     """At the sizes that #734 need not settle."""
-    check_two_releases(_states, TWO_RELEASE_STATES, STATE_SIZES, never)
+    assert check_two_releases(_states, TWO_RELEASE_STATES, STATE_SIZES) == 0
 
 
 @pytest.mark.xfail(
     strict=True, raises=AssertionError, reason=f"{UNDECIDED_CHART}: undecided in #734"
 )
 def test_no_hidden_state_follows_from_two_releases_at_any_size() -> None:
-    check_two_releases(_states, TWO_RELEASE_STATES, (0, 19, 49, 50, 70), never)
+    check_two_releases(_states, TWO_RELEASE_STATES, (0, 19, 49, 50, 70))
 
 
 @pytest.mark.django_db

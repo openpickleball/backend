@@ -16,7 +16,7 @@ import random
 import re
 import secrets
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -90,6 +90,10 @@ class ChartRow:
     def smallest_group(self) -> int:
         """CS10."""
         return 20 if self.settings else 10
+
+    def needs(self, *, was_large_enough: bool) -> int:
+        """CS12: how many players a group needs to show."""
+        return 25 if self.settings and not was_large_enough else self.smallest_group
 
 
 RATING_BANDS: Final = [f"{low / 2:.1f} to {low / 2 + 0.5:.1f}" for low in range(4, 16)]
@@ -323,6 +327,8 @@ class Release:
     # As stored, which is all that the answer can show.
     charts: dict[Key, Chart]
     truth: dict[Key, Counter[str | None]]
+    # The groups that were large enough in the release before (CS12).
+    kept: dict[Key, Collection[str]] = field(default_factory=dict)
 
 
 def publish(day: date, *, fresh: bool = False) -> None:
@@ -346,13 +352,18 @@ def publish(day: date, *, fresh: bool = False) -> None:
 
 
 def released(day: date, *, fresh: bool = False) -> Release:
+    kept: dict[Key, Collection[str]] = {}
+    for release in CommunityRelease.objects.all() if not fresh else ():
+        for name, groups in release.large_enough.items():
+            chart, _, rating_format = name.partition(":")
+            kept[chart, rating_format or None] = groups
     publish(day, fresh=fresh)
     charts = {
         (chart["chart"], chart["rating_format"]): chart
         for release in CommunityRelease.objects.all()
         for chart in release.charts
     }
-    return Release(day, charts, true_counts(day))
+    return Release(day, charts, true_counts(day), kept)
 
 
 def _counted_ratings() -> list[RatingState]:
@@ -525,7 +536,7 @@ def _most_groups(row: ChartRow, counts: Sequence[int]) -> int:
     """How many groups a first release can show (CS12, CS14, CS15)."""
     if row.of_matches:
         return len(counts)
-    limit = 25 if row.settings else 10
+    limit = row.needs(was_large_enough=False)
     if row.merges:
         groups = held = 0
         for count in counts:
@@ -608,18 +619,31 @@ def totals_meet(release: Release, one: Key, other: Key) -> bool:
     return max(low, other_low) == min(high, other_high)
 
 
-def regrouped(history: Sequence[Release], key: Key, cell: str) -> bool:
-    """ADR 0153's accepted case for two releases of a chart that merges bands:
-    ``cell`` is in a group whose name is in only one of them."""
+def accepted_over_two(
+    history: Sequence[Release], key: Key, index: int, cell: str
+) -> bool:
+    """ADR 0153's accepted cases for two releases of a player chart, for a
+    ``cell`` that the release at ``index`` hides. It is in a merged group
+    whose name is in only one of them. Or it is itself a group that appears or
+    disappears, and has one player fewer than it needed."""
     row = CHARTS[key[0]]
-    if len(history) != 2 or not row.merges:
+    if len(history) != 2 or row.of_matches:
         return False
+    release = history[index]
     before, after = (
-        {group["name"] for group in release.charts[key].get("groups", ())}
-        for release in history
+        {group["name"] for group in each.charts[key].get("groups", ())}
+        for each in history
     )
-    day = history[0].day
-    return any(cell in _cells_in(row, group, day) for group in before ^ after)
+    in_one = before ^ after
+    if cell in in_one:
+        needed = row.needs(was_large_enough=cell in release.kept.get(key, ()))
+        if release.truth[key][cell] == needed - 1:
+            return True
+    return row.merges and any(
+        cell in cells
+        for group in in_one
+        if len(cells := _cells_in(row, group, release.day)) > 1
+    )
 
 
 def hidden_cells(history: Sequence[Release]) -> set[tuple[int, Key, str]]:
@@ -644,8 +668,8 @@ def check_hidden_counts(
 
     For each hidden count of a chart, and for that chart alone and with each
     other one, ``others`` must hold a community with a different count there
-    that gives exactly the same charts. A regrouped band excuses only what its
-    own chart gives away, never what a second one adds. Returns how many it checked, and how
+    that gives exactly the same charts. The case accepted over two releases
+    excuses only what a chart gives away on its own, never what a second one adds. Returns how many it checked, and how
     many each accepted case excused.
     """
     result: Counter[str] = Counter()
@@ -666,8 +690,8 @@ def check_hidden_counts(
                 continue
             if any(totals_meet(release, key, second) for release in history):
                 result["totals meet"] += 1
-            elif not witnesses and regrouped(history, key, cell):
-                result["regrouped"] += 1
+            elif not witnesses and accepted_over_two(history, key, index, cell):
+                result["two releases"] += 1
             else:
                 leaks.append(f"{key}, {cell}, with {second}")
     assert result["checked"], "no hidden count to check"

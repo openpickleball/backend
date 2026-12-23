@@ -35,6 +35,7 @@ from apps.insights.tests.community_privacy import (
     NEXT_RELEASE,
     RATING_BANDS,
     STATES,
+    Chart,
     Community,
     Key,
     Release,
@@ -302,6 +303,28 @@ def test_a_regrouped_band_excuses_only_its_own_chart() -> None:
         AssertionError, match=r"2\.0 to 2\.5, with \('players_by_state'"
     ):
         check_hidden_counts(history(sizes), possible)
+
+
+@pytest.mark.parametrize("under_the_limit", [True, False])
+def test_a_chart_that_opens_excuses_only_a_band_at_its_own_limit(
+    under_the_limit: bool,
+) -> None:
+    """No other community is given, so every band of the first release
+    follows. None of them is in a merged group."""
+    key: Key = ("rating_spread", "doubles")
+    opened = _made_up_release([], RATING_BANDS)
+    opened = replace(opened, charts={key: opened.charts[key]})
+    sparse: Chart = {"status": "sparse", "progress": None}
+    truth: Counter[str | None] = Counter(
+        dict.fromkeys(RATING_BANDS, 9 if under_the_limit else 5)
+    )
+    history = [replace(opened, charts={key: sparse}, truth={key: truth}), opened]
+
+    if under_the_limit:
+        assert check_hidden_counts(history, [])["two releases"] == len(RATING_BANDS)
+    else:
+        with pytest.raises(AssertionError, match="can be worked out"):
+            check_hidden_counts(history, [])
 
 
 @pytest.mark.parametrize("text", ["engine 9.9.9", "without Utah"])
