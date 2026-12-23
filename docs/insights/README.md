@@ -210,7 +210,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 The lists above name the main tests and the places we know no test checks. Run the whole suite to find others.
 
-- **A test that pins a version, a list of charts, or how releases are stored.** Update it. Examples are `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, the seed.
+- **A test that pins a version, a list of charts, or how releases are stored.** Update it. Examples are `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, and the seed.
 - **A case in `test_community_privacy.py` that breaks a rule on purpose, in the stand-in from `add_state_chart()`.** Once the real chart replaces the stand-in, make the case break the same rule in the real chart.
 - **A rule test or a privacy check.** Fix the chart. Never loosen what a check requires.
 

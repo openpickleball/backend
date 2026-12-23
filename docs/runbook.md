@@ -191,24 +191,25 @@ One worker sends every event, beside all other tasks. The endpoints of one appli
 
 ### A community chart is wrong or unsafe
 
-The community charts (`GET /api/v1/insights/community`, ADR 0153) come from a stored release, made once a week. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
+The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
 
 1. Note the chart's `released_on` in the answer. It decides when the chart comes back (step 4), and it is gone once the chart is withdrawn.
-2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month` (`rating_spread` covers both singles and doubles):
+2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month` (a chart of ratings, such as `rating_spread`, covers both singles and doubles):
 
    `python manage.py withdraw_community_chart matches_by_month`
 
    It deletes the chart's stored values. "No release has that chart." means there is nothing to withdraw.
 3. Check that the chart is gone from the answer. If the log says "Could not clear a cached scope", the old answer can stay for up to 5 minutes, then it expires.
 4. Fix the cause and deploy the fix before the next release, or the same chart comes back with it. When that is depends on the `released_on` from step 1:
-   - In this week (from Monday, in UTC): next Monday at 05:05 UTC.
-   - Before this week, because this week's run has not come yet or failed: the next daily run, at 05:05 UTC.
+   - A weekly chart from this week (from Monday, in UTC): next Monday at 05:05 UTC.
+   - A monthly chart from this month (in UTC): the first of next month at 05:20 UTC.
+   - A chart from before this week, or this month for a monthly one, because the run has not come yet or failed: the next daily run, at 05:05 UTC, or 05:20 UTC for a monthly one.
 
    If the fix is not ready, withdraw the chart again after that release.
 
-The other charts stay, and a week that has a release gets no second one. A chart that shows a hidden group is a security bug: also follow [incident response](security/incident-response.md).
+The other charts stay, and a week or a month that has a release gets no second one. A chart that shows a hidden group is a security bug: also follow [incident response](security/incident-response.md).
 
-If the charts are more than a week old, look in the worker's runtime logs for "Community release task failed", with the error class. One chart that fails stops the whole release, so every chart keeps its old date. The last release stays until a run succeeds, and the task runs again every day at 05:05 UTC.
+If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
 
 ### The status page checks stopped
 
