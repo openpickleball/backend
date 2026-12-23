@@ -15783,12 +15783,12 @@
         "operationId": "get_my_insights",
         "parameters": [
           {
-            "description": "Singles or doubles.\n\nThe values are the two base values of ``open_engine.RatingFormat``. The\nengine's doubles categories (mixed, men's, women's) are not stored here:\nthe engine adapter (``apps.ratings.engine_adapter``) derives them from\nthe players.",
+            "description": "singles or doubles. Doubles counts every doubles match: mixed, men's, and women's included.",
             "in": "query",
             "name": "format",
             "required": true,
             "schema": {
-              "description": "Singles or doubles.\n\nThe values are the two base values of ``open_engine.RatingFormat``. The\nengine's doubles categories (mixed, men's, women's) are not stored here:\nthe engine adapter (``apps.ratings.engine_adapter``) derives them from\nthe players.",
+              "description": "singles or doubles. Doubles counts every doubles match: mixed, men's, and women's included.",
               "enum": [
                 "singles",
                 "doubles"
@@ -16352,12 +16352,12 @@
         "operationId": "get_match_prediction",
         "parameters": [
           {
-            "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
+            "description": "singles or doubles. Doubles uses each player's overall doubles rating. Mixed, men's, and women's doubles are category stats and have no prediction.",
             "in": "query",
             "name": "format",
             "required": true,
             "schema": {
-              "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
+              "description": "singles or doubles. Doubles uses each player's overall doubles rating. Mixed, men's, and women's doubles are category stats and have no prediction.",
               "enum": [
                 "singles",
                 "doubles"
@@ -28076,12 +28076,12 @@
         "operationId": "list_rankings",
         "parameters": [
           {
-            "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
+            "description": "The official rating to rank: singles or doubles. Only the two official OPEN ratings have rankings; mixed, men's, and women's doubles are category stats and have none. Ratings in different formats are not compared.",
             "in": "query",
             "name": "rating_format",
             "required": true,
             "schema": {
-              "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
+              "description": "The official rating to rank: singles or doubles. Only the two official OPEN ratings have rankings; mixed, men's, and women's doubles are category stats and have none. Ratings in different formats are not compared.",
               "enum": [
                 "singles",
                 "doubles"
