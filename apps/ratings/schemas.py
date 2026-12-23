@@ -36,10 +36,12 @@ replay or removed row; for another Account only for a live update from a
 singles Match confirmed now, while the opponent's Account is active, so
 their current ratings and rating history are shown to it, ADR 0097).
 
-``MatchRatingChangeOut`` is the change one of the viewer's own matches
-made to their rating (issue #465, ADR 0101): the stored delta and
-provisional label of the viewer's live update history row for that
-match, in singles or overall doubles, labeled ``demonstration: true``.
+``MatchRatingChangeOut`` is the change one match made to a player's rating
+(issue #465, ADR 0101): the stored delta and provisional label of the
+player's live update history row for that match, in singles or overall
+doubles, labeled ``demonstration: true``. The player is the viewer on
+their own matches, and the listed player on a player's match list (issue
+#787, ADR 0156).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
@@ -685,26 +687,28 @@ def year_rating_out(found: YearRating) -> YearRatingOut:
 
 
 class MatchRatingChangeOut(Schema):
-    """The change one match made to the viewer's own rating (issue #465).
+    """The change one match made to a player's rating (issue #465).
 
-    It is the live update row of the viewer's rating history for that
-    match, in ``singles`` or overall ``doubles``: the stored engine ``delta``
-    and the row's ``provisional`` label, never computed here (hard rule 2).
-    Every rating is a demonstration rating while the engine is a
-    demonstration package.
+    On a player's match list it is the listed player's change, and on the
+    signed-in player's own matches it is theirs. It is the live update row
+    of that player's rating history for the match, in ``singles`` or overall
+    ``doubles``: the stored engine ``delta`` and the row's ``provisional``
+    label, never computed here (hard rule 2). Every rating is a
+    demonstration rating while the engine is a demonstration package.
     """
 
     delta: float = Field(
         description=(
-            "The change the match made to your rating, in singles or overall "
-            "doubles, as the engine gave it: the delta your rating history "
-            "shows for this match in that rating format."
+            "The change the match made to the player's rating, in singles or "
+            "overall doubles, as the engine gave it: the delta stored in their "
+            "rating history for this match in that rating format. 0 when the "
+            "match left the rating the same."
         )
     )
     provisional: bool = Field(
         description=(
-            "The provisional label of the rating this change produced, as your "
-            "rating history shows it: true when that rating held live updates "
+            "The provisional label of the rating this change produced, as the "
+            "player's rating history shows it: true when that rating held live updates "
             "not yet confirmed by a replay of the ledger, or was never "
             "replayed. A provisional rating can change at the next replay."
         )

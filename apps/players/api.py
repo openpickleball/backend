@@ -9,7 +9,9 @@ player's Account is active (``PlayerPrivacy.shown_to_signed_in``, ADR
 is inactive gets the same 404 as an unknown or malformed code, so the
 response never reveals that the player exists (ADR 0008). The status
 filter is in the query, so the page's ``count`` never counts a match the
-viewer may not see.
+viewer may not see. Each match carries the change it made to the listed
+player's rating, never the viewer's (issue #787, ADR 0156,
+``apps.matches.player_matches``).
 
 Player search (issue #191): a signed-in Account finds players to pick as
 opponents or partners by the start of a word in their display name (the
@@ -99,10 +101,11 @@ from apps.clubs.models import Club
 from apps.matches.api import request_account
 from apps.matches.models import Match, MatchStatus, RatingFormat
 from apps.matches.pagination import (
+    READ_PLAYER_ATTRIBUTE,
     READ_VIEWER_ATTRIBUTE,
-    MatchHistoryPagination,
 )
-from apps.matches.schemas import MatchOut, with_match_details
+from apps.matches.player_matches import PlayerMatchOut, PlayerMatchPagination
+from apps.matches.schemas import with_match_details
 from apps.players import pictures
 from apps.players.models import (
     BIRTH_FIELDS,
@@ -206,10 +209,10 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
 
 @router.get(
     "/{code}/matches",
-    response={200: list[MatchOut], 404: ErrorResponse},
+    response={200: list[PlayerMatchOut], 404: ErrorResponse},
     operation_id="list_player_matches",
 )
-@paginate(MatchHistoryPagination)
+@paginate(PlayerMatchPagination)
 def list_player_matches(
     request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
 ) -> QuerySet[Match]:
@@ -219,6 +222,18 @@ def list_player_matches(
     matches only, and gets 404, as for an unknown code, when the player's
     Account is inactive. With ``view_as=signed_in``, the player sees their
     own list as another signed-in player sees it.
+
+    Each match's rating_change is the change it made to the rating of the
+    player whose list this is, not to yours: the change stored in their
+    singles rating for a singles match, and in their overall doubles rating
+    for every doubles match. A match that left the rating the same has a
+    delta of 0. Null never means that: it means no change can be shown. It
+    is null while the match does not count (pending, disputed, voided, or on
+    hold), and until a live update has rated it. A match rated only by a
+    replay of the ledger sends null for now, since a replay does not record
+    the change of each match. For anyone but the player, it is also null
+    while another player in the match has an inactive Account. Every rating
+    is a demonstration rating while the engine is a demonstration package.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     # The page's matches are shown as this viewer too.
@@ -226,6 +241,8 @@ def list_player_matches(
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
+    # Whose rating changes the page's matches carry.
+    setattr(request, READ_PLAYER_ATTRIBUTE, player)
     matches = Match.objects.filter(participants__player=player)
     if viewer.pk != player.account_id:
         if not player.privacy.shown_to_signed_in(viewer):

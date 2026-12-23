@@ -18,7 +18,9 @@ in SQL, ADR 0097): the viewer's own Player, or a Player whose Account is
 active. So a mean never reveals a rating the viewer could not look up.
 ``rating_shown_to()`` is that rule; the rating history uses it too, to
 hide a match code next to the rating of an opponent whose Account is
-inactive.
+inactive. ``others_with_hidden_ratings()`` asks it of a match's other
+players, for the rating history and for the rating change on each match of
+a player's match list (ADR 0156).
 
 Every Account that may see the player's stats gets those means: every
 signed-in Account sees the match history, which names the partners and
@@ -37,7 +39,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, cast
 
-from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery, Sum, Value
 
 from apps.matches.models import (
     Match,
@@ -166,6 +168,24 @@ def rating_shown_to(viewer: "_User") -> Q:
     """
     return Q(player__account_id=viewer.pk) | Q(
         player__account__is_active=True, player__privacy__isnull=False
+    )
+
+
+def others_with_hidden_ratings(
+    player: Player, viewer: "_User"
+) -> QuerySet[MatchParticipant]:
+    """The outer row's Match's players other than ``player`` whose current
+    ratings and rating history ``viewer`` may not see.
+
+    For ``Exists`` on a query whose rows have a ``match``, such as the
+    rating history. While there is one, a rating change of ``player`` tied
+    to that match, with its scores and the public engine config, would let
+    ``viewer`` solve for a rating it may not look up.
+    """
+    return (
+        MatchParticipant.objects.filter(match=OuterRef("match"))
+        .exclude(player=player)
+        .exclude(rating_shown_to(viewer))
     )
 
 

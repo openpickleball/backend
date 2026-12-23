@@ -135,7 +135,6 @@ from django.db.models import (
     CharField,
     Exists,
     F,
-    OuterRef,
     Q,
     QuerySet,
     Value,
@@ -153,7 +152,7 @@ from ninja.pagination import paginate
 from ninja.params.functions import Query as QueryParam
 
 from apps.matches.api import request_account
-from apps.matches.models import MatchParticipant, MatchStatus, RatingFormat
+from apps.matches.models import MatchStatus, RatingFormat
 from apps.matches.schemas import player_out
 from apps.matches.submission_format import PlatformPlayerId
 from apps.partners.auth import PartnerAuth, partner_application
@@ -216,7 +215,7 @@ from apps.ratings.schemas import (
     ranking_out,
     rating_out,
 )
-from apps.ratings.stats import SHARED_KEYS, player_stats, rating_shown_to
+from apps.ratings.stats import SHARED_KEYS, others_with_hidden_ratings, player_stats
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import (
@@ -467,11 +466,7 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
         )
     # Their current ratings and their rating history must be shown to the
     # viewer: the code dates a rating the delta lets it solve for.
-    hidden_rating = (
-        MatchParticipant.objects.filter(match=OuterRef("match"))
-        .exclude(player=player)
-        .exclude(rating_shown_to(viewer))
-    )
+    hidden_rating = others_with_hidden_ratings(player, viewer)
     return Case(
         When(
             live & ~Exists(hidden_rating),
