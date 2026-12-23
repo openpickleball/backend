@@ -163,7 +163,7 @@ wrong method gets ninja's plain-text 405, and a path under /api/v1/ that
 matches no operation gets Django's own 404 page.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -171,7 +171,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.urls import URLPattern, URLResolver, path
 from ninja import NinjaAPI, Schema
 from ninja.errors import ValidationError, ValidationErrorContext
-from ninja.openapi.schema import OpenAPISchema
+from ninja.openapi.schema import BODY_CONTENT_TYPES, OpenAPISchema
 from ninja.schema import NinjaGenerateJsonSchema
 
 from apps.accounts.api import router as accounts_router
@@ -286,6 +286,7 @@ class OpenNinjaAPI(NinjaAPI):
             _bearer_scopes(self),
             _held_operation_ids(self),
         )
+        _document_parameter_descriptions(schema, _enum_parameter_descriptions(self))
         _add_component_schemas(
             schema, PUBLISHED_SCHEMAS, "a schema published ahead of its operation"
         )
@@ -397,6 +398,68 @@ def _throttled_operation_ids(target: NinjaAPI) -> set[str]:
         for operation in path_view.operations
         if operation.throttle_objects
     }
+
+
+def _enum_descriptions(
+    properties: Mapping[str, dict[str, Any]], definitions: Mapping[str, dict[str, Any]]
+) -> Iterator[tuple[str, str]]:
+    """The name and own description of each field that refers to an enum,
+    with those of the nested schemas, which ninja flattens."""
+    for name, details in properties.items():
+        if "$ref" not in details:
+            continue
+        definition = definitions[details["$ref"].rsplit("/", 1)[-1]]
+        if "properties" in definition:
+            yield from _enum_descriptions(definition["properties"], definitions)
+        elif "description" in details:
+            yield name, details["description"]
+
+
+def _enum_parameter_descriptions(
+    target: NinjaAPI,
+) -> dict[tuple[str, str, str], str]:
+    """The own description of every enum parameter that has one, by operation
+    id, place (such as `query`), and name.
+
+    Pydantic writes such a field as a `$ref` with the description beside it.
+    ninja's `flatten_properties` replaces both with the enum's definition,
+    so the document would show the enum's docstring (#730).
+    """
+    result: dict[tuple[str, str, str], str] = {}
+    for bound_router in target._get_bound_routers():
+        for path_view in bound_router.path_operations.values():
+            for operation in path_view.operations:
+                for model in operation.models:
+                    source = model.__ninja_param_source__
+                    if source in BODY_CONTENT_TYPES:
+                        continue
+                    found = model.model_json_schema(
+                        schema_generator=NinjaGenerateJsonSchema
+                    )
+                    for name, description in _enum_descriptions(
+                        found["properties"], found.get("$defs", {})
+                    ):
+                        key = (str(operation.operation_id), source, name)
+                        result[key] = description
+    return result
+
+
+def _document_parameter_descriptions(
+    schema: OpenAPISchema, descriptions: Mapping[tuple[str, str, str], str]
+) -> None:
+    """Give each parameter in ``descriptions`` its own field's text."""
+    for path_item in schema.get("paths", {}).values():
+        for operation in path_item.values():
+            for parameter in operation.get("parameters", []):
+                key = (operation["operationId"], parameter["in"], parameter["name"])
+                if key in descriptions:
+                    description = descriptions[key]
+                    parameter["description"] = description
+                    # A copy: the enum's component is the same object.
+                    parameter["schema"] = {
+                        **parameter["schema"],
+                        "description": description,
+                    }
 
 
 def _document_throttled(

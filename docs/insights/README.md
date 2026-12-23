@@ -1,0 +1,215 @@
+# Insights: what each number means
+
+This page is for contributors. It defines every number the Insights API gives, with the least data it needs, and shows how to add one safely. Text for players is not here: it belongs to the app.
+
+- [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
+- [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, and Community Stats.
+
+The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
+
+## Operations
+
+| Operation | Path | What it gives |
+| --- | --- | --- |
+| `get_my_activity` | `GET /api/v1/me/insights/activity` | Your matches on each day |
+| `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, points, streaks, and variety |
+| `get_my_season_recap` | `GET /api/v1/me/insights/recap` | One calendar year of your matches |
+| `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
+| `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
+
+Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. The other two give everyone the same answer.
+
+## Words used everywhere
+
+- **Counted match.** A match that is confirmed and not held as a possible duplicate: `Match.objects.counted()`. Pending, disputed, voided, and held matches are left out everywhere.
+- **Date.** Always `played_on`, the date recorded with the match. It is never worked out from a time or converted to another time zone.
+- **Demonstration.** OPEN's ratings are demonstration ratings for now. An answer that shows ratings or predictions says so in its `demonstration` field.
+
+## Your own insights
+
+These are plain counts of stored results and scores, worked out on request and never stored. The backend does no rating math. An Account with no Player gets an empty answer, not an error.
+
+| Part | Minimum | What it counts |
+| --- | --- | --- |
+| `close_games` | 5 close games | Games won by 1 or 2 points, that your team won or lost |
+| `points` | 5 matches | Your team's points and the other team's |
+| `streaks` | 3 matches | Your current run of wins or losses, and your longest run of wins |
+| `variety` | 3 matches | How many different partners and opponents you played |
+| `get_my_season_recap` | 5 matches in the year | See "Season recap" below |
+
+Each part has a `state`:
+
+- `empty`: it has nothing to count.
+- `sparse`: it has something, but less than its `minimum`. Show the plain counts only.
+- `ready`: it has the minimum or more.
+
+`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there. `share`, in close games and points, is the part you won, from 0 to 1. It is null unless the part is ready. For points, it is also null when no point was played.
+
+### Activity
+
+`get_my_activity` counts matches per day, singles and doubles together. It has no minimum. Days with no match are left out. One request covers at most 366 days, both ends included. With no dates, it covers the longest range that ends on the latest date it is now anywhere on Earth.
+
+### Summary
+
+`get_my_insights` takes a `format`. `doubles` holds every doubles match: mixed, men's, and women's too.
+
+- **Result.** The team that won more games won the match. When both won as many, or the match has no game, the result is `neither`.
+- **Order of play.** By date. Within a day, matches with no time come first, then the rest by the time played, then by `sequence`, then by OPEN Code. This is the order the engine uses.
+- **Streaks** follow that order. A `neither` match ends a run and starts none. When it is your newest match, you have no current streak.
+- **Points and close games** include those of a `neither` match.
+- **Variety.** `partners` is null for singles.
+
+### Season recap
+
+`get_my_season_recap` takes a `year` and covers singles and doubles together, by the date played. It gives matches, days played, the longest run of wins within the year, and close games won and lost.
+
+- `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
+- `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
+- A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
+
+## Prediction results
+
+`get_prediction_results` gives a fixed table, copied by hand from a public evaluation report into `apps/insights/published_predictions.py`. Each group holds the matches the engine gave a similar chance: the mean chance, how often it came true, the 95% range of that rate, and the number of matches. The backend calculates nothing here.
+
+It is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that are not the ones OPEN uses. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
+
+The [report](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/reports/initial-2026-11/technical-report.md#2-calibration) and the [method](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/writeup.md) are linked at the commit the table was copied from.
+
+## Community charts
+
+`get_community_insights` gives the last release of each chart below, in this order.
+
+| Chart | Minimum | What it counts | Period | Groups | A group that is too small |
+| --- | --- | --- | --- | --- | --- |
+| `rating_spread` | 50 players in the format | Players by rating, once for singles and once for doubles | Ratings on the release day | Bands of 0.5, from 2.0 to 8.0 | Merges with a neighbor |
+| `matches_by_month` | 10 matches | Counted matches | 12 calendar months, up to the month of the release (UTC) | Months | Shows "fewer than 10" |
+| `matches_by_weekday` | 100 matches | Counted matches | Every match so far | Monday to Sunday | Shows "fewer than 10" |
+| `matches_by_format` | 100 matches | Counted matches | Every match so far | Singles and doubles | Shows "fewer than 10" |
+
+The match charts count singles and doubles together. For months, only the matches in those 12 months count toward the minimum. The last month was not over at the release, so its number is only so far.
+
+### Rules ready, not served yet
+
+`apps/insights/disclosure.py` already has a function for each of these, but nothing calls it and the API does not give the chart. When a chart is served, move its row to the table above, and its entry in `MEASURES` in `test_insights_docs.py` with it.
+
+| Chart | Minimum | Issue |
+| --- | --- | --- |
+| `ratings_by_age` | None for the whole chart, only for its groups | [#733](https://github.com/openpickleball/backend/issues/733) |
+| `ratings_by_division` | None for the whole chart, only for its groups | [#733](https://github.com/openpickleball/backend/issues/733) |
+| `matches_by_hour` | 200 matches with a start time | [#739](https://github.com/openpickleball/backend/issues/739) |
+| `upset_rate` | 200 predicted matches | [#735](https://github.com/openpickleball/backend/issues/735) |
+| `live_predictions` | 200 predicted matches | [#735](https://github.com/openpickleball/backend/issues/735) |
+
+The API does not give a chart of players by state either. [#734](https://github.com/openpickleball/backend/issues/734) has an open decision about it: do not serve it until that is settled.
+
+### How OPEN protects players
+
+A chart must never help someone learn a detail that a player chose to hide. ADR 0153 has the exact rules. In short:
+
+- **Who is counted.** A chart about players counts only those a percentile counts: they show in rankings, and their rating is established and not provisional. A chart by age, division, or state also needs the player to show that detail. No chart about players counts anyone under 18. A chart about matches counts every counted match and says nothing about who played.
+- **Opting out.** A player who leaves rankings is gone from every chart about players at the next release. One who hides their age, division, or place is gone from the chart by that detail. Match charts still count their matches.
+- **Minimums.** A chart shows only when it has enough players or matches, and a group only when it is large enough.
+- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. Rating statistics are rounded to 0.1.
+- **Merging.** A rating or age band that is too small joins its neighbor.
+- **A second hidden group.** Other groups of players that are too small are hidden. Then the smallest group that would have shown is hidden too, so the first cannot be found by subtraction. The division chart has only two groups, so it shows both or neither.
+- **At least three groups.** A chart about players with fewer is withheld. The division chart is the exception.
+- **Sparse.** A withheld chart has the status `sparse` and never says which group was too small. The charts served today can also give `progress`, a rounded count toward the minimum. Once the minimum is met there is no `progress`, even if the chart is still withheld.
+- **Matches need less.** Match charts hide no group and may have fewer than three, because a match count names nobody.
+
+**Raw counts never leave the task.** The release task counts in memory and passes the counts to `disclosure.py`. Only what that module returns is kept. An exact count would show when one person joins or leaves, and none of the rules above would protect it in a log, a task result, a table, or a backup. So raw counts are never logged, stored, returned, or put in a task's arguments.
+
+### When charts are made
+
+- `apps.insights.tasks.release_weekly_charts` runs every day at 05:05 UTC. The first run of a week, which starts on Monday in UTC, makes the release. Later runs that week do nothing, so a failed Monday is repeated on Tuesday.
+- Charts are never live. A week that has a release never gets a second one. If one chart fails, the whole release waits and the last one stays.
+- Only the latest release is kept: one `CommunityRelease` row for the weekly charts. The API reads the stored release, never a match or a rating.
+- A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release.
+
+### Reading the rating spread
+
+- **Players who just played can be missing.** A match makes a rating provisional until the next full replay, and provisional ratings are not counted.
+- **The replay and the release are not tied together.** The scheduled replay runs once the last replay is 7 days old, on whatever weekday that is. The release is on Monday. After a replay on a Thursday, players who play that weekend are missing on Monday, unless something else causes a replay first. If many players turn out to be missing, tying the two together is the fix.
+- **Bands change.** Merged bands can be wider than 0.5, and can differ from one week to the next. Read `rating_from` and `rating_to`, never a fixed list.
+
+### What the charts can still tell someone
+
+The rules lower the risk. They do not remove it. Someone who already knows most of a small group can learn a little about the rest. Someone who compares two releases, two charts, or a chart with OPEN's other stats and rankings can sometimes narrow down a number that one chart hides, and in rare cases work it out exactly. ADR 0153 lists each case under "Consequences" and says why it is accepted. Anything beyond that list is a security bug: report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says.
+
+## Limits
+
+Other limits, by the name of the constant in the code.
+
+| Constant | Value | What it limits |
+| --- | --- | --- |
+| `MINIMUM_COUNT` | 10 | Players or matches behind a count |
+| `MINIMUM_PREDICTED` | 20 | Matches in a group of predicted matches |
+| `APPEARS_AT` | 25 | Players a group by age, division, or state needs to appear |
+| `STAYS_AT` | 20 | Players such a group needs to stay |
+| `MINIMUM_GROUPS` | 3 | Groups in a chart about players, the division chart apart |
+| `MINIMUM_AGE` | 18 | Age of a player counted by age, division, or state |
+| `ROUNDING` | 10 | Counts are rounded down to a multiple of this |
+| `CLOSE_GAME_MARGIN` | 2 | Points a close game is won by, at most |
+| `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request |
+| `SMALL_GROUP_MATCHES` | 20 | A prediction group with fewer is marked `small` |
+| `PERCENTILE_MINIMUM_POPULATION` | 20 | Players in a format before it has percentiles |
+
+## Related numbers from other operations
+
+The app can show these beside Insights, but they are not in `apps/insights`:
+
+- **Percentile**, in `get_player_ratings`: the share of the other counted players with a lower rating. It counts the same players as the rating spread, and is refreshed every 15 minutes.
+- **Rating history**, in `list_player_rating_history`.
+- **Stats by format**, in `get_player_stats`.
+
+## Add a personal insight
+
+1. **Count it** in `apps/insights/personal.py`. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
+2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
+3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
+4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player, and the answer must not name anyone else.
+5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. Then run the whole suite: see [When a test fails](#when-a-test-fails).
+6. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
+7. **Update the docs**: this page, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Personal Insights in `CONTEXT.md`, and the `insights` tag in `config/api_docs.py`. A new operation also goes in "Operations" above, and in the docstrings of `apps/insights/api.py` and `config/api.py`. In `docs/privacy/personal-data-inventory.md`, update the row of every field the insight reads, such as those of `matches.Match`: it says where the value is shown, and no test notices when it is out of date. Say in the pull request whether the Privacy Policy already covers it.
+
+## Add a community chart
+
+1. **Check ADR 0153.** If it does not cover the chart, write a new record first.
+2. **Publish it through `apps/insights/disclosure.py`**, the only module that may merge, hide, round, or withhold. Use the function that is there, or add one with its own `CommunityChart` name and a fixed list of groups. Change `METHODS_VERSION` with any change to what the module publishes.
+3. **Read the rows** in `apps/insights/community.py`. `match_charts()` and `rating_spreads()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
+   - A chart by age, division, or state also passes each player's own settings.
+   - A chart that shows ratings must carry the one `EngineVersion` of the ratings it read, as `rating_spreads()` does. Raise when there are two. When there is no rating to read, use the newest replay's version. `ratings_by_age()` and `ratings_by_division()` take no version yet, so add it.
+4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age or division is monthly. `ReleaseCadence.MONTHLY` exists, but nothing uses it yet: the first such chart (#733) adds the build, the task, and the beat entry. Its build must also read the last release's `large_enough` for the same chart and format and pass it as `previous`, or an empty list when there is none.
+5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has only counts today, so a chart with a size, a median, or a percentage also needs new fields in `CommunityGroupOut` and in `_stored_charts()`. A chart with a `note`, such as `ratings_by_division`, needs that field in `CommunityChartOut` and in `_stored_charts()`: today both drop it, and no test notices. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
+6. **Test it.**
+   - `test_disclosure.py`: a test for each rule that applies, named `test_csNN_...` for its rule.
+   - `test_disclosure_hidden_counts.py`: add every chart about players to the search for a hidden count.
+   - `community_privacy.py`: add a row to `CHARTS`, with limits taken from the ADR and never from `disclosure.py`. The made-up community must be large enough for the chart to show.
+   - `test_community_privacy.py`: once a chart by age, division, or state is released, filter it out inside `add_detail_charts()`. Leave its helper `detail_charts()` in `community_data.py` as it is: another test uses it. If the chart stays, the stand-in can hide the real chart from the checks, and no test notices.
+   - `test_insights_docs.py`: a served chart goes under "Community charts" in `MEASURES`, if it has a minimum. Any other new limit goes in `OTHER_LIMITS`.
+   - Then run the whole suite: see [When a test fails](#when-a-test-fails).
+7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes only the weekly release today, so a monthly chart needs its own call there.
+8. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
+9. **Update the docs**: this page, the list of built charts in ADR 0153, `.claude/rules/insights.md`, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Community Stats in `CONTEXT.md`, the `insights` tag in `config/api_docs.py`, the docstrings that describe the charts in `apps/insights/api.py` and `config/api.py`, and `docs/privacy/personal-data-inventory.md`. There, update "Community stats", `insights.CommunityRelease`, and the row of every field the chart reads, the privacy settings included: no test notices when one is out of date. For a chart about players, also update `.claude/rules/ratings.md` and the description of each setting that leaves the chart, in `apps/players/schemas.py`. For the first monthly chart, also update the runbook, which describes weekly releases only.
+10. **Check the Privacy Policy.** It must describe the chart before the chart goes live.
+
+`withdraw_community_chart` takes every `CommunityChart` name, so it needs no change.
+
+## When a test fails
+
+The lists above name the main tests and the places we know no test checks. Run the whole suite to find others.
+
+- **A test that pins a version, a list of charts, or how releases are stored.** Update it. Examples are `KEY_VERSION`, `METHODS_VERSION`, the charts of a release, the seed, and a test that expects exactly one `CommunityRelease` row, which the first monthly release changes.
+- **A case in `test_community_privacy.py` that breaks a rule on purpose, in a stand-in from `add_detail_charts()`.** Once the real chart replaces the stand-in, make the case break the same rule in the real chart.
+- **A rule test or a privacy check.** Fix the chart. Never loosen what a check requires.
+
+## How the engine works
+
+The backend shows what the engine stored and never works out a rating. These pages are for the engine version OPEN pins, 1.0.0:
+
+- [What a rating means](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#what-a-rating-means)
+- [Reliability](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#reliability)
+- [Win probability](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#win-probability)
+- [Evaluation and calibration](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#evaluation-and-calibration)
+- [Established](https://github.com/openpickleball/engine/blob/v1.0.0/docs/behavior.md#established) and [provisional](https://github.com/openpickleball/engine/blob/v1.0.0/docs/behavior.md#provisional-and-authoritative-ratings) ratings
+- [Parameter sets and their versions](https://github.com/openpickleball/engine/blob/v1.0.0/docs/parameters.md)
