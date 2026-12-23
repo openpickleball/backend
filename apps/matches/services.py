@@ -1817,8 +1817,8 @@ def duplicate_error(
     ``_visible_code``'s rules. ``record_match``, the bulk check (#296, ADR
     0092), and the preview of a results file (#760, which passes its
     ``ledger``) build the errors for stored matches here, so the check and
-    the preview name a code only when a submission would. A row that
-    repeats an earlier row of a previewed file has no code to name.
+    the preview name a code only when a submission would. A match
+    that an earlier row of a previewed file would add has no code to name.
     """
     user = viewer if isinstance(viewer, get_user_model()) else None
     application = viewer if isinstance(viewer, get_application_model()) else None
@@ -1894,8 +1894,8 @@ def check_file_row(draft: MatchDraft, claim: Claim) -> RepeatPlan:
     that is only previewed (#760): the plan for a match it would record, or
     the ``DuplicateMatchError`` it would raise.
 
-    A row that repeats an earlier row of the file names no code, since that
-    match has none. Takes no lock, writes nothing, and settles no hold.
+    A duplicate of a match that an earlier row of the file would add names no
+    code, since that match has none. Takes no lock, writes nothing, and settles no hold.
     """
     plan = check_duplicates(draft, claim)
     if plan.refused_by is not None:

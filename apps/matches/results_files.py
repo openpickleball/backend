@@ -997,9 +997,9 @@ def preview_results_file(
     this file now, recording nothing (#760, ADR 0155).
 
     Raises what ``create_results_file`` raises, in its order. A row that
-    would be recorded names no match, and a duplicate of an earlier row of
-    the file names no code, since those matches do not exist. Everything
-    else in the report is the same.
+    would be recorded names no match, and a duplicate of a match that an
+    earlier row would add names no code, since those matches do not exist.
+    Everything else in the report is the same.
 
     Everything it reads is read in one read-only transaction that is rolled
     back (``read_only``), with no lock, so the answer is advisory: what is

@@ -1529,9 +1529,9 @@ def preview_results_file(
     record the matches, send the same file to create_results_file.
 
     A row with the result `recorded` would be recorded. Its ``match`` is
-    null, since the match does not exist yet, and a duplicate of an earlier
-    row of the same file names no code for the same reason. ``error`` is
-    set, with no rows, for a file that would fail as a whole.
+    null, since the match does not exist yet. A duplicate of a match that an
+    earlier row of the file would add names no code for the same reason.
+    ``error`` is set, with no rows, for a file that would fail as a whole.
 
     The answer is advisory. Matches, players, and the Event can change
     before you upload, so the upload's own report is the one that counts.

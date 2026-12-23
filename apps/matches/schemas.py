@@ -924,8 +924,8 @@ class ResultsRowOut(Schema):
     Match's OPEN Code: the recorded match, the row's match that was voided
     later (issue code ``voided``), or, for a duplicate, the earlier match
     when the uploader may know it. In a preview ``match`` is null for a
-    ``recorded`` row, and for a duplicate of an earlier row of the file:
-    those matches do not exist."""
+    ``recorded`` row, and for a duplicate of a match that an earlier row of
+    the file would add: those matches do not exist."""
 
     row: int
     sequence: int
