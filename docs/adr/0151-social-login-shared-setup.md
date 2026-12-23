@@ -4,7 +4,7 @@
 - Date: 2026-12-20
 - Amends: [ADR 0014](0014-headless-account-authentication.md) (social login is installed, on the browser client only; login is still by email, by a passkey, or by a provider account already connected, never by an address a provider sends)
 - Amends: [ADR 0084](0084-reauthentication-before-changing-the-login-email.md) (an Account with no usable password and no MFA can now sign in, through a provider; it reauthenticates only after it sets a password by reset)
-- Amended by: issue #768 (a first password set by reset keeps the provider account the player is signed in with; before, a reset disconnected every one)
+- Amended by: issue #768, 2026-12-23 (a first password set by reset keeps the provider account the player is signed in with; before, a reset disconnected every one)
 
 This answers issue #176. The maintainer's decisions are on the issue (1a, 2a, 3a, 4a).
 
@@ -46,7 +46,7 @@ The player has then shown control of both the mailbox and the provider account. 
 
 Having had no password is not enough. Someone can sign up with their own provider account and another person's address. If the mailbox owner opens the verification link, that provider account signs in to the Account. The owner's reset comes from a browser that never signed in through it, so it is disconnected and the person is locked out.
 
-The reset locks the Account row first, then checks the emailed key again and reads the session, the password, and the records under the lock, before allauth sets the password. A key used, or an Account changed, since allauth's first check gets the ordinary invalid key answer and nothing is written. So one key resets once, and a form sent twice cannot disconnect the provider account the first send kept.
+The reset locks the Account row first, then checks the emailed key again and reads the session, the password, and the records under the lock, before allauth sets the password. A key that no longer holds under the lock (it was used, or the password, an address, or the last login changed since allauth's first check) gets the ordinary invalid key answer, and nothing is written. So one key resets once, and a form sent twice cannot disconnect the provider account the first send kept.
 
 What OPEN keeps:
 
@@ -69,7 +69,7 @@ Where it is served:
 - A provider login counts as an authentication for the Organizer step-up of an Account without MFA (ADR 0057), as a password login does.
 - A provider-verified address that is already some Account's login gets the verification answer, while a new one is signed in at once. Only someone who holds a provider account verified for that mailbox can see the difference.
 - A refused connect of a provider account another Account holds still updates that row's `last_login`, allauth's own write before OPEN's checks. It holds no personal data.
-- A player who signs up with a provider has no password. They sign in only through that provider until they set one by reset. A reset in the browser where they are signed in through it keeps it (#768). The emailed link often opens somewhere else: from an installed app on an iPhone it usually opens in Safari, which has its own session. Then the provider is disconnected, and they connect it again after signing in with the new password.
+- A player who signs up with a provider has no password. They sign in only through that provider until they set one by reset. A reset in the browser where they are signed in through it keeps it (#768). The emailed link often opens somewhere else: from an installed app on an iPhone it usually opens in Safari, which has its own session. Then the provider is disconnected, and they connect it again after signing in with the new password. Signing in with the provider in that other browser first does not help with the same email: any login changes the last login, so the key stops working, and they need a new one.
 - The keep rule trusts the browser session. If someone else signed in to the Account with their own provider account in the player's own browser, and the player sets a first password from that same session, that provider account is kept. The player can see and disconnect it in their list of connected providers.
 - allauth still lists `provider_token` among the flows it advertises for a provider that supports it. The endpoint answers 404, so an app that tries it gets nothing. A later change can remove it from the list.
 - Social login on the app client (a native app) needs its own record: the token endpoint, and how a native app's callback works.
