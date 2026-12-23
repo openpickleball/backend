@@ -240,10 +240,15 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
     Setting ranking_visibility to private leaves both.
 
     Age is the age on January 1 of the year of released_on, so a birthday
-    moves nobody during the year. A player who turns 18 is in ratings_by_age
-    from the next year on. Age bands with too few players are merged with a
-    neighbor, so they can change from one release to the next.
+    moves nobody during the year. Age bands with too few players are merged
+    with a neighbor, so they can change from one release to the next.
     ratings_by_division shows both groups or neither. Show its note.
+
+    A player who turns 18 can first be counted in ratings_by_division from
+    the next release, and in ratings_by_age from the year after. Neither
+    happens by itself: a player who joined at 13 to 17 starts with these
+    settings private, and is counted only once they set ranking_visibility
+    and the setting for that detail to signed_in.
 
     When one of these two is sparse, there is no progress. Say only that
     there is not enough data yet, and do not say which group is too small:

@@ -138,7 +138,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 ### Reading the ratings by age and by division
 
 - **Players who just played can be missing**, as in the rating spread.
-- **Age is the age on January 1** of the release's year. A birthday moves nobody during the year, and every January the bands move by one birth year. A player who turns 18 is in the age chart from the next year on, but in the division chart from the next release.
+- **Age is the age on January 1** of the release's year. A birthday moves nobody during the year, and every January the bands move by one birth year. A player who turns 18 can first be counted in the age chart from the year after, and in the division chart from the next release. Neither happens by itself: a player who joined at 13 to 17 starts with rankings, age, and division private, and is counted only once they turn on rankings and that detail.
 - **The division chart has a note**: players who hide their division are left out. It is fixed text, so it does not say that anyone does. Show it with the chart.
 - **A difference is not a cause.** A higher median in one group does not say that age or division makes anyone play better. The players who are counted chose to show that detail.
 
