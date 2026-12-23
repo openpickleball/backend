@@ -33,7 +33,7 @@ A pull request merges only when these checks pass:
 
 - `lint`: `ruff check` (its security rules included, see "Supply chain checks" below), `ruff format --check`, and the pre-commit hygiene hooks.
 - `types`: `mypy .`.
-- `test`: passes only when `test-checks` (`manage.py check`, the missing-migrations check, the API schema check, and the error code check) and all four `test-shard` jobs (each runs a quarter of the tests in parallel) pass, and the shards' combined coverage meets the coverage floor.
+- `test`: passes only when `test-checks` (`manage.py check`, the missing-migrations check, the API schema check, and the error code check) and all six `test-shard` jobs (each runs a sixth of the tests in parallel) pass, and the shards' combined coverage meets the coverage floor.
 - `image`: the production image builds, runs as a non-root user, and holds no local settings, database, or dev tools.
 - `audit`: no locked package has a known vulnerability (see "Supply chain checks" below).
 - `dependency-review`: no dependency the pull request adds or updates has a license outside its list (see "Supply chain checks" below).
@@ -114,8 +114,9 @@ uv run pytest --no-cov apps/accounts
 ```
 
 - `uv run pytest -n auto` runs the suite in parallel with pytest-xdist, one worker per CPU. Each worker gets its own test database, so tests must not depend on running in one process or in a set order.
+- Autovacuum and JIT are off in the test databases. Tests roll their rows back, so autovacuum would record that a table is empty, and Postgres would then plan slow queries for a later test that adds many rows. When it comes is chance, so test times would change from run to run. Without autovacuum, Postgres would spend longer compiling long queries (JIT) than running them.
 - The rating card script's browser tests run in an installed Chrome or Chromium. Without one they are skipped on your machine. CI always runs them.
-- CI runs the suite as four shards, each in its own job. To run the same tests as one of them, use `uv run pytest -n auto --no-cov --shard 2/4`. A test's shard comes from its name and path, so a new test needs no setup.
+- CI runs the suite as six shards, each in its own job. To run the same tests as one of them, use `uv run pytest -n auto --no-cov --shard 2/6`. A test's shard comes from its name and path, so a new test needs no setup.
 
 ## Migrations
 
