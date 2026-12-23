@@ -83,6 +83,7 @@ if TYPE_CHECKING:
 __all__ = [
     "LinkedApp",
     "LinkedAppNotFound",
+    "linked_app_scopes",
     "linked_apps",
     # Exported so a test can delete a row between the list's reads.
     "player_link_dates",
@@ -114,6 +115,34 @@ def _live_codes(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
         user_id=account_id, application_id__isnull=False, expires__gt=now
     )
     return codes
+
+
+def linked_app_scopes(account_id: Any, application_id: Any) -> frozenset[str]:
+    """The scopes ``linked_apps`` would list for this one Account and
+    application: those of the Link Consent, the live player tokens, and the
+    unexchanged codes together (#717, ADR 0149). Empty when nothing links
+    them, and for the Player's own ``oauth_linked`` link, which holds no
+    scope.
+
+    One query, always, also for no Account: the rating card must not take
+    less time for a code nobody has.
+    """
+    # Never None in the filters: they would then match the rows that have no
+    # Account, the client credentials tokens. No Account has this id.
+    owner = 0 if account_id is None else account_id
+    now = timezone.now()
+    held = [
+        LinkConsent.objects.filter(account_id=owner),
+        live_player_tokens(owner, now),
+        _live_codes(owner, now),
+    ]
+    first, *rest = (
+        rows.filter(application_id=application_id).order_by().values_list("scope")
+        for rows in held
+    )
+    return frozenset(
+        scope for (scopes,) in first.union(*rest) for scope in scopes.split()
+    )
 
 
 def _by_application(

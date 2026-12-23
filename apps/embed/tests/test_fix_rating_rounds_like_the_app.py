@@ -11,7 +11,7 @@ import re
 import pytest
 from django.test import Client
 
-from apps.embed.tests.cards import add_rating, card_url, turn_card_on
+from apps.embed.tests.cards import add_rating, card_url, link
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.django_db
     ],
 )
 def test_the_card_shows_the_number_the_app_shows(stored: float, shown: str) -> None:
-    player = turn_card_on(PlayerFactory.create())
+    player = link(PlayerFactory.create())
     add_rating(player, rating=stored)
 
     html = Client().get(card_url(player.public_code)).content.decode()

@@ -1068,7 +1068,8 @@ INSTALLED_APPS = [
     # Partner webhook endpoints (#84, ADR 0134), and the events OPEN sends
     # to them (#85, #86).
     "apps.webhooks",
-    # The public rating card other websites frame (#96, ADR 0140). No models.
+    # The rating card on the sites of an app the player linked (#96, #717,
+    # ADR 0149). No models.
     "apps.embed",
     # The public network stats: rounded counts across matches, ratings,
     # organizers, events, and partners (#580, ADR 0143).
@@ -1968,7 +1969,7 @@ API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE = _rate(
 API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
     "API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY", 50
 )
-# Requests per client IP to the public rating card (#96, ADR 0140), its own
+# Requests per client IP to the rating card (#96, ADR 0140), its own
 # throttle: one page of a club or tournament site can hold many cards, and
 # each is a request from the visitor's browser.
 EMBED_CARD_THROTTLE_PER_MINUTE = _rate("EMBED_CARD_THROTTLE_PER_MINUTE", 300)
@@ -2811,6 +2812,11 @@ RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", False)
 # Turn it on only once a published Privacy Policy describes predictions.
 MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", False)
 
+# Ratings on the rating card (#717, ADR 0149). Off unless set, in every
+# environment, and while off every card says "Rating not available". Turn it
+# on only once a published Privacy Policy describes the card.
+RATING_CARDS_ENABLED = _flag("RATING_CARDS_ENABLED", False)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -2861,15 +2867,17 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
-# No page may be framed, except the public rating card (#96, ADR 0140), whose
-# view drops this header and sets its own policy (apps/embed/views.py).
+# No page may be framed, except the two rating card routes, whose views drop
+# this header and set their own policy (apps/embed/views.py): the first card,
+# which shows no rating, by any site, and the v2 card only by the sites its
+# application registered (#717, ADR 0149).
 X_FRAME_OPTIONS = "DENY"
 
 # Content Security Policy with django-csp 4 (ADR 0040). Same-origin
 # scripts, styles, fonts, and requests only; images may also be data:
 # URLs (the API docs use them). No inline script or style, no eval, no
-# other host, no plugins, and no framing. The public rating card replaces
-# it with its own, stricter but for framing (apps/embed/views.py).
+# other host, no plugins, and no framing. The rating cards replace
+# it with their own, stricter but for framing (apps/embed/views.py).
 _CSP_POLICY = {
     "DIRECTIVES": {
         "default-src": [SELF],

@@ -70,8 +70,8 @@
 # requests to URLs a browser gives, through the outbound client (ADR 0075).
 /apps/notifications/ @openpickleball/maintainers
 
-# The public rating card: the one rating read without sign-in, and the
-# one page any website may frame (ADR 0140).
+# The rating card: the one rating read without an OPEN sign-in, and the
+# only pages another website may frame (ADR 0140, ADR 0149).
 /apps/embed/ @openpickleball/maintainers
 
 # The partner sandbox (#74, ADR 0114): its seed approves an application

@@ -91,7 +91,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
     data = _json(build_export(account))
 
-    assert data["format_version"] == "6"
+    assert data["format_version"] == "7"
     assert data["account"]["email"] == account.email
     assert data["profile"] is None
     assert data["matches"] == []
@@ -167,8 +167,9 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["first_name"] == FIRST_NAME
     assert profile["last_name"] == LAST_NAME
     assert profile["privacy"]["name_format"] == "full"
-    # Whether anyone may see the rating card (issue #96).
-    assert profile["privacy"]["public_card"] is False
+    # ADR 0149 removed the setting: a player shows a rating card by linking an
+    # app.
+    assert "public_card" not in profile["privacy"]
     assert profile["name_format_locked"] is False
 
 
@@ -269,7 +270,7 @@ def test_a_direct_match_names_the_app_that_sent_it() -> None:
         from_event.public_code: None,
         own.public_code: None,
     }
-    assert data["format_version"] == "6"
+    assert data["format_version"] == "7"
     # The submitted matches are the player's own, so they name no app.
     assert data["submitted_matches"] == [
         {"match": own.public_code, "submitted_at": mock.ANY}

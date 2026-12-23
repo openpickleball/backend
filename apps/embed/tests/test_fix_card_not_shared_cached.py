@@ -1,7 +1,7 @@
 """No shared cache may keep a card (issue #96).
 
 A cache in front of OPEN that kept a ``public`` card would go on showing it
-to new visitors after the player turned it off or deleted their Account.
+to new visitors after the player removed the app or deleted their Account.
 Only the visitor's own browser may keep it, for five minutes. The neutral
 card says the same, so the header does not tell the two apart.
 """

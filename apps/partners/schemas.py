@@ -27,11 +27,13 @@ from apps.partners.grants import (
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
+    CARD_ORIGINS_MAX,
     NAME_MAX_LENGTH,
     NO_SCOPE_SET,
     ORGANIZER_UNKNOWN,
     PURPOSE_MAX_LENGTH,
     REDIRECT_URIS_MAX,
+    card_origin,
     is_client_id,
     redirect_uri,
 )
@@ -49,6 +51,12 @@ _REDIRECT_URIS = (
 )
 _BAD_REDIRECT_URI = "Give an https redirect URI with no fragment."
 _REDIRECT_TWICE = "Name each redirect URI once."
+_CARD_ORIGINS = f"Give at most {CARD_ORIGINS_MAX} card origins as a list."
+_BAD_CARD_ORIGIN = (
+    "Give each card origin as https://, a host, and an optional port, "
+    "with nothing after it."
+)
+_ORIGIN_TWICE = "Name each card origin once."
 _SHARING_RULES = "Accept the sharing rules to register an application."
 
 
@@ -78,6 +86,20 @@ def _text(
     return value
 
 
+def _origins(value: object) -> list[str]:
+    if not isinstance(value, list) or len(value) > CARD_ORIGINS_MAX:
+        raise PydanticCustomError("card_origins", _CARD_ORIGINS)
+    origins = []
+    for item in value:
+        origin = card_origin(item)
+        if origin is None:
+            raise PydanticCustomError("invalid_origin", _BAD_CARD_ORIGIN)
+        origins.append(origin)
+    if len(set(origins)) != len(origins):
+        raise PydanticCustomError("duplicate", _ORIGIN_TWICE)
+    return origins
+
+
 class PartnerApplicationRegisterIn(Schema):
     """A new Partner Application, owned by the signed-in Account.
 
@@ -101,6 +123,10 @@ class PartnerApplicationRegisterIn(Schema):
       Client credentials need none. Log in with OPEN needs at least one
       at its approval, every one https, and sends the player's browser
       only to one of them, matched as the exact string.
+    - ``card_origins``: optional, the sites that may show your
+      application's rating cards, up to 10 exact https origins such as
+      ``https://club.example.org`` (a port is allowed, a path or a wildcard
+      is not). You can change them later with ``set_partner_card_origins``.
     - ``organizer``: optional, the OPEN Code of a verified Organizer you
       are an admin of, which then owns the application. Without one the
       application is a platform, which acts only for Organizers that
@@ -120,6 +146,7 @@ class PartnerApplicationRegisterIn(Schema):
     requested_scope_set: ScopeSet
     security_contact_email: str = Field(max_length=EMAIL_MAX_LENGTH)
     redirect_uris: list[str] = Field(default_factory=list)
+    card_origins: list[str] = Field(default_factory=list)
     organizer: str | None = None
     sharing_rules_accepted: bool
 
@@ -178,6 +205,11 @@ class PartnerApplicationRegisterIn(Schema):
             raise PydanticCustomError("duplicate", _REDIRECT_TWICE)
         return uris
 
+    @field_validator("card_origins", mode="before")
+    @classmethod
+    def _card_origins(cls, value: object) -> list[str]:
+        return [] if value is None else _origins(value)
+
     @field_validator("organizer", mode="before")
     @classmethod
     def _organizer(cls, value: object) -> str | None:
@@ -218,6 +250,22 @@ class ProductionRequestIn(Schema):
         return _scope_set(value)
 
 
+class CardOriginsIn(Schema):
+    """The sites that may show your application's rating cards, replacing
+    the whole list: up to 10 exact https origins, such as
+    ``https://club.example.org`` (a port is allowed, a path or a wildcard is
+    not). An empty list lets no site show them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    card_origins: list[str]
+
+    @field_validator("card_origins", mode="before")
+    @classmethod
+    def _card_origins(cls, value: object) -> list[str]:
+        return _origins(value)
+
+
 class PartnerApplicationOut(Schema):
     """One of your Partner Applications. Never its secret, who reviewed
     it, or a pending first approval.
@@ -230,7 +278,8 @@ class PartnerApplicationOut(Schema):
     (null otherwise). Tokens are issued only once a moderator approves it.
     ``previous_secret_expires_at`` is when the previous client secret
     stops working after you rotated the secret, or null when there is
-    none or its overlap has ended.
+    none or its overlap has ended. ``card_origins`` are the sites that may
+    show its rating cards.
     """
 
     client_id: str
@@ -239,6 +288,7 @@ class PartnerApplicationOut(Schema):
     purpose: str
     security_contact_email: str
     redirect_uris: list[str]
+    card_origins: list[str]
     requested_scope_set: ScopeSet
     scope_set: ScopeSet
     approved: bool
@@ -298,6 +348,7 @@ def _fields(
         "purpose": application.purpose,
         "security_contact_email": application.security_contact_email,
         "redirect_uris": application.redirect_uris.split(),
+        "card_origins": application.card_origin_list,
         "requested_scope_set": application.requested_scope_set,
         "scope_set": application.scope_set,
         "approved": application.is_approved,

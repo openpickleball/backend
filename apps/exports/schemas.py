@@ -32,7 +32,7 @@ from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
 from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
 
-FORMAT_VERSION: Final = "6"
+FORMAT_VERSION: Final = "7"
 EXPORT_FILENAME: Final = "open-data-export.json"
 
 
@@ -270,6 +270,9 @@ class ExportPartnerApplicationOut(Schema):
     redirect_uris: str
     post_logout_redirect_uris: str
     allowed_origins: str
+    card_origins: str = Field(
+        description="The sites that may show its rating cards, space separated."
+    )
     client_type: str
     authorization_grant_type: str
     skip_authorization: bool
@@ -479,7 +482,7 @@ class DataExportOut(Schema):
     its reliability and ``demonstration: true``.
     """
 
-    format_version: Literal["6"]
+    format_version: Literal["7"]
     generated_at: datetime
     account: ExportAccountOut
     email_addresses: list[ExportEmailAddressOut]

@@ -1,4 +1,4 @@
-/* The public rating card (apps/embed, ADR 0140). It looks like the OPEN app's
+/* The rating card (apps/embed, ADR 0140). It looks like the OPEN app's
    ratings card: the full card's sizes are that card's, and the colors are the
    app's tokens, set only here. A test checks their contrast in both themes. */
 

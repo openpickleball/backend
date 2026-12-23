@@ -88,7 +88,11 @@ CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
         Scope.PROFILE_READ: (
             "See your OPEN player ID and the link to your OPEN profile."
         ),
-        Scope.RATINGS_READ: "See OPEN ratings, yours included, as any partner can.",
+        # Linking an app is what lets its sites show the card (ADR 0149).
+        Scope.RATINGS_READ: (
+            "See OPEN ratings, yours included, and show your rating card on the "
+            "websites it registered with OPEN."
+        ),
         Scope.ELIGIBILITY_READ: (
             "See your OPEN player ID, age, and gender, to check which events "
             "you can enter, whatever your OPEN privacy settings say."

@@ -1,8 +1,9 @@
 """Compare the partner contract with the last release's (ADR 0121, #521).
 
 The partner contract is every operation whose `security` names the
-`PartnerAuth` scheme: the operations under `/api/v1/partner/` and the two
-Log in with OPEN operations under `/api/v1/me` (ADR 0121, "Scope").
+`PartnerAuth` scheme: the operations under `/api/v1/partner/`, the rating
+card addresses at `/api/v1/rating-cards` (ADR 0149), and the three Log in
+with OPEN operations under `/api/v1/me` (ADR 0121, "Scope").
 First-party operations are outside it, so this script cuts them out of
 both OpenAPI documents before oasdiff compares them.
 

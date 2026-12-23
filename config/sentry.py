@@ -204,11 +204,14 @@ _MAX_TEXT: Final = 16384
 
 
 def scrub_text(text: str) -> str:
-    """Replace emails, tokens, named secrets, IP addresses, and Log in
-    with OPEN consent handles in text."""
+    """Replace emails, tokens, named secrets, IP addresses, Log in with OPEN
+    consent handles, and rating card tokens in text."""
     if len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + " [truncated]"
-    # Emails first: an address on an IP host goes whole. IPv4 before
+    # Before every other rule: one that changed part of a path or a token
+    # would hide the rest of it from this one.
+    text = without_path_tokens(text)
+    # Then emails: an address on an IP host goes whole. IPv4 before
     # IPv6, so a mapped address loses every octet.
     text = _EMAIL.sub(FILTERED, text)
     text = _IPV4.sub(FILTERED, text)
@@ -218,7 +221,6 @@ def scrub_text(text: str) -> str:
     text = _DETAIL.sub(f"DETAIL: {FILTERED}", text)
     text = _INPUT_VALUE.sub(f"input_value={FILTERED}", text)
     text = _KEY_DETAIL.sub(lambda match: f"{match.group(1)}=({FILTERED})", text)
-    text = without_link_handle(text)
     return _IPV6.sub(_ipv6, text)
 
 
@@ -262,15 +264,30 @@ def _scrub(value: Any) -> Any:
     return f"<{type(value).__name__}>"
 
 
-# The consent handle in a Log in with OPEN consent path (#75): a bearer
-# value for its Account's pending request while it lives.
-_LINK_HANDLE: Final = re.compile(r"(/me/link-requests/)[^/?#\s\"]+")
+# A value Django's TimestampSigner signed (value:time:signature), such as the
+# token in a rating card's address (#717, ADR 0149). Whoever holds a live one
+# can use it, and a client can send it in any path, so it is known by its own
+# shape and not by where it stands. Without the lookbehind, long text would
+# take quadratic time.
+_SIGNED_VALUE: Final = re.compile(
+    r"(?<![\w-])[\w-]{8,}(?::|%3A)[0-9A-Z]{4,10}(?::|%3A)[\w-]{43}",
+    re.ASCII | re.IGNORECASE,
+)
+# The start of a Log in with OPEN consent path (#75), whose handle is as good
+# as a token while it lives but has no shape of its own, and of a rating
+# card's address. Nothing after it is trusted to end the secret.
+_SECRET_PATH: Final = re.compile(
+    r"(/me/+link-requests|/embed/+v2/+cards).+", re.IGNORECASE | re.DOTALL
+)
 
 
-def without_link_handle(text: str) -> str:
-    """``text`` with the handle of every consent path
-    (``/api/v1/me/link-requests/<handle>``) replaced."""
-    return _LINK_HANDLE.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
+def without_path_tokens(text: str) -> str:
+    """``text`` without any signed value, and with everything after the start
+    of a consent path (``/api/v1/me/link-requests/<handle>``) or a rating
+    card address (``/embed/v2/cards/<token>``) replaced, to the end of the
+    text. What follows the address is lost with it."""
+    text = _SIGNED_VALUE.sub(FILTERED, text)
+    return _SECRET_PATH.sub(lambda match: f"{match.group(1)}/{FILTERED}", text)
 
 
 def _without_query(url: str) -> str:
@@ -279,8 +296,8 @@ def _without_query(url: str) -> str:
     except ValueError:
         return FILTERED
     if not parts.scheme:
-        return without_link_handle(url)
-    return without_link_handle(f"{parts.scheme}://{parts.netloc}{parts.path}")
+        return without_path_tokens(url)
+    return without_path_tokens(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
 def _origin(url: object) -> str:
@@ -353,7 +370,7 @@ def _span_attribute(
             return True, _origin(value)
         return True, _without_query(value)
     if key == "url.path" and isinstance(value, str):
-        return True, without_link_handle(value)
+        return True, without_path_tokens(value)
     return True, _scrub(value)
 
 

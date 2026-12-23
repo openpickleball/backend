@@ -4,7 +4,7 @@
 - Date: 2026-11-25
 - Amended by: [ADR 0129](0129-api-reference-page.md) (#578: both docs pages take their Swagger UI settings from one function, GET only on production and never `persistAuthorization`; a response that sets or deletes a cookie is never `Cache-Control: public`)
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: the rating card is the one route any site may frame, and its font files answer any origin)
-- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the v2 rating card's `frame-ancestors` is its application's `card_origins`, or `'none'`, not built yet)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the v2 rating card's `frame-ancestors` is its application's `card_origins`, or `'none'`)
 
 [ADR 0061](0061-pwa-and-subdomain-layout.md) settles where the PWA runs: on `app.openpb.org`, with the API routed to the same origin (#183). Where this record ties the same-origin browser client to #183, it stays same-origin after #183 too. This record's decisions stand.
 

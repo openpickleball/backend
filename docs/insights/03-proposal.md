@@ -359,7 +359,7 @@ I built a minimal page with each option on 2026-12-20. Sizes are JavaScript adde
 - The picture is drawn in the browser and passed to the phone's share sheet, or saved. **The server never creates a public page or image.**
 - The only link is to sign up or sign in. It carries no player code.
 - **Cards never name another player.** Names are visible only to signed-in players, so no setting allows one on a public picture. A recap says "your most frequent partner", with no name.
-- Cards are not offered before 18, matching the public rating card.
+- Cards are not offered before 18.
 - A rating card always shows the reliability level and the Demonstration label until official ratings launch.
 
 ## 6. Architecture

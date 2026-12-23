@@ -33,9 +33,14 @@ adult (ADR 0123). Each player's Account signs in with the published
 password ``SANDBOX_PLAYER_PASSWORD`` and its email
 ``sandbox-player-N@sandbox.invalid``, has no two-factor method, and has
 accepted the current agreements, as signup records them, so a partner
-can link a player through the OPEN app's sign-in and consent pages. One
-adult, ``SANDBOX_CARD_PLAYER``, turned on the public rating card (#96, ADR
-0140), through ``update_privacy()``. The owner and the moderator keep unusable passwords.
+can link a player through the OPEN app's sign-in and consent pages. The
+owner and the moderator keep unusable passwords.
+
+One more step is test setup: ``SANDBOX_CARD_PLAYER`` starts with a Link
+Consent for ``ratings:read``, written directly, so a partner can show a
+rating card (#717, ADR 0149) before building Log in with OPEN. It holds
+that one scope, so the consent page still appears for a request with more.
+The application's cards show on ``SANDBOX_CARD_ORIGIN`` only.
 
 ``SANDBOX_CLIENT_ID``, ``SANDBOX_CLIENT_SECRET``, and
 ``SANDBOX_PLAYER_PASSWORD`` are published, sandbox-only values, not
@@ -85,14 +90,15 @@ from apps.partners.models import (
     DIRECT_FIELDS,
     LINKING_FIELDS,
     ClubApplicationGrant,
+    LinkConsent,
     PartnerApplication,
 )
-from apps.partners.scopes import LINKING_SCOPES, SCOPE_SETS, ScopeSet
+from apps.partners.scopes import LINKING_SCOPES, SCOPE_SETS, Scope, ScopeSet
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
 from apps.players.age import age_limit_date
 from apps.players.models import GenderDivision, Player
-from apps.players.services import create_player, update_privacy
+from apps.players.services import create_player
 from apps.ratings.models import RatingReplay
 from apps.ratings.services import recompute_ratings
 
@@ -113,9 +119,13 @@ SANDBOX_REDIRECT_URI = "https://localhost:8443/callback"
 # Every seeded player signs in with this published, sandbox-only password.
 SANDBOX_PLAYER_PASSWORD = "open-sandbox-player-password"  # noqa: S105 - published, require_sandbox() refuses elsewhere
 
-# The seeded adult, rated in singles and doubles, whose public rating card
-# is on (#96). Every other seeded player's card is the neutral one.
+# The seeded player, rated in singles and doubles, who linked the application
+# for its rating card (#717). Every other seeded player's card is the neutral
+# one until they link it.
 SANDBOX_CARD_PLAYER = "sandbox-player-1"
+# Where the partner's own page runs to show that card
+# (docs/partners/sandbox.md, "Show a rating card").
+SANDBOX_CARD_ORIGIN = "http://localhost:8081"
 
 DOMAIN = "sandbox.invalid"
 OWNER_EMAIL = f"sandbox-owner@{DOMAIN}"
@@ -223,14 +233,12 @@ class SandboxSummary:
     scopes: tuple[str, ...]
     redirect_uri: str
     linking_scopes: tuple[str, ...]
+    card_origins: tuple[str, ...]
     organizer_code: str
     club_code: str
     event_code: str
     matches: int
     players: tuple[SeededPlayer, ...]
-    # The rating card of ``SANDBOX_CARD_PLAYER``, or None once the player
-    # turned it off or deleted their Account.
-    card_url: str | None
 
 
 def _birth(age: int) -> tuple[int, int]:
@@ -300,6 +308,7 @@ def _application(
         organizer=organizer,
         requested_scope_set=ScopeSet.SUBMITTER,
         redirect_uris=SANDBOX_REDIRECT_URI,
+        card_origins=SANDBOX_CARD_ORIGIN,
     )
     application.save()
     application.approved_at = timezone.now()
@@ -335,9 +344,19 @@ def _player(spec: PlayerSpec) -> Player:
         city=CITY,
         region=REGION,
     )
-    if spec.platform_player_id == SANDBOX_CARD_PLAYER:
-        update_privacy(player=player, actor=account, changes={"public_card": True})
     return player
+
+
+def _link_the_card_player(application: PartnerApplication, player: Player) -> None:
+    """The one player's consent for the card (test setup, no consent page)."""
+    now = timezone.now()
+    LinkConsent.objects.create(
+        account=player.account,
+        application=application,
+        scope=Scope.RATINGS_READ.value,
+        first_granted_at=now,
+        granted_at=now,
+    )
 
 
 def _link(
@@ -415,6 +434,8 @@ def _seed() -> None:
     for spec in SANDBOX_PLAYERS:
         player = _player(spec)
         _link(owner, organizer, spec, player)
+        if spec.platform_player_id == SANDBOX_CARD_PLAYER:
+            _link_the_card_player(application, player)
         players.append(player)
     _matches(application, event, players)
 
@@ -440,9 +461,8 @@ def _summary(*, created: bool) -> SandboxSummary:
             application=application,
             organizer=organizer,
             source=LinkSource.ORGANIZER_CONFIRMED,
-        ).select_related("player__privacy")
+        ).select_related("player")
     }
-    card_player = links.get(SANDBOX_CARD_PLAYER)
     return SandboxSummary(
         created=created,
         client_id=application.client_id,
@@ -453,6 +473,7 @@ def _summary(*, created: bool) -> SandboxSummary:
             if application.linking_approved_at is not None
             else ()
         ),
+        card_origins=tuple(application.card_origin_list),
         organizer_code=organizer.public_code,
         club_code=_club(organizer).public_code,
         event_code=event.public_code,
@@ -477,11 +498,6 @@ def _summary(*, created: bool) -> SandboxSummary:
                 email=spec.email,
             )
             for spec in SANDBOX_PLAYERS
-        ),
-        card_url=(
-            f"{SANDBOX_BASE_URL}/embed/v1/players/{card_player.public_code}/card"
-            if card_player is not None and card_player.privacy.public_card
-            else None
         ),
     )
 

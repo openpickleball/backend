@@ -47,18 +47,13 @@ from django.db import transaction
 from django.utils import timezone
 from oauth2_provider.generators import generate_client_secret
 
-from apps.accounts.locks import hold_active_account
-from apps.accounts.mfa import has_mfa
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.partners.approval import revoke_tokens
 from apps.partners.models import SECRET_ROTATION_FIELDS, PartnerApplication
 from apps.partners.registration import (
-    REVOKED_MESSAGE,
     Conflict,
-    MFANeeded,
-    NotFound,
-    is_client_id,
+    lock_own_application,
 )
 from config.conflicts import ConflictCode
 
@@ -88,7 +83,7 @@ def rotate_client_secret(*, actor: "_User", client_id: str) -> RotatedSecret:
     """Give ``actor``'s application a new client secret. See the module
     docstring."""
     with transaction.atomic():
-        locked = _lock_own(actor, client_id)
+        locked = lock_own_application(actor, client_id)
         before = _overlap(locked)
         hours = settings.PARTNER_CLIENT_SECRET_OVERLAP_HOURS
         if hours > 0:
@@ -123,7 +118,7 @@ def revoke_previous_client_secret(*, actor: "_User", client_id: str) -> int:
     token of the application. Returns how many tokens ended. See the
     module docstring."""
     with transaction.atomic():
-        locked = _lock_own(actor, client_id)
+        locked = lock_own_application(actor, client_id)
         if locked.previous_secret_expires_at is None:
             raise Conflict(ConflictCode.NO_PREVIOUS_SECRET, NO_PREVIOUS_SECRET_MESSAGE)
         before = _overlap(locked)
@@ -139,28 +134,6 @@ def revoke_previous_client_secret(*, actor: "_User", client_id: str) -> int:
             after={**_overlap(locked), _ENDED_KEY: ended},
         )
     return ended
-
-
-def _lock_own(actor: "_User", client_id: str) -> PartnerApplication:
-    """``actor``'s application ``client_id``, locked ``FOR UPDATE`` after
-    the Account is held, refused when revoked. Call inside the write
-    transaction."""
-    if not has_mfa(actor):
-        raise MFANeeded
-    if not is_client_id(client_id):
-        raise NotFound
-    if actor.pk is None or not hold_active_account(actor.pk):
-        raise NotFound
-    locked = (
-        PartnerApplication.objects.select_for_update()
-        .filter(client_id=client_id, user_id=actor.pk)
-        .first()
-    )
-    if locked is None:
-        raise NotFound
-    if locked.revoked_at is not None:
-        raise Conflict(ConflictCode.APPLICATION_REVOKED, REVOKED_MESSAGE)
-    return locked
 
 
 def _overlap(application: PartnerApplication) -> dict[str, Any]:
