@@ -227,7 +227,7 @@ The Submissions one submitter sent together in one CSV upload or one bulk reques
 _Avoid_: upload, import (as names for the record).
 
 **Results File**:
-A CSV results file an Organizer sent for one Event, and its report of every row: recorded, a duplicate, or failed, with the reason. Only the rows that pass are recorded, as one Submission Batch. A batch Submission never confirms a pending Match. The file itself is kept only until it is processed; the report stays. Backend: `matches.ResultsFile` (ADR 0036).
+A CSV results file an Organizer sent for one Event, and its report of every row: recorded, a duplicate, or failed, with the reason. Only the rows that pass are recorded, as one Submission Batch. A batch Submission never confirms a pending Match. The file itself is kept only until it is processed; the report stays. An Organizer can preview a file first: OPEN answers with the report it would give now and keeps nothing, so a preview is no Results File (ADR 0155). Backend: `matches.ResultsFile` (ADR 0036).
 _Avoid_: upload, import (as names for the record).
 
 **Flagged Match**:
