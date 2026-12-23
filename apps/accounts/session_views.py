@@ -15,8 +15,11 @@ clients, ahead of allauth's URLconf.
   that made the change stays signed in.
 - ``ResetPasswordView`` (``auth/password/reset``): allauth's reset from a
   key, then one ``password.change`` Audit Event, the removal of every
-  passkey (audited, ADR 0056), and the end of every session of the
-  Account, in one transaction. It answers after the
+  passkey (audited, ADR 0056) and of every provider account (audited,
+  ADR 0151), and the end of every session of the Account, in one
+  transaction. One provider account stays when the Account had no
+  password and the reset came from a browser signed in through it
+  (``provider_proven_by_session``, #768). It answers after the
   sessions ended, so a session signed in to the Account is told it is
   signed out.
 
@@ -46,7 +49,10 @@ from apps.accounts.sessions import (
     public_session_id,
     sessions_by_public_id,
 )
-from apps.accounts.social_adapter import disconnect_providers_after_reset
+from apps.accounts.social_adapter import (
+    disconnect_providers_after_reset,
+    provider_proven_by_session,
+)
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.notifications.subscriptions import follow_session_key
@@ -168,6 +174,9 @@ class ResetPasswordView(BaseResetPasswordView):
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         account = cast("_User", self.input.user)
         with transaction.atomic():
+            # First: it locks the Account and reads whether it had a
+            # password, which the reset below sets.
+            keep = provider_proven_by_session(request, account, client=self.client)
             super().post(request, *args, **kwargs)
             record_event(
                 action=AuditAction.PASSWORD_CHANGE,
@@ -179,8 +188,9 @@ class ResetPasswordView(BaseResetPasswordView):
             # (#117, ADR 0056).
             remove_passkeys_after_reset(account)
             # And so does a provider account connected with it (#176,
-            # decision 3, ADR 0151).
-            disconnect_providers_after_reset(account)
+            # decision 3, ADR 0151), except the one a player with no
+            # password is signed in with here (#768).
+            disconnect_providers_after_reset(account, keep=keep)
             end_all_sessions(request, account)
             if getattr(request.user, "pk", None) == account.pk:
                 # Signed in to this Account without a user session row:

@@ -11,8 +11,10 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
+from allauth.account.authentication import get_authentication_records
 from allauth.account.models import EmailAddress
 from allauth.account.utils import user_email
+from allauth.headless.constants import Client
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
@@ -183,15 +185,65 @@ def record_connect(
     )
 
 
-def disconnect_providers_after_reset(account: Any) -> None:
-    """Disconnect every provider account of ``account`` after a password
+def provider_proven_by_session(
+    request: Any, account: Any, *, client: Client | None
+) -> tuple[str, str] | None:
+    """The provider account, as ``(provider, uid)``, that a password reset
+    from a key keeps, or None to keep none (#768, ADR 0151).
+
+    Call first in the reset's transaction, before the password is set: the
+    Account row is locked, then everything is read fresh, since
+    ``account`` and ``request.user`` were loaded before the lock. There is
+    one only when the Account has no usable password yet, and the browser
+    that resets is signed in to this Account through that provider
+    account (allauth's own record in the session). The app client never
+    has one.
+
+    Having had no password is not enough: someone can sign up with their
+    own provider account and another person's address, and the mailbox
+    owner's reset must lock them out. Only the last provider login the
+    session records counts, never an earlier one: a login the player
+    abandoned can leave its record in the same session.
+    """
+    lock_account(account.pk)
+    if client != Client.BROWSER:
+        return None
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated or user.pk != account.pk:
+        return None
+    if not _session_still_signed_in(request, account.pk):
+        return None
+    stored = get_user_model()._default_manager.filter(pk=account.pk).first()
+    if stored is None or stored.has_usable_password():
+        return None
+    logins = [
+        record
+        for record in get_authentication_records(request, stored)
+        if record.get("method") == "socialaccount"
+    ]
+    if not logins:
+        return None
+    provider, uid = logins[-1].get("provider"), logins[-1].get("uid")
+    if not (isinstance(provider, str) and provider and isinstance(uid, str) and uid):
+        return None
+    return provider, uid
+
+
+def disconnect_providers_after_reset(
+    account: Any, *, keep: tuple[str, str] | None
+) -> None:
+    """Disconnect the provider accounts of ``account`` after a password
     reset from a key (decision 3, ADR 0151), recording one
     ``social.disconnect`` event per provider account before its delete.
 
     Someone who knew the password could have connected their own provider
     account, which signs in alone; the mailbox owner's reset locks them
-    out, as it does a planted passkey (ADR 0056). Call inside the reset's
-    transaction: the Account row is locked first.
+    out, as it does a planted passkey (ADR 0056). ``keep`` is what
+    ``provider_proven_by_session`` returned before the password was set:
+    that one provider account stays as it is, with no event, if it is
+    still connected to the Account (#768). Call inside the reset's
+    transaction: the Account row is locked first, then each provider
+    account.
     """
     from allauth.socialaccount.models import SocialAccount
 
@@ -201,6 +253,8 @@ def disconnect_providers_after_reset(account: Any) -> None:
         .filter(user_id=account.pk)
         .order_by("pk")
     ):
+        if (social.provider, social.uid) == keep:
+            continue
         record_social_change(AuditAction.SOCIAL_DISCONNECT, account, social)
         social.delete()
 
