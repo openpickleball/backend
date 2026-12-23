@@ -1756,6 +1756,16 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=5, minute=5),
         "options": {"expire_seconds": 3600},
     },
+    # Releases the monthly community charts, the ratings by age and by
+    # division (#733, ADR 0153). Daily like the weekly entry: the first run
+    # of a month in UTC releases them, and later runs that month do nothing,
+    # so a failed first of the month is repeated the next day. After the
+    # weekly run. A run missed for an hour is dropped.
+    "release-monthly-community-charts": {
+        "task": "apps.insights.tasks.release_monthly_charts",
+        "schedule": crontab(hour=5, minute=20),
+        "options": {"expire_seconds": 3600},
+    },
     # Logs an error when the public status page's checks have stopped
     # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
     # on. Seven minutes past each quarter hour, away from the entries that

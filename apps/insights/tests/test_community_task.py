@@ -50,10 +50,19 @@ def test_the_task_has_its_name_queue_and_limits(name: str) -> None:
     assert (task.soft_time_limit, task.time_limit) == (240, 300)
 
 
-def test_cs21_the_beat_entry_runs_daily_so_a_failed_run_is_repeated() -> None:
-    entry = settings.CELERY_BEAT_SCHEDULE["release-community-charts"]
-    assert entry["task"] == "apps.insights.tasks.release_weekly_charts"
-    assert entry["schedule"] == crontab(hour=5, minute=5)
+@pytest.mark.parametrize(
+    ("entry_name", "task", "minute"),
+    [
+        ("release-community-charts", "release_weekly_charts", 5),
+        ("release-monthly-community-charts", "release_monthly_charts", 20),
+    ],
+)
+def test_cs21_the_beat_entry_runs_daily_so_a_failed_run_is_repeated(
+    entry_name: str, task: str, minute: int
+) -> None:
+    entry = settings.CELERY_BEAT_SCHEDULE[entry_name]
+    assert entry["task"] == f"apps.insights.tasks.{task}"
+    assert entry["schedule"] == crontab(hour=5, minute=minute)
     assert entry["options"] == {"expire_seconds": 3600}
 
 
