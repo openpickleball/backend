@@ -16,7 +16,13 @@ import pytest
 from celery import Celery
 from celery.app.task import Task
 from django.db import DatabaseError, connection
-from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
+from django.db.models.signals import (
+    post_delete,
+    post_save,
+    pre_delete,
+    pre_init,
+    pre_save,
+)
 from django.dispatch import Signal
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -27,8 +33,9 @@ from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches import results_files, services, tasks, workflow
-from apps.matches.models import Match, MatchFormat, SubmissionBatch
+from apps.matches.models import Match, MatchFlag, MatchFormat, SubmissionBatch
 from apps.matches.permissions import MatchActionDenied, MatchPermissionDenied
+from apps.matches.repeats import _Day
 from apps.matches.results_files import preview_results_file
 from apps.matches.services import (
     DuplicateMatchError,
@@ -67,8 +74,10 @@ from apps.matches.workflow import (
     MatchStateError,
     confirm_match,
     dispute_match,
+    dispute_void,
     edit_match,
     resolve_dispute,
+    restore_voided_match,
     void_match,
     vouch_for_match,
     withdraw_dispute,
@@ -362,6 +371,30 @@ def test_a_duplicate_names_the_oldest_equal_match(scene: Scene) -> None:
     assert row["match"] == first.public_code
 
 
+def test_rows_of_one_file_are_two_matches_where_the_list_does_not_say_so(
+    scene: Scene,
+) -> None:
+    """Two stored matches share a number and their scores, which only a
+    restored void and two vouches can make. So with the file's second one
+    there are more of them than the file lists, and only their being in one
+    file says that the rows of S1 and S3 are two matches."""
+    [voided] = scene.sheet([(S1, 1)])
+    assert voided is not None
+    scene.void(voided)
+    [beside] = scene.sheet([(S2, 1)])
+    assert beside is not None
+    dispute_void(voided, actor=scene.players[2].account)
+    restored = restore_voided_match(voided, actor=scene.member, reason=REASON)
+    for match in (restored, beside):
+        vouch_for_match(match, actor=scene.member)
+    scene.correct(beside, S1)
+
+    stored = scene.parity([(S1, 1), (S1, 2), (S3, None)])
+
+    assert results(stored) == ["duplicate", "recorded", "recorded"]
+    assert held(stored) == [False, False, True]
+
+
 def test_a_voided_file_may_be_sent_again(scene: Scene) -> None:
     for match in scene.sheet([(S1, 1), (S2, 2)]):
         assert match is not None
@@ -412,6 +445,18 @@ def test_a_duplicate_row_ends_an_earlier_hold(scene: Scene) -> None:
     assert results(stored) == ["recorded", "duplicate"]
     assert held(stored) == [False, False]
     assert Match.objects.counted().count() == 3
+
+
+def test_a_report_told_again_does_not_count_against_the_list(scene: Scene) -> None:
+    """The report and its twin are one match, which the file lists once."""
+    report(scene.players, S1)
+    [twin] = scene.sheet([(S1, None)])
+    assert twin is not None
+
+    stored = scene.parity([(S1, None), (S3, None)])
+
+    assert results(stored) == ["duplicate", "recorded"]
+    assert held(stored) == [False, False]
 
 
 def _pending(scene: Scene, games: Games) -> None:
@@ -486,6 +531,20 @@ def test_a_score_a_dispute_took_away_comes_back_held(
 
     assert results(stored) == [expected, "duplicate", "recorded"]
     assert held(stored)[0] == (expected == "recorded")
+
+
+def test_a_row_is_held_by_a_later_row_of_the_file(scene: Scene) -> None:
+    """Only the last row, whose score a dispute took away, holds the one of
+    S3: the file lists the stored match too."""
+    [match] = scene.sheet([(S1, 1)])
+    assert match is not None
+    dispute_match(match, actor=scene.players[2].account)
+    scene.correct(match, S2)
+
+    listed = scene.parity([(S2, None), (S3, 9), (S1, None)])
+
+    assert results(listed) == ["duplicate", "recorded", "recorded"]
+    assert held(listed) == [False, True, True]
 
 
 def test_an_organizer_in_its_trial(scene: Scene) -> None:
@@ -750,20 +809,75 @@ def _queries(scene: Scene, content: bytes) -> int:
     return len(queries)
 
 
-@pytest.mark.parametrize("state", ["new", "own_duplicates", "voided", "reported"])
+@pytest.mark.parametrize(
+    "state",
+    [
+        *("new", "own_duplicates", "voided", "reported"),
+        *("held_beside_another_sender", "a_colleagues_duplicates"),
+    ],
+)
 def test_the_queries_do_not_grow_with_the_rows(scene: Scene, state: str) -> None:
     lineups = [four_players() for _ in range(6)]
+    colleague, app = member_of(scene.event), direct_sender()
     for players in lineups:
         if state == "reported":
             report(players, S1)
+        elif state == "held_beside_another_sender":
+            app.send(players, S2)
         elif state != "new":
-            sheet = ResultsSheet(scene.event, scene.member, [(S1, None)])
+            member = colleague if state == "a_colleagues_duplicates" else scene.member
+            sheet = ResultsSheet(scene.event, member, [(S1, None)])
             [match] = sheet.send_all(players)
             if state == "voided" and match is not None:
                 scene.void(match)
     rows = [a_row(players, S1) for players in lineups]
 
+    found = _preview(scene, csv_file(rows))
+    duplicates = state in ("own_duplicates", "a_colleagues_duplicates")
+    assert set(results(found)) == {"duplicate" if duplicates else "recorded"}
+    assert set(held(found)) == {state == "held_beside_another_sender"}
     assert _queries(scene, csv_file(rows[:2])) == _queries(scene, csv_file(rows))
+
+
+def test_a_colleagues_match_is_named_to_an_uploader_who_played_in_it() -> None:
+    scene = Scene(uploader_plays=True)
+    colleague = member_of(scene.event)
+    [first] = scene.sheet([(S1, None)], colleague)
+    others = four_players()
+    ResultsSheet(scene.event, colleague, [(S1, None)]).send_all(others)
+    assert first is not None
+    rows = [a_row(scene.players, S1), a_row(others, S1)]
+
+    _error, stored = parity(scene.member, scene.event, csv_file(rows))
+
+    assert [row["match"] for row in stored] == [first.public_code, None]
+
+
+def test_a_row_is_not_compared_with_each_match_once_per_other_match(
+    scene: Scene,
+) -> None:
+    """The work for a lineup's day grows with its matches, not with their
+    square, and a hold costs no model instance: 1000 rows beside 1000 stored
+    matches make a million holds."""
+    scores: list[Games] = [((11, a), (11, b)) for a in range(5) for b in range(4)]
+    stored = scene.sheet([(games, None) for games in scores[:10]])
+    assert None not in stored
+    content = csv_file([a_row(scene.players, games) for games in scores[10:]])
+    flags: list[object] = []
+
+    def made(**kwargs: Any) -> None:
+        flags.append(kwargs)
+
+    pre_init.connect(made, sender=MatchFlag)
+    try:
+        with mock.patch.object(_Day, "told", autospec=True) as told:
+            found = _preview(scene, content)
+    finally:
+        pre_init.disconnect(made, sender=MatchFlag)
+
+    assert held(found) == [True] * 10
+    assert flags == []
+    assert told.call_count == 0
 
 
 def test_a_path_that_writes_reads_every_fact_itself(

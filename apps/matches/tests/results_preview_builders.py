@@ -104,7 +104,11 @@ def _day_state(ledger: DayLedger) -> tuple[set[frozenset[str]], dict[int, Any]]:
         for match in day.added:
             names[match.pk] = f"row {match.sequence}"
             added[match.sequence] = _facts(match)
-        flags |= {frozenset(names[pk] for pk in pair) for pair in day.open_flags}
+        flags |= {
+            frozenset({names[newer], names[earlier]})
+            for newer, others in day.flagged.items()
+            for earlier in others
+        }
     return flags, added
 
 

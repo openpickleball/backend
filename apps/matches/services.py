@@ -160,6 +160,7 @@ from apps.matches.permissions import (
 )
 from apps.matches.repeats import (
     Claim,
+    DayLedger,
     FileRow,
     RepeatHint,
     RepeatPlan,
@@ -891,12 +892,14 @@ def _visible_code(
     existing: Match,
     submitted_by_user: "_User | None",
     submitted_by_application: "PartnerApplication | None",
+    ledger: DayLedger | None = None,
 ) -> str | None:
     """The earlier Match's code, if the submitter may know it, else None.
 
     The submitter may know it when it submitted that Match (the same
     Account or Partner Application), or when the submitting Account's
     Player played in it. Anyone else learns only that such a match exists.
+    A preview's ``ledger`` knows who played without another query.
     """
     if (
         submitted_by_application is not None
@@ -905,7 +908,13 @@ def _visible_code(
         return existing.public_code
     if submitted_by_user is not None and (
         existing.submitted_by_user_id == submitted_by_user.pk
-        or existing.participants.filter(player__account=submitted_by_user).exists()
+        or (
+            ledger.plays_in(submitted_by_user.pk, existing)
+            if ledger is not None
+            else existing.participants.filter(
+                player__account=submitted_by_user
+            ).exists()
+        )
     ):
         return existing.public_code
     return None
@@ -1799,18 +1808,21 @@ def duplicate_error(
     *,
     hint: RepeatHint | None = None,
     restated: Claim | None = None,
+    ledger: DayLedger | None = None,
 ) -> DuplicateMatchError:
     """The error for an exact duplicate of ``existing``.
 
     It names the code when ``viewer`` (the Account or application that
     acted: the submitter, or an edit's editor) may know it, by
-    ``_visible_code``'s rules. ``record_match`` and the bulk check
-    (#296, ADR 0092) build the errors for stored matches here, so the
-    check names a code only when a submission would.
+    ``_visible_code``'s rules. ``record_match``, the bulk check (#296, ADR
+    0092), and the preview of a results file (#760, which passes its
+    ``ledger``) build the errors for stored matches here, so the check and
+    the preview name a code only when a submission would. A row that
+    repeats an earlier row of a previewed file has no code to name.
     """
     user = viewer if isinstance(viewer, get_user_model()) else None
     application = viewer if isinstance(viewer, get_application_model()) else None
-    code = _visible_code(existing, user, application)
+    code = _visible_code(existing, user, application, ledger)
     return DuplicateMatchError(
         DuplicateKind.DUPLICATE_MATCH, code, hint=hint, restated=restated
     )
@@ -1873,6 +1885,7 @@ def refusal_error(
         submitter,
         hint=plan.hint,
         restated=claim if restated_flags(claim) else None,
+        ledger=claim.ledger,
     )
 
 

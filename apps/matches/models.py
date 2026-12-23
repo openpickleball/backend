@@ -1647,16 +1647,16 @@ class MatchFlag(_LinkMessagesModel):
         report, trusted = (one, other) if one.is_player_report else (other, one)
         return None if trusted.status == MatchStatus.VOIDED else (report, trusted)
 
-    def holds(self, held: Match, *, told_again: Collection[int]) -> bool:
-        """True when this open ``possible_duplicate`` flag holds ``held``, one
-        of its two matches, because of the other one.
+    @staticmethod
+    def holds(held: Match, other: Match, *, told_again: Collection[int]) -> bool:
+        """True when an open ``possible_duplicate`` flag between the two
+        matches holds ``held`` because of ``other``, whichever is newer.
 
         ``holding_flag_q`` for one flag, from its matches' own fields.
         ``told_again`` are the row ids of the reports told again
-        (``told_again_q``), which the flag alone does not tell.
+        (``told_again_q``), which the two matches alone do not tell.
         """
-        other = self.duplicate_of if held.pk == self.match_id else self.match
-        if other is None or other.status == MatchStatus.VOIDED:
+        if other.status == MatchStatus.VOIDED:
             return False
         lets_off = other.pk in told_again or (
             other.is_player_report

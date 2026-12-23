@@ -465,7 +465,10 @@ class _LedgerDay:
     # added ones.
     stored: list[Match] = field(default_factory=list)
     added: list[Match] = field(default_factory=list)
-    open_flags: dict[frozenset[int], MatchFlag] = field(default_factory=dict)
+    # The open possible duplicate flags: the newer match's row id, and those
+    # of the earlier matches it is flagged with. Ids alone, since a file can
+    # make a million pairs.
+    flagged: dict[int, frozenset[int]] = field(default_factory=dict)
     # The reports told again, by those flags. No refused row ends the flag
     # between a report and its twin, so this only grows.
     told_again: frozenset[int] = frozenset()
@@ -475,6 +478,28 @@ class _LedgerDay:
     disputed: bool = False
     # The scores that a dispute took away, once read.
     disputed_away: list[DisputedScore] | None = None
+
+    def flag(self, match: Match, earlier: Iterable[Match]) -> None:
+        """Open a flag between ``match`` and each of ``earlier``."""
+        self.flagged[match.pk] = frozenset(other.pk for other in earlier)
+        self.told_again |= _told_again(
+            _unsaved_flag(match, other)
+            for other in earlier
+            if other.fingerprint == match.fingerprint
+        )
+
+    def newer_of(self, one: Match, other: Match) -> Match | None:
+        """The one of the two that has the open flag between them, if there
+        is one."""
+        if other.pk in self.flagged.get(one.pk, ()):
+            return one
+        return other if one.pk in self.flagged.get(other.pk, ()) else None
+
+
+def _unsaved_flag(match: Match, earlier: Match) -> MatchFlag:
+    return MatchFlag(
+        match=match, reason=FlagReason.POSSIBLE_DUPLICATE, duplicate_of=earlier
+    )
 
 
 class DayLedger:
@@ -523,15 +548,16 @@ class DayLedger:
                 day.stored.append(match)
                 day_of[match.pk], found[match.pk] = day, match
         live = [pk for pk, match in found.items() if match.status != MatchStatus.VOIDED]
-        for flag in open_duplicate_flags().filter(
-            match__in=live, duplicate_of__in=live
+        flagged: dict[int, list[Match]] = {}
+        for newer, earlier in (
+            open_duplicate_flags()
+            .filter(match__in=live, duplicate_of__in=live)
+            .values_list("match_id", "duplicate_of_id")
         ):
-            newer, earlier = flag.match_id, flag.duplicate_of_id or 0
             if day_of[newer] is day_of[earlier]:
-                flag.match, flag.duplicate_of = found[newer], found[earlier]
-                day_of[newer].open_flags[frozenset({newer, earlier})] = flag
-        for day in ledger._days.values():
-            day.told_again = _told_again(day.open_flags.values())
+                flagged.setdefault(newer, []).append(found[earlier])
+        for newer, others in flagged.items():
+            day_of[newer].flag(found[newer], others)
         chains = [
             frozenset(match.pk for match in chain)
             for chain in _whole_chains(list(found.values()))
@@ -550,8 +576,15 @@ class DayLedger:
         day = self._days[claim.lineup_day]
         return [*day.stored, *day.added]
 
-    def open_flags(self, claim: Claim) -> dict[frozenset[int], MatchFlag]:
-        return self._days[claim.lineup_day].open_flags
+    def flagged(self, claim: Claim, one: Match, other: Match) -> bool:
+        return self._days[claim.lineup_day].newer_of(one, other) is not None
+
+    def flag(self, claim: Claim, one: Match, other: Match) -> MatchFlag | None:
+        """The open flag between two matches of the claim's day, unsaved."""
+        newer = self._days[claim.lineup_day].newer_of(one, other)
+        if newer is None:
+            return None
+        return _unsaved_flag(newer, other if newer is one else one)
 
     def told_again(self, claim: Claim) -> frozenset[int]:
         return self._days[claim.lineup_day].told_again
@@ -571,9 +604,18 @@ class DayLedger:
             )
         return day.disputed_away
 
+    def plays_in(self, account_pk: int, match: Match) -> bool:
+        """Whether the Account's Player played in a match of the ledger, with
+        one query for all the stored ones. False for an added match."""
+        return match.pk in self._played_by(account_pk)
+
     def plays_in_chain(self, account_pk: int, match: Match) -> bool:
-        """``permissions.plays_in_chain`` for a stored match, with one query
-        for all of them."""
+        """``permissions.plays_in_chain`` for a stored match, from the same
+        query."""
+        chain = self._chains.get(match.pk, frozenset({match.pk}))
+        return not chain.isdisjoint(self._played_by(account_pk))
+
+    def _played_by(self, account_pk: int) -> set[int]:
         if account_pk not in self._played:
             stored = {match.pk for day in self._days.values() for match in day.stored}
             self._played[account_pk] = set(
@@ -582,48 +624,49 @@ class DayLedger:
                     player__account_id=account_pk,
                 ).values_list("match_id", flat=True)
             )
-        chain = self._chains.get(match.pk, frozenset({match.pk}))
-        return not chain.isdisjoint(self._played[account_pk])
+        return self._played[account_pk]
 
-    def add(self, claim: Claim, holds: Iterable[Match]) -> None:
+    def add(self, claim: Claim, holds: Sequence[Match]) -> None:
         """Add the claim's match as recorded, with an open flag for each
         match in ``holds``. Set its status first."""
         day, match = self._days[claim.lineup_day], claim.match
         match.pk, self._next_id = self._next_id, self._next_id + 1
         match.created_at = timezone.now()
         day.added.append(match)
-        flags = {
-            frozenset({match.pk, earlier.pk}): MatchFlag(
-                match=match,
-                reason=FlagReason.POSSIBLE_DUPLICATE,
-                duplicate_of=earlier,
-            )
-            for earlier in holds
-        }
-        day.open_flags |= flags
-        day.told_again |= _told_again(flags.values())
+        if holds:
+            day.flag(match, holds)
 
     def settle(self, claim: Claim, settled: Iterable[tuple[MatchFlag, Match]]) -> None:
         """End the holds a refused claim answers, as
         ``workflow.settle_restated`` does."""
         day = self._days[claim.lineup_day]
         for flag, mine in settled:
-            del day.open_flags[frozenset({flag.match_id, flag.duplicate_of_id or 0})]
+            day.flagged[flag.match_id] -= {flag.duplicate_of_id}
             day.settled.append((flag, mine))
 
     def held(self) -> list[Match]:
         """The added matches that an open flag holds, as
-        ``workflow.held_condition`` reads it for stored ones. One that
-        several flags hold is there for each."""
-        return [
-            match
-            for day in self._days.values()
-            for flag in day.open_flags.values()
-            for match in (flag.match, flag.duplicate_of)
-            if match is not None
-            and _made_up(match)
-            and flag.holds(match, told_again=day.told_again)
-        ]
+        ``workflow.held_condition`` reads it for stored ones."""
+        return [match for day in self._days.values() for match in _held(day)]
+
+
+def _held(day: _LedgerDay) -> list[Match]:
+    matches = {match.pk: match for match in (*day.stored, *day.added)}
+    held: dict[int, Match] = {}
+    for newer, others in day.flagged.items():
+        for earlier in others:
+            # An added match is newer than every stored one, so a stored
+            # one's flags hold no added match.
+            for pk, because_of in ((newer, earlier), (earlier, newer)):
+                if (
+                    pk < 0
+                    and pk not in held
+                    and MatchFlag.holds(
+                        matches[pk], matches[because_of], told_again=day.told_again
+                    )
+                ):
+                    held[pk] = matches[pk]
+    return list(held.values())
 
 
 @dataclass
@@ -639,6 +682,8 @@ class _Day:
     live: list[Match] = field(init=False)
     _all: list[Match] = field(init=False)
     _voided: list[Match] = field(init=False)
+    # The pairs whose flag counts as resolved.
+    _cleared: set[frozenset[int]] = field(init=False, default_factory=set)
 
     def __post_init__(self) -> None:
         self._all, self._voided = [], []
@@ -682,9 +727,8 @@ class _Day:
 
     @cached_property
     def open_flags(self) -> dict[frozenset[int], MatchFlag]:
-        """The open possible duplicate flag of each pair of live matches."""
-        if self.claim.ledger is not None:
-            return self.claim.ledger.open_flags(self.claim)
+        """The stored open possible duplicate flag of each pair of live
+        matches. Ask ``flag`` or ``flagged``, which know the ledger's too."""
         pks = [match.pk for match in self._all]
         return {
             frozenset({flag.match_id, flag.duplicate_of_id or 0}): flag
@@ -698,12 +742,23 @@ class _Day:
 
     def clear(self, cleared: MatchFlag) -> None:
         """Judge what follows as if ``cleared`` were resolved."""
-        self.open_flags = {
-            pair: flag for pair, flag in self.open_flags.items() if flag is not cleared
-        }
+        self._cleared.add(frozenset({cleared.match_id, cleared.duplicate_of_id or 0}))
 
     def flagged(self, one: Match, other: Match) -> bool:
-        return frozenset({one.pk, other.pk}) in self.open_flags
+        pair = frozenset({one.pk, other.pk})
+        if pair in self._cleared:
+            return False
+        if self.claim.ledger is not None:
+            return self.claim.ledger.flagged(self.claim, one, other)
+        return pair in self.open_flags
+
+    def flag(self, one: Match, other: Match) -> MatchFlag | None:
+        """The open possible duplicate flag between two live matches."""
+        if not self.flagged(one, other):
+            return None
+        if self.claim.ledger is not None:
+            return self.claim.ledger.flag(self.claim, one, other)
+        return self.open_flags[frozenset({one.pk, other.pk})]
 
     @cached_property
     def told_again(self) -> frozenset[int]:
@@ -722,6 +777,14 @@ class _Day:
         ]
 
     @cached_property
+    def _can_count(self) -> Counter[str]:
+        """How many matches ``told`` gives for each fingerprint, counted once
+        for the day."""
+        return Counter(
+            match.fingerprint for match in self.live if match.pk not in self.told_again
+        )
+
+    @cached_property
     def _file(self) -> Counter[str]:
         return Counter(row.fingerprint for row in self.claim.file_rows)
 
@@ -732,7 +795,7 @@ class _Day:
         row would speak for two matches.
         """
         listed = self._file[earlier.fingerprint] if earlier.fingerprint else 0
-        return 0 < len(self.told(earlier.fingerprint)) <= listed
+        return 0 < self._can_count[earlier.fingerprint] <= listed
 
     @property
     def _word(self) -> Match:
@@ -788,6 +851,8 @@ class _Day:
         sent either. A dispute of a player's report says so of a trusted
         match only when ``beside`` is what corrected the report: else one
         player who disputes a report could hold an Organizer's results."""
+        if not self._disputed_away:
+            return False
         replaces = self.claim.replaces
         other = beside.pk if beside.pk or replaces is None else replaces.pk
         return any(
@@ -817,9 +882,12 @@ class _Day:
             and not self._brings_back(earlier, match)
         )
 
+    @cached_property
+    def _sender(self) -> tuple[str, int] | None:
+        return sender_key(self._word)
+
     def own(self, earlier: Match) -> bool:
-        key = sender_key(self._word)
-        return key is not None and key == sender_key(earlier)
+        return self._sender is not None and self._sender == sender_key(earlier)
 
     def own_disputed(self, earlier: Match) -> bool:
         return self.own(earlier) and earlier.status == MatchStatus.DISPUTED
@@ -1135,7 +1203,7 @@ def restated_flags(claim: Claim) -> list[tuple[MatchFlag, Match]]:
         ):
             continue
         for earlier in day.exact:
-            flag = day.open_flags.get(frozenset({mine.pk, earlier.pk}))
+            flag = day.flag(mine, earlier)
             if flag is None or not day.word_applies(earlier, mine):
                 continue
             reported = reported or _Reported(day)

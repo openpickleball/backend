@@ -78,14 +78,14 @@ def test_the_rule_for_one_flag_is_the_rule_in_sql(twin: bool) -> None:
             flags.append(_flag(beside, earlier))
         told_again = _told_again(flags)
 
-        for held, sides in (
-            (newer, ("match", "duplicate_of")),
-            (earlier, ("duplicate_of", "match")),
+        for held, beside_it, sides in (
+            (newer, earlier, ("match", "duplicate_of")),
+            (earlier, newer, ("duplicate_of", "match")),
         ):
             stored = MatchFlag.objects.filter(
                 holding_flag_q(*sides), pk=flag.pk
             ).exists()
-            answer = flag.holds(held, told_again=told_again)
+            answer = MatchFlag.holds(held, beside_it, told_again=told_again)
             assert answer == stored, (one, other, pair, equal, sides)
             answers.add(answer)
     assert answers == {True, False}
