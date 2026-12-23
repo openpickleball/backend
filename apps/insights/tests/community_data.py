@@ -1,17 +1,32 @@
 """Made-up matches, ratings, and releases for the community chart tests
-(#722, #723)."""
+(#722, #723), and the detail charts, which no release builds yet."""
 
+from collections.abc import Collection, Mapping
 from datetime import date
 from typing import Any
 
 from apps.accounts.tests.factories import UserFactory
-from apps.insights.disclosure import CommunityChart, Disclosure, PublishedChart
+from apps.insights.disclosure import (
+    AgePlayer,
+    CommunityChart,
+    Disclosure,
+    DivisionPlayer,
+    PublishedChart,
+    StatePlayer,
+    players_by_state,
+    ratings_by_age,
+    ratings_by_division,
+)
 from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat
 from apps.matches.tests.factories import MatchFactory
-from apps.players.models import Player
+from apps.players.age import is_adult
+from apps.players.models import Player, Visibility
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.percentiles import percentile_population
 from apps.ratings.tests.factories import make_state
+
+SHOWN = Visibility.SIGNED_IN
 
 
 def matches(count: int, played_on: date, **values: Any) -> list[Match]:
@@ -61,6 +76,66 @@ def rated(
     for made in players:
         rate(made, rating, rating_format)
     return players
+
+
+def detail_charts(
+    today: date, previous: Mapping[str, Collection[str]] | None = None
+) -> list[Disclosure]:
+    """The doubles charts by age, division, and state, from the population and
+    each player's own settings. ``previous`` is the last release's
+    ``large_enough``."""
+    kept = previous or {}
+    rows = percentile_population("doubles").select_related("player__privacy")
+    people = [
+        (
+            row.rating,
+            row.player,
+            row.player.privacy,
+            is_adult(row.player.birth_year, row.player.birth_month, today),
+        )
+        for row in rows
+    ]
+    return [
+        ratings_by_age(
+            [
+                AgePlayer(
+                    birth_year=player.birth_year,
+                    rating=rating,
+                    shows_age=privacy.age_group_visibility == SHOWN,
+                )
+                for rating, player, privacy, _ in people
+            ],
+            rating_format="doubles",
+            release_year=today.year,
+            previous=kept.get("ratings_by_age:doubles", ()),
+        ),
+        ratings_by_division(
+            [
+                DivisionPlayer(
+                    division=player.gender_division,
+                    rating=rating,
+                    shows_division=privacy.gender_division_visibility == SHOWN,
+                    adult_on_release_day=adult,
+                )
+                for rating, player, privacy, adult in people
+            ],
+            rating_format="doubles",
+            previous=kept.get("ratings_by_division:doubles", ()),
+        ),
+        players_by_state(
+            [
+                StatePlayer(
+                    state=player.region,
+                    shows_region=privacy.city_region_visibility == SHOWN,
+                    shows_in_area_rankings=privacy.area_ranking_visibility == SHOWN,
+                    adult_on_release_day=adult,
+                )
+                for _, player, privacy, adult in people
+            ],
+            rating_format="doubles",
+            previous=kept.get("players_by_state:doubles", ()),
+        ),
+    ]
 
 
 def made_up_chart(

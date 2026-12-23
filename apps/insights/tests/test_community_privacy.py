@@ -1,0 +1,673 @@
+"""No community chart reveals one person, and these tests can fail (#728).
+
+The first half runs the checks of ``community_privacy.py`` on the real release
+and the real answer. The three detail charts have no release yet, so the
+checks run a second time with them added: a new chart is covered in the same
+way, with one row in ``CHARTS``. The second half breaks one rule of ADR 0153 at
+a time and requires the check to fail. Never loosen a check to let a chart
+through. Made-up data only.
+"""
+
+from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
+from datetime import date
+from types import ModuleType
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from django.core.cache import cache
+from django.db import models, transaction
+from django.http import HttpRequest
+from django.urls import path
+from django.views.decorators.cache import never_cache
+from ninja import NinjaAPI
+from ninja.decorators import decorate_view
+
+from apps.insights import api as insights_api
+from apps.insights import community, disclosure
+from apps.insights.disclosure import Disclosure, Progress
+from apps.insights.models import CommunityRelease
+from apps.insights.schemas import SERVED_CHARTS, CommunityInsightsOut
+from apps.insights.tests import community_data
+from apps.insights.tests.community_privacy import (
+    CHARTS,
+    FIRST_RELEASE,
+    NEXT_RELEASE,
+    RATING_BANDS,
+    STATES,
+    UNDER_18,
+    Chart,
+    Community,
+    Key,
+    Release,
+    check_answer,
+    check_every_chart_has_a_row,
+    check_hidden_counts,
+    check_left_out,
+    check_no_hidden_text,
+    check_not_live,
+    check_same_for_everyone,
+    check_sign_in,
+    check_sizes,
+    hidden_cells,
+    make_community,
+    one_player_changes,
+    one_row_changes,
+    publish,
+    read_answer,
+    released,
+    undone,
+)
+from apps.matches.models import (
+    MatchParticipant,
+    MatchQuerySet,
+    OfficialRatingFormat,
+)
+from apps.partners.auth import PartnerAuth
+from apps.partners.scopes import Scope
+from apps.players.models import Player, PlayerPrivacy, Visibility
+from apps.ratings.models import RatingState
+from apps.ratings.percentiles import percentile_population
+from config import urls
+from config.api import api
+from config.auth import SessionAuth, account_auth
+
+pytestmark = pytest.mark.django_db
+
+type Patch = pytest.MonkeyPatch
+
+
+@pytest.fixture(scope="module")
+def shared_community(
+    django_db_setup: None, django_db_blocker: Any
+) -> Iterator[Community]:
+    """One community for the module: each test's own transaction is inside."""
+    with django_db_blocker.unblock(), transaction.atomic():
+        yield make_community()
+        transaction.set_rollback(True)
+
+
+@pytest.fixture
+def players(shared_community: Community) -> Iterator[Community]:
+    cache.clear()
+    yield shared_community
+    cache.clear()
+
+
+def add_detail_charts(patch: Patch) -> None:
+    """Release the three detail charts with the weekly ones."""
+    weekly = community.weekly_charts
+
+    def with_details(today: date) -> list[Disclosure]:
+        previous = CommunityRelease.objects.values_list("large_enough", flat=True)
+        details = community_data.detail_charts(today, previous.first())
+        return [*weekly(today), *details]
+
+    patch.setattr(community, "weekly_charts", with_details)
+
+
+@pytest.fixture(params=["the charts of today", "with the detail charts"])
+def _charts(request: pytest.FixtureRequest, monkeypatch: Patch) -> None:
+    if request.param == "with the detail charts":
+        add_detail_charts(monkeypatch)
+
+
+# The real charts
+
+
+def check_every_chart_shows(release: Release) -> None:
+    """Otherwise the other checks say little about it."""
+    check_every_chart_has_a_row(release.charts, SERVED_CHARTS)
+    shown = {
+        name
+        for (name, _), chart in release.charts.items()
+        if chart["status"] == "published"
+    }
+    assert shown == {name for name, _ in release.charts} >= set(SERVED_CHARTS)
+
+
+@pytest.mark.usefixtures("players", "_charts")
+def test_every_chart_shows_only_groups_that_are_large_enough() -> None:
+    release = released(FIRST_RELEASE, fresh=True)
+
+    check_every_chart_shows(release)
+    check_sizes(release)
+
+
+def put_everyone_in_one_group() -> None:
+    """One rating band, one age band, and one state."""
+    models.QuerySet(RatingState).update(rating=3.1)
+    models.QuerySet(Player).update(birth_year=1990, region="Florida")
+
+
+@pytest.mark.usefixtures("players", "_charts")
+def test_a_chart_with_too_few_groups_is_withheld() -> None:
+    put_everyone_in_one_group()
+
+    release = released(FIRST_RELEASE, fresh=True)
+
+    check_sizes(release)
+    for (name, _), chart in release.charts.items():
+        if CHARTS[name].fewest_groups == 3:
+            assert chart["status"] == "sparse", name
+
+
+def check_one_release(players: Community) -> None:
+    base = released(FIRST_RELEASE, fresh=True)
+    others = []
+    for change in one_row_changes(players):
+        with undone():
+            change()
+            others.append((released(FIRST_RELEASE, fresh=True),))
+    result = check_hidden_counts((base,), others)
+    assert set(result) == {"checked"}
+
+
+def test_no_hidden_count_follows_from_any_pair_of_charts(
+    players: Community, monkeypatch: Patch
+) -> None:
+    add_detail_charts(monkeypatch)
+
+    check_one_release(players)
+
+
+def test_no_hidden_count_follows_from_two_releases(
+    players: Community, monkeypatch: Patch
+) -> None:
+    """One player joins or leaves between them. The reader does not know who,
+    so any other change could have been made in any similar community."""
+    add_detail_charts(monkeypatch)
+    second_changes = one_player_changes(players)
+
+    def histories(before: Release) -> list[tuple[Release, Release]]:
+        found = []
+        for change in second_changes:
+            with undone():
+                change()
+                found.append((before, released(NEXT_RELEASE)))
+        return found
+
+    base = released(FIRST_RELEASE, fresh=True)
+    real = histories(base)
+    hidden = {(key, cell) for made in real for _, key, cell in hidden_cells(made)}
+    others = [*real]
+    for first in one_row_changes(players):
+        with undone():
+            first()
+            before = released(FIRST_RELEASE, fresh=True)
+            # The others cannot hide this community in both releases.
+            if before.charts == base.charts and any(
+                before.truth[key][cell] != base.truth[key][cell] for key, cell in hidden
+            ):
+                others += histories(before)
+    for made in real:
+        assert not check_hidden_counts(made, others)["totals meet"]
+
+
+@pytest.mark.usefixtures("_charts")
+def test_players_and_matches_that_are_left_out_change_nothing(
+    players: Community,
+) -> None:
+    check_left_out(players)
+
+
+@pytest.mark.usefixtures("_charts")
+def test_the_answer_holds_only_what_was_published(players: Community) -> None:
+    publish(FIRST_RELEASE, fresh=True)
+
+    check_answer(read_answer(players.viewer), SERVED_CHARTS)
+
+
+def test_everyone_gets_the_same_answer(players: Community) -> None:
+    check_same_for_everyone(players)
+
+
+def test_the_answer_never_changes_within_a_period(players: Community) -> None:
+    check_not_live(players)
+
+
+def test_every_insights_operation_needs_a_signed_in_active_account(
+    players: Community,
+) -> None:
+    paths = check_sign_in(api, players.viewer)
+
+    assert {
+        "/api/v1/insights/community",
+        "/api/v1/insights/predictions",
+        "/api/v1/me/insights/activity",
+        "/api/v1/me/insights/recap",
+        "/api/v1/me/insights/summary",
+    } <= set(paths)
+
+
+# The accepted case of two totals (ADR 0153)
+
+
+TEN_GROUPS = ("2.0 to 3.0", *RATING_BANDS[2:10], "7.0 to 8.0")
+
+
+def _made_up_release(
+    states: Sequence[str],
+    names: Sequence[str] = TEN_GROUPS,
+    *,
+    at_least: int = 10,
+    in_states: int = 0,
+    in_bands: int = 10,
+) -> Release:
+    """Rating groups with these names and one rounded count, and states of
+    these sizes. ``in_states`` and ``in_bands`` are the true counts."""
+    count = {"at_least": at_least, "fewer_than": None}
+    spread: Key = ("rating_spread", "doubles")
+    by_state: Key = ("players_by_state", "doubles")
+    return Release(
+        FIRST_RELEASE,
+        {
+            spread: {
+                "status": "published",
+                "groups": [{"name": name, "count": count} for name in names],
+            },
+            by_state: {
+                "status": "published",
+                "groups": [
+                    {"name": name, "size": size}
+                    for name, size in zip(STATES, states, strict=False)
+                ],
+            },
+        },
+        {
+            spread: Counter(dict.fromkeys(RATING_BANDS, in_bands)),
+            by_state: Counter(dict.fromkeys(STATES, in_states)),
+        },
+    )
+
+
+def test_only_totals_that_meet_excuse_a_pair() -> None:
+    """The spread has at most 190 players. States of at least 190 leave no
+    player for the hidden ones, and states of at least 140 do."""
+    meet = ["100 to 249", "50 to 99", "20 to 49", "20 to 49"]
+    for sizes, excused in ((meet, 3), ([*meet[1:], "50 to 99"], 0)):
+        base = (_made_up_release(sizes),)
+        others = [
+            (_made_up_release(sizes, at_least=20, in_states=1),),
+            (_made_up_release(sizes, in_bands=9),),
+        ]
+        if excused:
+            assert check_hidden_counts(base, others)["totals meet"] == excused
+        else:
+            with pytest.raises(AssertionError, match="can be worked out"):
+                check_hidden_counts(base, others)
+
+
+def test_a_regrouped_band_excuses_only_its_own_chart() -> None:
+    """The spread alone has another possible count for each hidden band, and
+    only the state chart rules it out."""
+    sizes, others = ["20 to 49"] * 4, ["50 to 99"] * 4
+    groupings = (("2.0 to 3.0", *RATING_BANDS[2:]), RATING_BANDS)
+
+    def history(sizes: Sequence[str], **counts: int) -> list[Release]:
+        return [_made_up_release(sizes, names, **counts) for names in groupings]
+
+    possible = [history(others, in_bands=9), history(sizes, in_states=1)]
+
+    with pytest.raises(
+        AssertionError, match=r"2\.0 to 2\.5, with \('players_by_state'"
+    ):
+        check_hidden_counts(history(sizes), possible)
+
+
+@pytest.mark.parametrize("under_the_limit", [True, False])
+def test_a_chart_that_opens_excuses_only_a_band_at_its_own_limit(
+    under_the_limit: bool,
+) -> None:
+    """No other community is given, so every band of the first release
+    follows. None of them is in a merged group."""
+    key: Key = ("rating_spread", "doubles")
+    opened = _made_up_release([], RATING_BANDS)
+    opened = replace(opened, charts={key: opened.charts[key]})
+    sparse: Chart = {"status": "sparse", "progress": None}
+    truth: Counter[str | None] = Counter(
+        dict.fromkeys(RATING_BANDS, 9 if under_the_limit else 5)
+    )
+    history = [replace(opened, charts={key: sparse}, truth={key: truth}), opened]
+
+    if under_the_limit:
+        assert check_hidden_counts(history, [])["two releases"] == len(RATING_BANDS)
+    else:
+        with pytest.raises(AssertionError, match="can be worked out"):
+            check_hidden_counts(history, [])
+
+
+@pytest.mark.parametrize("text", ["engine 9.9.9", "without Utah"])
+def test_a_note_may_not_name_a_version_or_a_hidden_group(text: str) -> None:
+    """The comparison with the stored chart cannot see this."""
+    chart = {
+        "chart": "players_by_state",
+        "note": text,
+        "version": {"engine_version": "9.9.9", "parameters_version": "abc"},
+        "groups": [{"name": "Ohio", "size": "20 to 49"}],
+    }
+    answer = {name: value for name, value in chart.items() if name != "version"}
+
+    with pytest.raises(AssertionError, match="in the answer"):
+        check_no_hidden_text(answer, chart, ["Ohio", "Utah"])
+    check_no_hidden_text(answer | {"note": "fixed text"}, chart, ["Ohio", "Utah"])
+
+
+# Each check fails when a rule is broken
+
+
+def _all_sizes(players: Community) -> None:
+    check_sizes(released(FIRST_RELEASE, fresh=True))
+
+
+def _published_sizes(players: Community) -> None:
+    """Without the sparse charts, whose progress would fail first."""
+    release = released(FIRST_RELEASE, fresh=True)
+    shown = {
+        key: chart
+        for key, chart in release.charts.items()
+        if chart["status"] == "published"
+    }
+    check_sizes(replace(release, charts=shown))
+
+
+def _answer(players: Community) -> None:
+    publish(FIRST_RELEASE, fresh=True)
+    check_answer(read_answer(players.viewer), SERVED_CHARTS)
+
+
+def _count_private_players(patch: Patch) -> None:
+    def everyone(rating_format: OfficialRatingFormat | str) -> Any:
+        return RatingState.objects.filter(rating_format=rating_format)
+
+    patch.setattr(community, "percentile_population", everyone)
+
+
+def _count_every_match(patch: Patch) -> None:
+    patch.setattr(MatchQuerySet, "counted", lambda self: self)
+
+
+def _count_removed_birthdates(patch: Patch) -> None:
+    def population(rating_format: OfficialRatingFormat | str) -> Any:
+        return RatingState.objects.filter(
+            rating_format=rating_format,
+            established=True,
+            live_updates_since_recalculation=0,
+            player__account__is_active=True,
+            player__privacy__ranking_visibility=community_data.SHOWN,
+        )
+
+    patch.setattr(community, "percentile_population", population)
+
+
+def _narrow_the_matches(patch: Patch, narrow: Callable[[Any], Any]) -> None:
+    counted = MatchQuerySet.counted
+    patch.setattr(MatchQuerySet, "counted", lambda self: narrow(counted(self)))
+
+
+def _skip_matches_of(patch: Patch, skipped: Callable[[Player], bool]) -> None:
+    def narrow(counted: Any) -> Any:
+        played = MatchParticipant.objects.select_related("player__privacy")
+        return counted.exclude(
+            pk__in=[row.match_id for row in played if skipped(row.player)]
+        )
+
+    _narrow_the_matches(patch, narrow)
+
+
+def _skip_matches_of_private_players(patch: Patch) -> None:
+    _skip_matches_of(
+        patch, lambda player: player.privacy.ranking_visibility == Visibility.PRIVATE
+    )
+
+
+def _skip_matches_of_minors(patch: Patch) -> None:
+    _skip_matches_of(patch, lambda player: player.birth_year == UNDER_18)
+
+
+def _skip_category_matches(patch: Patch) -> None:
+    _narrow_the_matches(
+        patch, lambda counted: counted.filter(rating_format__in=OfficialRatingFormat)
+    )
+
+
+def _show_groups_of_five(patch: Patch) -> None:
+    # Rounded to 10, a group of five would be a refused "0 or more".
+    patch.setattr(disclosure, "MINIMUM_COUNT", 5)
+    patch.setattr(disclosure, "ROUNDING", 5)
+    patch.setattr(disclosure._rounded, "__defaults__", (5,))
+
+
+def _show_exact_counts(patch: Patch) -> None:
+    patch.setattr(disclosure, "ROUNDING", 1)
+
+
+def _show_a_spread_of_forty(patch: Patch) -> None:
+    patch.setattr(disclosure, "MINIMUM_SPREAD", 40)
+
+
+def _show_one_group(patch: Patch) -> None:
+    patch.setattr(disclosure, "MINIMUM_GROUPS", 1)
+    put_everyone_in_one_group()
+
+
+def _withhold_eight_groups(patch: Patch) -> None:
+    patch.setattr(disclosure, "MINIMUM_GROUPS", 9)
+
+
+def _show_exact_progress(patch: Patch) -> None:
+    rounded = disclosure._progress
+
+    def exact(count: int, minimum: int) -> Progress | None:
+        progress = rounded(count, minimum)
+        if progress is not None:
+            object.__setattr__(progress.so_far, "at_least", count)
+        return progress
+
+    patch.setattr(disclosure, "_progress", exact)
+
+
+def _count_hidden_details(patch: Patch) -> None:
+    add_detail_charts(patch)
+    shown = disclosure.AgePlayer
+    patch.setattr(
+        community_data,
+        "AgePlayer",
+        lambda **values: shown(**values | {"shows_age": True}),
+    )
+
+
+def _let_one_detail_hide_the_others(patch: Patch) -> None:
+    add_detail_charts(patch)
+
+    def shows_age(rating_format: OfficialRatingFormat | str) -> Any:
+        return percentile_population(rating_format).filter(
+            player__privacy__age_group_visibility=community_data.SHOWN
+        )
+
+    patch.setattr(community_data, "percentile_population", shows_age)
+
+
+def _release_every_day(patch: Patch) -> None:
+    patch.setattr(community, "period_start", lambda cadence, day: day)
+
+
+def _change_the_answer(
+    patch: Patch, change: Callable[[CommunityInsightsOut], None]
+) -> None:
+    stored = community._stored_charts
+
+    def changed() -> CommunityInsightsOut:
+        answer = stored()
+        change(answer)
+        return answer
+
+    patch.setattr(community, "_stored_charts", changed)
+
+
+def _show_the_engine_version(patch: Patch) -> None:
+    def add_version(answer: CommunityInsightsOut) -> None:
+        answer.charts[0].methods_version += " 9.9.9"
+
+    _change_the_answer(patch, add_version)
+
+
+def _name_a_hidden_group(patch: Patch) -> None:
+    add_detail_charts(patch)
+
+    def add_name(answer: CommunityInsightsOut) -> None:
+        [names] = CommunityRelease.objects.values_list("large_enough", flat=True)
+        answer.charts[1].groups[0].name = names["players_by_state:doubles"][-1]
+
+    _change_the_answer(patch, add_name)
+
+
+def _change_for_the_viewer(
+    patch: Patch,
+    change: Callable[[CommunityInsightsOut, Any], None],
+    module: ModuleType = insights_api,
+    name: str = "community_insights",
+) -> None:
+    """``change`` the answer of ``name`` in ``module`` for each viewer. The
+    default is after the cache."""
+    viewers: list[Any] = []
+    sign_in, build = SessionAuth.__call__, getattr(module, name)
+
+    def signed_in(auth: SessionAuth, request: HttpRequest) -> Any:
+        viewers.append(request.user)
+        return sign_in(auth, request)
+
+    def changed() -> CommunityInsightsOut:
+        answer: CommunityInsightsOut = build().model_copy(deep=True)
+        change(answer, viewers[-1])
+        return answer
+
+    patch.setattr(SessionAuth, "__call__", signed_in)
+    patch.setattr(module, name, changed)
+
+
+def _add_own_rating(answer: CommunityInsightsOut, viewer: Any) -> None:
+    own = RatingState.objects.filter(player__account=viewer).first()
+    answer.charts[0].methods_version += f" {own and own.rating}"
+
+
+def _add_own_rating_after_the_cache(patch: Patch) -> None:
+    _change_for_the_viewer(patch, _add_own_rating)
+
+
+def _add_own_rating_before_the_cache(patch: Patch) -> None:
+    _change_for_the_viewer(patch, _add_own_rating, community, "_stored_charts")
+
+
+def _show_less_to_a_private_viewer(patch: Patch) -> None:
+    def drop_spread(answer: CommunityInsightsOut, viewer: Any) -> None:
+        if PlayerPrivacy.objects.filter(
+            player__account=viewer, age_group_visibility=Visibility.PRIVATE
+        ).exists():
+            answer.charts = [c for c in answer.charts if c.chart != "rating_spread"]
+
+    _change_for_the_viewer(patch, drop_spread)
+
+
+def _forget_a_row(patch: Patch) -> None:
+    patch.delitem(CHARTS, "matches_by_format")
+
+
+def _rows(players: Community) -> None:
+    publish(FIRST_RELEASE, fresh=True)
+    [charts] = CommunityRelease.objects.values_list("charts", flat=True)
+    keys = [(chart["chart"], chart["rating_format"]) for chart in charts]
+    check_every_chart_has_a_row(keys, SERVED_CHARTS)
+
+
+@pytest.mark.parametrize(
+    ("break_rule", "check", "failure"),
+    [
+        (_count_private_players, _all_sizes, "rating_spread"),
+        (_count_private_players, check_left_out, "a counted batch|counts players"),
+        (_count_every_match, _all_sizes, "wrong count"),
+        (_count_every_match, check_left_out, "counts matches that are pending"),
+        (_count_removed_birthdates, check_left_out, "who are without a birth year"),
+        (
+            _skip_matches_of_private_players,
+            check_left_out,
+            "skips matches of players who are left rankings",
+        ),
+        (
+            _skip_matches_of_minors,
+            check_left_out,
+            "skips matches of players who are under 18",
+        ),
+        (_skip_category_matches, check_left_out, "skips matches in "),
+        (_show_groups_of_five, _all_sizes, "a small group shows"),
+        (_show_exact_counts, _published_sizes, "wrong count"),
+        (
+            _show_exact_counts,
+            check_one_release,
+            r"\('matches_by_month', None\), [\d-]+, with \('matches_by_format', None\)",
+        ),
+        (_show_a_spread_of_forty, _all_sizes, "shown under its minimum"),
+        (_show_one_group, _all_sizes, "shown with too few groups"),
+        (_withhold_eight_groups, _all_sizes, "sparse with enough groups"),
+        (_show_exact_progress, _all_sizes, "wrong progress"),
+        (_count_hidden_details, check_left_out, "counts a hidden age_group_visibility"),
+        (
+            _let_one_detail_hide_the_others,
+            check_left_out,
+            "a hidden age_group_visibility changes another chart",
+        ),
+        (_release_every_day, check_not_live, "changed in a period"),
+        (_add_own_rating_after_the_cache, check_same_for_everyone, "not the same"),
+        (_add_own_rating_before_the_cache, check_same_for_everyone, "not the same"),
+        (
+            _show_less_to_a_private_viewer,
+            check_same_for_everyone,
+            "not the same for everyone: .*age_group_visibility",
+        ),
+        (_show_the_engine_version, _answer, "methods_version is not as published"),
+        (_name_a_hidden_group, _answer, "groups is not as published"),
+        (_forget_a_row, _rows, "no row in CHARTS: {'matches_by_format'}"),
+    ],
+)
+def test_a_broken_rule_fails_its_check(
+    players: Community,
+    monkeypatch: Patch,
+    break_rule: Callable[[Patch], None],
+    check: Callable[[Community], None],
+    failure: str,
+) -> None:
+    break_rule(monkeypatch)
+
+    with pytest.raises(AssertionError, match=failure):
+        check(players)
+
+
+PARTNER_TOO = [*account_auth, PartnerAuth(scopes=[Scope.RATINGS_READ])]
+
+
+@pytest.mark.parametrize(
+    ("auth", "in_schema", "failure"),
+    [
+        (None, True, "is open signed out"),
+        (None, False, "is open signed out"),
+        (PARTNER_TOO, True, r"is open to a partner \(200\)"),
+    ],
+)
+def test_an_open_operation_fails_the_sign_in_check(
+    players: Community, settings: Any, auth: Any, in_schema: bool, failure: str
+) -> None:
+    open_api = NinjaAPI(urls_namespace=f"made-up-{uuid4()}")
+
+    @open_api.get("/insights/made-up", auth=auth, include_in_schema=in_schema)
+    @decorate_view(never_cache)
+    def made_up(request: HttpRequest) -> dict[str, str]:
+        return {}
+
+    settings.ROOT_URLCONF = (path("made-up/", open_api.urls), *urls.urlpatterns)
+
+    with pytest.raises(
+        AssertionError, match=f"GET /made-up/insights/made-up {failure}"
+    ):
+        check_sign_in(open_api, players.viewer)
