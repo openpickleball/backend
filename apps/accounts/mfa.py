@@ -7,9 +7,11 @@ Account's id, never from an instance cache:
 - ``has_mfa``: the Account has a method, TOTP or a passkey (WebAuthn,
   #117). Recovery codes alone never count: they are a fallback for a
   method, not one.
-- ``has_totp``: the Account has a TOTP authenticator. The admin needs
-  this method in particular, since its login script takes only codes
-  (``config/admin.py``, ADR 0056); a passkey does not meet it there.
+- ``has_totp``: the Account has a TOTP authenticator.
+- ``has_admin_method``: the Account has a method the admin's login page
+  takes (``config/admin.py``, #466, ADR 0158): TOTP or a passkey when
+  ``ADMIN_WEBAUTHN_ORIGIN`` is set, TOTP only when it is empty, since a
+  passkey from the admin's origin is then refused.
 - ``is_staff_or_superuser``: whether the stored Account has ``is_staff`` or
   ``is_superuser``. A password reset keeps such an Account's passkeys (ADR
   0158).
@@ -58,6 +60,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from allauth.account import app_settings as account_settings
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.models import Authenticator
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.sessions.backends.base import SessionBase
@@ -111,7 +114,7 @@ def has_mfa(actor: object) -> bool:
 
 def has_totp(actor: object) -> bool:
     """True when ``actor`` is a saved Account with a TOTP authenticator,
-    read from the database by id. The admin's rule (ADR 0056)."""
+    read from the database by id."""
     pk = _saved_account_pk(actor)
     if pk is None:
         return False
@@ -119,6 +122,13 @@ def has_totp(actor: object) -> bool:
         user_id=pk, type=Authenticator.Type.TOTP
     ).exists()
     return found
+
+
+def has_admin_method(actor: object) -> bool:
+    """True when ``actor`` is a saved Account with a method the admin takes:
+    TOTP, and with ``ADMIN_WEBAUTHN_ORIGIN`` set a passkey too (ADR 0158).
+    The admin's own rule and the rule for granting staff status."""
+    return has_mfa(actor) if settings.ADMIN_WEBAUTHN_ORIGIN else has_totp(actor)
 
 
 def is_staff_or_superuser(account: object) -> bool:

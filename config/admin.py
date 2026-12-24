@@ -1,4 +1,4 @@
-"""OPEN's admin site: staff with MFA, a recent code, and audited changes.
+"""OPEN's admin site: staff with MFA, a recent step, and audited changes.
 
 Staff can read and change other players' records, verify Organizers, and
 void matches, so the admin asks more than Django's (issue #99, #101, ADR
@@ -6,10 +6,11 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
 
 - It is served at ``settings.ADMIN_URL``, a private path in production
   (``config/urls.py``).
-- It opens only to an active staff Account that has TOTP
-  (``apps.accounts.mfa.has_totp``, read from the database on every
-  request; a passkey alone does not count, since the login page takes
-  only codes, ADR 0056) whose session passed MFA within
+- It opens only to an active staff Account that has a method the login
+  page takes (``apps.accounts.mfa.has_admin_method``, read from the
+  database on every request: TOTP, or a passkey when
+  ``ADMIN_WEBAUTHN_ORIGIN`` is set, #466, ADR 0158) whose session passed
+  MFA within
   ``ADMIN_SESSION_SECONDS`` (``apps.accounts.mfa.last_mfa_at``).
 - A signed-in Account that is not active staff gets 404 on every admin
   URL, the login page included, the same answer as an unknown path.
@@ -70,7 +71,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 
-from apps.accounts.mfa import has_totp, last_mfa_at
+from apps.accounts.mfa import has_admin_method, last_mfa_at
 from apps.audit.admin_audit import audited_admin_class
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -82,6 +83,11 @@ if TYPE_CHECKING:
 MFA_REQUIRED_MESSAGE = (
     "Set up two-factor authentication with an authenticator app in the OPEN "
     "app before using the admin."
+)
+# The same with ADMIN_WEBAUTHN_ORIGIN set (#466, ADR 0158).
+MFA_OR_PASSKEY_REQUIRED_MESSAGE = (
+    "Set up two-factor authentication with an authenticator app or a passkey "
+    "in the OPEN app before using the admin."
 )
 
 # allauth's headless browser client, which the login page's script calls.
@@ -172,7 +178,7 @@ class OpenAdminSite(admin.AdminSite):
         return (
             account is not None
             and _is_active_staff(account)
-            and has_totp(account)
+            and has_admin_method(account)
             and _mfa_within(request, account, settings.ADMIN_SESSION_SECONDS)
         )
 
@@ -269,11 +275,17 @@ class OpenAdminSite(admin.AdminSite):
         request.current_app = self.name
         account = _account(request)
         context = {**self.each_context(request), "title": "Log in", "subtitle": None}
-        if account is not None and not has_totp(account):
+        passkeys = bool(settings.ADMIN_WEBAUTHN_ORIGIN)
+        if account is not None and not has_admin_method(account):
             return TemplateResponse(
                 request,
                 "admin/open_mfa_required.html",
-                {**context, "message": MFA_REQUIRED_MESSAGE},
+                {
+                    **context,
+                    "message": MFA_OR_PASSKEY_REQUIRED_MESSAGE
+                    if passkeys
+                    else MFA_REQUIRED_MESSAGE,
+                },
                 status=403,
             )
         target = self._next(request)
