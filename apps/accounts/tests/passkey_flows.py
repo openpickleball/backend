@@ -78,18 +78,26 @@ def signed_in(base: str, account: "_User") -> HeadlessSession:
     return session
 
 
-def creation_options(session: HeadlessSession) -> dict[str, Any]:
-    response = session.get(f"{PASSKEY_PATH}?passwordless")
+def creation_options(
+    session: HeadlessSession, *, passwordless: bool = True
+) -> dict[str, Any]:
+    query = "?passwordless" if passwordless else ""
+    response = session.get(f"{PASSKEY_PATH}{query}")
     assert response.status_code == 200, response.content
     options: dict[str, Any] = response.json()["data"]["creation_options"]
     return options
 
 
 def post_registration(
-    session: HeadlessSession, credential: object, name: object = "Phone"
+    session: HeadlessSession,
+    credential: object,
+    name: object = "Phone",
+    *,
+    passwordless: bool = True,
 ) -> Any:
     return session.post(
-        PASSKEY_PATH, {"name": name, "credential": credential, "passwordless": True}
+        PASSKEY_PATH,
+        {"name": name, "credential": credential, "passwordless": passwordless},
     )
 
 

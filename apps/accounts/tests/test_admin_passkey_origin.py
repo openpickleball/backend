@@ -15,6 +15,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from apps.accounts import mfa_views
+from apps.accounts.passkeys import origin_allowed_for
 from apps.accounts.tests.headless import APP, BROWSER
 from apps.accounts.tests.passkey_flows import (
     ADMIN_ORIGIN,
@@ -169,17 +170,10 @@ def test_an_origin_in_neither_setting_is_refused_for_staff(
     _assert_refused(send_passkey(session, path, passkey, origin=origin))
 
 
-@every_step
-def test_an_empty_origin_does_not_match_the_empty_setting(
-    path: str, settings: Any
-) -> None:
+def test_an_empty_origin_does_not_match_the_empty_setting(settings: Any) -> None:
     settings.ADMIN_WEBAUTHN_ORIGIN = ""
-    staff = _account(is_staff=True)
-    passkey = stored_passkey(staff)
-    session = ready_for(BROWSER, staff, passkey, path)
-    passkey.origin = ""
 
-    _assert_refused(send_passkey(session, path, passkey))
+    assert not origin_allowed_for("", _account(is_staff=True).pk)
 
 
 @every_client

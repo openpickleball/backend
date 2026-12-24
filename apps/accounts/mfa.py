@@ -10,6 +10,8 @@ Account's id, never from an instance cache:
 - ``has_totp``: the Account has a TOTP authenticator. The admin needs
   this method in particular, since its login script takes only codes
   (``config/admin.py``, ADR 0056); a passkey does not meet it there.
+- ``needs_user_verification``: whether every passkey step of the Account
+  needs user verification (staff and superusers, #466, ADR 0158).
 - ``accounts_with_mfa``: the ids of those Accounts, for ``pk__in=`` and
   ``account_id__in=`` filters in queries that mirror ``has_mfa``.
 - ``mfa_required``: the Account must have a method before it uses the
@@ -114,6 +116,24 @@ def has_totp(actor: object) -> bool:
         user_id=pk, type=Authenticator.Type.TOTP
     ).exists()
     return found
+
+
+def needs_user_verification(account: object) -> bool:
+    """True when every passkey step of ``account`` (passkey login, the step
+    after a password, a reauthentication, and adding one) needs user
+    verification, the device's PIN, fingerprint, or face check: a saved
+    Account with ``is_staff`` or ``is_superuser``, read from the database by
+    id. A passkey step opens the admin, so a touch alone never counts there
+    (#466, ADR 0158). It does not depend on ``ADMIN_WEBAUTHN_ORIGIN``."""
+    pk = _saved_account_pk(account)
+    if pk is None:
+        return False
+    needed: bool = (
+        get_user_model()
+        .objects.filter(Q(is_staff=True) | Q(is_superuser=True), pk=pk)
+        .exists()
+    )
+    return needed
 
 
 def accounts_with_mfa() -> QuerySet[Authenticator, dict[str, int]]:

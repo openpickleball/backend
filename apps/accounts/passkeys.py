@@ -19,6 +19,12 @@ changes around them:
   passkey login, the step after a password, and a reauthentication accept
   it for an active staff Account only (``origin_allowed_for``). Adding a
   passkey never does.
+- User verification. For an Account with ``is_staff`` or ``is_superuser``
+  (``needs_user_verification``) every step asks for it as required
+  (``request_options``, ``creation_options``) and refuses an answer
+  without it before allauth verifies it (#466, ADR 0158). allauth reads
+  the level from its settings alone, for everyone, so OPEN builds those
+  options itself. Everyone else keeps allauth's.
 """
 
 import base64
@@ -28,6 +34,9 @@ import json
 import struct
 from typing import TYPE_CHECKING, Any
 
+from allauth.account.internal.flows.reauthentication import (
+    raise_if_reauthentication_required,
+)
 from allauth.headless.internal.restkit import inputs
 from allauth.headless.mfa.inputs import (
     AddWebAuthnInput,
@@ -38,6 +47,7 @@ from allauth.headless.mfa.inputs import (
 from allauth.mfa.adapter import get_adapter
 from allauth.mfa.models import Authenticator
 from allauth.mfa.webauthn.internal import auth as webauthn_auth
+from allauth.mfa.webauthn.internal import flows as webauthn_flows
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from django import forms
 from django.conf import settings
@@ -48,12 +58,22 @@ from django.utils.crypto import salted_hmac
 from fido2 import cbor
 from fido2.cose import PS256, RS1, RS256, CoseKey
 from fido2.utils import bytes2int, websafe_encode
-from fido2.webauthn import AuthenticationResponse, RegistrationResponse
+from fido2.webauthn import (
+    AuthenticationResponse,
+    RegistrationResponse,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 
-from apps.accounts.mfa import MFA_METHOD_TYPES, record_mfa_change
+from apps.accounts.mfa import (
+    MFA_METHOD_TYPES,
+    needs_user_verification,
+    record_mfa_change,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
+    from django.http import HttpRequest
 
 _HANDLE_SALT = "apps.accounts.passkeys.user_handle"
 _ID_SALT = "apps.accounts.passkeys.public_passkey_id"
@@ -190,6 +210,49 @@ def origin_allowed_for(origin: str, account_id: int) -> bool:
         .objects.filter(pk=account_id, is_active=True, is_staff=True)
         .exists()
     )
+
+
+def request_options(account: "_User") -> dict[str, Any]:
+    """The request options for a passkey step of a known ``account``, kept
+    in the session as allauth's ``begin_authentication`` keeps them. Staff
+    and superusers get user verification as required, in the options and in
+    the stored state that allauth checks the answer against."""
+    if not needs_user_verification(account):
+        options: dict[str, Any] = webauthn_auth.begin_authentication(account)
+        return options
+    request, state = webauthn_auth.get_server().authenticate_begin(
+        credentials=webauthn_auth.get_credentials(account),
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    webauthn_auth.set_state(state)
+    return dict(request)
+
+
+def creation_options(
+    request: "HttpRequest", account: "_User", *, passwordless: bool
+) -> dict[str, Any]:
+    """The creation options for adding a passkey to ``account``, after
+    allauth's reauthentication check. Staff and superusers get user
+    verification as required, with allauth's own resident key rule."""
+    if not needs_user_verification(account):
+        options: dict[str, Any] = webauthn_flows.begin_registration(
+            request, account, passwordless
+        )
+        return options
+    raise_if_reauthentication_required(request, app="allauth.mfa")
+    creation, state = webauthn_auth.get_server().register_begin(
+        user=webauthn_auth.build_user_payload(account),
+        credentials=webauthn_auth.get_credentials(account),
+        resident_key_requirement=(
+            ResidentKeyRequirement.REQUIRED
+            if passwordless
+            else ResidentKeyRequirement.DISCOURAGED
+        ),
+        user_verification=UserVerificationRequirement.REQUIRED,
+        extensions=webauthn_auth.EXTENSIONS,
+    )
+    webauthn_auth.set_state(state)
+    return dict(creation)
 
 
 def remove_passkeys_after_reset(account: "_User") -> None:
@@ -521,10 +584,10 @@ class CredentialField(forms.JSONField):
 
 
 class _ChecksOrigin:
-    """Check the credential's origin and shape before allauth verifies
-    it. allauth's parser lets a KeyError or AttributeError through (a
+    """Check the credential's origin, shape, and, for staff, its user
+    verification before allauth verifies it. allauth's parser lets a KeyError or AttributeError through (a
     500), so OPEN's parser reads it first. The views hold the Account's
-    lock by now, so its staff status cannot change under the check."""
+    lock by now, so its staff status cannot change under the checks."""
 
     cleaned_data: dict[str, Any]
     user: "_User"
@@ -533,7 +596,10 @@ class _ChecksOrigin:
         credential = self.cleaned_data.get("credential")
         if not origin_allowed_for(sign_in_origin(credential), self.user.pk):
             raise _incorrect()
-        _parse_authentication(credential)
+        response = _parse_authentication(credential)
+        verified = response.response.authenticator_data.is_user_verified()
+        if not verified and needs_user_verification(self.user):
+            raise _incorrect()
         try:
             return super().clean_credential()  # type: ignore[misc]
         except _KEY_ERRORS as error:
@@ -550,7 +616,8 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
     fido2 can verify with (an RSA one of at least 2048 bits), well formed
     extension results, and a credential id no Account holds yet
     (WebAuthn's registration step that allauth leaves out), so passkey
-    login finds one passkey by its id.
+    login finds one passkey by its id. Staff and superusers also need user
+    verification, whatever kind of passkey they add (ADR 0158).
     The name, when sent, is text of at most 100 characters, as a rename
     takes."""
 
@@ -571,7 +638,10 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
         response = _parse_registration(credential)
         if not _extension_results_ok(credential):
             raise _incorrect()
-        attested = response.response.attestation_object.auth_data.credential_data
+        auth_data = response.response.attestation_object.auth_data
+        if not auth_data.is_user_verified() and needs_user_verification(self.user):
+            raise _incorrect()
+        attested = auth_data.credential_data
         if (
             attested is None
             or not _public_key_usable(attested.public_key)
