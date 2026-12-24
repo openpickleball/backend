@@ -98,6 +98,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
     "MATCH_PREDICTIONS_ENABLED": False,
     "RATING_CARDS_ENABLED": False,
     "STATUS_CHECKS_ALERT_ENABLED": False,
+    "ADMIN_WEBAUTHN_ORIGIN": "",
     "PASSWORD_HASHERS": [
         "django.contrib.auth.hashers.MD5PasswordHasher",
         *global_settings.PASSWORD_HASHERS,

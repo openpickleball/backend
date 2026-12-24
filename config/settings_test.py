@@ -53,6 +53,7 @@ RATING_CHANGE_EMAILS_ENABLED = False
 MATCH_PREDICTIONS_ENABLED = False
 RATING_CARDS_ENABLED = False
 STATUS_CHECKS_ALERT_ENABLED = False
+ADMIN_WEBAUTHN_ORIGIN = ""
 
 # Settings hash passwords with Django's default, PBKDF2, at production
 # strength: about 80 ms per hash, which made hashing most of the run time.

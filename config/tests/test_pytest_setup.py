@@ -92,6 +92,7 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         "MATCH_PREDICTIONS_ENABLED",
         "RATING_CARDS_ENABLED",
         "STATUS_CHECKS_ALERT_ENABLED",
+        "ADMIN_WEBAUTHN_ORIGIN",
     }
     assert set(_TEST_OVERRIDES) - may_match <= changed
 
