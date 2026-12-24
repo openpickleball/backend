@@ -1,7 +1,8 @@
 """OPEN's MFA login stage (#801, ADR 0047).
 
 allauth keeps a login that waits at the MFA step in the session with the
-Account's id only, and reads the Account again when the code arrives. So
+Account's id (a provider login also has a copy of its fields, without the
+password hash), and reads the Account again when the code arrives. So
 this stage notes the Account's session auth hash, the one Django keeps
 in every signed-in session, when the login starts to wait. The MFA login
 views (``apps/accounts/mfa_views.py``) end the login when it no longer

@@ -86,7 +86,7 @@ The tests never contact Google and need no credentials.
 Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 
 - Players can no longer sign in, sign up, or connect with Google. A sign-in already on Google's page ends on a 404.
-- A sign-up waiting for its details ends. The player starts again another way.
+- A sign-up waiting for its details ends, and so does a sign-in waiting at the two-factor step. The player starts again another way.
 - A connected Google account stays connected. The player still sees it in settings and can disconnect it.
 - Players sign in with their password or passkey. A player with neither sets a password through the emailed reset.
 - When Google comes back on, connected accounts work again. A password reset disconnects provider accounts (ADR 0151), so a player who reset theirs may need to connect Google again.
@@ -98,4 +98,7 @@ Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 - The PWA gets `error=cancelled`: the player cancelled at Google.
 - The PWA gets `error=rate_limited`: more than 30 provider sign-ins came back from one IP address in a minute. OPEN sent nothing to Google for this one. Wait a minute, then try again.
 - The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another. So is a page reloaded while signing in, or a session that ended meanwhile, such as by a sign-out in another tab or a password change on another device: start again.
+- The PWA gets `error=permission_denied`: a connect had no signed-in session, or the Account can no longer use it. The same happens when that Google account was connected or disconnected at the same moment. Sign in, then try again.
+- The PWA gets `error=reauthentication_required`: a connect needs a recent reauthentication. The player reauthenticates, then connects again.
+- The PWA gets `error=connected_other`: another Account already has that Google account.
 - The app does not start and names a `GOOGLE_` variable: one credential is missing, or the flag is on without both.

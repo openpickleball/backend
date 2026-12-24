@@ -2429,7 +2429,8 @@ HEADLESS_FRONTEND_URLS = {
     "account_signup": f"{FRONTEND_URL}/account/signup",
     # Where a provider login that fails before OPEN knows the web app's
     # callback_url (an unknown or expired state) lands, with ?error= added
-    # (#176, ADR 0151).
+    # (#176, ADR 0151), and so does a rate limited callback or one whose
+    # session another request ended (#177).
     "socialaccount_login_error": f"{FRONTEND_URL}/account/provider/callback",
 }
 # The web app's routes the Log in with OPEN authorize step

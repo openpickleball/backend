@@ -93,7 +93,8 @@ def _limited(view: Callable[..., Any]) -> Callable[..., Any]:
     Over the limit, the browser goes to the web app's provider page with
     ``error=rate_limited``: nothing is sent to the provider, nobody is
     signed in, and the login's state stays unused. The limit is here, not
-    on the redirect form, because concurrent callbacks can share one state.
+    on the redirect form, because the callback is the request that makes
+    OPEN wait for the provider.
     """
 
     @wraps(view)
