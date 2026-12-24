@@ -45,6 +45,8 @@ A pull request merges only when these checks pass:
 
 `agreement-versions` runs when a pull request changes `config/settings.py` or the check itself, on every push to `main`, and every day. It fails when the default Terms of Service or Privacy Policy version in the settings is not the one openpb.org shows, or when it cannot read a page. It is not a required check, because it depends on a website. Run it yourself with `python3 scripts/check_agreement_versions.py`.
 
+`fuzz` runs when a pull request changes a parser that reads outside input, and every week (see "Fuzzing" below). It is not a required check, because it tries new input each time and can find an old bug your change did not cause. If that happens, open an issue for it, or report it privately when it is a security problem.
+
 A maintainer reviews and merges every pull request.
 
 ## Sign off every commit
@@ -117,6 +119,23 @@ uv run pytest --no-cov apps/accounts
 - Autovacuum and JIT are off in the test databases. Tests roll their rows back, so autovacuum would record that a table is empty, and Postgres would then plan slow queries for a later test that adds many rows. When it comes is chance, so test times would change from run to run. Without autovacuum, Postgres would spend longer compiling long queries (JIT) than running them.
 - The rating card script's browser tests run in an installed Chrome or Chromium. Without one they are skipped on your machine. CI always runs them.
 - CI runs the suite as six shards, each in its own job. To run the same tests as one of them, use `uv run pytest -n auto --no-cov --shard 2/6`. A test's shard comes from its name and path, so a new test needs no setup.
+
+## Fuzzing
+
+[Atheris](https://github.com/google/atheris) runs OPEN's parsers on input it makes up, and keeps the input that reaches new code. The targets are in `fuzz/targets.py`: OPEN Codes (`codes`), Account emails (`email`), the CSV results format (`csv`), the partner submission format (`submission`), and webhook URLs (`url`). They need no database, cache, or network. Atheris runs on Linux with an x86_64 processor only. It is in the `fuzz` dependency group, which `uv sync` leaves out.
+
+```bash
+uv run --group fuzz python -m fuzz                        # every target at once, for 60 seconds
+uv run --group fuzz python -m fuzz email url --seconds 600
+```
+
+The command fails when a target breaks a rule, raises an error it should not, takes more than 10 seconds on one input, or uses too much memory. When it fails:
+
+1. Read the printed traceback and the value that caused it. If the problem is a security one, stop and report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) describes.
+2. Run the input again with the command it prints, such as `uv run --group fuzz python -m fuzz email --replay var/fuzz/email-crash-...`. The input is saved in `var/fuzz/`, which git ignores. A failed run of the workflow keeps it as the artifact `fuzz-inputs`: download it to replay it. Replay it on the same version of the targets, because a change to how a target builds a value changes what the input means.
+3. Write a regression test for the parser with the value, which is printed as Python. Then fix the parser. If the parser is right and the target's rule is wrong, fix the rule.
+
+The test suite runs the same targets on a few hundred random values, without Atheris, on any platform (`config/tests/test_fuzz_targets.py`). When you change what a parser accepts, change its target too. To add a target, add it to `TARGETS` and its name to `TARGET_NAMES` in `fuzz/__init__.py`, add its parser to `PARSER_MODULES` there and to the paths in `.github/workflows/fuzz.yml`, and add a test that breaks the parser and expects the target to fail.
 
 ## Migrations
 
