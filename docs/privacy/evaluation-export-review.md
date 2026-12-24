@@ -384,6 +384,8 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 
 ## Suggested pilot notice text
 
+This fits the recommended answers too, and changes if questions 3, 4, 10, 12, or 14 get another answer.
+
 In "How matches are used", "Volunteers approved by OPEN do that work on copies" becomes "Volunteers approved by OPEN do part of that work, on copies". Then add a new paragraph at the end of the section, so that "These copies include matches of players aged 13 to 17" still means the volunteers' copies:
 
 > The person who runs OPEN also keeps private files of match results to check how well the ratings predict matches. Those files hold OPEN Codes, events, clubs, and real dates. They include matches of players aged 13 to 17 and of players who have deleted their accounts. They are not shared or published. Only totals and averages are.
@@ -402,7 +404,7 @@ In "How matches are used", "Volunteers approved by OPEN do that work on copies" 
   - no time of play, and the place in the day's order in `sequence` (question 4)
   - `doubles` in place of the categories (question 5)
   - one confirming player per team in place of all of them (question 6)
-- The first run had no singles. A second one, with 500 made-up singles and doubles matches and many repeats, gave the same singles and overall doubles ratings for each of the three changes.
+- The first run had no singles. Five more, each with 500 made-up singles and doubles matches and many repeats, gave the same singles and overall doubles ratings for each of the three changes.
 - In the first run, leaving out all confirmations dropped every self-reported match.
 - No export was run, and no real data was read.
 
@@ -410,7 +412,7 @@ These were single passes in order of play, without the weekly replays that METHO
 
 ## Before the export can run
 
-In this order, except that the pilot notice can be corrected as soon as question 2 is answered:
+In this order, except that the pilot notice can be corrected as soon as question 2 and the questions its text rests on (3, 4, 10, 12, and 14) are answered:
 
 1. The owner answers the questions, and an ADR records the answers. It amends ADR 0009 with this purpose.
 2. METHOD.md and `open-eval` change where an answer needs it.
