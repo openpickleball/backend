@@ -203,3 +203,5 @@ Add each record here when it merges.
 - [0155. Previewing a results file without recording it](0155-previewing-a-results-file.md) (issue #760)
 - [0156. The rating change on a player's match list](0156-rating-change-on-a-players-match-list.md) (issue #787)
 - [0157. The evaluation reads a private export with OPEN Codes and real dates](0157-evaluation-export.md) (issue #789; built, and refused until the policy describes it)
+- [0158. Passkeys in the admin](0158-passkeys-in-the-admin.md) (issue #466; built)
+- [0159. The MCP server: how it signs in, where it lives, and its license](0159-mcp-server-access-home-and-license.md) (issue #250; proposed, nothing built)
