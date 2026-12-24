@@ -11,7 +11,8 @@ stands in for one.
 Each callback runs in one transaction, so a connect's provider account
 row and its ``social.connect`` Audit Event commit together. Before it
 opens, the callback counts against ``provider_callback`` in
-``ACCOUNT_RATE_LIMITS``, per client IP.
+``ACCOUNT_RATE_LIMITS``, per client IP. A callback that another request of
+the same browser overtook goes back to the web app too (``_overtaken``).
 """
 
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from allauth.core.internal import ratelimit
 from allauth.core.internal.httpkit import add_query_params
 from allauth.urls import build_provider_urlpatterns
 from django.conf import settings
+from django.contrib.sessions.backends.base import UpdateError
 from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.urls import URLPattern, URLResolver, include, path, re_path
@@ -43,6 +45,39 @@ def _kept(name: str | None) -> bool:
     )
 
 
+def _back_to_the_web_app(error: str) -> HttpResponseRedirect:
+    """The web app's provider page with ``error``, for a callback that ends
+    before allauth can say where the login came from."""
+    page = settings.HEADLESS_FRONTEND_URLS["socialaccount_login_error"]
+    return HttpResponseRedirect(add_query_params(page, {"error": error}))
+
+
+def _overtaken(view: Callable[..., Any]) -> Callable[..., Any]:
+    """``view``, answering ``error=unknown`` when another request replaced
+    or deleted the session this one had read (#177).
+
+    A reload during the token exchange sends the callback twice. The first
+    login gives the session a new key, so the second cannot save the old
+    one (``UpdateError``). ``view`` must be the whole transaction, so that
+    it has rolled back by the time this catches the error.
+    """
+
+    @wraps(view)
+    def overtaken(request: "HttpRequest", *args: Any, **kwargs: Any) -> Any:
+        session_key = request.session.session_key
+        try:
+            return view(request, *args, **kwargs)
+        except UpdateError:
+            # Django's session middleware runs next. It would save a changed
+            # session again (a 400), and delete the cookie of an empty one,
+            # which may already be the winning sign-in's. A store that has
+            # its key and was never read does neither: do not read it here.
+            request.session = type(request.session)(session_key)
+            return _back_to_the_web_app("unknown")
+
+    return overtaken
+
+
 def _limited(view: Callable[..., Any]) -> Callable[..., Any]:
     """``view`` behind the ``provider_callback`` limit (#177).
 
@@ -59,19 +94,17 @@ def _limited(view: Callable[..., Any]) -> Callable[..., Any]:
         if not ratelimit.consume(
             request, app="allauth.account", action="provider_callback", limit_get=True
         ):
-            page = settings.HEADLESS_FRONTEND_URLS["socialaccount_login_error"]
-            return HttpResponseRedirect(
-                add_query_params(page, {"error": "rate_limited"})
-            )
+            return _back_to_the_web_app("rate_limited")
         return view(request, *args, **kwargs)
 
     return limited
 
 
 def _callback_view(view: Callable[..., Any]) -> Callable[..., Any]:
-    """``view`` in one transaction, with the limit checked before it opens,
-    keeping its CSRF exemption, if any."""
-    wrapped = _limited(transaction.atomic(view))
+    """``view`` in one transaction, with the limit checked before it opens
+    and an overtaken callback answered after it rolls back, keeping its CSRF
+    exemption, if any."""
+    wrapped = _limited(_overtaken(transaction.atomic(view)))
     if getattr(view, "csrf_exempt", False):
         wrapped = csrf_exempt(wrapped)
     return wrapped
