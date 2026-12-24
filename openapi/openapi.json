@@ -21968,7 +21968,7 @@
     },
     "/api/v1/organizer/organizers/{code}/club-grants": {
       "get": {
-        "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one. Anyone else, a member on a New Member Hold\nincluded, gets the same 404 as an unknown code.",
+        "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one. Without MFA the answer is 403. Anyone else, a\nmember on a New Member Hold included, gets the same 404 as an unknown\ncode.",
         "operationId": "list_organizer_club_grants",
         "parameters": [
           {

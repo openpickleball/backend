@@ -257,8 +257,8 @@ class MemberView:
 @dataclass(frozen=True)
 class OrganizerClubGrantView:
     """A Club that granted the Organizer a Club Organizer Grant (#230), as
-    the Organizer's admin members see it: the Club's public profile and
-    when it granted. Never a row id."""
+    the Organizer's members see it: the Club's public profile and when it
+    granted. Never a row id."""
 
     club: str
     name: str
