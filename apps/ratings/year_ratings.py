@@ -27,9 +27,13 @@ later period was rated is never in this period's rating.
 
 Accepted limit: the check compares numbers of matches, so a match that no
 longer counts can be hidden by one that counts now and is not in the row.
-That is a match recorded before the row and confirmed after it, or a match
-held during a replay that counts again before the next one. A new row for
-the period ends this, so for a past period it can be permanent, as above.
+That is a match recorded before the row and confirmed after it, a match
+held during a replay that counts again before the next one, or a match that
+counts but that the engine did not rate, such as a player's report that a
+player on each team has not confirmed, or one over the engine's limit on
+repeats. A replay's new row for the period takes the place of its newest one
+only, so a rating shown as ``before``, or one of a past period, can stay
+wrong for good.
 """
 
 from calendar import monthrange
