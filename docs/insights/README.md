@@ -94,7 +94,7 @@ The steps are in `MILESTONE_STEPS`, in `apps/insights/milestones.py`. Opponents 
 - **Order.** `reached` is newest first. Steps that one match reached are in the order of the table.
 - **When a match stops counting.** Nothing is stored, so a milestone that rested on the match goes away. If a later match still reaches the step, the date moves to that match. A match recorded late can move a date too. When a voided loss had ended a run of wins, the wins on both sides of it join, so a run can also get longer.
 - **Wins in a row.** A match that is not a win ends the run. A step you reached stays after the run ends.
-- **The next step.** `upcoming` is closest first, by `needed`. For `win_streak`, `count` is the run you are on now, and 0 when your newest match is not a win. For the others it is the total. A kind is left out once you reached its last step.
+- **The next step.** `upcoming` is closest first, by `needed`. For `win_streak`, `count` is the run you are on now, and 0 when your newest match is not a win. For the others it is the total. A kind is left out once you reached its last step. With no counted match, `reached` and `upcoming` are both empty.
 - **No names.** The answer never says who a partner or an opponent is, or which match reached a step.
 
 ## Prediction results
