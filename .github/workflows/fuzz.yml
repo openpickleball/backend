@@ -1,0 +1,64 @@
+name: Fuzz
+
+# Runs the fuzz targets in fuzz/ on the parsers that read outside input
+# (CONTRIBUTING.md, "Fuzzing"): briefly when a pull request changes one of
+# them, and for longer every week. Each run tries new input, so it can find
+# an old bug in a pull request that did not cause it. That, and the paths
+# filter, are why it is not a required check.
+on:
+  pull_request:
+    # Every module in PARSER_MODULES (fuzz/__init__.py), which a test checks.
+    paths:
+      - "apps/accounts/validators.py"
+      - "apps/matches/csv_format.py"
+      - "apps/matches/partner_submissions.py"
+      - "apps/matches/schemas.py"
+      - "apps/matches/services.py"
+      - "apps/matches/submission_format.py"
+      - "apps/outbound_http/addresses.py"
+      - "apps/outbound_http/client.py"
+      - "apps/public_ids/codes.py"
+      - "config/api_errors.py"
+      - "config/unicode_text.py"
+      - "fuzz/**"
+      - "uv.lock"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "43 7 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group fuzz
+      # Settings need the variables in .env.example. No service runs: the
+      # targets use no database, cache, or network.
+      - run: cp .env.example .env
+      - run: uv run --group fuzz python -m fuzz --seconds "$FUZZ_SECONDS"
+        env:
+          FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || '900' }}
+      # The input that failed, to run again with --replay.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-inputs
+          path: var/fuzz/
+          if-no-files-found: ignore
+          # A rerun of this job uploads the same name again.
+          overwrite: true
