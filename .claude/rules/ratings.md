@@ -121,11 +121,11 @@ ADR 0157 and `docs/privacy/evaluation-export-review.md` (#789) record these deci
 - The chain counts are in `apps/ratings/evaluation_chains.py`. `_void_cause` reads a void's action, `after.rule`, application actor, and whether the reason is blank, so a new way to void a match needs a case there.
 - Never run it against production data except by `docs/runbooks/evaluation-export.md`, and never commit, upload, or paste a file it made.
 
-### Ratings before and after a year
+### Ratings before and after a year or a month
 
-- `year_ratings()` (`apps/ratings/year_ratings.py`, #737) gives the season recap a player's stored `singles` and `doubles` ratings before and after a calendar year, as `RatingHistory` rows returned as they are. Never add a difference between them (hard rule 2, ADR 0101).
-- A row belongs to a year by its `last_played`, never by `created_at`, which is when OPEN stored it.
-- Never show a row that fails the ledger check (`_matches_ledger()`): it rests on a match that no longer counts. Never put an older row in place of the year's newest one. The module docstring and `_chosen()` say when a format is left out and when a player is first rated; keep the cases there, not here.
+- `year_ratings()` (`apps/ratings/year_ratings.py`, #737) gives the season recap a player's stored `singles` and `doubles` ratings before and after a calendar year, and `month_ratings()` gives the month recap (#782) the same for a calendar month, as `RatingHistory` rows returned as they are. Both go through `_ratings_around()`, so a rule changes for both. Never add a difference between them (hard rule 2, ADR 0101).
+- A row belongs to a year or a month by its `last_played`, never by `created_at`, which is when OPEN stored it.
+- Never show a row that fails the ledger check (`_matches_ledger()`): it rests on a match that no longer counts. Never put an older row in place of the period's newest one. The module docstring and `_chosen()` say when a format is left out and when a player is first rated; keep the cases there, not here.
 
 ### Match predictions
 
