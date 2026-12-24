@@ -3,7 +3,7 @@
 - Status: Proposed
 - Amended by: [ADR 0048](0048-account-deletion.md) (#317: the Account admin's delete runs Account deletion, and no staff or superuser Account is deleted in the admin)
 - Amended by: [ADR 0056](0056-passkeys.md) (the admin needs a TOTP authenticator: a passkey alone does not open it or allow a staff grant, since the login page takes only codes)
-- Would be amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466, proposed and not built: a passkey used on the admin's own page also opens the admin and allows a staff grant)
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466, accepted 2026-12-24 and not built yet: a passkey used on the admin's own page will also open the admin and allow a staff grant)
 - Date: 2026-11-26
 
 ## Context

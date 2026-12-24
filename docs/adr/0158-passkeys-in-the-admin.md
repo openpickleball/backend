@@ -1,13 +1,13 @@
 # 0158. Passkeys in the admin
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
-This is the decision issue #466 asks for. Nothing in it is built. The build starts only after the project owner accepts it. It would amend [ADR 0045](0045-harden-the-admin.md) (a passkey opens the admin and allows a staff grant), [ADR 0056](0056-passkeys.md) (one more origin, for staff only; a staff Account's passkey steps always need user verification; and a password reset keeps its passkeys), and [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (what it says of that reset). [ADR 0063](0063-api-hosts-routes-and-admin.md) stays: the admin answers on `api.openpb.org` only.
+This is the decision issue #466 asks for. The project owner accepted it on 2026-12-24, with option B below. Nothing in it is built yet: until #466 is built, the admin works as the Context section describes. It amends [ADR 0045](0045-harden-the-admin.md) (a passkey opens the admin and allows a staff grant), [ADR 0056](0056-passkeys.md) (one more origin, for staff only; a staff Account's passkey steps always need user verification; and a password reset keeps its passkeys), and [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (what it says of that reset). [ADR 0063](0063-api-hosts-routes-and-admin.md) stays: the admin answers on `api.openpb.org` only.
 
 ## Context
 
-The project owner said yes on 2026-12-23 to staff signing in to the admin with a passkey. A passkey cannot be typed into a fake page, so it is stronger than a password and a code. What is open is where the passkey step happens.
+The project owner said yes on 2026-12-23 to staff signing in to the admin with a passkey. A passkey cannot be typed into a fake page, so it is stronger than a password and a code. What was still open is where the passkey step happens.
 
 How it works today (django-allauth 65.22.1):
 
@@ -48,7 +48,7 @@ In each row the attacker has no staff passkey or device.
 | Option | What it opens |
 | --- | --- |
 | **A.** Add `https://api.openpb.org` to `WEBAUTHN_ALLOWED_ORIGINS` | A script injected into any page on `api.openpb.org` could ask **any player** for a passkey, and the attacker could sign in as that player. Today such a passkey is refused. Those pages are the admin, the API docs, and the rating card when opened by itself, which shows names players chose. |
-| **B.** An admin-only origin, for staff only (proposed) | The same script could ask only **staff**, and one approved prompt gives the attacker their own admin session. Today it would have to use a session already open, or get a password and a code typed into a fake form, so this is a real new risk for staff. Players gain no exposure. |
+| **B.** An admin-only origin, for staff only (chosen) | The same script could ask only **staff**, and one approved prompt gives the attacker their own admin session. Today it would have to use a session already open, or get a password and a code typed into a fake form, so this is a real new risk for staff. Players gain no exposure. |
 | **C.** The step on `app.openpb.org`, then a hand-off to the admin | Nothing new on `api.openpb.org`'s pages. Cookies are per host, so the step must be passed on in a one-time token, a new thing to steal or to plant on someone. The admin then depends on the PWA by design. |
 | **D.** The admin on its own host, such as `admin.openpb.org` | The least: a flaw in the docs or the rating card is no longer on the admin's origin. The new origin must still be allowed, so it needs option B's rules too. |
 | **E.** Change nothing | Nothing new. Staff keep typing codes, which a fake page can collect. |
@@ -94,16 +94,18 @@ No option helps against malware on a staff member's device, or someone who can u
 
 - **Option A, the shared allowed origins.** It is the smallest change: one production setting, plus the login page. Rejected because it opens every player's passkey to another host so that a few staff can use theirs.
 - **Option C, the step in the PWA.** Rejected: it needs work in two repositories, and ties the admin's security to the PWA's.
-- **Option D, a separate host.** The strongest separation. It can come later, by changing the setting's value along with the domain and routes, and the passkeys keep working. Not proposed now: it changes ADR 0063 and needs DNS, a domain, and new ingress rules for a small staff.
+- **Option D, a separate host.** The strongest separation. It can come later, by changing the setting's value along with the domain and routes, and the passkeys keep working. Not chosen now: it changes ADR 0063 and needs DNS, a domain, and new ingress rules for a small staff.
 - **Option E, TOTP only.** The owner chose passkeys.
 - **Serving the admin on `app.openpb.org`.** ADR 0063 rejected it.
 - **Counting a passkey step only when it was made on the admin's page.** It would stop the one-prompt form of fact 2. Rejected because it does not hold: with a second prompt, the same attacker can use the PWA's passkey steps to add an authenticator app or make new recovery codes, and those steps count. Closing fact 2 means changing where staff manage their methods, which is a larger decision. Each such change is recorded in the audit log, but OPEN emails nobody about it (ADR 0043). The staff member may get only the email about a new sign-in (ADR 0047).
-- **A passkey only as the second factor, always after a password.** It keeps two separate things to steal. Not proposed: the issue asks for a passkey alone, and a verified passkey is already a device plus a PIN or fingerprint. It is the fallback if one passkey is too little for the admin.
+- **A passkey only as the second factor, always after a password.** It keeps two separate things to steal. Not chosen: the issue asks for a passkey alone, and a verified passkey is already a device plus a PIN or fingerprint. It is the fallback if one passkey is too little for the admin.
 - **Requiring user verification everywhere** (`MFA_WEBAUTHN_USER_VERIFICATION`). It would stop players whose security key has no PIN from using it as a second factor.
 - **A reset that removes staff passkeys and also takes away staff status.** It closes fact 3 too, but anyone with the mailbox could demote the last superuser.
 - **Requiring two methods before a staff grant.** Safer against lockout, but it blocks the passkey-only staff the issue asks for.
 
-## The owner's choice
+## The owner's decision
 
-1. Where the passkey step happens: option B as proposed, or A, C, D, or E. B means accepting that one approved prompt opens the admin.
-2. Whether a password reset keeps a staff Account's passkeys, as proposed. If not, passkey-only staff should not be allowed.
+The project owner decided both questions on 2026-12-24 (recorded on #466):
+
+1. The passkey step happens where option B puts it: the admin's origin is accepted for staff only, through a new setting. This accepts that one approved prompt opens the admin.
+2. A password reset keeps a staff Account's passkeys.
