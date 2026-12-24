@@ -46,9 +46,10 @@ def frequent_opponents(account: "_User") -> FrequentOpponents:
 
     The state goes by the matches against the opponent met most. Hidden
     opponents count toward it only once their merged item is listed:
-    ``needed`` never counts toward a player nobody can meet again. So it is
-    ready exactly when an opponent is listed. Two queries, however many
-    matches and opponents. An Account with no Player gets the empty answer.
+    no new match can name a player while their Account is inactive, so
+    ``needed`` never counts toward one. It is ready exactly when an opponent
+    is listed. Two queries, however many matches and opponents. An Account
+    with no Player gets the empty answer.
     """
     player = Player.objects.filter(account=account).first()
     records = [] if player is None else opponent_records(player, account)

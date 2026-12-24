@@ -120,7 +120,7 @@ An opponent whose Account is inactive or deleted is hidden: no name and no code 
 - A doubles match with two hidden opponents counts once.
 - `last_met_on` is null, because a date would point at one match.
 - The item is always last and does not take one of the 10 places, so its place says nothing.
-- While the item is not listed, its matches do not count toward `needed`: nobody can meet those players again.
+- While the item is not listed, its matches do not count toward `needed`: no new match can name a player while their Account is inactive.
 
 ## Prediction results
 
