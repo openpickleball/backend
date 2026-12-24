@@ -3856,6 +3856,85 @@
         "title": "FormatStatsOut",
         "type": "object"
       },
+      "FrequentOpponentOut": {
+        "description": "Your record against one opponent, from your side.",
+        "properties": {
+          "doubles": {
+            "$ref": "#/components/schemas/RecordOut",
+            "description": "Your counted doubles matches against them, of every kind together."
+          },
+          "last_met_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date played, as recorded, of your newest match against them. Null for the item with a null code, which can cover several players.",
+            "title": "Last Met On"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/ParticipantOut",
+            "description": "The opponent. Every opponent whose Account is inactive is merged into one item with a null code, listed last. It is named \"Deleted player\" when all of those accounts were deleted, else \"Inactive player\"."
+          },
+          "overall": {
+            "$ref": "#/components/schemas/RecordOut",
+            "description": "Every counted match against them."
+          },
+          "singles": {
+            "$ref": "#/components/schemas/RecordOut",
+            "description": "Your counted singles matches against them."
+          }
+        },
+        "required": [
+          "opponent",
+          "last_met_on",
+          "overall",
+          "singles",
+          "doubles"
+        ],
+        "title": "FrequentOpponentOut",
+        "type": "object"
+      },
+      "FrequentOpponentsOut": {
+        "description": "The opponents you met most, singles and doubles together. Plain counts\nonly, no rating.",
+        "properties": {
+          "minimum": {
+            "description": "How many matches against an opponent it takes to list them.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more matches against the opponent you met most it takes to be ready. 0 when ready.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "opponents": {
+            "description": "The opponents you met at least 3 times, at most 10 by name: most matches first, then the one met last, then by OPEN Code. The item with a null code comes last, on top of that limit. In it, a match with two such opponents counts once.",
+            "items": {
+              "$ref": "#/components/schemas/FrequentOpponentOut"
+            },
+            "title": "Opponents",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches against the opponent you met most: empty (none), sparse (nobody has reached minimum, so opponents is empty), or ready. Matches against players whose Account is inactive count only once their item is listed."
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "opponents"
+        ],
+        "title": "FrequentOpponentsOut",
+        "type": "object"
+      },
       "GameOut": {
         "description": "One game's number and the points each team won.",
         "properties": {
@@ -16395,6 +16474,76 @@
           }
         ],
         "summary": "Get My Milestones",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/opponents": {
+      "get": {
+        "description": "The opponents you met most, with your record against each.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. A match you played as\npartners is not a meeting. Each opponent has your matches, wins, and\nlosses overall, in singles, and in doubles, and the date you last met.\nThe numbers are the ones get_player_head_to_head gives for the two of\nyou. Every doubles match counts under doubles, and the answer does not\nsay which kind of doubles it was.\n\nAn opponent is listed from 3 matches, singles and doubles together, and\nat most 10 are named. The order is most matches first, then the one met\nlast. It says nothing about who won more.\n\nYou played in every match counted, so you see an opponent whatever\ntheir settings, as in your match list. Opponents whose Account is\ninactive or deleted have no name or code of their own. They are merged\ninto one item with a null code, last, from 3 matches against all of\nthem together. That item has no date.\n\nThe state is empty with no match to count, sparse until one opponent is\nlisted, or ready. It is empty when you have no player yet. No rating is\nread or worked out. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "operationId": "get_my_frequent_opponents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrequentOpponentsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Frequent Opponents",
         "tags": [
           "insights"
         ]
@@ -29392,7 +29541,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, the milestones they reached, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, the milestones they reached, their record against the opponents they met most, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {
