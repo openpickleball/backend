@@ -132,9 +132,6 @@ class SessionsView(BaseSessionsView):
     ) -> "HttpResponseBase":
         account = _account(request.user)
         with transaction.atomic():
-            # The Account before the session rows (#177, ADR 0151). The Audit
-            # Event's foreign key would lock it only at commit, after them.
-            lock_account(account.pk)
             end_sessions_by_player(
                 request, account, self.input.cleaned_data["sessions"]
             )

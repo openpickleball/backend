@@ -5,7 +5,8 @@ A player who reloads while OPEN asks the provider for a token sends the
 callback twice. The first one's login replaces the session row, so the
 second could not save the session it had already read: a 500. It must
 also leave the browser's cookies alone, since the first answer may just
-have set the new session cookie. Made-up data only.
+have set the new session cookie. ``test_social_callback_overlap.py`` has
+the requests that arrive while the provider is asked. Made-up data only.
 """
 
 from collections.abc import Callable, Iterator
@@ -139,12 +140,12 @@ def test_what_the_overtaken_callback_wrote_is_rolled_back(
 ) -> None:
     session = HeadlessSession(BROWSER)
     state = start(session)["state"]
-    _meanwhile.append(lambda: _delete_session(session))
     save_session = statekit._save_session
     wrote = []
 
     def write_then_save(request: HttpRequest) -> None:
         wrote.append(UserFactory.create(email=ADDED_EMAIL))
+        _delete_session(session)
         save_session(request)
 
     monkeypatch.setattr(statekit, "_save_session", write_then_save)

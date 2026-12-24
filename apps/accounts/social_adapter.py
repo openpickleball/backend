@@ -7,7 +7,7 @@ address: only a provider account already connected to an Account signs
 in to it. OPEN keeps nothing of the provider's profile.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -120,8 +120,8 @@ def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
     disconnect, or Account deletion deleted in between would be inserted
     again (Django inserts when its UPDATE matches nothing), and the save
     would lock the row before the Account, the reverse of those three. So
-    the save needs a transaction (the callback views run in one), locks
-    the Account row ``FOR UPDATE`` first, as they do, then the row, and
+    the save needs a transaction (``apps.accounts.social_callback`` gives
+    the login one), locks the Account row first, as they do, then the row, and
     raises ``PermissionDenied`` (allauth's headless callback answers
     ``error=permission_denied``) when the row is gone or another
     Account's. A new row (a signup or a connect) is not checked here.
@@ -146,16 +146,29 @@ def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
         raise PermissionDenied
 
 
-def lock_account(pk: int) -> None:
-    """Take the Account row ``FOR UPDATE``, as Account deletion does first,
-    so a connect, a disconnect, a password reset, and a deletion never
-    interleave."""
+def lock_accounts(pks: Iterable[int]) -> None:
+    """Take these Account rows ``FOR NO KEY UPDATE``, in primary key order.
+
+    Two of these locks exclude each other, and each excludes the ``FOR
+    UPDATE`` of Account deletion and the MFA views and every change of the
+    Account, so a connect, a disconnect, a password reset, and a deletion
+    never interleave. ``FOR UPDATE`` would also exclude the ``FOR KEY
+    SHARE`` that an Audit Event's foreign key takes at commit: a request
+    that deleted a session row would then wait for the Account while a
+    callback that holds the Account waits for that row (#177).
+    """
     list(
         get_user_model()
-        ._default_manager.select_for_update()
-        .filter(pk=pk)
+        ._default_manager.select_for_update(no_key=True)
+        .filter(pk__in=set(pks))
+        .order_by("pk")
         .values_list("pk", flat=True)
     )
+
+
+def lock_account(pk: int) -> None:
+    """Take one Account row's lock (``lock_accounts``)."""
+    lock_accounts([pk])
 
 
 def record_social_change(action: AuditAction, account: Any, social: Any) -> None:
@@ -173,7 +186,7 @@ def record_connect(
     sender: object, request: Any, sociallogin: Any, **kwargs: Any
 ) -> None:
     """``social_account_added`` receiver: record a connect in its own
-    transaction (the callback views run in ``transaction.atomic``)."""
+    transaction (``apps.accounts.social_callback``)."""
     record_social_change(
         AuditAction.SOCIAL_CONNECT, sociallogin.user, sociallogin.account
     )
