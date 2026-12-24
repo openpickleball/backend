@@ -9,7 +9,8 @@ only the tests install, has no callback: its ``dummy_authenticate`` form
 stands in for one.
 
 Each callback runs in one transaction, so a connect's provider account
-row and its ``social.connect`` Audit Event commit together. Before it
+row and its ``social.connect`` Audit Event commit together. It locks a
+signed-in session's Account first (``_account_first``). Before it
 opens, the callback counts against ``provider_callback`` in
 ``ACCOUNT_RATE_LIMITS``, per client IP. A callback that another request of
 the same browser overtook goes back to the web app too (``_overtaken``).
@@ -56,12 +57,17 @@ def _back_to_the_web_app(error: str) -> HttpResponseRedirect:
 
 def _overtaken(view: Callable[..., Any]) -> Callable[..., Any]:
     """``view``, answering ``error=unknown`` when another request replaced
-    or deleted the session this one had read (#177).
+    or deleted this one's session row before allauth saved it (#177).
 
     A reload during the token exchange sends the callback twice. The first
     login gives the session a new key, so the second cannot save the old
     one (``UpdateError``). ``view`` must be the whole transaction, so that
     it has rolled back by the time this catches the error.
+
+    A row deleted after that save, such as by a sign-out in another tab
+    during the exchange, is not caught here: the callback commits, and
+    Django's session middleware can then answer 400. A connect that
+    committed stands.
     """
 
     @wraps(view)
@@ -125,7 +131,7 @@ def _account_first(view: Callable[..., Any]) -> Callable[..., Any]:
 def _callback_view(view: Callable[..., Any]) -> Callable[..., Any]:
     """``view`` in one transaction, with the limit checked before it opens
     and an overtaken callback answered after it rolls back, keeping its CSRF
-    exemption, if any."""
+    exemption, if any. The Account's lock is the transaction's first."""
     wrapped = _limited(_overtaken(transaction.atomic(_account_first(view))))
     if getattr(view, "csrf_exempt", False):
         wrapped = csrf_exempt(wrapped)
