@@ -30,6 +30,8 @@ from django.urls import URLPattern, URLResolver, include, path, re_path
 from django.urls.resolvers import RoutePattern
 from django.views.decorators.csrf import csrf_exempt
 
+from apps.accounts.social_adapter import lock_account
+
 if TYPE_CHECKING:
     from django.http import HttpRequest
 
@@ -100,11 +102,31 @@ def _limited(view: Callable[..., Any]) -> Callable[..., Any]:
     return limited
 
 
+def _account_first(view: Callable[..., Any]) -> Callable[..., Any]:
+    """``view`` with the signed-in Account's row locked first (#177).
+
+    allauth saves the session (the login's state is used) before it asks
+    the provider for a token, so that row stays locked meanwhile. A
+    password change on another device locks the Account, then deletes this
+    session's row: without the Account's lock first, the two could wait on
+    each other. Call inside the callback's transaction. ``pre_social_login``
+    still locks and checks the Account for a connect.
+    """
+
+    @wraps(view)
+    def account_first(request: "HttpRequest", *args: Any, **kwargs: Any) -> Any:
+        if request.user.is_authenticated:
+            lock_account(request.user.pk)
+        return view(request, *args, **kwargs)
+
+    return account_first
+
+
 def _callback_view(view: Callable[..., Any]) -> Callable[..., Any]:
     """``view`` in one transaction, with the limit checked before it opens
     and an overtaken callback answered after it rolls back, keeping its CSRF
     exemption, if any."""
-    wrapped = _limited(_overtaken(transaction.atomic(view)))
+    wrapped = _limited(_overtaken(transaction.atomic(_account_first(view))))
     if getattr(view, "csrf_exempt", False):
         wrapped = csrf_exempt(wrapped)
     return wrapped
