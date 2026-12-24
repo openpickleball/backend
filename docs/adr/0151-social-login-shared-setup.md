@@ -25,7 +25,7 @@ What a provider login may do:
 - It never creates an Account by itself (`SOCIALACCOUNT_AUTO_SIGNUP` off). A new player finishes OPEN's provider signup: the age screen, the signup details, and both agreements, as at email signup. The rate limit, the 409 and 403 answers, the under-13 refusal and its session flag, and the signup hold are the same. A taken address gets email signup's answer (the owner is mailed, nothing is written), never allauth's `email_taken`, which names the provider. A provider account (provider and uid) that another Account holds by the time the signup is sent gets allauth's 400 `connected_other` with fixed text: nothing is written and the pending signup ends.
 - A new Account has one address, its login. It is verified only when it equals, after normalization, an address the provider marked verified. Then the Player is made from the signup hold in the signup's transaction, with no verification mail. Any other address is verified by email first, as at email signup.
 - No Player field comes from the provider's profile. allauth's copy of the provider's names onto the user is dropped.
-- An Account with MFA still passes the MFA stage after a provider login. Staff, moderators, and application owners may use a provider (decision 2); the admin still needs a TOTP step.
+- An Account with MFA still passes the MFA stage after a provider login. Staff, moderators, and application owners may use a provider (decision 2); the admin still needs a two-factor step of its own (a code, or a passkey, ADR 0158).
 
 Connecting and disconnecting:
 
@@ -36,7 +36,7 @@ Connecting and disconnecting:
 - Lock order: the Accounts first, then the session row, then the provider account row. Every save of an existing provider account (allauth updates the row on each login) locks the Account row, then the provider account row, and refuses with `permission_denied` when the row was deleted or moved meanwhile. Deletion, reset, and disconnect take the same order, so a login can neither bring back a row they deleted nor deadlock with them. Disconnecting ends no session.
 - The Account lock is `FOR NO KEY UPDATE`. It excludes itself, the `FOR UPDATE` of a deletion and of the MFA views, and every change of the Account. It lets the key check of a foreign key through. An Audit Event makes that check when its transaction commits, so with `FOR UPDATE` a request that had deleted a session row could wait for the Account while a login that held the Account waited for that row. A password reset still takes `FOR UPDATE` later, when it removes the passkeys, so it can still clash with ending a session from the list.
 
-A password reset from a key disconnects the Account's provider accounts, in the reset's transaction, one `social.disconnect` event each (decision 3). Someone who knew the password could connect their own provider account, which then signs in alone, as a planted passkey would (ADR 0056).
+A password reset from a key disconnects the Account's provider accounts, in the reset's transaction, one `social.disconnect` event each (decision 3). Someone who knew the password could connect their own provider account, which then signs in alone, as a planted passkey would (ADR 0056). This holds for staff too: a reset keeps their passkeys (ADR 0158), not their provider accounts.
 
 It keeps one provider account, with no event, only when all of these hold (#768):
 
