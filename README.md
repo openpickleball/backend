@@ -132,6 +132,9 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `PROFILE_PICTURES_ENDPOINT_URL` | The Space's endpoint, an exact https origin. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | no | `https://nyc3.digitaloceanspaces.com` | spec |
 | `PROFILE_PICTURES_ACCESS_KEY_ID` | The Space's access key ID. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | yes | `<Spaces access key ID>` | console |
 | `PROFILE_PICTURES_SECRET_ACCESS_KEY` | The Space's secret key. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | yes | `<Spaces secret key>` | console |
+| `GOOGLE_LOGIN_ENABLED` | Turns on Sign in with Google (#177, ADR 0151, [docs/social-login.md](docs/social-login.md)). Default off. Needs both credentials below. | no | no | `false` | default |
+| `GOOGLE_CLIENT_ID` | The Google OAuth client's id. Set it and `GOOGLE_SECRET` together, or neither. | no | no | `<number>-<name>.apps.googleusercontent.com` | default |
+| `GOOGLE_SECRET` | The Google OAuth client's secret. | no | yes | `<Google client secret>` | default |
 | `API_ORGANIZER_INVITE_THROTTLE_PER_DAY` | Organizer invites per Account per day (ADR 0054). Default 20. | no | no | `20` | default |
 | `API_CLUB_INVITE_THROTTLE_PER_DAY` | Club admin invites per Account per day (ADR 0055). Default 20. | no | no | `20` | default |
 | `API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR` | Evidence check runs per Organizer per hour (#373), counted after the admin check. Default 5. | no | no | `5` | default |
@@ -200,7 +203,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 `.env.example` explains each value's format and range, and `.claude/rules/settings.md` gives the details. These are not read from the environment:
 
 - OAuth scopes, grant types, PKCE, the code lifetime (60 seconds), and the refresh token grace period (0) are fixed in `OAUTH2_PROVIDER` in `config/settings.py` (#28, #75), and so are Log in with OPEN's pending request lifetime and the PWA's sign-in and consent routes (ADR 0115), not read from the environment.
-- Social login (#176, ADR 0151) is installed with no provider. Each provider issue adds three variables, `<PROVIDER>_LOGIN_ENABLED` (default off), `<PROVIDER>_CLIENT_ID`, and `<PROVIDER>_SECRET` (a secret, set in the console), read in `config/settings.py` and passed to `_social_provider()`, and adds them to this table. Settings refuse a provider turned on without both credentials, and one credential set without the other. Until then, settings read none of them.
+- Social login's rules (#176, ADR 0151) are fixed in `config/settings.py`, not read from the environment: Google's scopes, PKCE, and online access (`GOOGLE_PROVIDER_OPTIONS`), and never signing in by an address. A provider's three variables are in the table above. Settings refuse a provider turned on without both credentials, and one credential set without the other.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` are read by boto3, not settings, and only if email moves to Amazon SES (see [Email](#email)).
 
 The PWA's static site (`app` in `.do/production.yaml`) gets two variables at build time only. The frontend reads them, not Django. `.do/sites.yaml` sets no variables.

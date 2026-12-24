@@ -1,6 +1,6 @@
 # Privacy review: the evaluation export
 
-- Status: **approved, and the 20 questions are answered.** The project owner accepted every recommendation and approved the review on 2026-12-24. [ADR 0157](../adr/0157-evaluation-export.md) records the answers. The export is not built, and must not run before the steps in [Before the export can run](#before-the-export-can-run).
+- Status: **approved, and the 20 questions are answered.** The project owner accepted every recommendation and approved the review on 2026-12-24. [ADR 0157](../adr/0157-evaluation-export.md) records the answers. The export is built, and refuses every run until the new Privacy Policy version is published and set in the code. It must not run before the steps in [Before the export can run](#before-the-export-can-run).
 - **Settled after the 20 questions, on the same day:** the Audit Event holds the last possible day of deletion ([question 17](#17-what-does-the-audit-event-record)), and METHOD.md will allow the real game rules (win by 1, and a score cap). **Still open:** how METHOD.md describes the matches confirmed without a player on each team. The export does not depend on it. See [Differences found](#differences-found).
 - Date: 2026-12-23, answers added 2026-12-24
 - Issue: [#789](https://github.com/openpickleball/backend/issues/789)
@@ -469,6 +469,6 @@ In this order, except that the pilot notice can be corrected now. The questions 
 1. Done on 2026-12-24: the owner answered the questions, and [ADR 0157](../adr/0157-evaluation-export.md) records the answers. It amends ADR 0009 with this purpose.
 2. METHOD.md and `open-eval` change where an answer needs it, and to allow the real game rules (openpickleball/evaluation#31).
 3. The Privacy Policy and the pilot notice are published, and the backend asks for that policy version.
-4. The export is built, with tests on made-up data. The [personal data inventory](personal-data-inventory.md), the audit rules, and a runbook change in the same pull request.
+4. Done ahead of steps 2 and 3: the export is built, with tests on made-up data ([runbook](../runbooks/evaluation-export.md)). It refuses to run until a pull request sets the number of the published policy version in `MIN_PRIVACY_VERSION` (`apps/ratings/evaluation_export.py`).
 5. OPEN is reset (#711) and the pilot opens. Nothing from before the reset is ever exported.
 6. The first Monday export runs, and cycle 1 can lock.

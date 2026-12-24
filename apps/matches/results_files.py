@@ -92,7 +92,6 @@ logged but row ids and error classes: the file holds names and IDs.
 """
 
 import logging
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, timedelta
@@ -164,6 +163,7 @@ from apps.matches.services import (
 )
 from apps.matches.workflow import held_condition, settle_restated
 from apps.players.models import Player
+from config.unicode_text import nfkc
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -433,8 +433,9 @@ def _read_rows(
 
 
 def _name_key(name: str) -> str:
-    """A name compared without regard to case, width, or spacing."""
-    return " ".join(unicodedata.normalize("NFKC", name).split()).casefold()
+    """A name compared without regard to case, width, or spacing. A name too
+    long to be a display name is not normalized (``nfkc``)."""
+    return " ".join(nfkc(" ".join(name.split())).split()).casefold()
 
 
 def _players(rows: Sequence[CsvMatch | CsvRowError]) -> dict[str, Player]:

@@ -9,6 +9,9 @@ import datetime as dt
 import json
 import re
 import subprocess
+import sys
+import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +102,18 @@ def test_audit_workflow_runs_on_pull_requests_main_and_weekly() -> None:
     steps = [step.get("run") for step in workflow["jobs"]["audit"]["steps"]]
     assert "uv sync --locked" in steps
     assert "uv run python scripts/audit_dependencies.py" in steps
+
+
+def test_audit_workflow_refuses_a_stale_lock_before_auditing() -> None:
+    # The script reads uv.lock as it is. Only this step fails when the lock
+    # is out of step with pyproject.toml (#800).
+    workflow = _load(GITHUB_DIR / "workflows" / "audit.yml")
+    steps = workflow["jobs"]["audit"]["steps"]
+    runs = [step.get("run") for step in steps]
+    sync = runs.index("uv sync --locked")
+    assert sync < runs.index("uv run python scripts/audit_dependencies.py")
+    assert "if" not in steps[sync]
+    assert "continue-on-error" not in steps[sync]
 
 
 DEPENDENCY_REVIEW = GITHUB_DIR / "workflows" / "dependency-review.yml"
@@ -298,7 +313,7 @@ def _lock(*packages: tuple[str, str]) -> str:
         'version = 1\n\n[[package]]\nname = "open-backend"\nsource = { virtual = "." }\n'
     ]
     body += [
-        f'[[package]]\nname = "{name}"\nsource = {source}\n'
+        f'[[package]]\nname = "{name}"\nversion = "1.0"\nsource = {source}\n'
         for name, source in packages
     ]
     return "\n".join(body)
@@ -356,6 +371,15 @@ def test_other_package_not_from_pypi_fails(source: str) -> None:
         audit.check_lock_sources(lock)
 
 
+def test_the_source_error_does_not_mention_hashes() -> None:
+    # pip-audit gets names and versions only, never the hashes.
+    with pytest.raises(audit.AuditConfigError) as error:
+        audit.check_lock_sources(_lock(("other", TEST_PYPI_SOURCE)))
+    assert str(error.value) == (
+        "other is not installed from PyPI, so pip-audit cannot check it"
+    )
+
+
 PYPI_FILE = (
     "https://files.pythonhosted.org/packages/10/96/a5/example-1.0-py3-none-any.whl"
 )
@@ -405,7 +429,10 @@ def test_pip_audit_command_writes_a_json_report() -> None:
     command = audit.pip_audit_command(Path("requirements.txt"), Path("report.json"))
     assert command[1:3] == ["-m", "pip_audit"]
     assert "--strict" in command
-    assert "--require-hashes" in command
+    # uv.lock lists every package, so nothing is resolved or installed.
+    assert "--no-deps" in command
+    assert "--disable-pip" in command
+    assert command[command.index("--vulnerability-service") + 1] == "osv"
     assert command[-4:] == ["--format", "json", "--output", "report.json"]
     # Exceptions are applied per package by the script, never by id alone.
     assert "--ignore-vuln" not in command
@@ -487,25 +514,57 @@ def test_one_advisory_may_cover_two_packages() -> None:
     assert len(audit.load_exceptions(text, TODAY)) == 2
 
 
-class _Run:
-    """Stands in for subprocess.run: uv export, then pip-audit."""
+Rows = list[dict[str, Any]]
 
-    def __init__(
-        self, audit_exit: int, report: object | None, uv_exit: int = 0
-    ) -> None:
-        self.audit_exit = audit_exit
-        self.report = report
-        self.uv_exit = uv_exit
-        self.commands: list[list[str]] = []
 
-    def __call__(self, command: list[str], **kwargs: object) -> Any:
-        self.commands.append(command)
-        if command[0] == "uv":
-            return subprocess.CompletedProcess(command, self.uv_exit)
-        if self.report is not None:
+class _PipAudit:
+    """Stands in for subprocess.run: reports on the pins pip-audit is given.
+
+    It refuses any other command, and a pin with an environment marker, which
+    pip-audit skips when the marker does not match the machine.
+    """
+
+    def __init__(self) -> None:
+        self.vulns: dict[str, list[dict[str, Any]]] = {}
+        self.status: int | None = None
+        self.edit: Callable[[Rows], object] = lambda rows: {"dependencies": rows}
+        # The report's text, when it is not the JSON of the rows.
+        self.text: str | None = None
+        self.write = True
+        self.batches: list[list[str]] = []
+
+    def __call__(self, command: list[str], **kwargs: Any) -> Any:
+        assert command[:3] == [sys.executable, "-m", "pip_audit"]
+        requirements = Path(command[command.index("--requirement") + 1])
+        lines = requirements.read_text(encoding="utf-8").splitlines()
+        assert not any(";" in line for line in lines), lines
+        self.batches.append(lines)
+        rows: Rows = []
+        for line in lines:
+            name, _, version = line.partition("==")
+            vulns = self.vulns.get(name, [])
+            rows.append({"name": name, "version": version, "vulns": vulns})
+        if self.write:
+            text = json.dumps(self.edit(rows)) if self.text is None else self.text
             output = Path(command[command.index("--output") + 1])
-            output.write_text(json.dumps(self.report), encoding="utf-8")
-        return subprocess.CompletedProcess(command, self.audit_exit)
+            output.write_text(text, encoding="utf-8")
+        found = any(row["vulns"] for row in rows)
+        status = int(found) if self.status is None else self.status
+        return subprocess.CompletedProcess(command, status)
+
+
+VULN: dict[str, Any] = {
+    "id": "GHSA-abcd-efgh-ijkl",
+    "aliases": ["PYSEC-2026-1", "CVE-2026-1"],
+    "fix_versions": ["1.1"],
+}
+
+
+@pytest.fixture
+def pip_audit(monkeypatch: pytest.MonkeyPatch) -> _PipAudit:
+    stub = _PipAudit()
+    monkeypatch.setattr(subprocess, "run", stub)
+    return stub
 
 
 @pytest.fixture
@@ -522,74 +581,242 @@ def audit_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     )
     monkeypatch.setattr(audit, "LOCK_FILE", lock)
     exceptions = tmp_path / "exceptions.toml"
+    exceptions.write_text("", encoding="utf-8")
     monkeypatch.setattr(audit, "EXCEPTIONS_FILE", exceptions)
     return exceptions
 
 
+def _add_to_lock(text: str) -> None:
+    lock = audit.LOCK_FILE.read_text(encoding="utf-8")
+    audit.LOCK_FILE.write_text(f"{lock}\n{text}", encoding="utf-8")
+
+
+def _real_pins() -> list[str]:
+    """Every package in the real uv.lock except the project, as a pin."""
+    packages = tomllib.loads(audit.LOCK_FILE.read_text(encoding="utf-8"))["package"]
+    return [
+        f"{package['name']}=={package['version']}"
+        for package in packages
+        if package["source"] != {"virtual": "."}
+    ]
+
+
+def test_main_audits_every_package_in_uv_lock(
+    pip_audit: _PipAudit, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Whatever its group, platform, or Python version: a pin with a marker
+    # would be skipped on a machine the marker does not match (#800).
+    pins = _real_pins()
+    assert audit.main() == 0
+    audited = [pin for batch in pip_audit.batches for pin in batch]
+    assert sorted(audited) == sorted(pins)
+    assert f"Audited {len(pins)} locked packages" in capsys.readouterr().out
+
+
+def test_every_dependency_group_is_audited() -> None:
+    pyproject = tomllib.loads((BASE_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    locked = {pin.partition("==")[0] for pin in _real_pins()}
+    groups = pyproject["dependency-groups"]
+    assert "fuzz" in groups
+    for group, requirements in groups.items():
+        for requirement in requirements:
+            if isinstance(requirement, dict):
+                continue
+            name = re.match(r"[\w.-]+", requirement)
+            assert name is not None
+            assert audit.normalize(name[0]) in locked, (group, requirement)
+
+
+def test_main_fails_on_a_vulnerability_in_a_package_for_another_platform(
+    pip_audit: _PipAudit, audit_files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock = _lock(
+        ("django", PYPI_SOURCE),
+        ("windows-only", PYPI_SOURCE),
+        (audit.ENGINE_PACKAGE, PYPI_SOURCE),
+    ).replace(
+        'name = "django"\n',
+        'name = "django"\ndependencies = '
+        '[{ name = "windows-only", marker = "sys_platform == \'win32\'" }]\n',
+    )
+    audit.LOCK_FILE.write_text(lock, encoding="utf-8")
+    pip_audit.vulns["windows-only"] = [VULN]
+
+    assert audit.main() == 1
+
+    assert "windows-only 1.0: GHSA-abcd-efgh-ijkl" in capsys.readouterr().out
+    assert pip_audit.batches == [
+        ["django==1.0", "windows-only==1.0", f"{audit.ENGINE_PACKAGE}==1.0"]
+    ]
+
+
+def test_main_audits_two_versions_of_a_package_apart(
+    pip_audit: _PipAudit, audit_files: Path
+) -> None:
+    # pip-audit refuses one name at two versions.
+    _add_to_lock(
+        f'[[package]]\nname = "Django"\nversion = "1.1"\nsource = {PYPI_SOURCE}\n'
+    )
+    assert audit.main() == 0
+    assert pip_audit.batches == [
+        ["django==1.0", "celery==1.0", f"{audit.ENGINE_PACKAGE}==1.0"],
+        ["Django==1.1"],
+    ]
+
+
 @pytest.mark.parametrize(
-    ("audit_exit", "report", "expected"),
+    "fields",
     [
-        (0, {"dependencies": []}, 0),
-        # pip-audit exits 1 for accepted findings too.
-        (1, "accepted", 0),
-        (1, "unaccepted", 1),
-        # Exit 1 with nothing found is an error.
-        (1, {"dependencies": []}, 1),
-        (1, None, 1),
-        (2, None, 2),
-        (2, "accepted", 2),
-        (0, {}, 1),
+        'version = "1.0"',
+        'name = ""\nversion = "1.0"',
+        'name = "other ; sys_platform == \'win32\'"\nversion = "1.0"',
+        'name = "other"',
+        'name = "other"\nversion = ""',
+        'name = "other"\nversion = 1',
+        'name = "other"\nversion = "1.0 ; sys_platform == \'win32\'"',
     ],
 )
-def test_main_exit_code(
-    monkeypatch: pytest.MonkeyPatch,
+def test_main_refuses_a_package_with_no_usable_name_or_version(
+    pip_audit: _PipAudit,
     audit_files: Path,
-    audit_exit: int,
-    report: object,
-    expected: int,
+    capsys: pytest.CaptureFixture[str],
+    fields: str,
+) -> None:
+    _add_to_lock(f"[[package]]\n{fields}\nsource = {PYPI_SOURCE}\n")
+    assert audit.main() == 1
+    assert "no usable" in capsys.readouterr().err
+    assert pip_audit.batches == []
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda rows: {"dependencies": rows[1:]}, "did not report on django==1.0"),
+        (
+            lambda rows: {"dependencies": []},
+            "did not report on django==1.0, celery==1.0",
+        ),
+        (
+            lambda rows: {"dependencies": [rows[0] | {"version": "9.9"}, *rows[1:]]},
+            "did not report on django==1.0",
+        ),
+        (
+            lambda rows: {
+                "dependencies": [
+                    {"name": "django", "skip_reason": "not found"},
+                    *rows[1:],
+                ]
+            },
+            "skipped django: not found",
+        ),
+        (
+            lambda rows: {
+                "dependencies": [{"name": "django", "version": "1.0"}, *rows[1:]]
+            },
+            "not in the expected form",
+        ),
+        (
+            lambda rows: {"dependencies": [rows[0] | {"vulns": [{}]}, *rows[1:]]},
+            "not in the expected form",
+        ),
+        (
+            lambda rows: {"dependencies": [rows[0] | {"vulns": None}, *rows[1:]]},
+            "not in the expected form",
+        ),
+        (lambda rows: {"dependencies": ["django"]}, "not in the expected form"),
+        (lambda rows: {}, "not in the expected form"),
+        (lambda rows: [], "not in the expected form"),
+    ],
+)
+def test_main_fails_when_the_report_is_incomplete(
+    pip_audit: _PipAudit,
+    audit_files: Path,
+    capsys: pytest.CaptureFixture[str],
+    edit: Callable[[Rows], object],
+    message: str,
+) -> None:
+    pip_audit.edit = edit
+    assert audit.main() == 1
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("text", [None, "", "not json"])
+def test_main_fails_when_pip_audit_gives_no_report(
+    pip_audit: _PipAudit,
+    audit_files: Path,
+    capsys: pytest.CaptureFixture[str],
+    text: str | None,
+) -> None:
+    pip_audit.text = text
+    pip_audit.write = text is not None
+    assert audit.main() == 1
+    assert "pip-audit gave no report" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [1, 2, -9])
+def test_main_fails_when_pip_audit_fails_with_nothing_found(
+    pip_audit: _PipAudit,
+    audit_files: Path,
+    capsys: pytest.CaptureFixture[str],
+    status: int,
+) -> None:
+    # pip-audit exits 1 for a vulnerability, so 1 with none reported is an
+    # error.
+    pip_audit.status = status
+    assert audit.main() == 1
+    assert f"pip-audit failed with exit status {status}" in capsys.readouterr().err
+
+
+def test_main_fails_when_pip_audit_fails_with_only_accepted_findings(
+    pip_audit: _PipAudit, audit_files: Path
 ) -> None:
     audit_files.write_text(
         _exception(package='"django"', expires="2999-01-01"), encoding="utf-8"
     )
-    finding = {
-        "name": "Django",
-        "version": "1.0",
-        "vulns": [{"id": "GHSA-abcd-efgh-ijkl", "fix_versions": [], "aliases": []}],
-    }
-    if report == "accepted":
-        report = {"dependencies": [finding]}
-    elif report == "unaccepted":
-        report = {"dependencies": [finding | {"name": "celery"}]}
-    monkeypatch.setattr(subprocess, "run", _Run(audit_exit, report))
-    assert audit.main() == expected
+    pip_audit.vulns["django"] = [VULN]
+    pip_audit.status = 2
+    assert audit.main() == 1
+
+
+def test_main_passes_with_only_accepted_findings(
+    pip_audit: _PipAudit, audit_files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # pip-audit exits 1 for accepted findings too.
+    audit_files.write_text(
+        _exception(package='"Django"', expires="2999-01-01"), encoding="utf-8"
+    )
+    pip_audit.vulns["django"] = [VULN]
+    assert audit.main() == 0
+    out = capsys.readouterr().out
+    assert "Accepted until 2999-01-01: GHSA-abcd-efgh-ijkl in Django" in out
+
+
+def test_main_fails_on_a_finding_an_exception_does_not_cover(
+    pip_audit: _PipAudit, audit_files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    audit_files.write_text(
+        _exception(package='"django"', expires="2999-01-01"), encoding="utf-8"
+    )
+    pip_audit.vulns["celery"] = [VULN]
+    assert audit.main() == 1
+    out = capsys.readouterr().out
+    assert "celery 1.0: GHSA-abcd-efgh-ijkl (fixed in 1.1)" in out
+
+
+def test_main_lists_an_advisory_pip_audit_repeats_once(
+    pip_audit: _PipAudit, audit_files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    again = VULN | {"aliases": VULN["aliases"][::-1], "fix_versions": ["1.1", "1.2"]}
+    pip_audit.vulns["django"] = [VULN, again]
+    assert audit.main() == 1
+    assert capsys.readouterr().out.count("django 1.0: GHSA-abcd-efgh-ijkl") == 1
 
 
 def test_main_refuses_an_expired_exception_before_auditing(
-    monkeypatch: pytest.MonkeyPatch, audit_files: Path
+    pip_audit: _PipAudit, audit_files: Path
 ) -> None:
     audit_files.write_text(
         _exception(package='"django"', expires="2000-01-01"), encoding="utf-8"
     )
-    monkeypatch.setattr(subprocess, "run", _Run(0, {"dependencies": []}))
     assert audit.main() == 1
-
-
-def test_main_stops_when_uv_export_fails(
-    monkeypatch: pytest.MonkeyPatch, audit_files: Path
-) -> None:
-    audit_files.write_text("", encoding="utf-8")
-    monkeypatch.setattr(subprocess, "run", _Run(0, {"dependencies": []}, uv_exit=2))
-    assert audit.main() == 2
-
-
-def test_main_audits_every_locked_package_the_engine_included(
-    monkeypatch: pytest.MonkeyPatch, audit_files: Path
-) -> None:
-    audit_files.write_text("", encoding="utf-8")
-    run = _Run(0, {"dependencies": []})
-    monkeypatch.setattr(subprocess, "run", run)
-    assert audit.main() == 0
-    export = run.commands[0]
-    assert export[:2] == ["uv", "export"]
-    assert "--no-emit-package" not in export
-    assert "--locked" in export
+    assert pip_audit.batches == []

@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466, accepted 2026-12-24 and not built yet: a password reset will keep a staff Account's passkeys)
 
 This answers issue #464. It amends ADR 0084, ADR 0043, and ADR 0056.
 
