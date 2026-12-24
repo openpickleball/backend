@@ -21,8 +21,8 @@ from django.conf import settings
 from django.contrib.auth import HASH_SESSION_KEY, get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.utils.crypto import constant_time_compare
 
+from apps.accounts.sessions import auth_hash_matches
 from apps.accounts.validators import normalize_email_address
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -106,15 +106,7 @@ def _session_still_signed_in(request: Any, pk: int) -> bool:
     key = session.session_key
     if not key or not session.exists(key):
         return False
-    held = session.get(HASH_SESSION_KEY)
-    if not isinstance(held, str) or not held:
-        return False
-    if constant_time_compare(held, account.get_session_auth_hash()):
-        return True
-    return any(
-        constant_time_compare(held, fallback)
-        for fallback in account.get_session_auth_fallback_hash()
-    )
+    return auth_hash_matches(account, session.get(HASH_SESSION_KEY))
 
 
 def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
