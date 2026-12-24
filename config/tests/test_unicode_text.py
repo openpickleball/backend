@@ -72,18 +72,43 @@ def test_stripping_before_normalizing_changes_no_result(seed: int) -> None:
 
 
 def _names_normalize(source: str) -> bool:
+    """Whether ``source`` uses ``unicodedata.normalize``, under any name."""
+    nodes = list(ast.walk(ast.parse(source)))
+    modules = {
+        alias.asname or alias.name
+        for node in nodes
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "unicodedata"
+    }
     return any(
         (
-            (isinstance(node, ast.Attribute) and node.attr == "normalize")
-            and (isinstance(node.value, ast.Name) and node.value.id == "unicodedata")
+            isinstance(node, ast.Attribute)
+            and node.attr == "normalize"
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
         )
         or (
             isinstance(node, ast.ImportFrom)
             and node.module == "unicodedata"
-            and any(alias.name == "normalize" for alias in node.names)
+            and any(alias.name in {"normalize", "*"} for alias in node.names)
         )
-        for node in ast.walk(ast.parse(source))
+        for node in nodes
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("import unicodedata\nunicodedata.normalize('NFKC', x)", True),
+        ("import unicodedata as u\nu.normalize('NFKC', x)", True),
+        ("from unicodedata import normalize as n\nn('NFKC', x)", True),
+        ("import unicodedata\nunicodedata.category(x)", False),
+        ("from apps.public_ids.codes import normalize\nnormalize(x, y)", False),
+    ],
+)
+def test_the_search_finds_every_way_to_name_it(source: str, found: bool) -> None:
+    assert _names_normalize(source) is found
 
 
 def test_only_this_module_calls_unicodedata_normalize() -> None:
