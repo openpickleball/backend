@@ -340,13 +340,14 @@ A new part at the end of "Improving the rating engine":
 >
 > OPEN also tests its ratings on real matches and publishes the results as totals and averages. For this, the person who runs OPEN keeps private files of match results. These files are different from the volunteers' copies above: they hold OPEN Codes and real dates, so they can be linked to you.
 >
-> - **What they hold:** every match that counts, with its code, its date and its order on that day, whether it was singles or doubles, the kind of match, how it was scored, the event and club, who played on which team, the scores, which teams confirmed it, and who or which app submitted it. They also hold the number of matches that do not count, and why.
+> - **What they hold:** every match that counts, with its code, its date and its order on that day, whether it was singles or doubles, the kind of match, how it was scored (side-out or rally, the points to win, the margin, any score cap and the number of games), the event and club, who played on which team, the scores, which teams confirmed it, and who or which app submitted it. They also hold the number of matches that do not count, and why.
+> - **Notes made from them:** private lists for checking the results, such as which players' ratings would change most and how many matches each player or app sent in. They follow the same rules as the files.
 > - **What they leave out:** names, email addresses, birth months and years, gender divisions, cities, places and times of day.
 > - **Who has them:** only the person who runs OPEN, on an encrypted disk with one encrypted backup. They are never shared or published.
 > - **Players aged 13 to 17:** their matches are included, like everyone else's.
 > - **Deleted accounts:** their matches stay in the files under the same OPEN Code.
 > - **Players removed for being under 13:** their matches are left out of every file made after the removal. If someone deleted their own account first, we can't tell.
-> - **How long:** a file made only for the weekly count is deleted after the next one. The others are deleted 90 days after the results they were used for are published, and none is kept longer than 18 months. If you delete your account, files made before that stay until their own date.
+> - **How long:** a file made only for the weekly count is deleted after the next one. The others are deleted 90 days after the results they were used for are published, and none is kept longer than 18 months, the backup included. If you delete your account, files made before that stay until their own date.
 > - **What we publish:** totals and averages only, never a name or a code, and nothing about a single player.
 > - **You can't opt out yet.**
 
@@ -368,7 +369,7 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 | 4 | Section 2 | The paragraph that starts "`played_at` carries its UTC offset" | "`sequence` can change between exports when another match of the day is confirmed late or voided, so exports are compared by `match_id`." |
 | 5 | Section 2, `rating_format` row | The five formats, from `Match.rating_format` | Allowed: "`singles`, `doubles`". From the backend: "`Match.format`. The doubles categories are left out, because they show gender divisions" |
 | 5 | Section 3 | "it is doubles (`rating_format` is `doubles` or one of the doubles categories) with side-out scoring" | "it is doubles with side-out scoring" |
-| 5 | Sections 3, 6, and 11 | The sentence in section 3 that starts "A category match", the clause "a category match also updates the players' overall doubles ratings" and "OPEN rates five" in section 6, and "with category matches feeding overall doubles" in section 11 | Removed. Section 6 then says: "each baseline keeps one rating per player for singles and one for doubles, like the engine on this file" |
+| 5 | Sections 3, 6, and 11 | The sentence in section 3 that starts "A category match", the clause "a category match also updates the players' overall doubles ratings" and "OPEN rates five" in section 6, and "with category matches feeding overall doubles" in section 11 | Removed. Section 6 then says: "each baseline keeps one rating per player for singles and one for doubles, as the engine does on this file". The clause "and a baseline that pooled them would be judged on a different question from the engine" goes with "OPEN rates five" |
 | 6 | Section 2, `confirmed_by` row | Player codes | A column `confirmed_teams`. What it holds: "The teams with a player who confirmed". Allowed: "`A`, `B`, `A;B`, or empty" |
 | 6 | Section 2 | The paragraph that starts "`confirmed_by` is added" | The same, with `confirmed_teams` as the column's name |
 | 11 | Section 2, "Which matches" | "Every such match is in the file, whoever submitted it and whatever its format or match type." | Add: "The one exception is a match with a player whom a moderator removed for being under 13. It is left out of every file and count." |
@@ -377,15 +378,15 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 | 16 | Section 14, "Retention" | "After that it may be deleted." and the sentence after it | "After that it must be deleted, with everything made from it that holds a code: a weekly export that nothing else uses once the next count is recorded, and any other 90 days after the report of the last cycle that used it. None is kept more than 18 months after the export, even if a rule could still use it." |
 | 16 | Section 9, "Which rule a candidate uses" | "That export is kept under the retention rule of section 14, so the fit can be reproduced." | Add: "If the export would pass 18 months before the cycle's report, the value is fitted again on a newer export before the lock." |
 | 16 | Section 9, the check of an engine release against the scored window | No deadline | Add: "The check is made within 90 days of the report, while the export is still held. A release that comes later is tested as a normal candidate in a later cycle." |
-| 18 | Section 10 | "Segment calibration by club is published only for clubs with at least 50 scored matches in the window." | "Segment calibration by club is published only for clubs with at least 50 scored matches and at least 20 different players in the window." "Smaller clubs are pooled" becomes "All other clubs are pooled", and a pooled segment with fewer than 50 matches or 20 players is shown as a count only |
-| 19 | Section 2, "The file `withheld.csv`" and "Dependency" | One private row per match | The number of withheld chains by state, with no file and no rows |
+| 18 | Section 10 | "Segment calibration by club is published only for clubs with at least 50 scored matches in the window." | "Segment calibration by club is published only for clubs with at least 50 scored matches and at least 20 different players in the window." "Smaller clubs are pooled" becomes "All other clubs are pooled", and "a pooled segment with fewer than 50 matches" becomes "a pooled segment with fewer than 50 matches or fewer than 20 different players" |
+| 19 | Section 2, "The file `withheld.csv`" and "Dependency" | One private row per match | In place of the text on the file: "The export writes the number of withheld chains in the window by state at export. These are counts only, with no rows and no identifiers." The heading becomes "The chain counts", the list of states stays, and "Dependency" no longer names `withheld.csv` |
 | 19 | Section 13, "One-sided submission" | "never appears in either export file" | "never appears in the export file" |
 
 ## Suggested pilot notice text
 
-In "How matches are used", as a new paragraph after the one that starts "Pilot matches are used":
+In "How matches are used", "Volunteers approved by OPEN do that work on copies" becomes "Volunteers approved by OPEN do part of that work, on copies". Then add a new paragraph at the end of the section, so that "These copies include matches of players aged 13 to 17" still means the volunteers' copies:
 
-> The person who runs OPEN also keeps private files of match results to check how well the ratings predict matches. Those files hold OPEN Codes, events, clubs, and real dates. They are not shared or published. Only totals and averages are.
+> The person who runs OPEN also keeps private files of match results to check how well the ratings predict matches. Those files hold OPEN Codes, events, clubs, and real dates. They include matches of players aged 13 to 17 and of players who have deleted their accounts. They are not shared or published. Only totals and averages are.
 
 ## Differences found
 
@@ -401,14 +402,15 @@ In "How matches are used", as a new paragraph after the one that starts "Pilot m
   - no time of play, and the place in the day's order in `sequence` (question 4)
   - `doubles` in place of the categories (question 5)
   - one confirming player per team in place of all of them (question 6)
-- In the same run, leaving out all confirmations dropped every self-reported match.
+- The first run had no singles. A second one, with 500 made-up singles and doubles matches and many repeats, gave the same singles and overall doubles ratings for each of the three changes.
+- In the first run, leaving out all confirmations dropped every self-reported match.
 - No export was run, and no real data was read.
 
-This was one pass in order of play, without the weekly replays that METHOD.md uses. The evaluation should repeat the check with its own code before METHOD.md changes.
+These were single passes in order of play, without the weekly replays that METHOD.md uses. The evaluation should repeat the check with its own code before METHOD.md changes.
 
 ## Before the export can run
 
-In this order:
+In this order, except that the pilot notice can be corrected as soon as question 2 is answered:
 
 1. The owner answers the questions, and an ADR records the answers. It amends ADR 0009 with this purpose.
 2. METHOD.md and `open-eval` change where an answer needs it.
