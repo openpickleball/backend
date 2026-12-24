@@ -543,7 +543,7 @@ def test_removing_a_grant_that_does_not_exist_is_not_found() -> None:
     assert ClubOrganizerGrant.objects.count() == 1
 
 
-def test_the_organizer_side_lists_its_club_grants_for_an_admin_member() -> None:
+def test_the_organizer_side_lists_its_club_grants_for_either_role() -> None:
     organizer = OrganizerFactory.create()
     member = _account()
     OrganizerMemberFactory.create(
@@ -555,15 +555,28 @@ def test_the_organizer_side_lists_its_club_grants_for_an_admin_member() -> None:
     grant = ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
     ClubOrganizerGrantFactory.create()
 
-    [view] = list_club_grants(organizer.pk, actor=member)
+    for actor in (member, manager):
+        [view] = list_club_grants(organizer.pk, actor=actor)
+        assert (view.club, view.name, view.city, view.region, view.created_at) == (
+            club.public_code,
+            "Made-up Courts",
+            "Made-up City",
+            "MU",
+            grant.created_at,
+        )
+    with pytest.raises(NotFound):
+        list_club_grants(organizer.pk, actor=_account())
 
-    assert (view.club, view.name, view.city, view.region, view.created_at) == (
-        club.public_code,
-        "Made-up Courts",
-        "Made-up City",
-        "MU",
-        grant.created_at,
-    )
-    for actor in (manager, _account()):
-        with pytest.raises(NotFound):
-            list_club_grants(organizer.pk, actor=actor)
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_an_inactive_member_never_lists_the_club_grants(role: str) -> None:
+    organizer = OrganizerFactory.create()
+    member = _account()
+    OrganizerMemberFactory.create(organizer=organizer, account=member, role=role)
+    ClubOrganizerGrantFactory.create(organizer=organizer)
+    assert len(list_club_grants(organizer.pk, actor=member)) == 1
+    # Only the database row says inactive; the held instance is stale.
+    User.objects.filter(pk=member.pk).update(is_active=False)
+
+    with pytest.raises(NotFound):
+        list_club_grants(organizer.pk, actor=member)

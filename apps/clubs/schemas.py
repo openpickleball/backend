@@ -686,7 +686,7 @@ class ClubOrganizerGrantOut(Schema):
 
 class OrganizerClubGrantOut(Schema):
     """A Club that allows the Organizer to name it, as the Organizer's
-    admin members see it: the Club's OPEN Code, name, city, and region,
+    members see it: the Club's OPEN Code, name, city, and region,
     and when it allowed it."""
 
     club: str

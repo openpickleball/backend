@@ -10,14 +10,16 @@ only.
 """
 
 import json
-from collections.abc import Iterator
-from datetime import datetime
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from allauth.account.models import EmailAddress
 from django.core.cache import cache
+from django.db.models import Model
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
@@ -28,6 +30,11 @@ from apps.clubs.models import (
     ClubOrganizerGrant,
     ClubRole,
     MemberRole,
+    Organizer,
+    OrganizerInvite,
+    OrganizerMember,
+    OrganizerVerificationQuestion,
+    OrganizerVerificationRequest,
 )
 from apps.clubs.tests.factories import (
     ClubFactory,
@@ -35,6 +42,9 @@ from apps.clubs.tests.factories import (
     ClubRoleFactory,
     OrganizerFactory,
     OrganizerMemberFactory,
+    request_form_body,
+    verification_request,
+    verify,
 )
 from apps.emails.models import QueuedEmail
 from apps.players.tests.factories import PlayerFactory
@@ -643,38 +653,197 @@ def test_granting_an_unknown_or_malformed_organizer_is_404() -> None:
     assert not ClubOrganizerGrant.objects.exists()
 
 
-def test_the_organizer_side_lists_club_grants_for_an_admin_member() -> None:
-    organizer = OrganizerFactory.create()
-    member = _account()
+# The Organizer side (#230): either role reads it (#776)
+
+
+def _member_of(
+    organizer: Organizer, role: str = MemberRole.MATCH_MANAGER, **fields: Any
+) -> User:
+    account = _account()
     OrganizerMemberFactory.create(
-        organizer=organizer, account=member, role=MemberRole.ADMIN
+        organizer=organizer, account=account, role=role, **fields
     )
-    manager = _account()
-    OrganizerMemberFactory.create(organizer=organizer, account=manager)
-    club = ClubFactory.create(name="Made-up Courts", city="Made-up City", region="MU")
-    grant = ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
-    path = f"/api/v1/organizer/organizers/{organizer.public_code}/club-grants"
+    return account
 
-    response = _send(member, "get", path)
 
-    assert response.status_code == 200
-    [row] = response.json()
-    assert _when(row.pop("created_at")) == _millis(grant.created_at)
-    assert row == {
-        "club": club.public_code,
-        "name": "Made-up Courts",
-        "city": "Made-up City",
-        "region": "MU",
+def _club_grants_path(code: str) -> str:
+    return f"/api/v1/organizer/organizers/{code}/club-grants"
+
+
+@pytest.mark.parametrize("is_verified", [False, True])
+def test_the_organizer_side_lists_club_grants_for_either_role(
+    is_verified: bool,
+) -> None:
+    organizer = OrganizerFactory.create()
+    if is_verified:
+        verify(organizer)
+    # Verifying builds a grant of its own; only the two below matter here.
+    ClubOrganizerGrant.objects.all().delete()
+    clubs = [
+        ClubFactory.create(name="Made-up Courts", city="Made-up City", region="MU"),
+        ClubFactory.create(name="Made-up Center", city="", region=""),
+    ]
+    grants = {
+        club.public_code: ClubOrganizerGrantFactory.create(
+            club=club, organizer=organizer
+        )
+        for club in clubs
     }
-    for actor in (manager, _account()):
+    ClubOrganizerGrantFactory.create()  # another Organizer's
+    path = _club_grants_path(organizer.public_code)
+
+    as_admin = _send(_member_of(organizer, MemberRole.ADMIN), "get", path)
+    as_manager = _send(_member_of(organizer), "get", path)
+
+    assert (as_admin.status_code, as_manager.status_code) == (200, 200)
+    assert as_manager.json() == as_admin.json()
+    rows = as_manager.json()
+    for row in rows:
+        created_at = _when(row.pop("created_at"))
+        assert created_at == _millis(grants[row["club"]].created_at)
+    assert rows == [
+        {
+            "club": club.public_code,
+            "name": club.name,
+            "city": club.city,
+            "region": club.region,
+        }
+        for club in sorted(clubs, key=lambda club: club.public_code)
+    ]
+
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_a_held_member_reads_the_club_grants_only_after_its_hold(role: str) -> None:
+    organizer = verify(OrganizerFactory.create())
+    held = _member_of(organizer, role, hold_ends_at=timezone.now() + timedelta(hours=1))
+    path = _club_grants_path(organizer.public_code)
+    unknown = _send(held, "get", _club_grants_path(_unknown_code(CodeType.ORGANIZER)))
+
+    refused = _send(held, "get", path)
+
+    assert (refused.status_code, refused.json()) == (404, NOT_FOUND)
+    assert refused.content == unknown.content
+    OrganizerMember.objects.filter(account=held).update(
+        hold_ends_at=timezone.now() - timedelta(seconds=1)
+    )
+    response = _send(held, "get", path)
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+
+def test_an_outsider_gets_the_unknown_code_404_on_the_club_grants() -> None:
+    organizer = OrganizerFactory.create()
+    ClubOrganizerGrantFactory.create(organizer=organizer)
+    path = _club_grants_path(organizer.public_code)
+    elsewhere = OrganizerFactory.create()
+
+    for actor in (
+        _account(),
+        _member_of(elsewhere),
+        _member_of(elsewhere, MemberRole.ADMIN),
+    ):
         refused = _send(actor, "get", path)
+        unknown = _send(
+            actor, "get", _club_grants_path(_unknown_code(CodeType.ORGANIZER))
+        )
+        malformed = _send(actor, "get", _club_grants_path(MALFORMED_CODE))
         assert (refused.status_code, refused.json()) == (404, NOT_FOUND)
+        assert (unknown.status_code, unknown.content) == (404, refused.content)
+        assert (malformed.status_code, malformed.content) == (404, refused.content)
+
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_a_member_without_mfa_gets_mfa_required_on_the_club_grants(role: str) -> None:
+    organizer = OrganizerFactory.create()
     no_mfa = _account(mfa=False)
     OrganizerMemberFactory.create(
-        organizer=organizer, account=no_mfa, role=MemberRole.ADMIN, mfa=False
+        organizer=organizer, account=no_mfa, role=role, mfa=False
     )
-    refused = _send(no_mfa, "get", path)
-    assert (refused.status_code, refused.json()) == MFA_REQUIRED
+
+    for code in (organizer.public_code, _unknown_code(CodeType.ORGANIZER)):
+        refused = _send(no_mfa, "get", _club_grants_path(code))
+        assert (refused.status_code, refused.json()) == MFA_REQUIRED
+
+
+# Reading the grants gives a match manager no admin operation (#776). The
+# body builder takes the named Club's code.
+_ADMIN_OPERATIONS: list[tuple[str, str, str, Callable[[str], object]]] = [
+    ("rename", "patch", "", lambda club: {"name": "Made-up Rename"}),
+    (
+        "invite",
+        "post",
+        "/invites",
+        lambda club: {"email": "made.up.invitee@example.com", "role": "admin"},
+    ),
+    ("members", "get", "/members", lambda club: None),
+    ("role", "patch", "/members/{player}", lambda club: {"role": "admin"}),
+    ("remove", "delete", "/members/{player}", lambda club: None),
+    ("read request", "get", "/verification-request", lambda club: None),
+    (
+        "make request",
+        "post",
+        "/verification-request",
+        lambda club: request_form_body(clubs=[club]),
+    ),
+    (
+        "update request",
+        "patch",
+        "/verification-request",
+        lambda club: request_form_body(clubs=[club]),
+    ),
+    ("withdraw request", "delete", "/verification-request", lambda club: None),
+    ("checks", "post", "/verification-request/checks", lambda club: None),
+    ("listing", "put", "/listing", lambda club: {"listed": False}),
+]
+
+
+def _organizer_state() -> list[list[dict[str, Any]]]:
+    """Every row an admin operation could write."""
+    models: tuple[type[Model], ...] = (
+        Organizer,
+        OrganizerMember,
+        OrganizerInvite,
+        OrganizerVerificationRequest,
+        OrganizerVerificationQuestion,
+        AuditEvent,
+        QueuedEmail,
+    )
+    return [list(model._default_manager.order_by("pk").values()) for model in models]
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "body"),
+    [operation[1:] for operation in _ADMIN_OPERATIONS],
+    ids=[operation[0] for operation in _ADMIN_OPERATIONS],
+)
+def test_a_match_manager_who_reads_the_grants_is_refused_every_admin_operation(
+    method: str, suffix: str, body: Callable[[str], object]
+) -> None:
+    organizer = OrganizerFactory.create()
+    admin = _member_of(organizer, MemberRole.ADMIN)
+    manager = _member_of(organizer)
+    target = _member_of(organizer)
+    club = ClubFactory.create()
+    # An open request with an open question, so each operation has a target.
+    OrganizerVerificationQuestion.objects.create(
+        request=verification_request(organizer, clubs=[club]),
+        note="Made-up question.",
+    )
+    path = f"/api/v1/organizer/organizers/{organizer.public_code}" + suffix.format(
+        player=target.player.public_code
+    )
+    grants = _send(manager, "get", _club_grants_path(organizer.public_code))
+    assert grants.status_code == 200
+    before = _organizer_state()
+
+    refused = _send(manager, method, path, body(club.public_code))
+
+    assert (refused.status_code, refused.json()) == (404, NOT_FOUND)
+    assert _organizer_state() == before
+    # The same call reaches the admin, so the role is what refused it. Making
+    # a second request is a 409 for the admin.
+    allowed = _send(admin, method, path, body(club.public_code))
+    assert allowed.status_code in {200, 201, 202, 204, 409}
 
 
 def test_the_accept_path_does_not_collide_with_a_club_code() -> None:

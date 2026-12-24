@@ -26,11 +26,11 @@ through ``apps.clubs.self_service``:
 - ``POST /organizer/organizers`` (``create_organizer``): an Account whose
   login address is verified (403 otherwise) creates an unverified
   Organizer and is its only admin; 409 past the per-Account limit.
-- The operations with an Organizer code in the path act for an admin
-  member: rename, invites, the member list, a member's role and removal,
-  and the verification request. An Account without MFA gets 403
-  ``mfa_required`` before any database lookup, the same for every
-  well-formed code (ADR 0043); a malformed code is already a 404 when
+- The operations with an Organizer code in the path, except the Club
+  grant list below, act for an admin member: rename, invites, the member
+  list, a member's role and removal, and the verification request. An
+  Account without MFA gets 403 ``mfa_required`` before any database
+  lookup, the same for every well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
   and removal, and the verification request (made, updated, or withdrawn)
   need a recent two-factor step (``require_step_up``, #232, ADR 0057):
@@ -45,11 +45,14 @@ replaces the router's Account throttle, since each invite sends an email.
 
 ``GET /organizer/organizers/{code}/club-grants``
 (``list_organizer_club_grants``, #230) lists the Clubs that allow the
-Organizer to name them, for an admin member with MFA, by the same rules.
+Organizer to name them, for a member with MFA, admin or match manager
+(#776). The MFA 403 comes first, as above; then a non-member, a member
+with a New Member Hold in force, and an unknown or malformed code all get
+the same 404.
 Club self-service itself is in ``apps.clubs.club_api``.
 
-The automated evidence checks (#373, ADR 0064), by the same rules and
-with no step-up (they change nothing about who may act):
+The automated evidence checks (#373, ADR 0064), by the admin rules above
+and with no step-up (they change nothing about who may act):
 ``GET /organizer/organizers/{code}/verification-request``
 (``get_organizer_verification_request``) reads the open request's form
 (#470), whether it names a website and the host the domain check uses,
@@ -1101,11 +1104,13 @@ def list_organizer_club_grants(
     request: HttpRequest, code: OrganizerCode
 ) -> list[OrganizerClubGrantOut]:
     """The Clubs that allow the Organizer to name them on its Events and
-    matches. For an admin member with MFA.
+    matches. For a member with MFA, admin or match manager.
 
     Each with its OPEN Code, name, city, region, and when it allowed the
     Organizer, ordered by Club code. A Club decides this; the Organizer
-    cannot add or remove one.
+    cannot add or remove one. Without MFA the answer is 403. Anyone else, a
+    member on a New Member Hold included, gets the same 404 as an unknown
+    code.
     """
     account = _mfa_admin(request)
     organizer_id = _organizer_id(code)

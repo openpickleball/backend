@@ -9,7 +9,8 @@ Organizer made here stays unverified until a moderator verifies it.
   verified creates an unverified Organizer and becomes its only member,
   as admin. Past ``ORGANIZER_CREATE_LIMIT_PER_ACCOUNT`` admin
   memberships it is refused.
-- Every other function acts for an admin member: an active Account with
+- Every other function but ``accept_invite`` and ``list_club_grants``
+  acts for an admin member: an active Account with
   MFA (ADR 0043) whose membership of that Organizer is admin, read from
   the database. Anyone else gets ``NotFound``, the same as an unknown
   Organizer, so the answer never says who is a member.
@@ -20,10 +21,15 @@ Organizer made here stays unverified until a moderator verifies it.
   ``update_verification_request`` (to answer a Moderator Question, #394),
   ``withdraw_verification_request`` (to close the open request, #687),
   ``open_verification_request`` (to read the open request's form, domain
-  token, and check states, #373, #470), ``list_club_grants`` (the Clubs that granted it,
-  #230), and ``set_listing`` (the public listing on openpb.org, #539).
+  token, and check states, #373, #470), and ``set_listing`` (the public
+  listing on openpb.org, #539).
   Turning the listing on also needs a verified Organizer and an admin
   aged 18 or older; any admin member turns it off.
+- ``list_club_grants`` (the Clubs that granted it, #230) is for a member,
+  either role, with MFA and no New Member Hold in force, verified or not
+  (``apps.matches.permissions.is_organizer_member``, #776). A match
+  manager needs it to name a Club on an Event. Anyone else gets the same
+  ``NotFound``.
 - ``accept_invite``: the invited Account, signed in with the invited
   login address, verified, and with a Player, joins with the invited
   role, while the invite's sender still has admin authority there
@@ -130,6 +136,7 @@ from apps.clubs.verification_requests import (
     new_domain_token,
 )
 from apps.emails.services import queue_email
+from apps.matches.permissions import is_organizer_member
 from apps.players.age import is_adult
 from apps.players.models import Player
 from config.conflicts import ConflictCode
@@ -250,8 +257,8 @@ class MemberView:
 @dataclass(frozen=True)
 class OrganizerClubGrantView:
     """A Club that granted the Organizer a Club Organizer Grant (#230), as
-    the Organizer's admin members see it: the Club's public profile and
-    when it granted. Never a row id."""
+    the Organizer's members see it: the Club's public profile and when it
+    granted. Never a row id."""
 
     club: str
     name: str
@@ -1032,22 +1039,23 @@ def list_club_grants(
     organizer_id: int, *, actor: "_User"
 ) -> list[OrganizerClubGrantView]:
     """The Clubs that granted the Organizer a Club Organizer Grant (#230),
-    by Club OPEN Code. For an admin member (``_admin_organizer``)."""
-    with transaction.atomic():
-        organizer = _admin_organizer(organizer_id, actor)
-        grants = (
-            ClubOrganizerGrant.objects.filter(organizer_id=organizer.pk)
-            .select_related("club")
-            .order_by("club__public_code")
+    by Club OPEN Code. For a member, either role (``is_organizer_member``,
+    #776); ``NotFound`` for anyone else. A read that decides nothing, so it
+    takes no lock."""
+    if not is_organizer_member(actor, organizer_id):
+        raise NotFound
+    grants = (
+        ClubOrganizerGrant.objects.filter(organizer_id=organizer_id)
+        .select_related("club")
+        .order_by("club__public_code")
+    )
+    return [
+        OrganizerClubGrantView(
+            club=grant.club.public_code,
+            name=grant.club.name,
+            city=grant.club.city,
+            region=grant.club.region,
+            created_at=grant.created_at,
         )
-        views = [
-            OrganizerClubGrantView(
-                club=grant.club.public_code,
-                name=grant.club.name,
-                city=grant.club.city,
-                region=grant.club.region,
-                created_at=grant.created_at,
-            )
-            for grant in grants
-        ]
-    return views
+        for grant in grants
+    ]
