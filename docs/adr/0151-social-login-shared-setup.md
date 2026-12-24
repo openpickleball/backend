@@ -73,7 +73,7 @@ A callback waits for the provider for up to 5 seconds. No transaction is open an
 1. The login's state is read and removed in its own short transaction, under a lock on the session row. It commits before the provider is asked, so a state works once: of two callbacks sent at once, one asks the provider. The state stays used whatever happens next.
 2. Everything after the provider's answer runs in one transaction. It locks the signed-in Account and the Account the provider account is connected to, in primary key order. Then it reads the session and the Account again. Any refusal or error rolls all of it back, also a refusal allauth returns as a response, such as a login to an inactive Account, and the browser stays signed in as it was.
 
-A session that another request replaced or ended meanwhile (a reload whose first callback won, a sign-out in another tab, a password change on another device) ends the callback: nothing is written, and the browser goes to `{FRONTEND_URL}/account/provider/callback?error=unknown`. The session cookie is neither set nor deleted, since the sign-in that won may just have set it.
+A session that another request replaced or ended meanwhile (a reload whose first callback won, a sign-out in another tab, a password change on another device) ends the callback: nothing is written, and the browser goes to `{FRONTEND_URL}/account/provider/callback?error=unknown`. A connect whose session ends in the moment after that check can get `permission_denied` instead, with nothing written either. The session cookie is neither set nor deleted, since the sign-in that won may just have set it.
 
 Django saves a session whole. So another request of the same browser that read the session before the state was used, and saves it after, can put the state back. This is accepted: the provider's code works once, and PKCE ties it to the state.
 
@@ -97,9 +97,10 @@ A provider can be turned off again while players use it:
 
 - A connected provider account stays. The player still sees it in the list, with the provider's name and no flows, and can disconnect it under the same rules: the reauthentication, the lock, the event, and the refusal to remove the last way to sign in.
 - A pending signup from the provider no longer counts. The session gets ordinary answers, and `auth/provider/signup` answers 409.
+- A login from the provider that waits, such as at the MFA step, ends. The player starts again.
 - Signing in with the provider stops. Players use their password or passkey, or set a password by reset.
 
-A changed client id ends only the pending signups from the old one, with the same answers. Connected accounts keep their flows and still sign in.
+A changed client id ends only the pending signups and waiting logins from the old one, with the same answers. Connected accounts keep their flows and still sign in.
 
 ## Consequences
 

@@ -63,6 +63,8 @@ You can also create a separate client for local work, with only the localhost UR
 2. Set `GOOGLE_SECRET` to it and deploy.
 3. Check that a sign-in works, then disable the old secret.
 
+A new client id is different: a sign-up waiting for its details and a sign-in waiting at the two-factor step both end, and the player starts again. Connected accounts keep working.
+
 ## Local development
 
 1. In `.env`, set `FRONTEND_URL=http://localhost:5173` and the three variables.
