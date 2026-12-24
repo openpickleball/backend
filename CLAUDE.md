@@ -118,6 +118,7 @@ uv run python manage.py collectstatic --noinput   # before serving with DEBUG of
 uv run python manage.py reencrypt_fields          # after a new key is put first in FIELD_ENCRYPTION_KEYS; prints counts only
 uv run python manage.py recompute_ratings --dry-run  # full replay of the counted ledger; drop --dry-run to write (after an engine or spec version change)
 uv run python manage.py export_engine_dataset --recipient 1 --approved-by 2 --output /tmp/d.json   # de-identified match copy for one approved volunteer; personal data, never publish; docs/runbooks/engine-dataset.md
+uv run python manage.py export_evaluation_data --run-by 2 --purpose count --output-dir /mnt/encrypted/export-1   # private, identifiable match files for the evaluation; the maintainer only; refuses until the Privacy Policy describes it; docs/runbooks/evaluation-export.md
 uv run python manage.py withdraw_community_chart matches_by_month   # delete a wrong or unsafe community chart until its next release; docs/runbook.md
 uv run python manage.py check_restore --nonempty accounts_user   # check a restored database (DATABASE_URL); counts only; docs/runbooks/restore.md
 uv run gunicorn                           # serve with gunicorn.conf.py (PORT, WEB_CONCURRENCY)
@@ -156,6 +157,7 @@ uv run pre-commit run --all-files
 - `docs/runbooks/restore.md`: managed backups and point-in-time recovery, the off-platform copy (ADR 0089; deferred until the first real player data, then run on a Droplet in the backup account), restoring either into a new cluster, `check_restore`, and the restore drill.
 - `docs/runbooks/offsite-backup-setup.md`: turning on the off-platform backup right after #711's reset (ADR 0089): each owner step with its check and cost, `open-backup-run --check`, the first restore drill, turning it off, and what to redo when production's cluster changes.
 - `docs/runbooks/engine-dataset.md`: giving an approved volunteer a de-identified Engine Dataset (#485, ADR 0144): the steps, the agreement they sign, and deleting it within 90 days.
+- `docs/runbooks/evaluation-export.md`: making the maintainer's private Evaluation Export (#789, ADR 0157): what has to happen first, the key, each run, and deleting the files on time.
 - `docs/runbooks/pilot-reset.md`: the one-time pilot reset (#711, ADR 0152): drop and recreate database `open` on the same cluster while the app is archived, clear Valkey and the profile pictures, the checks, the rollback, and the 30-day privacy follow-up.
 - `docs/security/incident-response.md`: what OPEN does after a security report or breach: roles, first steps, notices, and timelines (#105). How to report a problem is the organization's `SECURITY.md`; never add a repository-level `SECURITY.md`, which would replace it here.
 - `docs/partners/sandbox.md`: the local partner sandbox (#74, ADR 0114): run `sandbox/compose.yaml`, the published credentials, lowering the limits, the advisory check, and reset.
@@ -171,7 +173,7 @@ uv run pre-commit run --all-files
 
 ## Hard rules
 
-1. **No real player data, anywhere.** Not in code, fixtures, seed scripts, migrations, logs, issues, pull requests, or screenshots. Use made-up data. An Engine Dataset (ADR 0144) is de-identified but still personal data, so it never goes in any of these either. `.gitignore` excludes local data directories and database files; keep it that way.
+1. **No real player data, anywhere.** Not in code, fixtures, seed scripts, migrations, logs, issues, pull requests, or screenshots. Use made-up data. An Engine Dataset (ADR 0144) is de-identified but still personal data, and an Evaluation Export (ADR 0157) is identifiable, so neither ever goes in any of these. `.gitignore` excludes local data directories and database files; keep it that way.
 2. **Do not reimplement rating math.** The backend calls the engine. If a calculation seems wrong or missing, the fix belongs in the engine or the rating spec, not here.
 3. **The match ledger is append-only.** Corrections are new records that reference the old one, never in-place edits or deletes of counted matches. Authoritative ratings come from a deterministic replay of the ledger; live updates between replays are provisional and must be labeled as such.
 4. **Store replay provenance.** Persist each replay's `as_of` date, config version, and config fingerprint so any published rating can be reproduced.

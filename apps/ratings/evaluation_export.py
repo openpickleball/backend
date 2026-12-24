@@ -8,8 +8,12 @@ the published Privacy Policy first. METHOD.md of that repository, section
 2, says what each column means.
 
 The files are identifiable personal data. They hold OPEN Codes, real dates,
-and who submitted each match, under codes that stay the same in every
-export. Only the maintainer runs it, on their own machine
+and who submitted each match. The codes of players and matches are the same
+in every export. A submitter's can change once: an Account that played in no
+match loses its Player when it is deleted, and an under-13 removal takes
+the code away, so their submissions then have an ``S-`` code.
+
+Only the maintainer runs it, on their own machine
 (``docs/runbooks/evaluation-export.md``). It is not the volunteers'
 Engine Dataset (``engine_dataset``), which is de-identified.
 
