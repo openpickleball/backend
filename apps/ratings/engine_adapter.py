@@ -50,7 +50,7 @@ engine refuses subclasses, so every value passed is a plain ``str``,
 ``int``, ``date``, ``tuple``, or ``frozenset``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -291,6 +291,18 @@ def to_engine_match(match: Match) -> open_engine.Match:
         sequence=int(match.sequence),
         confirmed_by=frozenset(confirmed_by),
         status=open_engine.MatchStatus.COMPLETED,
+    )
+
+
+def in_order_of_play(matches: Iterable[Match]) -> list[Match]:
+    """``matches`` in the order the engine plays them (``ledger_order``).
+
+    Each is converted by ``to_engine_match``, whose rules apply, so prefetch
+    its participants with their Players, games, and confirmations. It reads
+    only ``public_code`` of a Player.
+    """
+    return sorted(
+        matches, key=lambda match: open_engine.ledger_order(to_engine_match(match))
     )
 
 

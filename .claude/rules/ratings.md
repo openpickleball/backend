@@ -107,6 +107,20 @@ ADR 0144 (#485) records these decisions. A mistake here discloses players' match
 - The policy says "No copy has been made yet". That line must change, in a published version, before the first copy is made.
 - Never run it against production data except by `docs/runbooks/engine-dataset.md`, and never commit, upload, or paste a file it made.
 
+### Evaluation Export
+
+ADR 0157 and `docs/privacy/evaluation-export-review.md` (#789) record these decisions. The files are identifiable, so a mistake here is worse than in an Engine Dataset.
+
+- `manage.py export_evaluation_data` calls `export_evaluation_data()` in `apps/ratings/evaluation_export.py`. The columns are the named fields of `EvaluationRow`. Never add one, or fill `played_at`, a doubles category, or which player confirmed, before the review's answers and a published Privacy Policy version say so.
+- `MIN_PRIVACY_VERSION` stays None, which refuses every run, until the policy version that describes this export is published. A later field that the policy does not name raises it.
+- Every read is in one REPEATABLE READ transaction, whose first query is the database's clock. Keep every time rule on that clock.
+- The Audit Event commits before any byte of data is written. Never print or log the `S-` key, a code, a hash, or the path, and never store the key. The event holds the files' sha256, never a code or the path.
+- Never load a whole Player: the maintainer's machine has other encryption keys.
+- The order of play is the engine's (`engine_adapter.in_order_of_play`). Never write a second copy of it.
+- It shares `_underage_accounts` and `_create_private` with the Engine Dataset, so a change to them changes both.
+- The chain counts are in `apps/ratings/evaluation_chains.py`. `_void_cause` reads a void's action, `after.rule`, application actor, and whether the reason is blank, so a new way to void a match needs a case there.
+- Never run it against production data except by `docs/runbooks/evaluation-export.md`, and never commit, upload, or paste a file it made.
+
 ### Ratings before and after a year
 
 - `year_ratings()` (`apps/ratings/year_ratings.py`, #737) gives the season recap a player's stored `singles` and `doubles` ratings before and after a calendar year, as `RatingHistory` rows returned as they are. Never add a difference between them (hard rule 2, ADR 0101).
