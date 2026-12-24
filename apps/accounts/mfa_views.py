@@ -84,7 +84,9 @@ ids, refusing any other with one fixed message
 Passkeys. Every input that carries a WebAuthn credential (add, the login
 stage, reauthentication, passkey login) refuses one whose origin is not
 exactly in ``WEBAUTHN_ALLOWED_ORIGINS`` with allauth's ``incorrect_code``,
-before allauth verifies it. The passkey view needs the session rule and
+before allauth verifies it. All but add also accept the admin's origin,
+``ADMIN_WEBAUTHN_ORIGIN``, for an active staff Account only (#466, ADR
+0158). The passkey view needs the session rule and
 a recent reauthentication on every method, its creation options
 included. Passkey login finds the Account by the credential id and
 locks its row before allauth's login, which keeps every login rule.
@@ -169,6 +171,7 @@ from apps.accounts.passkeys import (
     LoginPasskeyInput,
     ReauthenticatePasskeyInput,
     UpdatePasskeyInput,
+    origin_allowed_for,
     public_passkey_id,
 )
 from apps.accounts.sessions import end_other_sessions
@@ -668,7 +671,7 @@ class AuthenticateWebAuthnView(
     LockoutAnswers429, _EndsLoginAfterPasswordChange, BaseAuthenticateWebAuthnView
 ):
     """allauth's MFA login stage with a passkey (#117), from an allowed
-    origin only. Its failed attempt lockout answers 429."""
+    origin, or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": AuthenticatePasskeyInput}
 
@@ -683,8 +686,8 @@ class AuthenticateWebAuthnView(
 class ReauthenticateWebAuthnView(
     LockoutAnswers429, _LocksSignedInAccount, BaseReauthenticateWebAuthnView
 ):
-    """allauth's passkey reauthentication (#117), from an allowed origin
-    only. Its failed attempt lockout answers 429."""
+    """allauth's passkey reauthentication (#117), from an allowed origin,
+    or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": ReauthenticatePasskeyInput}
 
@@ -704,7 +707,9 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
     lock. Then the Account's row is locked first, before anything is
     written, and the passkey and its Account are read again under that
     lock: a passkey removed meanwhile is refused with allauth's
-    ``incorrect_code``, and the login uses the Account as it is now. A
+    ``incorrect_code``, so is one from the admin's origin when the Account
+    is no longer active staff (#466, ADR 0158), and the login uses the
+    Account as it is now. A
     session signed in to another Account is logged out first, so the
     passkey's MFA step survives the login.
     allauth's login rules then apply (an inactive Account, the email
@@ -724,7 +729,9 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
             )
             .first()
         )
-        if passkey is None:
+        if passkey is None or not origin_allowed_for(
+            self.input.origin, passkey.user_id
+        ):
             self.input.add_error(
                 "credential", get_mfa_adapter().validation_error("incorrect_code")
             )

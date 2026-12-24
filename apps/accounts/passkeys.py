@@ -1,4 +1,4 @@
-"""Passkeys (WebAuthn) with OPEN's rules (issue #117, ADR 0056).
+"""Passkeys (WebAuthn) with OPEN's rules (issue #117, ADR 0056, ADR 0158).
 
 allauth.mfa runs the WebAuthn ceremonies. These helpers hold what OPEN
 changes around them:
@@ -14,7 +14,11 @@ changes around them:
   relying party ID. OPEN accepts only the exact origins in
   ``WEBAUTHN_ALLOWED_ORIGINS`` (``check_origin``), read from the
   credential's client data before allauth verifies it, so a refused
-  credential consumes no challenge and changes nothing.
+  credential consumes no challenge and changes nothing. The one exception
+  is the admin's own origin, ``ADMIN_WEBAUTHN_ORIGIN`` (#466, ADR 0158):
+  passkey login, the step after a password, and a reauthentication accept
+  it for an active staff Account only (``origin_allowed_for``). Adding a
+  passkey never does.
 """
 
 import base64
@@ -150,9 +154,42 @@ def client_data_origin(credential: object) -> str | None:
 
 def check_origin(credential: object) -> None:
     """Refuse a credential whose origin is not an allowed origin, with
-    allauth's own error for a bad credential (``incorrect_code``)."""
+    allauth's own error for a bad credential (``incorrect_code``). The
+    rule for adding a passkey: the admin's origin is refused for everyone."""
     if client_data_origin(credential) not in settings.WEBAUTHN_ALLOWED_ORIGINS:
         raise _incorrect()
+
+
+def _is_admin_origin(origin: str) -> bool:
+    """Whether ``origin`` is the admin's. Never with the setting empty."""
+    admin_origin: str = settings.ADMIN_WEBAUTHN_ORIGIN
+    return bool(admin_origin) and origin == admin_origin
+
+
+def sign_in_origin(credential: object) -> str:
+    """The credential's origin, refused with ``incorrect_code`` when it is
+    neither an allowed origin nor the admin's. Ask ``origin_allowed_for``
+    next, once the Account is known."""
+    origin = client_data_origin(credential)
+    if origin is None or not (
+        origin in settings.WEBAUTHN_ALLOWED_ORIGINS or _is_admin_origin(origin)
+    ):
+        raise _incorrect()
+    return origin
+
+
+def origin_allowed_for(origin: str, account_id: int) -> bool:
+    """Whether the Account may use a passkey from ``origin`` to sign in or
+    reauthenticate: an allowed origin for anyone, the admin's for active
+    staff only (ADR 0158), read from the database by id."""
+    if origin in settings.WEBAUTHN_ALLOWED_ORIGINS:
+        return True
+    return (
+        _is_admin_origin(origin)
+        and get_user_model()
+        .objects.filter(pk=account_id, is_active=True, is_staff=True)
+        .exists()
+    )
 
 
 def remove_passkeys_after_reset(account: "_User") -> None:
@@ -486,13 +523,16 @@ class CredentialField(forms.JSONField):
 class _ChecksOrigin:
     """Check the credential's origin and shape before allauth verifies
     it. allauth's parser lets a KeyError or AttributeError through (a
-    500), so OPEN's parser reads it first."""
+    500), so OPEN's parser reads it first. The views hold the Account's
+    lock by now, so its staff status cannot change under the check."""
 
     cleaned_data: dict[str, Any]
+    user: "_User"
 
     def clean_credential(self) -> Any:
         credential = self.cleaned_data.get("credential")
-        check_origin(credential)
+        if not origin_allowed_for(sign_in_origin(credential), self.user.pk):
+            raise _incorrect()
         _parse_authentication(credential)
         try:
             return super().clean_credential()  # type: ignore[misc]
@@ -552,14 +592,15 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
 
 
 class AuthenticatePasskeyInput(_ChecksOrigin, AuthenticateWebAuthnInput):  # type: ignore[misc]
-    """allauth's MFA login stage input, from an allowed origin only."""
+    """allauth's MFA login stage input, from an allowed origin, or from the
+    admin's for active staff."""
 
     credential = CredentialField(required=True)
 
 
 class ReauthenticatePasskeyInput(_ChecksOrigin, ReauthenticateWebAuthnInput):  # type: ignore[misc]
-    """allauth's passkey reauthentication input, from an allowed origin
-    only."""
+    """allauth's passkey reauthentication input, from an allowed origin, or
+    from the admin's for active staff."""
 
     credential = CredentialField(required=True)
 
@@ -573,18 +614,24 @@ class LoginPasskeyInput(LoginWebAuthnInput):  # type: ignore[misc]
     keyed handle. allauth then verifies the assertion against the
     Account's passkeys and requires user verification, with no per
     Account rate limit (the Account comes from the request).
+
+    ``origin`` is the checked credential's. The Account is not locked
+    here, so the view asks ``origin_allowed_for`` again under its lock.
     """
 
     credential = CredentialField(required=True)
+    origin: str
 
     def clean_credential(self) -> Authenticator:
         credential = self.cleaned_data.get("credential")
-        check_origin(credential)
+        self.origin = sign_in_origin(credential)
         response = _parse_authentication(credential)
         found = list(_registered_with_id(websafe_encode(response.raw_id))[:2])
         if len(found) != 1:
             raise _incorrect()
         account = found[0].user
+        if not origin_allowed_for(self.origin, account.pk):
+            raise _incorrect()
         handle = response.response.user_handle
         if handle is not None and not user_handle_matches(account, handle):
             raise _incorrect()
