@@ -7,8 +7,8 @@ admin at admin/, encrypts personal data fields with a key generated
 when this module is imported, signs web push with a VAPID key generated
 the same way, points the breached password check at
 a local port nothing listens on, and installs allauth's dummy social
-login provider, so the tests need no cache server,
-broker, collectstatic step, stored key, or network.
+login provider and Google's app with no credentials, so the tests need
+no cache server, broker, collectstatic step, stored key, or network.
 """
 
 import base64
@@ -44,16 +44,23 @@ from config import settings as _base_settings
 _UNREACHABLE_BREACH_API_URL = "http://127.0.0.1:9/range/"
 # Social login (#176, ADR 0151): tests drive allauth's dummy provider,
 # which signs in with a form instead of a real provider. Only the tests
-# install it, right after allauth.socialaccount, and it needs no
-# credentials (it uses no SocialApp). Production settings never list it,
-# and a test checks that.
+# install it, and it needs no credentials (it uses no SocialApp).
+# Production settings never list it, and a test checks that.
 DUMMY_PROVIDER_APP = "allauth.socialaccount.providers.dummy"
+# Google's app (#177) is off by default, and an app cannot be installed for
+# one test, so the tests install it for all. With no credentials it is not
+# listed and starts no login; apps/accounts/tests/google.py adds made-up
+# ones. Installed once, and with none, whatever a developer's .env says.
+GOOGLE_PROVIDER_APP = "allauth.socialaccount.providers.google"
 
 
-def _with_dummy_provider(apps: list[str]) -> list[str]:
-    """``apps`` with the dummy provider right after allauth.socialaccount."""
-    after = apps.index("allauth.socialaccount") + 1
-    return [*apps[:after], DUMMY_PROVIDER_APP, *apps[after:]]
+def _with_test_providers(apps: list[str]) -> list[str]:
+    """``apps`` with the dummy provider and Google right after
+    allauth.socialaccount, each once."""
+    providers = [DUMMY_PROVIDER_APP, GOOGLE_PROVIDER_APP]
+    others = [app for app in apps if app not in providers]
+    after = others.index("allauth.socialaccount") + 1
+    return [*others[:after], *providers, *others[after:]]
 
 
 def generate_vapid_private_key() -> str:
@@ -97,8 +104,8 @@ _TEST_OVERRIDES: dict[str, Any] = {
     "PASSWORD_BREACH_API_URL": _UNREACHABLE_BREACH_API_URL,
     "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
     "VAPID_SUBJECT": "mailto:push@example.org",
-    "INSTALLED_APPS": _with_dummy_provider(_base_settings.INSTALLED_APPS),
-    "SOCIALACCOUNT_PROVIDERS": {**_base_settings.SOCIALACCOUNT_PROVIDERS, "dummy": {}},
+    "INSTALLED_APPS": _with_test_providers(_base_settings.INSTALLED_APPS),
+    "SOCIALACCOUNT_PROVIDERS": {"dummy": {}},
 }
 
 
