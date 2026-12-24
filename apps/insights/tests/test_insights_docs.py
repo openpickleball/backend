@@ -11,6 +11,7 @@ from django.conf import settings
 from apps.insights import (
     disclosure,
     milestones,
+    opponents,
     personal,
     published_predictions,
     recap,
@@ -35,6 +36,7 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
         "variety": (personal, "VARIETY_MINIMUM"),
         "get_my_season_recap": (recap, "RECAP_MINIMUM"),
         "get_my_milestones": (milestones, "MILESTONES_MINIMUM"),
+        "get_my_frequent_opponents": (opponents, "FREQUENT_OPPONENTS_MINIMUM"),
     },
     "Community charts": {
         "rating_spread": (disclosure, "MINIMUM_SPREAD"),
@@ -58,6 +60,7 @@ OTHER_LIMITS: dict[str, ModuleType] = {
     "ROUNDING": disclosure,
     "CLOSE_GAME_MARGIN": personal,
     "ACTIVITY_MAX_DAYS": personal,
+    "FREQUENT_OPPONENTS_LIMIT": opponents,
     "SMALL_GROUP_MATCHES": published_predictions,
     "PERCENTILE_MINIMUM_POPULATION": percentiles,
 }
@@ -132,6 +135,7 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         personal,
         recap,
         milestones,
+        opponents,
         disclosure,
         published_predictions,
         percentiles,

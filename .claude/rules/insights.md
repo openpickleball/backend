@@ -5,7 +5,7 @@ paths:
 
 ## Community stats
 
-ADR 0153 (#720) sets the rules, CS1 to CS25. They are the one protection every community chart has, so a way around them is a security bug (hard rule 8). The operations in `apps/insights` are in "API". What a player sees about their own matches (the activity calendar, summary, season recap, and milestones) is not a community stat, so these rules do not cover it.
+ADR 0153 (#720) sets the rules, CS1 to CS25. They are the one protection every community chart has, so a way around them is a security bug (hard rule 8). The operations in `apps/insights` are in "API". What a player sees about their own matches (the activity calendar, summary, season recap, milestones, and frequent opponents) is not a community stat, so these rules do not cover it.
 
 `docs/insights/README.md` (#730) defines every measure, for contributors. A change to a measure, a minimum, or an operation changes that page in the same pull request. `test_insights_docs.py` compares its tables with the code.
 

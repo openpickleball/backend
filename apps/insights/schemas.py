@@ -8,6 +8,11 @@ from pydantic import Field
 
 from apps.insights.disclosure import SizeRange
 from apps.insights.milestones import MilestoneKind
+from apps.insights.opponents import (
+    FREQUENT_OPPONENTS_LIMIT,
+    FREQUENT_OPPONENTS_MINIMUM,
+    FrequentOpponents,
+)
 from apps.insights.personal import (
     ACTIVITY_MAX_DAYS,
     CLOSE_GAME_MARGIN,
@@ -17,7 +22,13 @@ from apps.insights.personal import (
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
 from apps.insights.recap import SeasonRecap
 from apps.matches.models import MatchFormat, OfficialRatingFormat
-from apps.ratings.schemas import YearRatingOut, year_rating_out
+from apps.matches.schemas import ParticipantOut
+from apps.ratings.schemas import (
+    RecordOut,
+    YearRatingOut,
+    record_out,
+    year_rating_out,
+)
 
 
 class ActivityQuery(Schema):
@@ -337,6 +348,72 @@ class MilestonesOut(Schema):
         description="The next milestone of each kind, the one that needs the "
         "fewest more first. A kind is left out once you reached its last one. "
         "Empty when you have no match."
+    )
+
+
+class FrequentOpponentOut(Schema):
+    """Your record against one opponent, from your side."""
+
+    opponent: ParticipantOut = Field(
+        description="The opponent. Every opponent whose Account is inactive is "
+        "merged into one item with a null code, listed last. It is named "
+        '"Deleted player" when all of those accounts were deleted, else '
+        '"Inactive player".'
+    )
+    last_met_on: date | None = Field(
+        description="The date played, as recorded, of your newest match against "
+        "them. Null for the item with a null code, which can cover several "
+        "players."
+    )
+    overall: RecordOut = Field(description="Every counted match against them.")
+    singles: RecordOut = Field(description="Your counted singles matches against them.")
+    doubles: RecordOut = Field(
+        description="Your counted doubles matches against them, of every kind together."
+    )
+
+
+class FrequentOpponentsOut(Schema):
+    """The opponents you met most, singles and doubles together. Plain counts
+    only, no rating."""
+
+    state: ShownState = Field(
+        description="Counts matches against the opponent you met most: empty "
+        "(none), sparse (nobody has reached minimum, so opponents is empty), or "
+        "ready. Matches against players whose Account is inactive count only "
+        "once their item is listed."
+    )
+    minimum: int = Field(
+        description="How many matches against an opponent it takes to list them."
+    )
+    needed: int = Field(
+        ge=0,
+        description="How many more matches against the opponent you met most it "
+        "takes to be ready. 0 when ready.",
+    )
+    opponents: list[FrequentOpponentOut] = Field(
+        description=f"The opponents you met at least {FREQUENT_OPPONENTS_MINIMUM} "
+        f"times, at most {FREQUENT_OPPONENTS_LIMIT} by name: most matches first, "
+        "then the one met last, then by OPEN Code. The item with a null code "
+        "comes last, on top of that limit. In it, a match with two such "
+        "opponents counts once."
+    )
+
+
+def frequent_opponents_out(found: FrequentOpponents) -> FrequentOpponentsOut:
+    return FrequentOpponentsOut(
+        state=found.state,
+        minimum=found.minimum,
+        needed=found.needed,
+        opponents=[
+            FrequentOpponentOut(
+                opponent=ParticipantOut(code=item.code, display_name=item.display_name),
+                last_met_on=item.last_met_on,
+                overall=record_out(item.record.overall),
+                singles=record_out(item.record.singles),
+                doubles=record_out(item.record.doubles),
+            )
+            for item in found.opponents
+        ],
     )
 
 

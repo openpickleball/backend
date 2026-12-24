@@ -25,6 +25,12 @@ matches reached, singles and doubles together, each with its date, and the
 next step of each kind, as plain counts with no rating. No partner or
 opponent is named.
 
+The frequent opponents (``get_my_frequent_opponents``, #783) give the
+player's record against each opponent they met most, with the opponent's
+OPEN Code and display name. It is the only personal insight that names
+other players. Those whose Account is inactive are merged into one item
+with no code.
+
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
@@ -44,6 +50,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 from apps.insights import published_predictions
 from apps.insights.community import community_insights
 from apps.insights.milestones import milestones
+from apps.insights.opponents import frequent_opponents
 from apps.insights.personal import (
     ActivityRangeRefused,
     activity_range,
@@ -56,6 +63,7 @@ from apps.insights.schemas import (
     ActivityOut,
     ActivityQuery,
     CommunityInsightsOut,
+    FrequentOpponentsOut,
     InsightsSummaryOut,
     MilestonesOut,
     PredictionGroupOut,
@@ -63,6 +71,7 @@ from apps.insights.schemas import (
     RecapQuery,
     SeasonRecapOut,
     SummaryQuery,
+    frequent_opponents_out,
     season_recap_out,
 )
 from apps.matches.api import request_account
@@ -208,6 +217,42 @@ def get_my_milestones(request: HttpRequest) -> MilestonesOut:
     clients: the answer is sent with Cache-Control: no-store.
     """
     return MilestonesOut.from_orm(milestones(request_account(request)))
+
+
+@me_router.get(
+    "/insights/opponents",
+    response=FrequentOpponentsOut,
+    operation_id="get_my_frequent_opponents",
+)
+@decorate_view(never_cache)
+def get_my_frequent_opponents(request: HttpRequest) -> FrequentOpponentsOut:
+    """The opponents you met most, with your record against each.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. A match you played as
+    partners is not a meeting. Each opponent has your matches, wins, and
+    losses overall, in singles, and in doubles, and the date you last met.
+    The numbers are the ones get_player_head_to_head gives for the two of
+    you. Every doubles match counts under doubles, and the answer does not
+    say which kind of doubles it was.
+
+    An opponent is listed from 3 matches, singles and doubles together, and
+    at most 10 are named. The order is most matches first, then the one met
+    last. It says nothing about who won more.
+
+    You played in every match counted, so you see an opponent whatever
+    their settings, as in your match list. Opponents whose Account is
+    inactive or deleted have no name or code of their own. They are merged
+    into one item with a null code, last, from 3 matches against all of
+    them together. That item has no date.
+
+    The state is empty with no match to count, sparse until one opponent is
+    listed, or ready. It is also empty when your only matches are 1 or 2
+    against opponents whose Account is inactive or deleted, and when you
+    have no player yet. No rating is read or worked out. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
+    """
+    return frequent_opponents_out(frequent_opponents(request_account(request)))
 
 
 @router.get(
