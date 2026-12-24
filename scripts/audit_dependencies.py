@@ -147,8 +147,7 @@ def check_lock_sources(text: str) -> None:
             engine_found = True
         if source != {"registry": PYPI}:
             raise AuditConfigError(
-                f"{name} is not installed from PyPI, so pip-audit cannot "
-                "check it by its hashes"
+                f"{name} is not installed from PyPI, so pip-audit cannot check it"
             )
         files = [package.get("sdist"), *package.get("wheels", [])]
         for file in files:
