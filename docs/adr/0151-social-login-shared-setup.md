@@ -5,7 +5,7 @@
 - Amends: [ADR 0014](0014-headless-account-authentication.md) (social login is installed, on the browser client only; login is still by email, by a passkey, or by a provider account already connected, never by an address a provider sends)
 - Amends: [ADR 0084](0084-reauthentication-before-changing-the-login-email.md) (an Account with no usable password and no MFA can now sign in, through a provider; it reauthenticates only after it sets a password by reset)
 - Amended by: issue #768, 2026-12-23 (a first password set by reset keeps the provider account the player is signed in with; before, a reset disconnected every one)
-- Amended by: issue #177, 2026-12-23 (Google is the first provider, off by default; a provider turned off again leaves its connected accounts listed and disconnectable; see "Google (#177)")
+- Amended by: issue #177, 2026-12-23 (Google is the first provider, off by default; a provider turned off again leaves its connected accounts listed and disconnectable; provider callbacks are limited per client IP; see "Google (#177)")
 
 This answers issue #176. The maintainer's decisions are on the issue (1a, 2a, 3a, 4a).
 
@@ -63,6 +63,7 @@ Where it is served:
 - The callback URL a provider is sent is built on `FRONTEND_URL`'s origin, never the request's Host header. OPEN wraps `OAuth2Adapter.get_callback_url` and `OpenIDConnectOAuth2Adapter.get_callback_url` for this, which Google and Facebook use. Some providers build the URL elsewhere (OAuth 1 providers, and a few OAuth 2 ones), so each provider issue checks its provider. Changing `FRONTEND_URL` changes the callback URL of every provider pinned to it. The redirect form's `callback_url` must be a path on the same origin or a URL on `FRONTEND_URL`'s exact origin. A failed login goes back to the form's `callback_url` with `?error=`; one whose state is lost (unknown or expired) goes to `{FRONTEND_URL}/account/provider/callback`, which is also OPEN's fallback after a connect (`get_connect_redirect_url`).
 - Provider settings come from the environment through one helper (`_social_provider()` in `config/settings.py`): a provider is on only with its flag and both credentials, and settings refuse a half-set provider.
 - allauth calls each provider's fixed token and profile endpoints with its own HTTP session, not `apps/outbound_http`. Those hosts are fixed in allauth's provider code, never taken from input, so the SSRF rules of ADR 0065 do not apply.
+- Provider callbacks are limited to 30 a minute per client IP (`provider_callback` in `ACCOUNT_RATE_LIMITS`, the login limit's rate, #177), since each can make OPEN wait up to 5 seconds for the provider's token endpoint. The limit is checked before the callback's transaction opens. Over it, nothing is sent to the provider, nobody is signed in, the state stays unused, and the browser goes to `{FRONTEND_URL}/account/provider/callback?error=rate_limited`. The redirect form has no limit: concurrent callbacks can share one state, so a limit there would leak.
 
 ### Google (#177)
 
@@ -76,11 +77,13 @@ A Google login never signs in to an existing Account by its address, whether or 
 
 OPEN asks for the scopes `openid` and `email` only, never `profile`, since it uses no name or picture. It uses PKCE and online access, so Google sends no refresh token. Parameters added to OPEN's redirect endpoint change none of these. The callback URL is built on `FRONTEND_URL`, as the shared rule says.
 
-A provider can be turned off again, or its client id changed, while players use it:
+A provider can be turned off again while players use it:
 
 - A connected provider account stays. The player still sees it in the list, with the provider's name and no flows, and can disconnect it under the same rules: the reauthentication, the lock, the event, and the refusal to remove the last way to sign in.
-- A pending signup from the provider, or from its old client id, no longer counts. The session gets ordinary answers, and `auth/provider/signup` answers 409.
+- A pending signup from the provider no longer counts. The session gets ordinary answers, and `auth/provider/signup` answers 409.
 - Signing in with the provider stops. Players use their password or passkey, or set a password by reset.
+
+A changed client id ends only the pending signups from the old one, with the same answers. Connected accounts keep their flows and still sign in.
 
 ## Consequences
 
@@ -90,5 +93,5 @@ A provider can be turned off again, or its client id changed, while players use 
 - A refused connect of a provider account another Account holds still updates that row's `last_login`, allauth's own write before OPEN's checks. It holds no personal data.
 - A player who signs up with a provider has no password. They sign in only through that provider until they set one by reset. A reset in the browser where they are signed in through it keeps it (#768). The emailed link often opens somewhere else: from an installed app on an iPhone it usually opens in Safari, which has its own session. Then the provider is disconnected, and they connect it again after signing in with the new password. Signing in with the provider in that other browser first does not help with the same email: any login changes the last login, so the key stops working, and they need a new one.
 - The keep rule trusts the browser session. If someone else signed in to the Account with their own provider account in the player's own browser, and the player sets a first password from that same session, that provider account is kept. The player can see and disconnect it in their list of connected providers.
-- allauth still lists `provider_token` among the flows it advertises for a provider that supports it. The endpoint answers 404, so an app that tries it gets nothing. A later change can remove it from the list.
+- allauth still lists `provider_token` among the flows it advertises for a provider that supports it. The endpoint answers 404, so an app that tries it gets nothing. With Google on, the app client's `config` also lists Google, with its client id, though the app client serves no social login (404). A later change can remove both.
 - Social login on the app client (a native app) needs its own record: the token endpoint, and how a native app's callback works.

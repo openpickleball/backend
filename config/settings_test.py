@@ -79,6 +79,7 @@ VAPID_SUBJECT = _test_runner._TEST_OVERRIDES["VAPID_SUBJECT"]
 PASSWORD_BREACH_API_URL = _test_runner._TEST_OVERRIDES["PASSWORD_BREACH_API_URL"]
 
 # Social login (#176, ADR 0151): allauth's dummy provider, for tests only,
-# and Google's app with no credentials, whatever .env says (#177).
+# and Google's app with no credentials, even when .env turns Google on
+# (#177). A half-set .env still stops the tests: config.settings refuses it.
 INSTALLED_APPS = _test_runner._TEST_OVERRIDES["INSTALLED_APPS"]
 SOCIALACCOUNT_PROVIDERS = _test_runner._TEST_OVERRIDES["SOCIALACCOUNT_PROVIDERS"]

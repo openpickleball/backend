@@ -183,8 +183,13 @@ def test_social_settings_are_pinned(name: str, value: object) -> None:
 
 
 def test_no_provider_trusts_an_email_by_setting() -> None:
-    for config in settings.SOCIALACCOUNT_PROVIDERS.values():
+    configured = [
+        *settings.SOCIALACCOUNT_PROVIDERS.values(),
+        production.GOOGLE_PROVIDER_OPTIONS,
+    ]
+    for config in configured:
         assert "VERIFIED_EMAIL" not in config
+        assert "EMAIL_AUTHENTICATION" not in config
         for app in config.get("APPS", []):
             assert "verified_email" not in app.get("settings", {})
 

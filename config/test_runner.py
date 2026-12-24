@@ -50,7 +50,9 @@ DUMMY_PROVIDER_APP = "allauth.socialaccount.providers.dummy"
 # Google's app (#177) is off by default, and an app cannot be installed for
 # one test, so the tests install it for all. With no credentials it is not
 # listed and starts no login; apps/accounts/tests/google.py adds made-up
-# ones. Installed once, and with none, whatever a developer's .env says.
+# ones. Installed once, and with none, even when a developer's .env turns
+# Google on. A half-set .env still stops the tests: config.settings, imported
+# above, refuses it.
 GOOGLE_PROVIDER_APP = "allauth.socialaccount.providers.google"
 
 

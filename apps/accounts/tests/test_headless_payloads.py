@@ -70,7 +70,8 @@ def test_mfa_user_sessions_and_social_login_are_installed() -> None:
 def test_config_lists_the_installed_providers_and_email_login() -> None:
     data = Client().get(f"{BROWSER}/config").json()["data"]
 
-    # Only the tests' dummy provider; production lists none (#176).
+    # Only the tests' dummy provider: every other provider is off by default
+    # (#176, #177).
     assert [p["id"] for p in data["socialaccount"]["providers"]] == ["dummy"]
     assert data["account"]["login_methods"] == ["email"]
 
