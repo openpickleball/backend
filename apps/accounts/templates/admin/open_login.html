@@ -59,7 +59,7 @@ so without the script nothing typed is sent anywhere.
   </div>
   {% if offer_passkey %}
   <div class="submit-row" id="open-admin-passkey-row">
-    <button type="button" class="button" id="open-admin-passkey"{% if mode == "code" and not offer_code %} autofocus{% endif %}>{% if mode == "code" %}Use a passkey{% else %}Sign in with a passkey{% endif %}</button>
+    <input type="button" id="open-admin-passkey" value="{% if mode == "code" %}Use a passkey{% else %}Sign in with a passkey{% endif %}"{% if mode == "code" and not offer_code %} autofocus{% endif %}>
   </div>
   {% endif %}
 </form>

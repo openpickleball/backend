@@ -111,7 +111,7 @@ function showSecondStep(types) {
     !takesPasskey || types.includes("totp") || types.includes("recovery_codes");
   if (passkeyButton !== null) {
     passkeyRow.hidden = !takesPasskey;
-    passkeyButton.textContent = "Use a passkey";
+    passkeyButton.value = "Use a passkey";
   }
   codeRow.hidden = !takesCode;
   codeInput.required = takesCode;
