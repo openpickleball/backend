@@ -9,6 +9,7 @@
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: the doubles category values `gender_division_visibility` covers are category stats, not official OPEN ratings)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: the profile also shows the age, so the "never the age" rule here no longer holds; `50+` is the only age group; a partner reads the age and gender division of a player who allowed it)
 - Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: `age_group_visibility` and `gender_division_visibility` also decide who a community chart by age or division counts; built in #733)
+- Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: a player who shows their gender division can now reveal more than their own: with the change on their match list, a viewer can work out a doubles match's category, and from it the divisions of the match's other players, whatever their own settings)
 
 This answers issue #404.
 

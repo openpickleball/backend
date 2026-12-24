@@ -36,6 +36,10 @@ HISTORY_MAX_OFFSET = 2**63 - 1
 # history (``apps.players.preview``) sets the stand-in Account it reads
 # as. Otherwise the page is shown as the signed-in Account.
 READ_VIEWER_ATTRIBUTE = "open_read_viewer"
+# The request attribute that holds the Player whose match list a page is.
+# ``apps.matches.player_matches`` needs it, to show that Player's rating
+# changes, and has no fallback.
+READ_PLAYER_ATTRIBUTE = "open_read_player"
 
 
 def _page_viewer(request: HttpRequest) -> "_User":

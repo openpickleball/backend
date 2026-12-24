@@ -188,7 +188,7 @@ def test_history_read_by_another_account_has_no_viewer_fields(
 
     assert response.status_code == 200
     [item] = response.json()["items"]
-    assert set(item) == MATCH_KEYS
+    assert set(item) == MATCH_KEYS | {"rating_change"}
     assert viewer_fields(item) == {
         "my_team": None,
         "my_decision": "none",

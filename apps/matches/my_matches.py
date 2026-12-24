@@ -3,9 +3,11 @@
 ``list_my_matches`` (its items) and ``get_match`` return ``MyMatchOut``:
 the ``MatchOut`` every match response shows, plus ``rating_change``, the
 change the match made to the viewer's own rating as their rating history
-stores it (``apps.ratings.match_changes``, ADR 0101). Only these two
-carry it: each serves only matches the viewer played in, so the change
-is always their own, and no other match response shows a rating change.
+stores it (``apps.ratings.match_changes``, ADR 0101). Each serves only
+matches the viewer played in, and the change is always their own. A
+player's match list carries the listed player's change instead
+(``apps.matches.player_matches``, ADR 0156). No other match response
+shows a rating change.
 
 It lives apart from ``apps.matches.schemas`` because it imports
 ``apps.ratings``, whose schemas import that module.
@@ -34,8 +36,9 @@ class MyMatchOut(MatchOut):
 
     ``rating_change`` is the change your rating history shows for this
     match, in singles or in overall doubles, with the rating's provisional
-    label and the demonstration label. It is null when the match did not
-    change your rating.
+    label and the demonstration label. It is null when no change can be
+    shown, which does not mean that your rating stayed the same: a match
+    that left it the same has a delta of 0.
     """
 
     rating_change: MatchRatingChangeOut | None = Field(

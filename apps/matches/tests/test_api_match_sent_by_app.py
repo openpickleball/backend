@@ -477,13 +477,14 @@ def test_loading_reads_the_apps_name_and_no_other_column(
 
 
 # Query counts measured on main before the field was added (#561), and the one
-# query that has since loaded every page's void disputes (#586).
+# query that has since loaded every page's void disputes (#586). A player's
+# history has also gained the one that reads the page's rating changes (#787).
 MAIN_QUERIES = {
     "/api/v1/me/matches": 12,
     "/api/v1/me/matches/awaiting-confirmation": 11,
     "/api/v1/me/matches/disputes": 11,
 }
-MAIN_HISTORY_QUERIES = 11
+MAIN_HISTORY_QUERIES = 12
 
 
 def _mixed(app: PartnerApplication, event: Event, viewer: Player, sets: int) -> None:
