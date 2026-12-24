@@ -1,7 +1,7 @@
 # Privacy review: the evaluation export
 
 - Status: **approved, and the 20 questions are answered.** The project owner accepted every recommendation and approved the review on 2026-12-24. [ADR 0157](../adr/0157-evaluation-export.md) records the answers. The export is not built, and must not run before the steps in [Before the export can run](#before-the-export-can-run).
-- **Still open:** which deletion day the Audit Event holds, because answers 16 and 17 do not fit together there ([question 17](#17-what-does-the-audit-event-record)). Also the game rules (win by 1, and a score cap) and the matches confirmed without a player on each team. Those two were not among the questions. See [Differences found](#differences-found).
+- **Settled after the 20 questions, on the same day:** the Audit Event holds the last possible day of deletion ([question 17](#17-what-does-the-audit-event-record)), and METHOD.md will allow the real game rules (win by 1, and a score cap). **Still open:** how METHOD.md describes the matches confirmed without a player on each team. The export does not depend on it. See [Differences found](#differences-found).
 - Date: 2026-12-23, answers added 2026-12-24
 - Issue: [#789](https://github.com/openpickleball/backend/issues/789)
 - Reviewed against: [METHOD.md](https://github.com/openpickleball/evaluation/blob/491cc1e5c69e142a25bbcc03114f47a481192a62/METHOD.md) of `openpickleball/evaluation` (a draft, "not locked"), Privacy Policy version 28 and Terms version 9 as openpb.org showed them on this date, [ADR 0009](../adr/0009-personal-data.md), and [ADR 0144](../adr/0144-de-identified-engine-dataset.md)
@@ -17,7 +17,7 @@ The evaluation checks how well OPEN's ratings predict real matches. For that it 
 - **The existing command cannot be used.** `export_engine_dataset` protects a copy that is handed to a volunteer. The same protections break the evaluation.
 - **Some fields can hold less.** Leaving out the time of day and who confirmed changes no rating. Leaving out the gender category of doubles matches changes no singles or overall doubles rating, but the category stats can then not be scored.
 - **METHOD.md sets no end date for the files.** Question 16 sets one.
-- **METHOD.md and the backend disagree on the game rules.** A counted match can be win by 1 or have a score cap, and METHOD.md allows neither. This has to be settled before cycle 1 locks. See [Differences found](#differences-found).
+- **METHOD.md and the backend disagree on the game rules.** A counted match can be win by 1 or have a score cap, and METHOD.md allows neither. The owner decided that METHOD.md will allow the real values, and it has to change before cycle 1 locks. See [Differences found](#differences-found).
 
 There were 20 questions. [Questions for the project owner](#questions-for-the-project-owner) lists them with the answers.
 
@@ -335,7 +335,13 @@ METHOD.md change: A none. B changes the whole "Retention" paragraph in section 1
 - B. Only for lock and scoring exports. Most copies would leave no trace.
 - C. No event. Nobody could check later which copies were made.
 
-**Still open:** the event is stored before the export, and Audit Events do not change. With answer 16 B, the day of deletion usually depends on what happens later: whether something else uses the export, and when a report is published. Only the 18-month limit is known at that moment. In the same way, a Monday count can turn into a lock. The project owner has to say what the event holds.
+**Which day the event holds.** The event is stored before the export, and Audit Events do not change. With answer 16 B, the day of deletion usually depends on what happens later: whether something else uses the export, and when a report is published. Only the 18-month limit is known at that moment. The project owner chose between three ways on 2026-12-24:
+
+- **A. The event holds the last possible day, 18 months after the export. No second event is stored for the deletion.** Decided. It is always true, and the time limits of question 16 still apply, so most files go earlier.
+- B. As A, and a second event records the deletion itself.
+- C. The event holds no day of deletion.
+
+In the same way, a Monday count can turn into a lock. The event keeps the purpose the export was made for.
 
 METHOD.md change: none.
 
@@ -415,6 +421,7 @@ This also fits the answers. Nothing in `openpickleball/evaluation` has been chan
 | 5 | Section 2, `rating_format` row | The five formats, from `Match.rating_format` | Allowed: "`singles`, `doubles`". From the backend: "`Match.format`. The doubles categories are left out, because they show gender divisions" |
 | 5 | Section 3 | "it is doubles (`rating_format` is `doubles` or one of the doubles categories) with side-out scoring" | "it is doubles with side-out scoring" |
 | 5 | Sections 3, 6, and 11 | The sentence in section 3 that starts "A category match", the clause "a category match also updates the players' overall doubles ratings" and "OPEN rates five" in section 6, and "with category matches feeding overall doubles" in section 11 | Removed. Section 6 then says: "each baseline keeps one rating per player for singles and one for doubles, as the engine does on this file". The clause "and a baseline that pooled them would be judged on a different question from the engine" goes with "OPEN rates five" |
+| Game rules | Section 2, `win_by` and `cap` rows | `2` only, and empty only, each "The backend's game rule" | `win_by`: `1` or `2`, from `Match.win_by`. `cap`: a whole number or empty (no cap), from `Match.score_cap` |
 | 6 | Section 2, `confirmed_by` row | Player codes | A column `confirmed_teams`. What it holds: "The teams with a player who confirmed". Allowed: "`A`, `B`, `A;B`, or empty" |
 | 6 | Section 2 | The paragraph that starts "`confirmed_by` is added" | The same, with `confirmed_teams` as the column's name |
 | 11 | Section 2, "Which matches" | "Every such match is in the file, whoever submitted it and whatever its format or match type." | Add: "The one exception is a match with a player whom a moderator removed for being under 13. It is left out of every file and count." |
@@ -439,7 +446,7 @@ In "How matches are used", "Volunteers approved by OPEN do that work on copies" 
 
 - **Issue #789 and METHOD.md.** The issue says that the scoring export at 12:00 UTC "also feeds the Monday counts, which run before 10:00 UTC". In METHOD.md, sections 2 and 8, these are separate runs at their own times. METHOD.md is the source.
 - **METHOD.md and the backend.** METHOD.md says that a player-submitted match is confirmed once a player on each team confirms it. There is one more way: when a member of an event's organizer sends exactly the same match, the backend confirms the player's pending report ("Matches" rules, duplicate detection). Such a match can be in `counted()` without a confirmation from each team. The engine then does not rate it, but the rule of 5 earlier matches would count it.
-- **Still open: game rules, METHOD.md and the backend.** METHOD.md allows only `2` for `win_by` and only an empty `cap`, and calls both "the backend's game rule". The backend stores both for each match, and a submitter can send win by 1 or a score cap (#564, `docs/partners/match-payload.md`). `open-eval` refuses a file with such a row, but only when it reads the whole row, as `open-eval validate` does. `count` and `lock` skip both columns and assume win by 2 and no cap. So a cycle could be locked with such a match in its history, and the problem would come up only later, when METHOD.md allows no change to a locked cycle without marking its result as evidence only. Writing `2` and empty instead would be false. METHOD.md and `open-eval` need to allow the real values, or say what happens to such a match, before cycle 1 locks.
+- **Game rules, METHOD.md and the backend.** METHOD.md allows only `2` for `win_by` and only an empty `cap`, and calls both "the backend's game rule". The backend stores both for each match, and a submitter can send win by 1 or a score cap (#564, `docs/partners/match-payload.md`). `open-eval` refuses a file with such a row, but only when it reads the whole row, as `open-eval validate` does. `count` and `lock` skip both columns and assume win by 2 and no cap. So a cycle could be locked with such a match in its history, and the problem would come up only later, when METHOD.md allows no change to a locked cycle without marking its result as evidence only. Writing `2` and empty instead would be false. The owner decided on 2026-12-24 that METHOD.md will allow the real values, and that only formats the engine can predict are scored (openpickleball/evaluation#9, openpickleball/evaluation#31). So the export writes the values the backend stores.
 - **METHOD.md's retention rule does not name the private notes** made from an export (the largest rating changes, the matches per submitter, the monitoring output). They can hold codes too (question 16).
 
 ## What was checked
@@ -460,7 +467,7 @@ These were single passes in order of play, without the weekly replays that METHO
 In this order, except that the pilot notice can be corrected now. The questions its text rests on (3, 4, 10, 12, and 14) are answered:
 
 1. Done on 2026-12-24: the owner answered the questions, and [ADR 0157](../adr/0157-evaluation-export.md) records the answers. It amends ADR 0009 with this purpose.
-2. METHOD.md and `open-eval` change where an answer needs it. The game rules are still open, and have to be settled before cycle 1 locks.
+2. METHOD.md and `open-eval` change where an answer needs it, and to allow the real game rules (openpickleball/evaluation#31).
 3. The Privacy Policy and the pilot notice are published, and the backend asks for that policy version.
 4. The export is built, with tests on made-up data. The [personal data inventory](personal-data-inventory.md), the audit rules, and a runbook change in the same pull request.
 5. OPEN is reset (#711) and the pilot opens. Nothing from before the reset is ever exported.

@@ -34,23 +34,21 @@ The numbers are the review's questions. Each row is a short form: the full text 
 | 14 | Who runs it | A: only the maintainer, with a superuser Account and on their own machine |
 | 15 | Where the files are | B: one encrypted disk and one encrypted offline backup, both deleted on the same date |
 | 16 | How long | B: a weekly export that nothing else uses goes after the next count, any other, with everything made from it that holds codes, 90 days after the report of the last cycle that used it, and none is kept more than 18 months |
-| 17 | Audit Event | A: one for every export |
+| 17 | Audit Event | A: one for every export. It holds the last possible day of deletion, 18 months after the export, and no second event records the deletion |
 | 18 | Published table by club | B: a club also needs at least 20 different players, and so do the pooled groups |
 | 19 | `withheld.csv` | B: no rows, only the number of chains by state |
 | 20 | Smallest number of players | A: none |
 
 The handling rules under question 15 of the review apply too.
 
-**Not decided:**
+**The game rules** were not one of the 20 questions, and are decided too: METHOD.md will allow the real `win_by` and `cap` values that the backend stores, and only formats the engine can predict are scored (openpickleball/evaluation#9, openpickleball/evaluation#31). The export writes the stored values.
 
-- **What the Audit Event says about deletion.** Answer 17 puts the day the files must be deleted in an event stored before the export. With answer 16 that day usually depends on later events, and only the 18-month limit is known.
-- **The game rules.** METHOD.md allows only win by 2 and no score cap, and the backend stores both for each match. What happens to a match with other game rules is still open (openpickleball/evaluation#9). It has to be settled before cycle 1 locks.
-- **Matches confirmed without a player on each team**, when an organizer sends the same match (the same issue).
+**Not decided:** how METHOD.md describes the matches confirmed without a player on each team, when an organizer sends the same match (openpickleball/evaluation#9). They count in OPEN, so the export holds them.
 
 ## Consequences
 
 - The export is a new command. `export_engine_dataset` and ADR 0144 stay as they are.
-- METHOD.md changes for answers 4, 5, 6, 11, 15, 16, 18, and 19, before cycle 1 locks. The review has the wording.
+- METHOD.md changes for answers 4, 5, 6, 11, 15, 16, 18, and 19, and for the game rules, before cycle 1 locks. The review has the wording.
 - Nothing is exported before the new Privacy Policy version is published and the backend asks for it.
 - An Account deletion or an under-13 removal does not reach a file made before it. The time limits bound that.
 - The evaluation cannot score the category stats, or test an engine that uses the time of play.
