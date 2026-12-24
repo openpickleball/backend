@@ -12,9 +12,16 @@ It checks three things and exits non-zero when any fails:
 2. `uv.lock` installs every package from PyPI, the engine included
    (ADR 0095): each comes from the PyPI index, each of its files from
    PyPI's file host, and the engine is there.
-3. pip-audit finds no known vulnerability in the locked dependencies,
-   every group included, apart from the accepted exceptions. An exception
-   covers its advisory in its own package only.
+3. pip-audit reports on every package in `uv.lock` except the project,
+   whatever its group, platform, or Python version, and finds no known
+   vulnerability apart from the accepted exceptions. An exception covers
+   its advisory in its own package only.
+
+The script reads `uv.lock` itself. A file from `uv export` keeps
+environment markers, and pip-audit skips a line whose marker does not match
+the machine it runs on, so a Windows-only package would go unchecked (#800).
+It does not check that `uv.lock` is in step with `pyproject.toml`:
+`uv sync --locked` does, and the workflow runs it first.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,12 +45,14 @@ ENGINE_PACKAGE = "openpickleball-engine"
 PYPI = "https://pypi.org/simple"
 # Where PyPI serves every file it lists.
 PYPI_FILES = "https://files.pythonhosted.org/packages/"
+NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]*")
 # An advisory id has no spaces, such as GHSA-xxxx-xxxx-xxxx or PYSEC-2024-1.
 ADVISORY_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
 
 
 class AuditConfigError(Exception):
-    """The exceptions file or the lock file breaks the audit's rules."""
+    """The audit could not be done, or a file breaks its rules."""
 
 
 @dataclass(frozen=True)
@@ -154,6 +164,55 @@ def check_lock_sources(text: str) -> None:
         raise AuditConfigError(f"{ENGINE_PACKAGE} is missing from uv.lock")
 
 
+@dataclass(frozen=True)
+class Pin:
+    """One locked version of a package."""
+
+    name: str
+    version: str
+
+    def __str__(self) -> str:
+        return f"{self.name}=={self.version}"
+
+
+def uv_lock_pins(text: str) -> list[Pin]:
+    """Return a pin for every package in uv.lock except the project.
+
+    Markers are ignored, so a package for another platform or Python version
+    is included.
+    """
+    pins = []
+    for package in tomllib.loads(text).get("package", []):
+        if package.get("source") == {"virtual": "."}:
+            continue
+        name = package.get("name")
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise AuditConfigError("uv.lock has a package with no usable name")
+        version = package.get("version")
+        if not isinstance(version, str) or not VERSION.fullmatch(version):
+            raise AuditConfigError(f"{name} has no usable version in uv.lock")
+        pins.append(Pin(name, version))
+    return pins
+
+
+def batches(pins: Iterable[Pin]) -> list[list[Pin]]:
+    """Split pins into lists that never repeat a package name.
+
+    pip-audit refuses one name at two versions, and uv.lock can hold two
+    versions of a package for different platforms or Python versions.
+    """
+    result: list[dict[str, Pin]] = []
+    for pin in dict.fromkeys(pins):
+        name = normalize(pin.name)
+        for batch in result:
+            if name not in batch:
+                batch[name] = pin
+                break
+        else:
+            result.append({name: pin})
+    return [list(batch.values()) for batch in result]
+
+
 def check_exception_packages(accepted: list[AcceptedException], lock: str) -> None:
     """Refuse an exception for a package the audit does not check.
 
@@ -188,42 +247,73 @@ def unaccepted_findings(
     """Return the vulnerabilities in a pip-audit JSON report no exception covers.
 
     An exception covers a vulnerability only in its own package, matched by
-    the vulnerability's id or any of its aliases.
+    the vulnerability's id or any of its aliases. An advisory pip-audit
+    repeats for a package is returned once.
     """
     if not isinstance(report, dict) or not isinstance(report.get("dependencies"), list):
         raise AuditConfigError("pip-audit's report has no dependencies list")
     covered = {(normalize(item.package), item.id) for item in accepted}
-    found = []
+    found: dict[tuple[str, str, str], Finding] = {}
     for dependency in report["dependencies"]:
         package = normalize(dependency["name"])
         for vuln in dependency.get("vulns", []):
             ids = {vuln["id"], *vuln.get("aliases", [])}
             if any((package, advisory) in covered for advisory in ids):
                 continue
-            found.append(
+            version = dependency.get("version", "")
+            found.setdefault(
+                (package, version, vuln["id"]),
                 Finding(
                     dependency["name"],
-                    dependency.get("version", ""),
+                    version,
                     vuln["id"],
                     tuple(vuln.get("fix_versions", [])),
-                )
+                ),
             )
-    return found
+    return list(found.values())
+
+
+def check_report(report: object, pins: list[Pin]) -> int:
+    """Refuse a report that is malformed, or leaves out or skips a pin.
+
+    Returns how many vulnerabilities it lists.
+    """
+    reported: set[tuple[str, str]] = set()
+    total = 0
+    try:
+        for row in report["dependencies"]:  # type: ignore[index]
+            if "skip_reason" in row:
+                raise AuditConfigError(
+                    f"pip-audit skipped {row['name']}: {row['skip_reason']}"
+                )
+            reported.add((normalize(row["name"]), row["version"]))
+            for vuln in row["vulns"]:
+                # Each must be there: id, aliases, and fix_versions.
+                _ = vuln["id"], tuple(vuln["aliases"]), tuple(vuln["fix_versions"])
+                total += 1
+    except (KeyError, TypeError):
+        raise AuditConfigError(
+            "pip-audit's report is not in the expected form"
+        ) from None
+    missing = [
+        str(pin) for pin in pins if (normalize(pin.name), pin.version) not in reported
+    ]
+    if missing:
+        raise AuditConfigError(f"pip-audit did not report on {', '.join(missing)}")
+    return total
 
 
 def pip_audit_command(requirements: Path, report: Path) -> list[str]:
-    """Build the pip-audit command for an exported requirements file."""
+    """Build the pip-audit command for a requirements file of pins."""
     return [
         sys.executable,
         "-m",
         "pip_audit",
         "--requirement",
         str(requirements),
-        # The exported file pins every package with its hashes, so pip-audit
-        # reads it as is and installs nothing. With the osv service it checks
-        # only that the hashes are present (it warns so); uv checks them
-        # against uv.lock when it installs.
-        "--require-hashes",
+        # uv.lock lists every package, so nothing is resolved or installed.
+        # uv checks the hashes against uv.lock when it installs.
+        "--no-deps",
         "--disable-pip",
         "--strict",
         "--vulnerability-service",
@@ -239,57 +329,48 @@ def pip_audit_command(requirements: Path, report: Path) -> list[str]:
     ]
 
 
+def run_pip_audit(pins: list[Pin]) -> object:
+    """Run pip-audit on the pins and return its report, checked for completeness."""
+    with tempfile.TemporaryDirectory() as directory:
+        requirements = Path(directory) / "requirements.txt"
+        report_file = Path(directory) / "report.json"
+        requirements.write_text("".join(f"{pin}\n" for pin in pins), encoding="utf-8")
+        status = subprocess.run(  # noqa: S603 - a fixed command, no shell
+            pip_audit_command(requirements, report_file), check=False
+        ).returncode
+        # pip-audit exits 1 when it finds any vulnerability, accepted ones
+        # included. Any other non-zero exit is an error, such as --strict
+        # refusing a package it could not audit.
+        if status not in (0, 1):
+            raise AuditConfigError(f"pip-audit failed with exit status {status}")
+        try:
+            report: object = json.loads(report_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise AuditConfigError("pip-audit gave no report") from None
+    if check_report(report, pins) == 0 and status == 1:
+        # Exit 1 with nothing found is an error pip-audit reported.
+        raise AuditConfigError(
+            "pip-audit failed with exit status 1 and reported no vulnerability"
+        )
+    return report
+
+
 def main() -> int:
     today = dt.datetime.now(dt.UTC).date()
     lock = LOCK_FILE.read_text(encoding="utf-8")
     try:
         accepted = load_exceptions(EXCEPTIONS_FILE.read_text(encoding="utf-8"), today)
         check_lock_sources(lock)
+        pins = uv_lock_pins(lock)
         check_exception_packages(accepted, lock)
+        found = [
+            finding
+            for batch in batches(pins)
+            for finding in unaccepted_findings(run_pip_audit(batch), accepted)
+        ]
     except AuditConfigError as error:
         print(f"audit_dependencies: {error}", file=sys.stderr)
         return 1
-    with tempfile.TemporaryDirectory() as directory:
-        requirements = Path(directory) / "requirements.txt"
-        report_file = Path(directory) / "report.json"
-        exported = subprocess.run(  # noqa: S603 - a fixed command, no shell
-            [  # noqa: S607 - uv from the PATH that ran this script
-                "uv",
-                "export",
-                "--locked",
-                "--all-groups",
-                "--no-emit-project",
-                "--format",
-                "requirements-txt",
-                "--no-header",
-                "--quiet",
-                "--output-file",
-                str(requirements),
-            ],
-            check=False,
-            cwd=BASE_DIR,
-        )
-        if exported.returncode != 0:
-            # uv has printed why, such as a lock file out of step with
-            # pyproject.toml.
-            print("audit_dependencies: uv export failed", file=sys.stderr)
-            return exported.returncode
-        audited = subprocess.run(  # noqa: S603 - a fixed command, no shell
-            pip_audit_command(requirements, report_file), check=False
-        )
-        try:
-            report = json.loads(report_file.read_text(encoding="utf-8"))
-            found = unaccepted_findings(report, accepted)
-            total = sum(len(item.get("vulns", [])) for item in report["dependencies"])
-        except (OSError, ValueError, KeyError, TypeError, AuditConfigError):
-            print("audit_dependencies: pip-audit gave no report", file=sys.stderr)
-            return audited.returncode or 1
-    # pip-audit exits 1 when it finds any vulnerability, accepted ones
-    # included. Any other non-zero exit is an error, such as --strict
-    # refusing a package it could not audit.
-    if audited.returncode not in (0, 1):
-        print("audit_dependencies: pip-audit failed", file=sys.stderr)
-        return audited.returncode
     for exception in accepted:
         print(
             f"Accepted until {exception.expires.isoformat()}: "
@@ -303,11 +384,10 @@ def main() -> int:
             f"audit_dependencies: {len(found)} known vulnerabilities", file=sys.stderr
         )
         return 1
-    if audited.returncode != 0 and total == 0:
-        # Exit 1 with nothing found is an error pip-audit reported.
-        print("audit_dependencies: pip-audit failed", file=sys.stderr)
-        return audited.returncode
-    print("No known vulnerabilities found, apart from accepted exceptions.")
+    print(
+        f"Audited {len(pins)} locked packages: no known vulnerability apart "
+        "from accepted exceptions."
+    )
     return 0
 
 
