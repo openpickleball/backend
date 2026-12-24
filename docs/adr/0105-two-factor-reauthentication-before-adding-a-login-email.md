@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
-- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466, accepted 2026-12-24 and not built yet: a password reset will keep a staff Account's passkeys)
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: a password reset keeps the passkeys of an Account with `is_staff` or `is_superuser`)
 
 This answers issue #464. It amends ADR 0084, ADR 0043, and ADR 0056.
 
@@ -30,7 +30,7 @@ The maintainer made these decisions on #464, and the owner added decisions 5 and
 - A player with two-factor on changes their login email without turning two-factor off.
 - A stolen session of an Account with MFA, even with the password, cannot change the login address, add a factor, make new recovery codes, or turn two-factor off: each needs the second factor.
 - A player who enrolls a first method and then, in the same session, makes new codes or adds a second method must first reauthenticate with the new method. Clients should ask for the two-factor step whenever an MFA change answers the 401.
-- A password reset still removes every passkey (ADR 0047, ADR 0056). The owner kept it out of scope: it is the documented recovery path, and it needs the mailbox, not a session.
+- A password reset still removes every passkey (ADR 0047, ADR 0056), except for staff and superusers (ADR 0158). The owner kept it out of scope: it is the documented recovery path, and it needs the mailbox, not a session.
 - Marking a verified address as primary still needs only a reauthentication of any kind (ADR 0084), as the maintainer decided. With `ACCOUNT_CHANGE_EMAIL` an Account rarely holds a second verified address, since `User.save()` deletes the other rows once a change is confirmed.
 - The 401 lists every flow the Account has, `reauthenticate` (the password) included. A client that reauthenticates with the password gets the same 401 again, so it should offer the two-factor step for an Account with MFA. The OpenAPI document says so.
 - On `account/email`, allauth still checks the input first, so a duplicate or invalid address gets its 400 before the 401.

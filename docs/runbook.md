@@ -213,6 +213,34 @@ The other charts stay, and a week or a month that has a release gets no second o
 
 If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
 
+### A staff member lost their two-factor method
+
+A password reset never removes the TOTP or the passkeys of a staff member or a superuser (ADR 0158), so that someone with only their mailbox cannot open the admin. Most need nothing from you:
+
+- With another method, such as a second passkey: they sign in with it and remove the lost one in the app.
+- With a recovery code and the password: they sign in with both and set up a new method in the app.
+- With a security key that has no PIN: they set a PIN on the key, or use a code.
+
+Someone who lost the method and the recovery codes is locked out. A person with console access then removes the lost method. This leaves the Account protected by its password alone until a new method is set up, so an attacker would ask for the same thing.
+
+1. Check who is asking, on a call where you see and know the person, or face to face. Never act on an email or a message alone. If you are not sure, or the device was stolen rather than lost, first have a superuser turn off `is_active` on the Account.
+2. Stay on the call, so they can set up the new method at once.
+3. In a console on the `web` component, run `python manage.py shell` and type these lines one at a time, giving the staff member's address at the prompt. Use `"totp"` instead for an authenticator app. Write a reason that names nobody: it is stored in the audit log.
+
+```python
+from django.contrib.auth import get_user_model
+from apps.accounts.passkeys import remove_lost_method
+account = get_user_model().objects.get_by_natural_key(input("address: "))
+remove_lost_method(account.pk, "webauthn", "Lost phone, checked on a video call")
+```
+
+It removes every passkey (or the authenticator app), and the recovery codes when no method is left, and ends every session of the Account. If it was the last method, the other admins of the person's organizers and clubs get a security notice. An error means that nothing changed, and says why.
+
+4. Have the person sign in to the app with their password, set up a new method, and save the new recovery codes. If they lost the password too, they reset it by email first. If you turned off `is_active`, turn it on just before this step.
+5. Check in the audit log that the Account has the `mfa.change` events you expect: `removed` with no actor and your reason, then `added` by the Account a moment later. If someone else added a method first, turn off `is_active` at once and follow [incident response](security/incident-response.md).
+
+Two passkeys on different devices, or a passkey and an authenticator app, avoid all of this. Before `ADMIN_WEBAUTHN_ORIGIN` is cleared, make sure that a superuser has an authenticator app: the admin then takes only codes.
+
 ### The status page checks stopped
 
 The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of three things:

@@ -7,9 +7,18 @@ Account's id, never from an instance cache:
 - ``has_mfa``: the Account has a method, TOTP or a passkey (WebAuthn,
   #117). Recovery codes alone never count: they are a fallback for a
   method, not one.
-- ``has_totp``: the Account has a TOTP authenticator. The admin needs
-  this method in particular, since its login script takes only codes
-  (``config/admin.py``, ADR 0056); a passkey does not meet it there.
+- ``has_totp``: the Account has a TOTP authenticator.
+- ``has_admin_method``: the Account has a method the admin's login page
+  takes (``config/admin.py``, #466, ADR 0158): TOTP or a passkey when
+  ``ADMIN_WEBAUTHN_ORIGIN`` is set, TOTP only when it is empty, since a
+  passkey from the admin's origin is then refused.
+- ``has_passkey`` and ``has_code_method`` (TOTP or recovery codes): what
+  the admin's login page offers a signed-in Account.
+- ``is_staff_or_superuser``: whether the stored Account has ``is_staff`` or
+  ``is_superuser``. A password reset keeps such an Account's passkeys (ADR
+  0158).
+- ``needs_user_verification``: whether every passkey step of the Account
+  needs user verification (staff and superusers, #466, ADR 0158).
 - ``accounts_with_mfa``: the ids of those Accounts, for ``pk__in=`` and
   ``account_id__in=`` filters in queries that mirror ``has_mfa``.
 - ``mfa_required``: the Account must have a method before it uses the
@@ -53,6 +62,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from allauth.account import app_settings as account_settings
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.models import Authenticator
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.sessions.backends.base import SessionBase
@@ -92,28 +102,67 @@ def _saved_account_pk(actor: object) -> int | None:
     return pk
 
 
+def _has_any(actor: object, types: tuple[str, ...]) -> bool:
+    """True when ``actor`` is a saved Account with an authenticator of one of
+    ``types``, read from the database by id."""
+    pk = _saved_account_pk(actor)
+    if pk is None:
+        return False
+    found: bool = Authenticator.objects.filter(user_id=pk, type__in=types).exists()
+    return found
+
+
 def has_mfa(actor: object) -> bool:
     """True when ``actor`` is a saved Account with a method (TOTP or a
     passkey)."""
-    pk = _saved_account_pk(actor)
-    if pk is None:
-        return False
-    found: bool = Authenticator.objects.filter(
-        user_id=pk, type__in=MFA_METHOD_TYPES
-    ).exists()
-    return found
+    return _has_any(actor, MFA_METHOD_TYPES)
 
 
 def has_totp(actor: object) -> bool:
-    """True when ``actor`` is a saved Account with a TOTP authenticator,
-    read from the database by id. The admin's rule (ADR 0056)."""
-    pk = _saved_account_pk(actor)
+    """True when ``actor`` is a saved Account with a TOTP authenticator."""
+    return _has_any(actor, (Authenticator.Type.TOTP,))
+
+
+def has_passkey(actor: object) -> bool:
+    """True when ``actor`` is a saved Account with a passkey."""
+    return _has_any(actor, (Authenticator.Type.WEBAUTHN,))
+
+
+def has_code_method(actor: object) -> bool:
+    """True when ``actor`` is a saved Account that can type a code: TOTP or
+    recovery codes. Never the question of whether it has MFA."""
+    return _has_any(actor, (Authenticator.Type.TOTP, Authenticator.Type.RECOVERY_CODES))
+
+
+def has_admin_method(actor: object) -> bool:
+    """True when ``actor`` is a saved Account with a method the admin takes:
+    TOTP, and with ``ADMIN_WEBAUTHN_ORIGIN`` set a passkey too (ADR 0158).
+    The admin's own rule and the rule for granting staff status."""
+    return has_mfa(actor) if settings.ADMIN_WEBAUTHN_ORIGIN else has_totp(actor)
+
+
+def is_staff_or_superuser(account: object) -> bool:
+    """True when ``account`` is a saved Account with ``is_staff`` or
+    ``is_superuser``, active or not, read from the database by id."""
+    pk = _saved_account_pk(account)
     if pk is None:
         return False
-    found: bool = Authenticator.objects.filter(
-        user_id=pk, type=Authenticator.Type.TOTP
-    ).exists()
+    found: bool = (
+        get_user_model()
+        .objects.filter(Q(is_staff=True) | Q(is_superuser=True), pk=pk)
+        .exists()
+    )
     return found
+
+
+def needs_user_verification(account: object) -> bool:
+    """True when every passkey step of ``account`` (passkey login, the step
+    after a password, a reauthentication, and adding one) needs user
+    verification, the device's PIN, fingerprint, or face check: staff and
+    superusers. A passkey step opens the admin, so a touch alone never
+    counts there (#466, ADR 0158). It does not depend on
+    ``ADMIN_WEBAUTHN_ORIGIN``."""
+    return is_staff_or_superuser(account)
 
 
 def accounts_with_mfa() -> QuerySet[Authenticator, dict[str, int]]:
@@ -328,17 +377,21 @@ def reauthenticated_with_mfa(
     )
 
 
-def record_mfa_change(account: "_User", change: MFAChange, kind: str) -> None:
+def record_mfa_change(
+    account: "_User", change: MFAChange, kind: str, *, console_reason: str = ""
+) -> None:
     """Record one ``mfa.change`` Audit Event for ``account``.
 
     ``kind`` is the authenticator type (``totp``, ``recovery_codes``, or
-    ``webauthn``).
+    ``webauthn``). ``console_reason`` is the typed reason of a removal a
+    person made for the Account at the console: that event has no actor.
     Never a secret, a code, or a seed. Call it inside the change's
     ``transaction.atomic()``.
     """
     record_event(
         action=AuditAction.MFA_CHANGE,
-        actor=account,
+        actor=None if console_reason else account,
         target=account,
         after={"change": change, "type": kind},
+        reason=console_reason,
     )

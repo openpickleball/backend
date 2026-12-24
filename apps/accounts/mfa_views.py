@@ -84,10 +84,14 @@ ids, refusing any other with one fixed message
 Passkeys. Every input that carries a WebAuthn credential (add, the login
 stage, reauthentication, passkey login) refuses one whose origin is not
 exactly in ``WEBAUTHN_ALLOWED_ORIGINS`` with allauth's ``incorrect_code``,
-before allauth verifies it. The passkey view needs the session rule and
-a recent reauthentication on every method, its creation options
-included. Passkey login finds the Account by the credential id and
-locks its row before allauth's login, which keeps every login rule.
+before allauth verifies it. All but add also accept the admin's origin,
+``ADMIN_WEBAUTHN_ORIGIN``, for an active staff Account only (#466, ADR
+0158). An Account with ``is_staff`` or ``is_superuser`` needs user
+verification on each of them: the options ask for it as required, and an
+answer without it is refused the same way. The passkey view needs the
+session rule and a recent reauthentication on every method, its creation
+options included. Passkey login finds the Account by the credential id
+and locks its row before allauth's login, which keeps every login rule.
 
 A removal that succeeds ends the Account's other sessions (#100, ADR
 0047): those with a user session row, in the removal's transaction.
@@ -169,7 +173,10 @@ from apps.accounts.passkeys import (
     LoginPasskeyInput,
     ReauthenticatePasskeyInput,
     UpdatePasskeyInput,
+    creation_options,
+    origin_allowed_for,
     public_passkey_id,
+    request_options,
 )
 from apps.accounts.sessions import end_other_sessions
 from apps.accounts.stages import AuthenticateStage
@@ -593,6 +600,16 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
     mfa_changes = frozenset({"GET", "POST", "DELETE"})
     reauthentication_first = frozenset({"GET", "POST", "PUT", "DELETE"})
 
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """allauth's creation options, with user verification required for
+        staff (#466, ADR 0158)."""
+        options = creation_options(
+            request,
+            _account(request.user),
+            passwordless="passwordless" in request.GET,
+        )
+        return cast("HttpResponse", mfa_response.AddWebAuthnResponse(request, options))
+
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, since add_authenticator's second result
         # (the recovery codes it made, if any) decides the second event.
@@ -663,14 +680,28 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
             return removed
 
 
+def _request_options_response(
+    request: "HttpRequest", account: "_User"
+) -> "HttpResponse":
+    return cast(
+        "HttpResponse",
+        mfa_response.WebAuthnRequestOptionsResponse(request, request_options(account)),
+    )
+
+
 @method_decorator(transaction.atomic, name="dispatch")
 class AuthenticateWebAuthnView(
     LockoutAnswers429, _EndsLoginAfterPasswordChange, BaseAuthenticateWebAuthnView
 ):
     """allauth's MFA login stage with a passkey (#117), from an allowed
-    origin only. Its failed attempt lockout answers 429."""
+    origin, or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": AuthenticatePasskeyInput}
+
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """allauth's request options, with user verification required for
+        staff (#466, ADR 0158)."""
+        return _request_options_response(request, self.stage.login.user)
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
@@ -683,10 +714,15 @@ class AuthenticateWebAuthnView(
 class ReauthenticateWebAuthnView(
     LockoutAnswers429, _LocksSignedInAccount, BaseReauthenticateWebAuthnView
 ):
-    """allauth's passkey reauthentication (#117), from an allowed origin
-    only. Its failed attempt lockout answers 429."""
+    """allauth's passkey reauthentication (#117), from an allowed origin,
+    or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": ReauthenticatePasskeyInput}
+
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """allauth's request options, with user verification required for
+        staff (#466, ADR 0158)."""
+        return _request_options_response(request, _account(request.user))
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
@@ -704,7 +740,9 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
     lock. Then the Account's row is locked first, before anything is
     written, and the passkey and its Account are read again under that
     lock: a passkey removed meanwhile is refused with allauth's
-    ``incorrect_code``, and the login uses the Account as it is now. A
+    ``incorrect_code``, so is one from the admin's origin when the Account
+    is no longer active staff (#466, ADR 0158), and the login uses the
+    Account as it is now. A
     session signed in to another Account is logged out first, so the
     passkey's MFA step survives the login.
     allauth's login rules then apply (an inactive Account, the email
@@ -724,7 +762,9 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
             )
             .first()
         )
-        if passkey is None:
+        if passkey is None or not origin_allowed_for(
+            self.input.origin, passkey.user_id
+        ):
             self.input.add_error(
                 "credential", get_mfa_adapter().validation_error("incorrect_code")
             )
