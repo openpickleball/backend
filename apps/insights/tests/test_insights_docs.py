@@ -35,6 +35,8 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
         "streaks": (personal, "STREAKS_MINIMUM"),
         "variety": (personal, "VARIETY_MINIMUM"),
         "get_my_season_recap": (recap, "RECAP_MINIMUM"),
+        "get_my_month_recap": (recap, "MONTH_RECAP_MINIMUM"),
+        "get_my_event_recap": (recap, "EVENT_RECAP_MINIMUM"),
         "get_my_milestones": (milestones, "MILESTONES_MINIMUM"),
         "get_my_frequent_opponents": (opponents, "FREQUENT_OPPONENTS_MINIMUM"),
     },

@@ -70,6 +70,7 @@ one. No name, birth date, gender, or payment field (hard rule 7).
 ``YearRatingOut`` is the signed-in player's stored rating before and after
 a calendar year in one official rating (issue #737), each a
 ``StoredRatingOut``, with no difference between them (ADR 0101).
+``MonthRatingOut`` is the same for a calendar month (issue #782).
 
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code. ``engine_version``
@@ -630,7 +631,7 @@ class StoredRatingOut(Schema):
     official: bool = Field(description=_OFFICIAL)
     recorded_at: datetime = Field(
         description="When the rating was recorded. It can be after the year "
-        "ends, because a recalculation records the rating again."
+        "or month ends, because a recalculation records the rating again."
     )
 
 
@@ -660,6 +661,32 @@ class YearRatingOut(Schema):
     )
 
 
+class MonthRatingOut(Schema):
+    """Your rating before and after one month, in one official rating.
+
+    Both are ratings as stored. OPEN gives no difference between them.
+    """
+
+    rating_format: OfficialRatingFormat = Field(
+        description="The official rating: singles or doubles."
+    )
+    first_rated: bool = Field(
+        description="True when OPEN has no rating of yours in this format from "
+        "before the month, or only one from matches that no longer count. "
+        "before is then your first rating of the month."
+    )
+    before: StoredRatingOut | None = Field(
+        description="The last rating from matches played before the month, or "
+        "your first rating of the month when first_rated is true. Null when "
+        "that first rating is also the one in after."
+    )
+    after: StoredRatingOut = Field(
+        description="The last rating recorded while your latest rated match "
+        "was in the month. A match confirmed late, after a match of a later "
+        "month was rated, is not in it."
+    )
+
+
 def stored_rating_out(row: RatingHistory) -> StoredRatingOut:
     """``row``'s rating, as stored."""
     return StoredRatingOut(
@@ -679,6 +706,15 @@ def stored_rating_out(row: RatingHistory) -> StoredRatingOut:
 
 def year_rating_out(found: YearRating) -> YearRatingOut:
     return YearRatingOut(
+        rating_format=OfficialRatingFormat(found.rating_format),
+        first_rated=found.first_rated,
+        before=None if found.before is None else stored_rating_out(found.before),
+        after=stored_rating_out(found.after),
+    )
+
+
+def month_rating_out(found: YearRating) -> MonthRatingOut:
+    return MonthRatingOut(
         rating_format=OfficialRatingFormat(found.rating_format),
         first_rated=found.first_rated,
         before=None if found.before is None else stored_rating_out(found.before),

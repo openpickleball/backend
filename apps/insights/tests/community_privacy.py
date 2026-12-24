@@ -39,6 +39,7 @@ from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.deletion import delete_account
 from apps.accounts.tests.factories import UserFactory
+from apps.events.tests.factories import EventFactory
 from apps.insights import community
 from apps.insights.models import CommunityRelease
 from apps.insights.tests.community_data import SHOWN, matches, rate
@@ -1011,7 +1012,7 @@ def check_not_live(community: Community) -> None:
 
 
 # Send these to every operation: some need them, and the others ignore them.
-QUERY: Final = {"year": "2026", "format": "doubles"}
+QUERY: Final = {"year": "2026", "month": "6", "format": "doubles"}
 
 
 def insights_operations(api: NinjaAPI) -> list[tuple[str, str]]:
@@ -1042,17 +1043,33 @@ def _partner_token() -> str:
     return raw
 
 
+def _event_played(account: "User") -> str:
+    """The OPEN Code of an Event that ``account`` has a counted match in."""
+    event = EventFactory.create()
+    [match] = matches(1, FIRST_RELEASE, event=event)
+    MatchParticipant.objects.create(
+        match=match, player=PlayerFactory.create(account=account), team=Team.A
+    )
+    return str(event.public_code)
+
+
 def check_sign_in(api: NinjaAPI, account: "User") -> list[str]:
-    """CS23, for the personal insights too. Returns the paths it checked."""
+    """CS23, for the personal insights too. Returns the paths it checked.
+
+    ``account`` must have no Player: it gets one, in a match of the Event
+    that fills ``{code}``. Else that operation would answer 404 to anyone.
+    """
     client = Client()
     client.force_login(account)
     session = {"X-Session-Token": str(client.session.session_key)}
     partner = {"Authorization": f"Bearer {_partner_token()}"}
     operations = insights_operations(api)
     assert operations, "no Insights operation found"
+    code = _event_played(account)
 
     def status(client: Client, headers: dict[str, str] | None = None) -> int:
-        answer = client.generic(method, path, headers=headers, query_params=QUERY)
+        url = path.replace("{code}", code)
+        answer = client.generic(method, url, headers=headers, query_params=QUERY)
         if answer.status_code == 200:
             assert "no-store" in answer.get("Cache-Control", ""), (
                 f"{path} can be stored"
