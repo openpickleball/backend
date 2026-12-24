@@ -18,6 +18,7 @@ from typing import Any, Final
 import django
 
 from fuzz import PARSER_MODULES
+from fuzz.limits import run_input
 
 _PR_SET_PDEATHSIG: Final = 1
 _VALUE_MAX: Final = 4_000
@@ -66,7 +67,7 @@ def main(mode: str, name: str, *arguments: str) -> None:
     target: Any = TARGETS[name]
 
     def run(data: bytes) -> None:
-        target.check(target.build(atheris.FuzzedDataProvider(data)))
+        run_input(target.build, target.check, atheris.FuzzedDataProvider(data))
 
     atheris.Setup([sys.argv[0], *arguments], run)
     atheris.Fuzz()
