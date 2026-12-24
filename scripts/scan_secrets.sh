@@ -32,8 +32,10 @@
 #   finding in a file that had a conflict prints its path with a b/ prefix.
 # - The other --log-opts keep git from leaving content out of the log. --root
 #   shows the first commit, --text shows files git treats as binary or that a
-#   .gitattributes marks as such, and --no-renames shows a renamed file in
-#   full, since its old path may be one gitleaks skips. --no-textconv,
+#   .gitattributes marks as such, and --no-renames shows a file renamed in an
+#   ordinary commit in full, since its old path may be one gitleaks skips. A
+#   merge that moves a file from such a path to another shows nothing, so a
+#   key added under the old path is not found. --no-textconv,
 #   --no-ext-diff, --no-relative, and --no-color stop a setting from changing
 #   the output. The script also ignores the user's and the system's git
 #   configuration, and replacement objects (git replace).

@@ -4,6 +4,7 @@
 - Date: 2026-12-03
 - Amends: [ADR 0007](0007-append-only-audit-log.md) (the runtime role that must not own the audit table)
 - Amended by: [ADR 0089](0089-off-platform-backups-pull-model.md) (a third database user, the read-only `open_backup`, and the backup Droplet's address in Postgres's trusted sources)
+- Amended by: issue #800, 2026-12-24 (the secret scan also covers files git treats as binary)
 
 This answers issue #103 (restrict and encrypt access to the managed Postgres and Valkey, and audit committed secrets).
 
@@ -30,7 +31,7 @@ Both URLs used one user, `open`, which owns every table. The audit log's append-
 - `sslmode=require` encrypts but does not verify the server's certificate. `verify-full` with DigitalOcean's CA certificate would; that is left for later.
 - After a migration adds a table, default privileges grant `open_app` full row access to it. A table that needs narrower grants, like the audit log, needs its own line in the grants file and a rerun.
 - The runtime user can still insert audit events and read them, as the app must.
-- The secret scan has limits this decision does not close. Besides `.gitleaksignore` entries, gitleaks does not scan its default allowlisted paths (such as `node_modules/`, `venv/lib/`, lock files, and `.svg` or `.pdf` files) or files git treats as binary, which a pull request can cause with a `.gitattributes` `-diff` line or a NUL byte. Reviewers check `.gitleaksignore`, `.gitattributes`, and secret-looking content in those files.
+- The secret scan has limits this decision does not close. Besides `.gitleaksignore` entries, gitleaks does not scan its default allowlisted paths (such as `node_modules/`, `venv/lib/`, lock files, and `.svg` or `.pdf` files). Reviewers check `.gitleaksignore` and secret-looking content in those files. `CONTRIBUTING.md` lists what else it cannot find.
 - **Only the migrate job holds the owner's credentials (owner's decision, #103).** `DATABASE_POOLED` turns on pooled mode by itself (ADR 0038, as amended). `.do/production.yaml` sets it at app level, and sets `DIRECT_DATABASE_URL` (`${pg.DATABASE_URL}`, as `open`) on the `migrate` job alone. So `web`, `worker`, and `beat` get no direct URL and build no `direct` connection: a compromised runtime process holds only `open_app`. A limit remains: anyone who can change the app spec, or read the migrate job's environment, can still get `open`'s credentials.
 - Between the first `migrate` and the second run of the grants file, `open_app` holds UPDATE and DELETE on `audit_auditevent` through the default privileges. The append-only trigger and the ORM still refuse those changes; the second run closes the gap.
 
