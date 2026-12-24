@@ -331,7 +331,7 @@ METHOD.md change: A none. B changes the whole "Retention" paragraph in section 1
 
 **Decided: A** (2026-12-24).
 
-- **A. One event for every export, the Monday ones included.** Recommended. The actor is the superuser who ran it. It holds a random export id, the purpose (count, lock, or score), the number of matches, the sha256 of the files, and the day they must be deleted. It never holds a code, the path, or anything about the `S-` key. As in ADR 0144, the event is stored before any data is written.
+- **A. One event for every export, the Monday ones included.** Recommended. The actor is the superuser who ran it. It holds a random export id, the purpose (count, lock, or score), the number of matches, the sha256 of the files, and the last possible day of deletion (see below). It never holds a code, the path, or anything about the `S-` key. As in ADR 0144, the event is stored before any data is written.
 - B. Only for lock and scoring exports. Most copies would leave no trace.
 - C. No event. Nobody could check later which copies were made.
 
@@ -341,7 +341,7 @@ METHOD.md change: A none. B changes the whole "Retention" paragraph in section 1
 - B. As A, and a second event records the deletion itself.
 - C. The event holds no day of deletion.
 
-In the same way, a Monday count can turn into a lock. The event keeps the purpose the export was made for.
+In the same way, a Monday count can turn into a lock later. Because Audit Events do not change, the event keeps the purpose that the export was made for.
 
 METHOD.md change: none.
 
