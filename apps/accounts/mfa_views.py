@@ -57,6 +57,14 @@ TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
 
+Waiting logins (#801, ADR 0047). A login that waits at the MFA stage ends
+when the Account's password changed after it began, by a reset, a
+signed-in change, or the admin. Under the Account lock, both login stage
+views compare the session auth hash the stage noted
+(``apps/accounts/stages.py``) with the Account's own. A login that does
+not match is cleared before the input is read, so no code is used up and
+nothing is recorded, and the answer is allauth's 401 for no waiting login.
+
 Order of checks, a deliberate departure from allauth: for TOTP add and
 remove and for regenerating codes, the reauthentication requirement is
 checked before allauth validates the input, so a code is never tested
@@ -108,7 +116,7 @@ from allauth.account.internal.flows.logout import logout
 from allauth.account.internal.flows.reauthentication import (
     raise_if_reauthentication_required,
 )
-from allauth.account.internal.stagekit import get_pending_stage
+from allauth.account.internal.stagekit import clear_login, get_pending_stage
 from allauth.account.models import Login
 from allauth.headless.base.response import (
     APIResponse,
@@ -162,6 +170,7 @@ from apps.accounts.passkeys import (
     public_passkey_id,
 )
 from apps.accounts.sessions import end_other_sessions
+from apps.accounts.stages import AuthenticateStage
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -337,6 +346,26 @@ class _LocksSignedInAccount:
         return response
 
 
+class _EndsLoginAfterPasswordChange:
+    """Lock the waiting login's Account first, inside the atomic dispatch,
+    and end the login if the password changed since it began (#801)."""
+
+    def dispatch(
+        self, request: "HttpRequest", *args: Any, **kwargs: Any
+    ) -> "HttpResponseBase":
+        stage = get_pending_stage(request)
+        if stage is not None and stage.login.user is not None:
+            _lock_account(stage.login.user.pk)
+            # Read the Account again: a reset may have held the lock.
+            stage = get_pending_stage(request)
+            if isinstance(stage, AuthenticateStage) and not stage.password_unchanged():
+                clear_login(request)
+        response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
+            request, *args, **kwargs
+        )
+        return response
+
+
 class _GuardsMFAChanges(_LocksSignedInAccount):
     """The session and reauthentication checks of the management views.
 
@@ -385,18 +414,11 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
 
 
 @method_decorator(transaction.atomic, name="dispatch")
-class AuthenticateView(LockoutAnswers429, BaseAuthenticateView):
+class AuthenticateView(
+    LockoutAnswers429, _EndsLoginAfterPasswordChange, BaseAuthenticateView
+):
     """allauth's MFA login stage, recording a recovery code's use. Its
     failed code lockout answers 429 (#100)."""
-
-    def dispatch(
-        self, request: "HttpRequest", *args: Any, **kwargs: Any
-    ) -> "HttpResponseBase":
-        stage = get_pending_stage(request)
-        if stage is not None and stage.login.user is not None:
-            _lock_account(stage.login.user.pk)
-        response: HttpResponseBase = super().dispatch(request, *args, **kwargs)
-        return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
@@ -638,20 +660,13 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
 
 
 @method_decorator(transaction.atomic, name="dispatch")
-class AuthenticateWebAuthnView(LockoutAnswers429, BaseAuthenticateWebAuthnView):
+class AuthenticateWebAuthnView(
+    LockoutAnswers429, _EndsLoginAfterPasswordChange, BaseAuthenticateWebAuthnView
+):
     """allauth's MFA login stage with a passkey (#117), from an allowed
     origin only. Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": AuthenticatePasskeyInput}
-
-    def dispatch(
-        self, request: "HttpRequest", *args: Any, **kwargs: Any
-    ) -> "HttpResponseBase":
-        stage = get_pending_stage(request)
-        if stage is not None and stage.login.user is not None:
-            _lock_account(stage.login.user.pk)
-        response: HttpResponseBase = super().dispatch(request, *args, **kwargs)
-        return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
