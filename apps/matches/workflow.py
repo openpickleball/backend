@@ -2922,6 +2922,52 @@ def dispute_started_at(match: Match) -> datetime | None:
     return first.created_at
 
 
+def _expiry_cutoffs(now: datetime) -> tuple[datetime, datetime]:
+    """What the daily expiry at ``now`` ends: disputes that began before the
+    first time, and holds whose period began before the second."""
+    return (
+        now - timedelta(days=settings.MATCH_DISPUTE_EXPIRY_DAYS),
+        now - timedelta(days=settings.MATCH_DUPLICATE_HOLD_DAYS),
+    )
+
+
+def _old_disputes(cutoff: datetime) -> QuerySet[Match]:
+    """The disputed matches the dispute rule may void, in id order.
+
+    A cheap superset: any ``match.dispute`` event, or any dispute row,
+    before ``cutoff``. ``dispute_started_at`` returns either the latest
+    event's time or an open dispute row's time, so both are covered. Check
+    it for each match.
+    """
+    return (
+        Match.objects.filter(status=MatchStatus.DISPUTED)
+        .filter(
+            Exists(
+                _match_events().filter(
+                    action=AuditAction.MATCH_DISPUTE,
+                    target_object_id=Cast(OuterRef("pk"), output_field=CharField()),
+                    created_at__lt=cutoff,
+                )
+            )
+            | Exists(
+                MatchConfirmation.objects.filter(
+                    match=OuterRef("pk"),
+                    decision=ConfirmationDecision.DISPUTE,
+                    created_at__lt=cutoff,
+                )
+            )
+        )
+        .order_by("pk")
+    )
+
+
+def _dispute_ended(match: Match, cutoff: datetime) -> bool:
+    """True when the open dispute of a disputed ``match`` began before
+    ``cutoff``, so the dispute rule voids it."""
+    started = dispute_started_at(match)
+    return started is not None and started < cutoff
+
+
 def expire_disputes_and_holds(now: datetime | None = None) -> int:
     """Void unsettled disputes and possible duplicate holds (ADR 0034).
 
@@ -2959,33 +3005,8 @@ def expire_disputes_and_holds(now: datetime | None = None) -> int:
     the run raises ``ExpiryFailed`` with how many failed.
     """
     now = now or timezone.now()
-    dispute_cutoff = now - timedelta(days=settings.MATCH_DISPUTE_EXPIRY_DAYS)
-    hold_cutoff = now - timedelta(days=settings.MATCH_DUPLICATE_HOLD_DAYS)
-    # A cheap superset: any match.dispute event, or any dispute row, before
-    # the cutoff. ``dispute_started_at`` returns either the latest event's
-    # time or an open dispute row's time, so both are covered. It is
-    # checked for each match under its locks.
-    disputed = list(
-        Match.objects.filter(status=MatchStatus.DISPUTED)
-        .filter(
-            Exists(
-                _match_events().filter(
-                    action=AuditAction.MATCH_DISPUTE,
-                    target_object_id=Cast(OuterRef("pk"), output_field=CharField()),
-                    created_at__lt=dispute_cutoff,
-                )
-            )
-            | Exists(
-                MatchConfirmation.objects.filter(
-                    match=OuterRef("pk"),
-                    decision=ConfirmationDecision.DISPUTE,
-                    created_at__lt=dispute_cutoff,
-                )
-            )
-        )
-        .order_by("pk")
-        .values_list("pk", flat=True)
-    )
+    dispute_cutoff, hold_cutoff = _expiry_cutoffs(now)
+    disputed = list(_old_disputes(dispute_cutoff).values_list("pk", flat=True))
     expired, failed = _expire_each(
         disputed, lambda pk: _expire_dispute(pk, dispute_cutoff)
     )
@@ -3016,6 +3037,41 @@ def expire_disputes_and_holds(now: datetime | None = None) -> int:
     if failed:
         raise ExpiryFailed(len(failed))
     return expired + void_expired
+
+
+def overdue_matches(now: datetime) -> set[int]:
+    """The ids of the matches ``expire_disputes_and_holds`` would void at
+    ``now`` (#789). Read only: it takes no lock and writes nothing.
+
+    It follows the job's order, with the job's own rules: the disputes
+    first, then the hold rule's targets in id order, each checked again as
+    the matches voided before it leave the others. So it is what a run
+    would do if no match were locked elsewhere and none failed. Closing a
+    dispute of an Organizer's void voids no match, so those are not in it.
+    """
+    dispute_cutoff, hold_cutoff = _expiry_cutoffs(now)
+    voided = {
+        match.pk
+        for match in _old_disputes(dispute_cutoff)
+        if _dispute_ended(match, dispute_cutoff)
+    }
+    holds = list(_open_holds(hold_cutoff))
+    places: dict[int, int] = {}
+
+    def target(flag: MatchFlag) -> int | None:
+        if not voided.isdisjoint((flag.match_id, flag.duplicate_of_id)):
+            return None
+        return _hold_target(flag, places, hold_cutoff, voided)
+
+    first = {target(flag) for flag in holds}
+    for pk in sorted(pk for pk in first if pk is not None):
+        if any(
+            target(flag) == pk
+            for flag in holds
+            if pk in (flag.match_id, flag.duplicate_of_id)
+        ):
+            voided.add(pk)
+    return voided
 
 
 def _open_holds(cutoff: datetime) -> QuerySet[MatchFlag]:
@@ -3060,7 +3116,7 @@ def _sides(flag: MatchFlag) -> tuple[Match, Match]:
 
 
 def _place_against(
-    match: Match, other: Match, places: dict[int, int]
+    match: Match, other: Match, places: dict[int, int], voided: Collection[int] = ()
 ) -> tuple[int, Match | None]:
     """The place of ``match`` when the hold rule ranks it against ``other``,
     and the player's report it took that place from, if any (#712).
@@ -3069,7 +3125,8 @@ def _place_against(
     takes the place of the earliest confirmed report it tells again. Only
     when an open flag links that report and ``other``: with none, a player
     said that the two are two matches, and the report takes its own place
-    back once the trusted match is voided.
+    back once the trusted match is voided. A report in ``voided`` counts as
+    voided (``overdue_matches``).
     """
     place = _place(match.pk, places)
     if match.is_player_report:
@@ -3084,7 +3141,11 @@ def _place_against(
         .select_related("match", "duplicate_of")
         if flag.twins is not None
     ]
-    confirmed = [report for report in told if report.status == MatchStatus.CONFIRMED]
+    confirmed = [
+        report
+        for report in told
+        if report.status == MatchStatus.CONFIRMED and report.pk not in voided
+    ]
     if not confirmed:
         return place, None
     report = min(confirmed, key=lambda report: _place(report.pk, places))
@@ -3101,7 +3162,7 @@ def _place_against(
 
 
 def _hold_sides(
-    flag: MatchFlag, places: dict[int, int]
+    flag: MatchFlag, places: dict[int, int], voided: Collection[int] = ()
 ) -> tuple[Match, Match, list[Match]]:
     """The flag's (earlier, newer) matches for the hold rule, and the
     reports whose place one of them took.
@@ -3116,8 +3177,8 @@ def _hold_sides(
     rule never voids it for having been corrected.
     """
     match, duplicate_of = _sides(flag)
-    place, report = _place_against(match, duplicate_of, places)
-    other_place, other_report = _place_against(duplicate_of, match, places)
+    place, report = _place_against(match, duplicate_of, places, voided)
+    other_place, other_report = _place_against(duplicate_of, match, places, voided)
     taken = [found for found in (report, other_report) if found is not None]
     if place < other_place:
         return match, duplicate_of, taken
@@ -3152,7 +3213,9 @@ def _voided_twins(report: Match) -> list[Match]:
 
 
 def hold_started_at(
-    flag: MatchFlag, places: dict[int, int] | None = None
+    flag: MatchFlag,
+    places: dict[int, int] | None = None,
+    voided: Collection[int] = (),
 ) -> datetime | None:
     """When the hold period of an open flag began: when the flag was made.
 
@@ -3178,7 +3241,9 @@ def hold_started_at(
         if side.is_player_report
         for twin in _voided_twins(side)
     ]
-    earlier, newer, confirmed = _hold_sides(flag, {} if places is None else places)
+    earlier, newer, confirmed = _hold_sides(
+        flag, {} if places is None else places, voided
+    )
     if earlier.is_player_report != newer.is_player_report:
         report = earlier if earlier.is_player_report else newer
         if report.status != MatchStatus.CONFIRMED:
@@ -3195,8 +3260,45 @@ def hold_started_at(
     return started
 
 
+def _counts_without(match: Match, voided: Collection[int]) -> bool:
+    """Whether ``match`` counts once the matches in ``voided`` are voided too.
+
+    ``Match.is_counted`` with that change, by ``MatchFlag.holds``, the same
+    hold rule in Python (#760).
+    """
+    if not voided:
+        return match.is_counted()
+
+    def flags_on(pks: Collection[int]) -> list[MatchFlag]:
+        return [
+            flag
+            for flag in open_duplicate_flags()
+            .filter(Q(match__in=pks) | Q(duplicate_of__in=pks))
+            .select_related("match", "duplicate_of")
+            if flag.match_id not in voided and flag.duplicate_of_id not in voided
+        ]
+
+    others = [
+        side
+        for flag in flags_on([match.pk])
+        for side in _sides(flag)
+        if side.pk != match.pk
+    ]
+    told_again = {
+        flag.twins[0].pk
+        for flag in flags_on([other.pk for other in others])
+        if flag.twins is not None
+    }
+    return match.status == MatchStatus.CONFIRMED and not any(
+        MatchFlag.holds(match, other, told_again=told_again) for other in others
+    )
+
+
 def _hold_target(
-    flag: MatchFlag, places: dict[int, int], cutoff: datetime
+    flag: MatchFlag,
+    places: dict[int, int],
+    cutoff: datetime,
+    voided: Collection[int] = (),
 ) -> int | None:
     """The id of the match the hold rule voids for ``flag``, or None.
 
@@ -3211,17 +3313,20 @@ def _hold_target(
     one, or a player's own pending self-submission could void a verified
     Organizer's result. Nothing while the period (``hold_started_at``) began
     after ``cutoff``. ``flag`` comes from ``_open_holds``, so neither side
-    is voided.
+    is voided. ``voided`` are other matches to take as voided too, for a run
+    that has not happened (``overdue_matches``). A report that one of them
+    told again gives None either way: while it is told again, and once its
+    period starts anew.
     """
     if flag.twins is not None:
         report, twin = flag.twins
-        return report.pk if twin.is_counted() else None
+        return report.pk if _counts_without(twin, voided) else None
     if any(side.is_player_report and side.is_told_again() for side in _sides(flag)):
         return None
-    earlier, newer, _taken = _hold_sides(flag, places)
+    earlier, newer, _taken = _hold_sides(flag, places, voided)
     if earlier.status != MatchStatus.CONFIRMED:
         return None
-    started = hold_started_at(flag, places)
+    started = hold_started_at(flag, places, voided)
     if started is None or started >= cutoff:
         return None
     return newer.pk
@@ -3261,8 +3366,7 @@ def _expire_dispute(pk: int, cutoff: datetime) -> bool:
         locked = _lock_for_expiry(pk, Q(status=MatchStatus.DISPUTED))
         if locked is None:
             return False
-        started = dispute_started_at(locked)
-        if started is None or started >= cutoff:
+        if not _dispute_ended(locked, cutoff):
             return False
         _void(
             locked,
