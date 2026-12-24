@@ -16,6 +16,7 @@ from allauth.account.models import EmailAddress
 from allauth.account.utils import user_email
 from allauth.headless.constants import Client
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
 from django.contrib.auth import HASH_SESSION_KEY, get_user_model
@@ -256,8 +257,32 @@ def disconnect_providers_after_reset(
         social.delete()
 
 
+class ProviderNotConfigured(SocialApp.DoesNotExist, ValueError):
+    """No provider in the settings answers to a provider id and client id.
+
+    Both kinds, since allauth catches one or the other: the redirect form
+    turns ``ObjectDoesNotExist`` into ``unknown_provider``, and
+    ``get_pending_signup`` reads only a ``ValueError`` as no pending signup.
+    """
+
+
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """allauth's social account adapter, with OPEN's rules."""
+
+    def get_provider(
+        self, request: "HttpRequest", provider: str, client_id: str | None = None
+    ) -> Any:
+        """allauth's provider lookup, raising ``ProviderNotConfigured`` when
+        the settings hold no such provider.
+
+        A session can hold a pending signup from a provider turned off
+        since, or from its old client id. With allauth's own error, every
+        ``auth/session`` answer of that session would be a 500 (#177).
+        """
+        try:
+            return super().get_provider(request, provider, client_id=client_id)
+        except SocialApp.DoesNotExist as error:
+            raise ProviderNotConfigured from error
 
     def is_auto_signup_allowed(
         self, request: "HttpRequest", sociallogin: "SocialLogin"
