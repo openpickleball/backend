@@ -11,14 +11,25 @@ each day played, as plain counts with no rating. An Account with no
 Player gets an empty list, like one that has not played.
 
 The summary (``get_my_insights``, #725) gives the counted matches in one
-format with their close games, points, streaks, and variety of play, as
-plain counts with no rating. Each part says whether it is empty, sparse
-(under its minimum, plain counts only), or ready.
+format with their close games, comebacks and deciding games (#784), points,
+streaks, and variety of play, as plain counts with no rating. Each part says
+whether it is empty, sparse (under its minimum, plain counts only), or ready.
 
 The season recap (``get_my_season_recap``, #737) gives one calendar year
 of counted matches, singles and doubles together, as plain counts, with
 the stored singles and doubles ratings before and after the year. The most
 frequent partner is a number of matches, never named.
+
+The milestones (``get_my_milestones``, #785) give the steps the counted
+matches reached, singles and doubles together, each with its date, and the
+next step of each kind, as plain counts with no rating. No partner or
+opponent is named.
+
+The frequent opponents (``get_my_frequent_opponents``, #783) give the
+player's record against each opponent they met most, with the opponent's
+OPEN Code and display name. It is the only personal insight that names
+other players. Those whose Account is inactive are merged into one item
+with no code.
 
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
@@ -38,6 +49,8 @@ from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.insights import published_predictions
 from apps.insights.community import community_insights
+from apps.insights.milestones import milestones
+from apps.insights.opponents import frequent_opponents
 from apps.insights.personal import (
     ActivityRangeRefused,
     activity_range,
@@ -50,12 +63,15 @@ from apps.insights.schemas import (
     ActivityOut,
     ActivityQuery,
     CommunityInsightsOut,
+    FrequentOpponentsOut,
     InsightsSummaryOut,
+    MilestonesOut,
     PredictionGroupOut,
     PredictionResultsOut,
     RecapQuery,
     SeasonRecapOut,
     SummaryQuery,
+    frequent_opponents_out,
     season_recap_out,
 )
 from apps.matches.api import request_account
@@ -114,7 +130,7 @@ def get_my_activity(request: HttpRequest, query: Query[ActivityQuery]) -> Activi
 def get_my_insights(
     request: HttpRequest, query: Query[SummaryQuery]
 ) -> InsightsSummaryOut:
-    """Your matches in one format, with close games, points, streaks, and variety.
+    """Your matches in one format, with close games, comebacks, streaks, and more.
 
     Counts your matches that count toward ratings: a pending, disputed,
     held, or voided match is left out everywhere. Doubles counts every
@@ -122,8 +138,11 @@ def get_my_insights(
     in the order played (date, then time, then sequence), each with its
     result and points.
 
-    A close game is one won by 1 or 2 points. Streaks are runs of wins or
-    losses in the order played; a match that is neither ends a run.
+    A close game is one won by 1 or 2 points. A comeback is a best of 3 or
+    5 match your team won after losing game 1. A deciding game is game 3 of
+    a best of 3, or game 5 of a best of 5, when both teams had won as many
+    games before it. A best of 1 match counts in neither. Streaks are runs
+    of wins or losses in the order played; a match that is neither ends a run.
     Variety counts the different partners and opponents you played.
 
     Each part has a state: empty, sparse (under its minimum: show the
@@ -167,6 +186,73 @@ def get_my_season_recap(
     no-store.
     """
     return season_recap_out(season_recap(request_account(request), query.year))
+
+
+@me_router.get(
+    "/insights/milestones", response=MilestonesOut, operation_id="get_my_milestones"
+)
+@decorate_view(never_cache)
+def get_my_milestones(request: HttpRequest) -> MilestonesOut:
+    """The milestones you reached in your matches, and the next ones.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. Singles and doubles count
+    together. There are milestones for matches played, wins in a row
+    (win_streak), different partners, and different opponents.
+
+    Each milestone you reached has the date played of the match that
+    reached it. They are worked out anew each time and never stored. When a
+    match one rested on stops counting, the milestone goes away, or its
+    date moves to the later match that reaches it now.
+
+    A run is wins in a row in the order played (date, then time, then
+    sequence). A match that is not a win ends it. A run you reached stays
+    after it ends. upcoming has the next milestone of each kind, closest
+    first. For win_streak its count is the run you are on now, and 0 when
+    your newest match is not a win.
+
+    It covers your own matches only, and no other player is named. It is
+    empty when you have no match that counts or no player yet, and ready
+    from your first match. No rating is read or worked out. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
+    """
+    return MilestonesOut.from_orm(milestones(request_account(request)))
+
+
+@me_router.get(
+    "/insights/opponents",
+    response=FrequentOpponentsOut,
+    operation_id="get_my_frequent_opponents",
+)
+@decorate_view(never_cache)
+def get_my_frequent_opponents(request: HttpRequest) -> FrequentOpponentsOut:
+    """The opponents you met most, with your record against each.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. A match you played as
+    partners is not a meeting. Each opponent has your matches, wins, and
+    losses overall, in singles, and in doubles, and the date you last met.
+    The numbers are the ones get_player_head_to_head gives for the two of
+    you. Every doubles match counts under doubles, and the answer does not
+    say which kind of doubles it was.
+
+    An opponent is listed from 3 matches, singles and doubles together, and
+    at most 10 are named. The order is most matches first, then the one met
+    last. It says nothing about who won more.
+
+    You played in every match counted, so you see an opponent whatever
+    their settings, as in your match list. Opponents whose Account is
+    inactive or deleted have no name or code of their own. They are merged
+    into one item with a null code, last, from 3 matches against all of
+    them together. That item has no date.
+
+    The state is empty with no match to count, sparse until one opponent is
+    listed, or ready. It is also empty when your only matches are 1 or 2
+    against opponents whose Account is inactive or deleted, and when you
+    have no player yet. No rating is read or worked out. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
+    """
+    return frequent_opponents_out(frequent_opponents(request_account(request)))
 
 
 @router.get(

@@ -319,12 +319,20 @@ A Player's record in each Rating Format, from the Matches that count: matches, w
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Personal Insights**:
-What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726), and a Season Recap (#737). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap shows. Each part shows plain counts until it reaches its minimum. Backend: `apps/insights/personal.py`.
+What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), comebacks (best of 3 or 5 Matches won after losing game 1), deciding games (the last game of a best of 3 or 5, level before it), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726, #784), a Season Recap (#737), their Milestones (#785), and their Frequent Opponents (#783). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap shows. Each part shows plain counts until it reaches its minimum, except Frequent Opponents, which lists nobody until then. Backend: `apps/insights/personal.py`.
 _Avoid_: clutch (close games measure results, not nerve), analytics.
 
 **Season Recap**:
 A signed-in player's own counted Matches of one calendar year, singles and doubles together, by the date played: matches, days played, longest run of wins, close games, and how often they played with their most frequent partner, who is never named. From 5 Matches it also shows their stored singles and doubles Ratings before and after the year, with no difference worked out between them (#737). Backend: `apps/insights/recap.py`, `apps/ratings/year_ratings.py`.
 _Avoid_: rating change for the year (it shows two stored Ratings).
+
+**Milestone**:
+A fixed step a signed-in player reached in their own counted Matches, singles and doubles together: a number of matches, wins in a row, different partners, or different opponents. Its date is the date played of the Match that reached it, in the Ledger's order. Worked out on request and never stored, so it goes away, or moves to a later Match, when a Match it rested on stops counting. Shown to that player only, and never names anyone else (#785). Backend: `apps/insights/milestones.py`.
+_Avoid_: badge, achievement, level, points (nothing is awarded or ranked).
+
+**Frequent Opponent**:
+A player a signed-in player met on the other team in at least 3 of their own counted Matches, singles and doubles together, among the 10 they met most. Shown to that player only, with the same head-to-head record the stats give and the date they last met, and ordered by matches, never by wins. Opponents whose Account is inactive or deleted are merged into one item with no name of their own (ADR 0078, ADR 0139, #783). Backend: `apps/insights/opponents.py`.
+_Avoid_: rival, nemesis, toughest opponent (nothing is judged or ranked).
 
 **Frozen**:
 The engine's label for a player in a Match dated on or before an external rating they started from. OPEN takes no external rating, so no player is Frozen (ADR 0150). Engine: `MatchResult.frozen`.

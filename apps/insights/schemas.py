@@ -7,6 +7,12 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.insights.disclosure import SizeRange
+from apps.insights.milestones import MilestoneKind
+from apps.insights.opponents import (
+    FREQUENT_OPPONENTS_LIMIT,
+    FREQUENT_OPPONENTS_MINIMUM,
+    FrequentOpponents,
+)
 from apps.insights.personal import (
     ACTIVITY_MAX_DAYS,
     CLOSE_GAME_MARGIN,
@@ -16,7 +22,13 @@ from apps.insights.personal import (
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
 from apps.insights.recap import SeasonRecap
 from apps.matches.models import MatchFormat, OfficialRatingFormat
-from apps.ratings.schemas import YearRatingOut, year_rating_out
+from apps.matches.schemas import ParticipantOut
+from apps.ratings.schemas import (
+    RecordOut,
+    YearRatingOut,
+    record_out,
+    year_rating_out,
+)
 
 
 class ActivityQuery(Schema):
@@ -106,6 +118,51 @@ class CloseGamesOut(Schema):
     )
 
 
+class ComebacksOut(Schema):
+    """Your comebacks: matches your team won after losing game 1.
+
+    Only a best of 3 or best of 5 match counts.
+    """
+
+    state: ShownState = Field(
+        description=f"Counts matches in which your team lost game 1: {_STATE}"
+    )
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won: int = Field(
+        ge=0,
+        description="Best of 3 or 5 matches your team won after losing game 1.",
+    )
+    matches_count: int = Field(
+        ge=0,
+        description="All best of 3 or 5 matches in which your team lost game 1, "
+        "whatever the result.",
+    )
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="won out of matches_count, as a fraction from 0 to 1. Null "
+        "unless the part is ready.",
+    )
+
+
+class DecidingGamesOut(Schema):
+    """Your deciding games: game 3 of a best of 3, or game 5 of a best of 5,
+    when both teams had won as many games before it."""
+
+    state: ShownState = Field(description=f"Counts deciding games: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won: int = Field(ge=0, description="Deciding games your team won.")
+    lost: int = Field(ge=0, description="Deciding games your team lost.")
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="The deciding games you won, as a fraction from 0 to 1. Null "
+        "unless the part is ready.",
+    )
+
+
 class PointsOut(Schema):
     """The points of your matches."""
 
@@ -154,8 +211,8 @@ class VarietyOut(Schema):
 
 
 class InsightsSummaryOut(Schema):
-    """Your matches in one format, with close games, points, streaks, and
-    variety of play. Plain counts only, no rating."""
+    """Your matches in one format, with close games, comebacks, deciding
+    games, points, streaks, and variety of play. Plain counts only, no rating."""
 
     format: MatchFormat = Field(description="The match format summed up.")
     matches: list[SummaryMatchOut] = Field(
@@ -164,6 +221,8 @@ class InsightsSummaryOut(Schema):
         "rest by time played, then by sequence."
     )
     close_games: CloseGamesOut
+    comebacks: ComebacksOut
+    deciding_games: DecidingGamesOut
     points: PointsOut
     streaks: StreaksOut
     variety: VarietyOut
@@ -241,6 +300,120 @@ def season_recap_out(found: SeasonRecap) -> SeasonRecapOut:
             None if found.partner is None else RecapPartnerOut.from_orm(found.partner)
         ),
         ratings=[year_rating_out(rating) for rating in found.ratings],
+    )
+
+
+_KIND = (
+    "What the milestone counts: matches, win_streak (wins in a row), partners "
+    "(different partners), or opponents (different opponents)."
+)
+
+
+class MilestoneOut(Schema):
+    """A milestone you reached."""
+
+    kind: MilestoneKind = Field(description=_KIND)
+    target: int = Field(ge=1, description="The number you reached, such as 10.")
+    reached_on: date = Field(
+        description="The date played, as recorded, of the match that reached it."
+    )
+
+
+class UpcomingMilestoneOut(Schema):
+    """The next milestone of one kind."""
+
+    kind: MilestoneKind = Field(description=_KIND)
+    target: int = Field(ge=1, description="The number to reach.")
+    count: int = Field(
+        ge=0,
+        description="How many you have now. For win_streak, the run of wins you "
+        "are on: 0 when your newest match is not a win.",
+    )
+    needed: int = Field(ge=1, description="How many more it takes to reach target.")
+
+
+class MilestonesOut(Schema):
+    """The milestones of your matches, singles and doubles together. Plain
+    counts only, no rating."""
+
+    state: ShownState = Field(description=f"Counts matches: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    reached: list[MilestoneOut] = Field(
+        description="The milestones you reached, newest first by the match that "
+        "reached them. Those of one match are in the order matches, win_streak, "
+        "partners, opponents."
+    )
+    upcoming: list[UpcomingMilestoneOut] = Field(
+        description="The next milestone of each kind, the one that needs the "
+        "fewest more first. A kind is left out once you reached its last one. "
+        "Empty when you have no match."
+    )
+
+
+class FrequentOpponentOut(Schema):
+    """Your record against one opponent, from your side."""
+
+    opponent: ParticipantOut = Field(
+        description="The opponent. Every opponent whose Account is inactive is "
+        "merged into one item with a null code, listed last. It is named "
+        '"Deleted player" when all of those accounts were deleted, else '
+        '"Inactive player".'
+    )
+    last_met_on: date | None = Field(
+        description="The date played, as recorded, of your newest match against "
+        "them. Null for the item with a null code, which can cover several "
+        "players."
+    )
+    overall: RecordOut = Field(description="Every counted match against them.")
+    singles: RecordOut = Field(description="Your counted singles matches against them.")
+    doubles: RecordOut = Field(
+        description="Your counted doubles matches against them, of every kind together."
+    )
+
+
+class FrequentOpponentsOut(Schema):
+    """The opponents you met most, singles and doubles together. Plain counts
+    only, no rating."""
+
+    state: ShownState = Field(
+        description="Counts matches against the opponent you met most: empty "
+        "(none), sparse (nobody has reached minimum, so opponents is empty), or "
+        "ready. Matches against players whose Account is inactive count only "
+        "once their item is listed."
+    )
+    minimum: int = Field(
+        description="How many matches against an opponent it takes to list them."
+    )
+    needed: int = Field(
+        ge=0,
+        description="How many more matches against the opponent you met most it "
+        "takes to be ready. 0 when ready.",
+    )
+    opponents: list[FrequentOpponentOut] = Field(
+        description=f"The opponents you met at least {FREQUENT_OPPONENTS_MINIMUM} "
+        f"times, at most {FREQUENT_OPPONENTS_LIMIT} by name: most matches first, "
+        "then the one met last, then by OPEN Code. The item with a null code "
+        "comes last, on top of that limit. In it, a match with two such "
+        "opponents counts once."
+    )
+
+
+def frequent_opponents_out(found: FrequentOpponents) -> FrequentOpponentsOut:
+    return FrequentOpponentsOut(
+        state=found.state,
+        minimum=found.minimum,
+        needed=found.needed,
+        opponents=[
+            FrequentOpponentOut(
+                opponent=ParticipantOut(code=item.code, display_name=item.display_name),
+                last_met_on=item.last_met_on,
+                overall=record_out(item.record.overall),
+                singles=record_out(item.record.singles),
+                doubles=record_out(item.record.doubles),
+            )
+            for item in found.opponents
+        ],
     )
 
 

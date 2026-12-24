@@ -8,8 +8,16 @@ from types import ModuleType
 
 from django.conf import settings
 
-from apps.insights import disclosure, personal, published_predictions, recap
+from apps.insights import (
+    disclosure,
+    milestones,
+    opponents,
+    personal,
+    published_predictions,
+    recap,
+)
 from apps.insights.disclosure import CommunityChart
+from apps.insights.milestones import MILESTONE_STEPS
 from apps.insights.schemas import SERVED_CHARTS
 from apps.ratings import percentiles
 from config.api import api
@@ -21,10 +29,14 @@ PAGE = Path(settings.BASE_DIR) / "docs/insights/README.md"
 MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
     "Your own insights": {
         "close_games": (personal, "CLOSE_GAMES_MINIMUM"),
+        "comebacks": (personal, "COMEBACKS_MINIMUM"),
+        "deciding_games": (personal, "DECIDING_GAMES_MINIMUM"),
         "points": (personal, "POINTS_MINIMUM"),
         "streaks": (personal, "STREAKS_MINIMUM"),
         "variety": (personal, "VARIETY_MINIMUM"),
         "get_my_season_recap": (recap, "RECAP_MINIMUM"),
+        "get_my_milestones": (milestones, "MILESTONES_MINIMUM"),
+        "get_my_frequent_opponents": (opponents, "FREQUENT_OPPONENTS_MINIMUM"),
     },
     "Community charts": {
         "rating_spread": (disclosure, "MINIMUM_SPREAD"),
@@ -48,6 +60,7 @@ OTHER_LIMITS: dict[str, ModuleType] = {
     "ROUNDING": disclosure,
     "CLOSE_GAME_MARGIN": personal,
     "ACTIVITY_MAX_DAYS": personal,
+    "FREQUENT_OPPONENTS_LIMIT": opponents,
     "SMALL_GROUP_MATCHES": published_predictions,
     "PERCENTILE_MINIMUM_POPULATION": percentiles,
 }
@@ -118,7 +131,15 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         *OTHER_LIMITS,
         *(constant for group in MEASURES.values() for _, constant in group.values()),
     }
-    modules = (personal, recap, disclosure, published_predictions, percentiles)
+    modules = (
+        personal,
+        recap,
+        milestones,
+        opponents,
+        disclosure,
+        published_predictions,
+        percentiles,
+    )
 
     assert {
         name
@@ -126,6 +147,15 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         for name, value in vars(module).items()
         if "MINIMUM" in name and isinstance(value, int)
     } <= compared
+
+
+def test_every_milestone_step_is_listed() -> None:
+    shown = {
+        kind: tuple(int(number) for number in re.findall(r"\d+", row["Steps"]))
+        for kind, row in _table("Milestones").items()
+    }
+
+    assert shown == {kind.value: steps for kind, steps in MILESTONE_STEPS.items()}
 
 
 def test_relative_links_resolve() -> None:

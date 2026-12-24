@@ -624,6 +624,62 @@
         "title": "ClubUpdateIn",
         "type": "object"
       },
+      "ComebacksOut": {
+        "description": "Your comebacks: matches your team won after losing game 1.\n\nOnly a best of 3 or best of 5 match counts.",
+        "properties": {
+          "matches_count": {
+            "description": "All best of 3 or 5 matches in which your team lost game 1, whatever the result.",
+            "minimum": 0,
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "won out of matches_count, as a fraction from 0 to 1. Null unless the part is ready.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches in which your team lost game 1: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Best of 3 or 5 matches your team won after losing game 1.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won",
+          "matches_count",
+          "share"
+        ],
+        "title": "ComebacksOut",
+        "type": "object"
+      },
       "CommunityChartOut": {
         "description": "One community chart, as of its last release.",
         "properties": {
@@ -1186,6 +1242,62 @@
           "requested_at"
         ],
         "title": "DataExportRequestOut",
+        "type": "object"
+      },
+      "DecidingGamesOut": {
+        "description": "Your deciding games: game 3 of a best of 3, or game 5 of a best of 5,\nwhen both teams had won as many games before it.",
+        "properties": {
+          "lost": {
+            "description": "Deciding games your team lost.",
+            "minimum": 0,
+            "title": "Lost",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deciding games you won, as a fraction from 0 to 1. Null unless the part is ready.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts deciding games: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Deciding games your team won.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won",
+          "lost",
+          "share"
+        ],
+        "title": "DecidingGamesOut",
         "type": "object"
       },
       "DisputeCorrectionIn": {
@@ -3744,6 +3856,85 @@
         "title": "FormatStatsOut",
         "type": "object"
       },
+      "FrequentOpponentOut": {
+        "description": "Your record against one opponent, from your side.",
+        "properties": {
+          "doubles": {
+            "$ref": "#/components/schemas/RecordOut",
+            "description": "Your counted doubles matches against them, of every kind together."
+          },
+          "last_met_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date played, as recorded, of your newest match against them. Null for the item with a null code, which can cover several players.",
+            "title": "Last Met On"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/ParticipantOut",
+            "description": "The opponent. Every opponent whose Account is inactive is merged into one item with a null code, listed last. It is named \"Deleted player\" when all of those accounts were deleted, else \"Inactive player\"."
+          },
+          "overall": {
+            "$ref": "#/components/schemas/RecordOut",
+            "description": "Every counted match against them."
+          },
+          "singles": {
+            "$ref": "#/components/schemas/RecordOut",
+            "description": "Your counted singles matches against them."
+          }
+        },
+        "required": [
+          "opponent",
+          "last_met_on",
+          "overall",
+          "singles",
+          "doubles"
+        ],
+        "title": "FrequentOpponentOut",
+        "type": "object"
+      },
+      "FrequentOpponentsOut": {
+        "description": "The opponents you met most, singles and doubles together. Plain counts\nonly, no rating.",
+        "properties": {
+          "minimum": {
+            "description": "How many matches against an opponent it takes to list them.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more matches against the opponent you met most it takes to be ready. 0 when ready.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "opponents": {
+            "description": "The opponents you met at least 3 times, at most 10 by name: most matches first, then the one met last, then by OPEN Code. The item with a null code comes last, on top of that limit. In it, a match with two such opponents counts once.",
+            "items": {
+              "$ref": "#/components/schemas/FrequentOpponentOut"
+            },
+            "title": "Opponents",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches against the opponent you met most: empty (none), sparse (nobody has reached minimum, so opponents is empty), or ready. Matches against players whose Account is inactive count only once their item is listed."
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "opponents"
+        ],
+        "title": "FrequentOpponentsOut",
+        "type": "object"
+      },
       "GameOut": {
         "description": "One game's number and the points each team won.",
         "properties": {
@@ -3890,10 +4081,16 @@
         "type": "object"
       },
       "InsightsSummaryOut": {
-        "description": "Your matches in one format, with close games, points, streaks, and\nvariety of play. Plain counts only, no rating.",
+        "description": "Your matches in one format, with close games, comebacks, deciding\ngames, points, streaks, and variety of play. Plain counts only, no rating.",
         "properties": {
           "close_games": {
             "$ref": "#/components/schemas/CloseGamesOut"
+          },
+          "comebacks": {
+            "$ref": "#/components/schemas/ComebacksOut"
+          },
+          "deciding_games": {
+            "$ref": "#/components/schemas/DecidingGamesOut"
           },
           "format": {
             "$ref": "#/components/schemas/MatchFormat",
@@ -3921,6 +4118,8 @@
           "format",
           "matches",
           "close_games",
+          "comebacks",
+          "deciding_games",
           "points",
           "streaks",
           "variety"
@@ -5259,6 +5458,90 @@
         ],
         "title": "MemberRole",
         "type": "string"
+      },
+      "MilestoneKind": {
+        "description": "What a milestone counts, in the order ties are listed.",
+        "enum": [
+          "matches",
+          "win_streak",
+          "partners",
+          "opponents"
+        ],
+        "title": "MilestoneKind",
+        "type": "string"
+      },
+      "MilestoneOut": {
+        "description": "A milestone you reached.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MilestoneKind",
+            "description": "What the milestone counts: matches, win_streak (wins in a row), partners (different partners), or opponents (different opponents)."
+          },
+          "reached_on": {
+            "description": "The date played, as recorded, of the match that reached it.",
+            "format": "date",
+            "title": "Reached On",
+            "type": "string"
+          },
+          "target": {
+            "description": "The number you reached, such as 10.",
+            "minimum": 1,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "reached_on"
+        ],
+        "title": "MilestoneOut",
+        "type": "object"
+      },
+      "MilestonesOut": {
+        "description": "The milestones of your matches, singles and doubles together. Plain\ncounts only, no rating.",
+        "properties": {
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "reached": {
+            "description": "The milestones you reached, newest first by the match that reached them. Those of one match are in the order matches, win_streak, partners, opponents.",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneOut"
+            },
+            "title": "Reached",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "upcoming": {
+            "description": "The next milestone of each kind, the one that needs the fewest more first. A kind is left out once you reached its last one. Empty when you have no match.",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingMilestoneOut"
+            },
+            "title": "Upcoming",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "reached",
+          "upcoming"
+        ],
+        "title": "MilestonesOut",
+        "type": "object"
       },
       "MyDecision": {
         "description": "The viewer's own latest decision on a match.",
@@ -11163,6 +11446,41 @@
         "title": "TeamConfirmationsOut",
         "type": "object"
       },
+      "UpcomingMilestoneOut": {
+        "description": "The next milestone of one kind.",
+        "properties": {
+          "count": {
+            "description": "How many you have now. For win_streak, the run of wins you are on: 0 when your newest match is not a win.",
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MilestoneKind",
+            "description": "What the milestone counts: matches, win_streak (wins in a row), partners (different partners), or opponents (different opponents)."
+          },
+          "needed": {
+            "description": "How many more it takes to reach target.",
+            "minimum": 1,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "target": {
+            "description": "The number to reach.",
+            "minimum": 1,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "count",
+          "needed"
+        ],
+        "title": "UpcomingMilestoneOut",
+        "type": "object"
+      },
       "VarietyOut": {
         "description": "How many different players you played with and against.",
         "properties": {
@@ -16091,6 +16409,146 @@
         ]
       }
     },
+    "/api/v1/me/insights/milestones": {
+      "get": {
+        "description": "The milestones you reached in your matches, and the next ones.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. There are milestones for matches played, wins in a row\n(win_streak), different partners, and different opponents.\n\nEach milestone you reached has the date played of the match that\nreached it. They are worked out anew each time and never stored. When a\nmatch one rested on stops counting, the milestone goes away, or its\ndate moves to the later match that reaches it now.\n\nA run is wins in a row in the order played (date, then time, then\nsequence). A match that is not a win ends it. A run you reached stays\nafter it ends. upcoming has the next milestone of each kind, closest\nfirst. For win_streak its count is the run you are on now, and 0 when\nyour newest match is not a win.\n\nIt covers your own matches only, and no other player is named. It is\nempty when you have no match that counts or no player yet, and ready\nfrom your first match. No rating is read or worked out. Not stored by\nclients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_milestones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Milestones",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/opponents": {
+      "get": {
+        "description": "The opponents you met most, with your record against each.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. A match you played as\npartners is not a meeting. Each opponent has your matches, wins, and\nlosses overall, in singles, and in doubles, and the date you last met.\nThe numbers are the ones get_player_head_to_head gives for the two of\nyou. Every doubles match counts under doubles, and the answer does not\nsay which kind of doubles it was.\n\nAn opponent is listed from 3 matches, singles and doubles together, and\nat most 10 are named. The order is most matches first, then the one met\nlast. It says nothing about who won more.\n\nYou played in every match counted, so you see an opponent whatever\ntheir settings, as in your match list. Opponents whose Account is\ninactive or deleted have no name or code of their own. They are merged\ninto one item with a null code, last, from 3 matches against all of\nthem together. That item has no date.\n\nThe state is empty with no match to count, sparse until one opponent is\nlisted, or ready. It is also empty when your only matches are 1 or 2\nagainst opponents whose Account is inactive or deleted, and when you\nhave no player yet. No rating is read or worked out. Not stored by\nclients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_frequent_opponents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrequentOpponentsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Frequent Opponents",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
     "/api/v1/me/insights/recap": {
       "get": {
         "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when OPEN has no stored rating for that time that still\nmatches your matches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
@@ -16187,7 +16645,7 @@
     },
     "/api/v1/me/insights/summary": {
       "get": {
-        "description": "Your matches in one format, with close games, points, streaks, and variety.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\nin the order played (date, then time, then sequence), each with its\nresult and points.\n\nA close game is one won by 1 or 2 points. Streaks are runs of wins or\nlosses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "Your matches in one format, with close games, comebacks, streaks, and more.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\nin the order played (date, then time, then sequence), each with its\nresult and points.\n\nA close game is one won by 1 or 2 points. A comeback is a best of 3 or\n5 match your team won after losing game 1. A deciding game is game 3 of\na best of 3, or game 5 of a best of 5, when both teams had won as many\ngames before it. A best of 1 match counts in neither. Streaks are runs\nof wins or losses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "get_my_insights",
         "parameters": [
           {
@@ -29083,7 +29541,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, the milestones they reached, their record against the opponents they met most, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {
