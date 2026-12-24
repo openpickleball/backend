@@ -20,6 +20,9 @@ of counted matches, singles and doubles together, as plain counts, with
 the stored singles and doubles ratings before and after the year. The most
 frequent partner is a number of matches, never named.
 
+The month recap (``get_my_month_recap``, #782) gives the same for one
+calendar month.
+
 The milestones (``get_my_milestones``, #785) give the steps the counted
 matches reached, singles and doubles together, each with its date, and the
 next step of each kind, as plain counts with no rating. No partner or
@@ -57,7 +60,7 @@ from apps.insights.personal import (
     insights_summary,
     matches_per_day,
 )
-from apps.insights.recap import season_recap
+from apps.insights.recap import month_recap, season_recap
 from apps.insights.schemas import (
     ActivityDayOut,
     ActivityOut,
@@ -66,12 +69,15 @@ from apps.insights.schemas import (
     FrequentOpponentsOut,
     InsightsSummaryOut,
     MilestonesOut,
+    MonthRecapOut,
+    MonthRecapQuery,
     PredictionGroupOut,
     PredictionResultsOut,
     RecapQuery,
     SeasonRecapOut,
     SummaryQuery,
     frequent_opponents_out,
+    month_recap_out,
     season_recap_out,
 )
 from apps.matches.api import request_account
@@ -186,6 +192,40 @@ def get_my_season_recap(
     no-store.
     """
     return season_recap_out(season_recap(request_account(request), query.year))
+
+
+@me_router.get(
+    "/insights/recap/month", response=MonthRecapOut, operation_id="get_my_month_recap"
+)
+@decorate_view(never_cache)
+def get_my_month_recap(
+    request: HttpRequest, query: Query[MonthRecapQuery]
+) -> MonthRecapOut:
+    """One calendar month of your matches, with your ratings before and after.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. Singles and doubles count
+    together. The month goes by the date played as recorded with the match,
+    and the month now under way is answered with what there is so far.
+
+    A close game is one won by 1 or 2 points. partner is how many doubles
+    matches you played with your most frequent partner: a number only, the
+    partner is never named.
+
+    The state is empty, sparse (under 3 matches: plain counts, no ratings),
+    or ready, with how many more matches it needs. The ratings before and
+    after the month are stored demonstration ratings, each with its
+    reliability. OPEN works out no difference between them. A format is
+    left out when OPEN has no stored rating for that time that still
+    matches your matches.
+
+    It covers your own matches only, and is empty when you have no player
+    yet. Not stored by clients: the answer is sent with Cache-Control:
+    no-store.
+    """
+    return month_recap_out(
+        month_recap(request_account(request), query.year, query.month)
+    )
 
 
 @me_router.get(

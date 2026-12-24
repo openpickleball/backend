@@ -20,12 +20,14 @@ from apps.insights.personal import (
     ShownState,
 )
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
-from apps.insights.recap import SeasonRecap
+from apps.insights.recap import MonthRecap, SeasonRecap
 from apps.matches.models import MatchFormat, OfficialRatingFormat
 from apps.matches.schemas import ParticipantOut
 from apps.ratings.schemas import (
+    MonthRatingOut,
     RecordOut,
     YearRatingOut,
+    month_rating_out,
     record_out,
     year_rating_out,
 )
@@ -237,7 +239,7 @@ class RecapQuery(Schema):
 
 
 class RecapCloseGamesOut(Schema):
-    """Your close games of the year: those won by 1 or 2 points."""
+    """Your close games in the recap: those won by 1 or 2 points."""
 
     won: int = Field(ge=0, description="Close games your team won.")
     lost: int = Field(ge=0, description="Close games your team lost.")
@@ -252,7 +254,7 @@ class RecapPartnerOut(Schema):
         "The partner is never named.",
     )
     doubles_matches: int = Field(
-        ge=1, description="All your doubles matches of the year."
+        ge=1, description="All your doubles matches in the recap."
     )
 
 
@@ -300,6 +302,66 @@ def season_recap_out(found: SeasonRecap) -> SeasonRecapOut:
             None if found.partner is None else RecapPartnerOut.from_orm(found.partner)
         ),
         ratings=[year_rating_out(rating) for rating in found.ratings],
+    )
+
+
+class MonthRecapQuery(Schema):
+    """The calendar month to recap."""
+
+    year: int = Field(
+        ge=1, le=9999, description="The year of the month, by the date played."
+    )
+    month: int = Field(
+        ge=1, le=12, description="The calendar month, from 1 (January) to 12."
+    )
+
+
+class MonthRecapOut(Schema):
+    """One calendar month of your matches, singles and doubles together, with
+    your ratings before and after it."""
+
+    year: int = Field(description="The year of the month summed up.")
+    month: int = Field(description="The month summed up, from 1 (January) to 12.")
+    state: ShownState = Field(description=f"Counts matches: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    matches_played: int = Field(
+        ge=0, description="Your matches of the month that count toward ratings."
+    )
+    days_played: int = Field(ge=0, description="Different days you played on.")
+    best_win_streak: int = Field(
+        ge=0,
+        description="Your longest run of wins within the month, in the order "
+        "played. A match that is neither a win nor a loss ends a run.",
+    )
+    close_games: RecapCloseGamesOut
+    partner: RecapPartnerOut | None = Field(
+        description="Your most frequent doubles partner, as numbers only. Null "
+        "when you played no doubles in the month."
+    )
+    ratings: list[MonthRatingOut] = Field(
+        description="Your singles and doubles ratings before and after the "
+        "month. A format is left out when OPEN has no stored rating for that "
+        "time that still matches your matches. "
+        "Empty unless state is ready."
+    )
+
+
+def month_recap_out(found: MonthRecap) -> MonthRecapOut:
+    return MonthRecapOut(
+        year=found.year,
+        month=found.month,
+        state=found.state,
+        minimum=found.minimum,
+        needed=found.needed,
+        matches_played=found.matches_played,
+        days_played=found.days_played,
+        best_win_streak=found.best_win_streak,
+        close_games=RecapCloseGamesOut.from_orm(found.close_games),
+        partner=(
+            None if found.partner is None else RecapPartnerOut.from_orm(found.partner)
+        ),
+        ratings=[month_rating_out(rating) for rating in found.ratings],
     )
 
 

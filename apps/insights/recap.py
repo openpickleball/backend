@@ -1,19 +1,21 @@
-"""A player's season recap: one calendar year of their own matches (#737).
+"""A player's recaps of their own matches: a season (#737) and a month (#782).
 
-The counts cover the matches that count toward ratings
-(``Match.objects.counted()``) played in the year, by ``played_on`` as
-recorded, singles and doubles together. Every one is a plain count of
-stored results and game scores. The most frequent partner is a number of
-matches only: nothing here says who it is.
+A season is one calendar year. Each recap covers the matches that count
+toward ratings (``Match.objects.counted()``) played in its period, by
+``played_on`` as recorded, singles and doubles together. ``_counts()``
+counts them for every recap. Every value is a plain count of stored results
+and game scores. The most frequent partner is a number of matches only:
+nothing here says who it is.
 
 The ratings are stored rating history rows (``apps.ratings.year_ratings``),
 returned as they are: nothing is calculated (hard rule 2). They are read
-only for a year with enough matches.
+only for a period with enough matches.
 """
 
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from django.db.models import Count, F, Q
 
@@ -25,13 +27,14 @@ from apps.insights.personal import (
     streak_lengths,
 )
 from apps.matches.models import MatchFormat
-from apps.ratings.year_ratings import YearRating, year_ratings
+from apps.ratings.year_ratings import YearRating, month_ratings, year_ratings
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 # Under this many matches a recap shows plain counts only.
 RECAP_MINIMUM = 5
+MONTH_RECAP_MINIMUM = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,11 +51,9 @@ class RecapPartner:
     doubles_matches: int
 
 
-@dataclass(frozen=True, slots=True)
-class SeasonRecap:
-    """One calendar year of a player's counted matches."""
+class _Counts(TypedDict):
+    """What every recap counts over its matches."""
 
-    year: int
     state: ShownState
     minimum: int
     needed: int
@@ -61,17 +62,47 @@ class SeasonRecap:
     best_win_streak: int
     close_games: RecapCloseGames
     partner: RecapPartner | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Recap:
+    """The fields of ``_Counts``, which every recap has."""
+
+    state: ShownState
+    minimum: int
+    needed: int
+    matches_played: int
+    days_played: int
+    best_win_streak: int
+    close_games: RecapCloseGames
+    partner: RecapPartner | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SeasonRecap(_Recap):
+    """One calendar year of a player's counted matches."""
+
+    year: int
     ratings: list[YearRating]
 
 
-def _most_together(account: "_User", first: date, last: date) -> int | None:
-    """The most counted doubles matches played with one partner. One query.
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MonthRecap(_Recap):
+    """One calendar month of a player's counted matches."""
+
+    year: int
+    month: int
+    ratings: list[YearRating]
+
+
+def _most_together(account: "_User", which: Q) -> int | None:
+    """The most counted doubles matches, of those ``which`` selects, played
+    with one partner. One query.
 
     None when the player had no partner.
     """
-    in_year = Q(format=MatchFormat.DOUBLES, played_on__range=(first, last))
     return (
-        others_in_matches(account, in_year)
+        others_in_matches(account, which & Q(format=MatchFormat.DOUBLES))
         .filter(team=F("subject_team"))
         .values("player")
         .annotate(together=Count("pk"))
@@ -81,20 +112,21 @@ def _most_together(account: "_User", first: date, last: date) -> int | None:
     )
 
 
-def season_recap(account: "_User", year: int) -> SeasonRecap:
-    """``account``'s Player's recap of ``year``, over its counted matches.
+def _counts(account: "_User", minimum: int, **which: Any) -> _Counts:
+    """The counts over ``account``'s Player's counted matches that ``which``
+    selects, as lookups on Match.
 
-    The queries do not grow with the matches: one when there is none. An
-    Account with no Player gets the empty recap.
+    At most two queries, however many matches: one when there is none. An
+    Account with no Player has none.
     """
-    first, last = date(year, 1, 1), date(year, 12, 31)
-    matches = own_matches(account, Q(match__played_on__range=(first, last)))
-    shown = Shown.of(len(matches), RECAP_MINIMUM)
+    matches = own_matches(
+        account, Q(**{f"match__{lookup}": value for lookup, value in which.items()})
+    )
+    shown = Shown.of(len(matches), minimum)
     doubles = sum(m.format == MatchFormat.DOUBLES for m in matches)
-    together = _most_together(account, first, last) if doubles else None
+    together = _most_together(account, Q(**which)) if doubles else None
     _, _, best_win = streak_lengths([m.result for m in matches])
-    return SeasonRecap(
-        year=year,
+    return _Counts(
         state=shown.state,
         minimum=shown.minimum,
         needed=shown.needed,
@@ -110,5 +142,39 @@ def season_recap(account: "_User", year: int) -> SeasonRecap:
             if together is None
             else RecapPartner(matches_together=together, doubles_matches=doubles)
         ),
-        ratings=year_ratings(account, year) if shown.ready else [],
+    )
+
+
+def season_recap(account: "_User", year: int) -> SeasonRecap:
+    """``account``'s Player's recap of ``year``, over its counted matches.
+
+    The queries do not grow with the matches: one when there is none. An
+    Account with no Player gets the empty recap.
+    """
+    counts = _counts(
+        account, RECAP_MINIMUM, played_on__range=(date(year, 1, 1), date(year, 12, 31))
+    )
+    ready = counts["state"] == ShownState.READY
+    return SeasonRecap(
+        year=year, ratings=year_ratings(account, year) if ready else [], **counts
+    )
+
+
+def month_recap(account: "_User", year: int, month: int) -> MonthRecap:
+    """``account``'s Player's recap of one month, over its counted matches.
+
+    As ``season_recap``: at most six queries, and one when there is no match.
+    """
+    _, days = monthrange(year, month)
+    counts = _counts(
+        account,
+        MONTH_RECAP_MINIMUM,
+        played_on__range=(date(year, month, 1), date(year, month, days)),
+    )
+    ready = counts["state"] == ShownState.READY
+    return MonthRecap(
+        year=year,
+        month=month,
+        ratings=month_ratings(account, year, month) if ready else [],
+        **counts,
     )
