@@ -11,7 +11,7 @@ This answers issue #250. It is a proposal: **nothing here is built**, and nothin
 | --- | --- | --- |
 | 1. How does the player sign in? | The browser opens OPEN's own sign-in and consent page, then returns to the player's computer | Typing a code into a web page needs new pages, and allows a known phishing trick |
 | 2. Who registers the server with OPEN? | OPEN, once, for everyone | If each developer registers, every copy needs its own approved application |
-| 3. What may it read? | What the player sees in the app, through one new scope, `players:read`, that only this server holds | The scopes we have show too little, and one of them can write |
+| 3. What may it read? | What the player sees in the app, through one new scope, `players:read`, that only this server holds | The read scopes we have show too little, and `profile:read`, despite its name, can write |
 | 4. Where does the code live? | A new public repository, `openpickleball/mcp` | In this repository, it is tied to the backend's license and releases |
 | 5. Which license? | Apache-2.0 | AGPL makes it harder for other apps to include it |
 
@@ -125,6 +125,7 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
 
 ## Consequences
 
+- Accepting this does not start the work now. The epic (#249) starts after the API is stable, after v0.4.
 - **Some work has no issue yet.**
   - Backend: the public client and its approval rules, the port exception in OPEN's own stricter check, the scope, the second sign-in, the new operation, and asking for consent every time.
   - PWA: its consent page opens only `https` addresses, so it must accept the two local ones, and it needs the new consent text.
