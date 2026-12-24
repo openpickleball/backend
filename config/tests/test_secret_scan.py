@@ -81,6 +81,12 @@ def test_the_scan_covers_history_and_redacts() -> None:
 # finding, and a finding on an unrelated branch must not fail every pull
 # request.
 
+# Each option keeps git from leaving content out of the log gitleaks reads
+# (#800). scripts/check_scan_secrets.sh shows what most of them catch.
+LOG_OPTS = (
+    "--remerge-diff --root --text --no-textconv --no-ext-diff --no-relative "
+    "--no-renames --no-color"
+)
 GITLEAKSIGNORE = BASE_DIR / ".gitleaksignore"
 FINGERPRINT = re.compile(r"[0-9a-f]{40}:[^:\s]+:[a-z0-9-]+:\d+")
 
@@ -126,7 +132,7 @@ def test_the_scan_covers_only_the_checked_out_history() -> None:
 
     # The revision defaults to HEAD, and the workflow passes HEAD.
     assert 'revision="${2:-HEAD}"' in run
-    assert '--log-opts="--remerge-diff $revision"' in run
+    assert f'--log-opts="{LOG_OPTS} $revision"' in run
     assert "--all" not in run
     assert "--branches" not in run
     assert (
@@ -142,6 +148,26 @@ def test_merge_commits_are_scanned_with_what_they_changed_by_hand() -> None:
     # Without --remerge-diff, git log shows nothing for a merge commit, so
     # a key added while resolving a conflict was never scanned.
     assert "--remerge-diff" in _scan_run()
+
+
+def test_the_scan_ignores_the_callers_git_config_and_replacements() -> None:
+    # The unset clears GIT_NO_REPLACE_OBJECTS, so the export comes after it.
+    lines = _scan_run().splitlines()
+    export = (
+        "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "
+        "GIT_NO_REPLACE_OBJECTS=1"
+    )
+
+    assert export in lines
+    assert lines.index("unset $(git rev-parse --local-env-vars)") < lines.index(export)
+
+
+def test_the_scan_prints_the_ignore_entries_before_scanning() -> None:
+    run = _scan_run()
+    message = "Findings with these fingerprints in .gitleaksignore are skipped:"
+
+    assert message in run
+    assert run.index(message) < run.index('"$gitleaks" git ')
 
 
 def test_the_scan_refuses_a_merge_of_three_or_more_branches() -> None:
@@ -217,6 +243,13 @@ def test_the_scan_catches_what_it_must_and_fails_when_incomplete() -> None:
         "missing object",
         "no commits",
         "shallow clone",
+        "diff turned off in .gitattributes",
+        "file with a NUL byte",
+        "rename from a skipped path",
+        "root commit left out by git config",
+        "replaced commit",
+        "finding listed in .gitleaksignore",
+        "key added in a merge with no conflict",
     ):
         assert f"ok: {case}" in output, output
 

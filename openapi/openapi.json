@@ -1777,6 +1777,74 @@
         "title": "EventOut",
         "type": "object"
       },
+      "EventRecapOut": {
+        "description": "Your matches of one event, singles and doubles together. Plain counts\nonly, no rating.",
+        "properties": {
+          "best_win_streak": {
+            "description": "Your longest run of wins within the event, in the order played. A match that is neither a win nor a loss ends a run.",
+            "minimum": 0,
+            "title": "Best Win Streak",
+            "type": "integer"
+          },
+          "close_games": {
+            "$ref": "#/components/schemas/RecapCloseGamesOut"
+          },
+          "days_played": {
+            "description": "Different days you played on.",
+            "minimum": 1,
+            "title": "Days Played",
+            "type": "integer"
+          },
+          "event": {
+            "$ref": "#/components/schemas/RecapEventOut"
+          },
+          "matches_played": {
+            "description": "Your matches of the event that count toward ratings.",
+            "minimum": 1,
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "partner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapPartnerOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your most frequent doubles partner, as numbers only. Null when you played no doubles in the event."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: sparse (under its minimum) or ready. Never empty: an event with no match of yours that counts gets 404."
+          }
+        },
+        "required": [
+          "event",
+          "state",
+          "minimum",
+          "needed",
+          "matches_played",
+          "days_played",
+          "best_win_streak",
+          "close_games",
+          "partner"
+        ],
+        "title": "EventRecapOut",
+        "type": "object"
+      },
       "EventUpdateIn": {
         "additionalProperties": false,
         "description": "Changes to an Event. Only the fields sent change; null is refused.\n\n``kind`` may change at any time and reaches only matches recorded\nafter it (ADR 0035). ``name``, ``start_date``, and ``end_date`` change\nonly while no match names the Event, and a changed ``end_date`` cannot\nbe more than 30 days ago, by the UTC date. The organizer and club cannot be\nchanged here.",
@@ -5541,6 +5609,153 @@
           "upcoming"
         ],
         "title": "MilestonesOut",
+        "type": "object"
+      },
+      "MonthRatingOut": {
+        "description": "Your rating before and after one month, in one official rating.\n\nBoth are ratings as stored. OPEN gives no difference between them.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/StoredRatingOut",
+            "description": "The last rating recorded while your latest rated match was in the month. A match confirmed late, after a match of a later month was rated, is not in it."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoredRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last rating from matches played before the month, or your first rating of the month when first_rated is true. Null when that first rating is also the one in after."
+          },
+          "first_rated": {
+            "description": "True when OPEN has no rating of yours in this format from before the month, or only one from matches that no longer count. before is then your first rating of the month.",
+            "title": "First Rated",
+            "type": "boolean"
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating: singles or doubles."
+          }
+        },
+        "required": [
+          "rating_format",
+          "first_rated",
+          "before",
+          "after"
+        ],
+        "title": "MonthRatingOut",
+        "type": "object"
+      },
+      "MonthRecapOut": {
+        "description": "One calendar month of your matches, singles and doubles together, with\nyour ratings before and after it.",
+        "properties": {
+          "best_win_streak": {
+            "description": "Your longest run of wins within the month, in the order played. A match that is neither a win nor a loss ends a run.",
+            "minimum": 0,
+            "title": "Best Win Streak",
+            "type": "integer"
+          },
+          "close_games": {
+            "$ref": "#/components/schemas/RecapCloseGamesOut"
+          },
+          "days_played": {
+            "description": "Different days you played on.",
+            "minimum": 0,
+            "title": "Days Played",
+            "type": "integer"
+          },
+          "matches_played": {
+            "description": "Your matches of the month that count toward ratings.",
+            "minimum": 0,
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "month": {
+            "description": "The month summed up, from 1 (January) to 12.",
+            "title": "Month",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "partner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapPartnerOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your most frequent doubles partner, as numbers only. Null when you played no doubles in the month."
+          },
+          "ratings": {
+            "description": "Your singles and doubles ratings before and after the month. A format is left out when OPEN has no stored rating for that time that still matches your matches. Empty unless state is ready.",
+            "items": {
+              "$ref": "#/components/schemas/MonthRatingOut"
+            },
+            "title": "Ratings",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "year": {
+            "description": "The year of the month summed up.",
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "state",
+          "minimum",
+          "needed",
+          "matches_played",
+          "days_played",
+          "best_win_streak",
+          "close_games",
+          "partner",
+          "ratings"
+        ],
+        "title": "MonthRecapOut",
+        "type": "object"
+      },
+      "MonthRecapQuery": {
+        "description": "The calendar month to recap.",
+        "properties": {
+          "month": {
+            "description": "The calendar month, from 1 (January) to 12.",
+            "maximum": 12,
+            "minimum": 1,
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "description": "The year of the month, by the date played.",
+            "maximum": 9999,
+            "minimum": 1,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month"
+        ],
+        "title": "MonthRecapQuery",
         "type": "object"
       },
       "MyDecision": {
@@ -10313,7 +10528,7 @@
         "type": "object"
       },
       "RecapCloseGamesOut": {
-        "description": "Your close games of the year: those won by 1 or 2 points.",
+        "description": "Your close games in the recap: those won by 1 or 2 points.",
         "properties": {
           "lost": {
             "description": "Close games your team lost.",
@@ -10335,11 +10550,32 @@
         "title": "RecapCloseGamesOut",
         "type": "object"
       },
+      "RecapEventOut": {
+        "description": "The event a recap is about.",
+        "properties": {
+          "code": {
+            "description": "The event's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "description": "The event's name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "RecapEventOut",
+        "type": "object"
+      },
       "RecapPartnerOut": {
         "description": "How much you played with your most frequent partner, not named.",
         "properties": {
           "doubles_matches": {
-            "description": "All your doubles matches of the year.",
+            "description": "All your doubles matches in the recap.",
             "minimum": 1,
             "title": "Doubles Matches",
             "type": "integer"
@@ -11077,7 +11313,7 @@
             "type": "number"
           },
           "recorded_at": {
-            "description": "When the rating was recorded. It can be after the year ends, because a recalculation records the rating again.",
+            "description": "When the rating was recorded. It can be after the year or month ends, because a recalculation records the rating again.",
             "format": "date-time",
             "title": "Recorded At",
             "type": "string"
@@ -16638,6 +16874,223 @@
           }
         ],
         "summary": "Get My Season Recap",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/recap/events/{code}": {
+      "get": {
+        "description": "Your matches of one event, with your best run, close games, and more.\n\ncode is the event's OPEN Code, as in the event of a match on your match\nlist. Counts your matches recorded with the event that count toward\nratings, whatever their dates: a pending, disputed, held, or voided\nmatch is left out everywhere. Singles and doubles count together. An\nevent still under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is sparse (under 2 matches) or ready, with how many more\nmatches it needs. No rating is read or worked out.\n\nIt covers your own matches only. You get 404 when you have no match\nthat counts in the event, and the same 404 when there is no such event\nor you have no player yet. Not stored by clients: the answer is sent\nwith Cache-Control: no-store.",
+        "operationId": "get_my_event_recap",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "E-7K3M-QX9S"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "E-7K3M-QX9S"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventRecapOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Event Recap",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/recap/month": {
+      "get": {
+        "description": "One calendar month of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The month goes by the date played as recorded with the match,\nand the month now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 3 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the month are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when OPEN has no stored rating for that time that still\nmatches your matches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "operationId": "get_my_month_recap",
+        "parameters": [
+          {
+            "description": "The year of the month, by the date played.",
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "The year of the month, by the date played.",
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The calendar month, from 1 (January) to 12.",
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "description": "The calendar month, from 1 (January) to 12.",
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthRecapOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Month Recap",
         "tags": [
           "insights"
         ]
@@ -29541,7 +29994,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, the milestones they reached, their record against the opponents they met most, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

@@ -4,7 +4,7 @@
 - Date: 2026-12-24
 - Amends: [ADR 0009](0009-personal-data.md) (a new purpose, and private files that hold OPEN Codes outside the database)
 
-This answers the privacy review that issue #789 asks for. It records the project owner's answers of 2026-12-24 and nothing more. The export is not built.
+This answers the privacy review that issue #789 asks for. It records the project owner's answers of 2026-12-24 and nothing more. The export is built (`manage.py export_evaluation_data`), and refuses every run until the Privacy Policy version of answer 1 is published and set in `MIN_PRIVACY_VERSION`.
 
 ## Context
 

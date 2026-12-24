@@ -39,6 +39,9 @@ FALLBACK_CLIENT_IP = "0.0.0.0"  # noqa: S104 - a stored placeholder, nothing bin
 # takes as long as a wrong password.
 _TIMING_PASSWORD = "not-a-password-timing-stand-in"  # noqa: S105 - hashed only to take time, opens no account
 
+_ALLAUTH_MFA_STAGE = "allauth.mfa.stages.AuthenticateStage"
+_MFA_STAGE = "apps.accounts.stages.AuthenticateStage"
+
 if TYPE_CHECKING:
     from allauth.account.models import EmailAddress
     from django.contrib.auth.models import _User
@@ -67,6 +70,14 @@ class AccountAdapter(DefaultAccountAdapter):
         super().login(request, user)
         start_lifetime(request.session)
         note_sign_in(request, cast("_User", user), signed_in_before)
+
+    def get_login_stages(self) -> list[str]:
+        """allauth's login stages, with OPEN's MFA stage in place of its
+        own (#801)."""
+        return [
+            _MFA_STAGE if stage == _ALLAUTH_MFA_STAGE else stage
+            for stage in super().get_login_stages()
+        ]
 
     def is_safe_url(self, url: object) -> bool:
         """Whether allauth may send the browser to ``url`` (#176, ADR 0151).
