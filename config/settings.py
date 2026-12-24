@@ -2284,6 +2284,10 @@ ACCOUNT_RATE_LIMITS = {
     "reauthenticate": "10/m/user",
     "change_password": "5/m/user",
     "manage_email": "10/m/user",
+    # OPEN's own action, not allauth's: every provider login callback, per
+    # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
+    # ask the provider for a token.
+    "provider_callback": "30/m/ip",
 }
 
 # A password change keeps the session that made it (allauth's default, set
