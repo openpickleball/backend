@@ -377,17 +377,21 @@ def reauthenticated_with_mfa(
     )
 
 
-def record_mfa_change(account: "_User", change: MFAChange, kind: str) -> None:
+def record_mfa_change(
+    account: "_User", change: MFAChange, kind: str, *, console_reason: str = ""
+) -> None:
     """Record one ``mfa.change`` Audit Event for ``account``.
 
     ``kind`` is the authenticator type (``totp``, ``recovery_codes``, or
-    ``webauthn``).
+    ``webauthn``). ``console_reason`` is the typed reason of a removal a
+    person made for the Account at the console: that event has no actor.
     Never a secret, a code, or a seed. Call it inside the change's
     ``transaction.atomic()``.
     """
     record_event(
         action=AuditAction.MFA_CHANGE,
-        actor=account,
+        actor=None if console_reason else account,
         target=account,
         after={"change": change, "type": kind},
+        reason=console_reason,
     )

@@ -53,6 +53,7 @@ from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils.crypto import salted_hmac
 from fido2 import cbor
@@ -71,6 +72,7 @@ from apps.accounts.mfa import (
     needs_user_verification,
     record_mfa_change,
 )
+from apps.accounts.sessions import end_sessions_from_console
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -278,38 +280,80 @@ def remove_passkeys_after_reset(account: "_User") -> None:
     )
     if is_staff_or_superuser(account):
         return
-    rows = list(
-        Authenticator.objects.select_for_update().filter(
-            user_id=account.pk, type=Authenticator.Type.WEBAUTHN
-        )
+    rows = _lock_rows(account, Authenticator.Type.WEBAUTHN)
+    if rows:
+        _remove_rows(account, rows)
+
+
+def _lock_rows(account: "_User", kind: str) -> list[Authenticator]:
+    """The Account's authenticators of one kind, locked."""
+    return list(
+        Authenticator.objects.select_for_update()
+        .filter(user_id=account.pk, type=kind)
+        .order_by("pk")
     )
-    if not rows:
-        return
-    codes = Authenticator.objects.filter(
-        user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
-    )
-    codes_go = (
-        not Authenticator.objects.filter(user_id=account.pk)
-        .exclude(type__in=[Authenticator.Type.RECOVERY_CODES])
-        .exclude(pk__in=[row.pk for row in rows])
+
+
+def _remove_rows(
+    account: "_User", rows: list[Authenticator], *, console_reason: str = ""
+) -> None:
+    """Delete these methods of ``account``, and its recovery codes when no
+    method is left, recording one ``mfa.change`` per row (with no actor when
+    ``console_reason`` is given). When the last method went, the other
+    admins of its Organizers and Clubs hear it (#232, ADR 0057). Call inside
+    the transaction that holds the Account's lock."""
+    removed = [row.pk for row in rows]
+    methods_left = (
+        Authenticator.objects.filter(user_id=account.pk, type__in=MFA_METHOD_TYPES)
+        .exclude(pk__in=removed)
         .exists()
-        and codes.exists()
     )
-    for _ in rows:
-        record_mfa_change(account, "removed", Authenticator.Type.WEBAUTHN)
-    if codes_go:
-        record_mfa_change(account, "removed", Authenticator.Type.RECOVERY_CODES)
-        codes.delete()
+    if not methods_left:
+        codes = Authenticator.objects.filter(
+            user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
+        )
+        rows = [*rows, *codes]
+    for row in rows:
+        record_mfa_change(account, "removed", row.type, console_reason=console_reason)
     Authenticator.objects.filter(pk__in=[row.pk for row in rows]).delete()
-    if not Authenticator.objects.filter(
-        user_id=account.pk, type__in=MFA_METHOD_TYPES
-    ).exists():
-        # The reset is never refused, but the other admins of the
-        # Account's Organizers and Clubs hear it lost its last method
-        # (#232, ADR 0057). Imported here: apps.clubs imports this app.
+    if not methods_left:
+        # Imported here: apps.clubs imports this app.
         from apps.clubs.notices import schedule_mfa_removed
 
         schedule_mfa_removed(account.pk)
+
+
+def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
+    """Remove a staff member's lost two-factor method, from the console.
+
+    Only for an Account with ``is_staff`` or ``is_superuser``: a password
+    reset keeps its TOTP and passkeys (ADR 0158), so one that also lost its
+    recovery codes has no other way back in. ``docs/runbook.md`` says how to
+    check who is asking first. ``kind`` is ``totp`` or ``webauthn`` (every
+    passkey), and ``reason`` is stored in the audit log, so it names nobody.
+
+    In one transaction, the Account's lock first: the rows of that kind go,
+    and the recovery codes when no method is left, each recorded as
+    ``mfa.change`` with no actor; every session of the Account ends; and the
+    other admins of its Organizers and Clubs hear it when the last method
+    went. Raises ``ValueError``, with nothing changed, for a blank reason,
+    another kind, any other Account, or nothing to remove.
+    """
+    if not reason.strip():
+        raise ValueError("Give a reason. It is stored in the audit log.")
+    if kind not in MFA_METHOD_TYPES:
+        raise ValueError('The kind is "totp" or "webauthn".')
+    with transaction.atomic():
+        account = (
+            get_user_model().objects.select_for_update().filter(pk=account_id).first()
+        )
+        if account is None or not is_staff_or_superuser(account):
+            raise ValueError("No staff or superuser Account has that id.")
+        rows = _lock_rows(account, kind)
+        if not rows:
+            raise ValueError(f"The Account has no {kind} method to remove.")
+        _remove_rows(account, rows, console_reason=reason.strip())
+        end_sessions_from_console(account.pk)
 
 
 # Fixed text: never the id that was sent.

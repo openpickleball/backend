@@ -270,6 +270,17 @@ def end_all_sessions(request: "HttpRequest", account: "_User") -> None:
     delete_for_sessions(session_pks)
 
 
+def end_sessions_from_console(account_id: int) -> None:
+    """``end_all_sessions`` with no request, for a person at the console
+    (``apps.accounts.passkeys.remove_lost_method``)."""
+    rows = list(UserSession.objects.filter(user_id=account_id))
+    session_pks = [row.pk for row in rows]
+    for row in rows:
+        # Deletes the Django session and the row.
+        row.end()
+    delete_for_sessions(session_pks)
+
+
 def end_sessions_after_password_change(
     request: "HttpRequest", account: "_User", old_key: str | None
 ) -> None:
