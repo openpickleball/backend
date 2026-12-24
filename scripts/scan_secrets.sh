@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Scan the git history for committed secrets with gitleaks (#103, #709).
+# Scan the file changes in the git history for secrets with gitleaks (#103,
+# #709, #800).
 #
 # Usage, from the repository root:
 #   bash scripts/scan_secrets.sh <gitleaks-binary> [revision]
@@ -15,15 +16,27 @@
 #   keeps the secret itself out of the log.
 # - --ignore-gitleaks-allow ignores inline gitleaks:allow comments, and the
 #   explicit --config (only the default rules) wins over GITLEAKS_CONFIG and
-#   over a repository .gitleaks.toml. Besides .gitleaksignore entries,
-#   gitleaks skips its default allowlisted paths and files git treats as
-#   binary, so reviewers check .gitleaksignore, .gitattributes, and
-#   secret-looking content there.
-# - --log-opts: the revision (HEAD) scans the checked-out commit's whole
-#   history, not every fetched branch, so a finding elsewhere fails only that
-#   branch. --remerge-diff adds what a merge commit changed by hand, such as
-#   a resolved conflict, which git log leaves out otherwise. A finding in a
-#   file that had a conflict prints its path with a b/ prefix.
+#   over a repository .gitleaks.toml. gitleaks still skips its default
+#   allowlisted paths, such as images and lock files like poetry.lock, so
+#   review secret-looking content there.
+# - gitleaks matches the text of the changes and the paths of the changed
+#   files. It finds no key in a commit message, an author name, or a tag, and
+#   none in a file that git stores as UTF-16, whose NUL bytes split the text.
+# - gitleaks also skips the findings listed in a .gitleaksignore in the
+#   repository root, the reviewed list of false positives. The script prints
+#   its entries before the scan, so the log shows what was skipped.
+# - --log-opts: the revision (HEAD) scans the changes in the checked-out
+#   commit's whole history, not every fetched branch, so a finding elsewhere
+#   fails only that branch. --remerge-diff adds what a merge commit changed by
+#   hand, such as a resolved conflict, which git log leaves out otherwise. A
+#   finding in a file that had a conflict prints its path with a b/ prefix.
+# - The other --log-opts keep git from leaving content out of the log. --root
+#   shows the first commit, --text shows files git treats as binary or that a
+#   .gitattributes marks as such, and --no-renames shows a renamed file in
+#   full, since its old path may be one gitleaks skips. --no-textconv,
+#   --no-ext-diff, --no-relative, and --no-color stop a setting from changing
+#   the output. The script also ignores the user's and the system's git
+#   configuration, and replacement objects (git replace).
 # - --remerge-diff shows nothing for a merge of three or more commits, so the
 #   script refuses one. A shallow clone holds only part of the history, so
 #   the script refuses that too.
@@ -48,6 +61,8 @@ unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
 # similar variable from the caller points at.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
+# After the unset, which would clear GIT_NO_REPLACE_OBJECTS.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1
 
 if ! shallow="$(git rev-parse --is-shallow-repository)"; then
   echo "git could not read the repository, so the history was not fully scanned." >&2
@@ -70,6 +85,12 @@ if [ -n "$octopus" ]; then
   exit 3
 fi
 
+if [ -f .gitleaksignore ]; then
+  echo "Findings with these fingerprints in .gitleaksignore are skipped:"
+  # awk ends every line with a newline, even a last one that has none.
+  awk '!/^[[:space:]]*(#|$)/ { print "  - " $0 }' .gitleaksignore
+fi
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -79,7 +100,7 @@ status=0
 "$gitleaks" git -v --redact --no-banner --exit-code 1 \
   --ignore-gitleaks-allow \
   --config "$tmp/gitleaks-default.toml" \
-  --log-opts="--remerge-diff $revision" . 2>&1 | tee "$log" || status=$?
+  --log-opts="--remerge-diff --root --text --no-textconv --no-ext-diff --no-relative --no-renames --no-color $revision" . 2>&1 | tee "$log" || status=$?
 if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
