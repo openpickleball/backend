@@ -763,6 +763,7 @@ def _social_provider(
     client_id_var: str,
     secret: str,
     secret_var: str,
+    options: dict[str, Any] | None = None,
 ) -> None:
     """Turn on one social login provider (#176, ADR 0151), or leave it off.
 
@@ -780,14 +781,15 @@ def _social_provider(
             client_id_var="GOOGLE_CLIENT_ID",
             secret=_raw("GOOGLE_SECRET").strip(),
             secret_var="GOOGLE_SECRET",
+            options=GOOGLE_PROVIDER_OPTIONS,
         )
 
     The provider is on only with its flag on and both credentials set: its
-    app is added to ``apps`` and its settings to ``providers``, with the
-    credentials as an ``APPS`` entry (no ``SocialApp`` row). Exactly one
+    app is added to ``apps`` and its settings to ``providers``: ``options``
+    (allauth's settings for the provider, such as ``SCOPE``) next to the
+    credentials, an ``APPS`` entry (no ``SocialApp`` row). Exactly one
     credential set, or the flag on without both, stops startup. Errors name
-    the variables, never a value. The provider's issue adds its ``SCOPE``
-    and ``AUTH_PARAMS``; nothing here sets ``VERIFIED_EMAIL``.
+    the variables, never a value. ``options`` never sets ``VERIFIED_EMAIL``.
     """
     if bool(client_id) != bool(secret):
         missing = secret_var if client_id else client_id_var
@@ -804,6 +806,7 @@ def _social_provider(
         )
     apps.append(app_path)
     providers[provider_id] = {
+        **(options or {}),
         "APPS": [{"client_id": client_id, "secret": secret, "key": ""}],
     }
 
@@ -975,19 +978,41 @@ if not DEBUG:
     _require_redis_tls(REDIS_URL)
 
 
-# Social login providers (#176, ADR 0151). Each provider's issue (#177 for
-# the first) turns its provider on with one _social_provider() call here,
-# reading three variables by their literal names: a flag
-# (<PROVIDER>_LOGIN_ENABLED, off by default) and the client id and secret
-# (<PROVIDER>_CLIENT_ID, <PROVIDER>_SECRET). The call adds the provider's
-# app to SOCIAL_LOGIN_PROVIDER_APPS (installed right after
-# allauth.socialaccount) and its credentials to SOCIALACCOUNT_PROVIDERS,
-# only when the flag is on and both credentials are set. With every flag
-# off, no provider is installed or listed, and nothing else changes.
+# Social login providers (#176, ADR 0151). Each provider's issue adds one
+# _social_provider() call here, reading three variables by their literal
+# names: a flag (<PROVIDER>_LOGIN_ENABLED, off by default) and the client id
+# and secret (<PROVIDER>_CLIENT_ID, <PROVIDER>_SECRET). The call adds the
+# provider's app to SOCIAL_LOGIN_PROVIDER_APPS (installed right after
+# allauth.socialaccount) and its options and credentials to
+# SOCIALACCOUNT_PROVIDERS, only when the flag is on and both credentials
+# are set. With every flag off, no provider is installed or listed, and
+# nothing else changes.
 # Never set VERIFIED_EMAIL: OPEN trusts only the email_verified claim the
 # provider sends for the address (apps/accounts/social_adapter.py).
 SOCIAL_LOGIN_PROVIDER_APPS: list[str] = []
 SOCIALACCOUNT_PROVIDERS: dict[str, dict[str, Any]] = {}
+# Google (#177, docs/social-login.md). Only the account id and the address:
+# never the "profile" scope (allauth's default), since OPEN uses no name or
+# picture. "online" asks for no refresh token, which OPEN would not keep.
+# PKCE binds the code to the browser session that asked for it.
+GOOGLE_PROVIDER_OPTIONS: dict[str, Any] = {
+    "SCOPE": ["openid", "email"],
+    "AUTH_PARAMS": {"access_type": "online"},
+    "OAUTH_PKCE_ENABLED": True,
+}
+_social_provider(
+    SOCIALACCOUNT_PROVIDERS,
+    SOCIAL_LOGIN_PROVIDER_APPS,
+    provider_id="google",
+    app_path="allauth.socialaccount.providers.google",
+    enabled=_flag("GOOGLE_LOGIN_ENABLED", False),
+    enabled_var="GOOGLE_LOGIN_ENABLED",
+    client_id=_raw("GOOGLE_CLIENT_ID").strip(),
+    client_id_var="GOOGLE_CLIENT_ID",
+    secret=_raw("GOOGLE_SECRET").strip(),
+    secret_var="GOOGLE_SECRET",  # noqa: S106 - the name of a variable
+    options=GOOGLE_PROVIDER_OPTIONS,
+)
 
 
 # Application definition
@@ -1026,8 +1051,7 @@ INSTALLED_APPS = [
     # and the list of a player's sessions (allauth.usersessions, #100,
     # ADR 0047). Social login (allauth.socialaccount, #176, ADR 0151) on the
     # browser client only, with each provider's app added only when its
-    # issue turns it on (SOCIAL_LOGIN_PROVIDER_APPS, see the Accounts
-    # section below).
+    # variables turn it on (SOCIAL_LOGIN_PROVIDER_APPS above).
     "allauth",
     "allauth.account",
     "allauth.socialaccount",
@@ -2260,6 +2284,10 @@ ACCOUNT_RATE_LIMITS = {
     "reauthenticate": "10/m/user",
     "change_password": "5/m/user",
     "manage_email": "10/m/user",
+    # OPEN's own action, not allauth's: every provider login callback, per
+    # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
+    # ask the provider for a token.
+    "provider_callback": "30/m/ip",
 }
 
 # A password change keeps the session that made it (allauth's default, set
@@ -2272,10 +2300,10 @@ ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
 ACCOUNT_EMAIL_NOTIFICATIONS = False
 
 # Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes
-# from SOCIALACCOUNT_PROVIDERS above; none is on yet. A provider login never
-# creates an Account by itself: a new player always finishes OPEN's own
-# provider signup (the age screen, the signup details, and the agreements,
-# apps/accounts/social_views.py).
+# from SOCIALACCOUNT_PROVIDERS above, and is off by default. A provider login
+# never creates an Account by itself: a new player always finishes OPEN's
+# own provider signup (the age screen, the signup details, and the
+# agreements, apps/accounts/social_views.py).
 SOCIALACCOUNT_ADAPTER = "apps.accounts.social_adapter.SocialAccountAdapter"
 SOCIALACCOUNT_AUTO_SIGNUP = False
 # A provider's address never signs in to an existing Account, or connects
@@ -2401,7 +2429,8 @@ HEADLESS_FRONTEND_URLS = {
     "account_signup": f"{FRONTEND_URL}/account/signup",
     # Where a provider login that fails before OPEN knows the web app's
     # callback_url (an unknown or expired state) lands, with ?error= added
-    # (#176, ADR 0151).
+    # (#176, ADR 0151), and so does a rate limited callback or one whose
+    # session another request ended (#177).
     "socialaccount_login_error": f"{FRONTEND_URL}/account/provider/callback",
 }
 # The web app's routes the Log in with OPEN authorize step

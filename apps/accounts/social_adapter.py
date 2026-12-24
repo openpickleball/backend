@@ -7,7 +7,7 @@ address: only a provider account already connected to an Account signs
 in to it. OPEN keeps nothing of the provider's profile.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -16,11 +16,12 @@ from allauth.account.models import EmailAddress
 from allauth.account.utils import user_email
 from allauth.headless.constants import Client
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
 from django.contrib.auth import HASH_SESSION_KEY, get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.accounts.sessions import auth_hash_matches
 from apps.accounts.validators import normalize_email_address
@@ -119,8 +120,8 @@ def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
     disconnect, or Account deletion deleted in between would be inserted
     again (Django inserts when its UPDATE matches nothing), and the save
     would lock the row before the Account, the reverse of those three. So
-    the save needs a transaction (the callback views run in one), locks
-    the Account row ``FOR UPDATE`` first, as they do, then the row, and
+    the save needs a transaction (``apps.accounts.social_callback`` gives
+    the login one), locks the Account row first, as they do, then the row, and
     raises ``PermissionDenied`` (allauth's headless callback answers
     ``error=permission_denied``) when the row is gone or another
     Account's. A new row (a signup or a connect) is not checked here.
@@ -145,16 +146,42 @@ def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
         raise PermissionDenied
 
 
-def lock_account(pk: int) -> None:
-    """Take the Account row ``FOR UPDATE``, as Account deletion does first,
-    so a connect, a disconnect, a password reset, and a deletion never
-    interleave."""
+def lock_accounts(pks: Iterable[int]) -> None:
+    """Take these Account rows ``FOR NO KEY UPDATE``, in primary key order.
+
+    Two of these locks exclude each other, and each excludes the ``FOR
+    UPDATE`` of Account deletion and the MFA views and every change of the
+    Account, so a connect, a disconnect, a password reset, and a deletion
+    never interleave. ``FOR UPDATE`` would also exclude the ``FOR KEY
+    SHARE`` that an Audit Event's foreign key takes at commit: a request
+    that deleted a session row would then wait for the Account while a
+    callback that holds the Account waits for that row (#177). A password
+    reset still takes ``FOR UPDATE`` later (``remove_passkeys_after_reset``),
+    so it can still clash with such a request.
+    """
     list(
         get_user_model()
-        ._default_manager.select_for_update()
-        .filter(pk=pk)
+        ._default_manager.select_for_update(no_key=True)
+        .filter(pk__in=set(pks))
+        .order_by("pk")
         .values_list("pk", flat=True)
     )
+
+
+def lock_account(pk: int) -> None:
+    """Take one Account row's lock (``lock_accounts``)."""
+    lock_accounts([pk])
+
+
+# The unique constraint allauth's migration puts on (provider, uid).
+_PROVIDER_UID_CONSTRAINT = "socialaccount_socialaccount_provider_uid_"
+
+
+def is_provider_uid_conflict(error: IntegrityError) -> bool:
+    """Whether ``error`` is the (provider, uid) unique constraint's."""
+    diag = getattr(error.__cause__, "diag", None)
+    name = getattr(diag, "constraint_name", None) or ""
+    return name.startswith(_PROVIDER_UID_CONSTRAINT)
 
 
 def record_social_change(action: AuditAction, account: Any, social: Any) -> None:
@@ -172,7 +199,7 @@ def record_connect(
     sender: object, request: Any, sociallogin: Any, **kwargs: Any
 ) -> None:
     """``social_account_added`` receiver: record a connect in its own
-    transaction (the callback views run in ``transaction.atomic``)."""
+    transaction (``apps.accounts.social_callback``)."""
     record_social_change(
         AuditAction.SOCIAL_CONNECT, sociallogin.user, sociallogin.account
     )
@@ -256,8 +283,60 @@ def disconnect_providers_after_reset(
         social.delete()
 
 
+class ProviderNotConfigured(SocialApp.DoesNotExist, ValueError):
+    """No provider in the settings answers to a provider id and client id.
+
+    Both kinds, since allauth catches one or the other: the redirect form
+    turns ``ObjectDoesNotExist`` into ``unknown_provider``, and
+    ``get_pending_signup`` reads only a ``ValueError`` as no pending signup.
+    """
+
+
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """allauth's social account adapter, with OPEN's rules."""
+
+    def get_provider(
+        self, request: "HttpRequest", provider: str, client_id: str | None = None
+    ) -> Any:
+        """allauth's provider lookup, raising ``ProviderNotConfigured`` when
+        the settings hold no such provider.
+
+        A session can hold a pending signup from a provider turned off
+        since, or from its old client id. With allauth's own error, every
+        ``auth/session`` answer of that session would be a 500 (#177).
+        """
+        try:
+            return super().get_provider(request, provider, client_id=client_id)
+        except SocialApp.DoesNotExist as error:
+            raise ProviderNotConfigured from error
+
+    def serialize_instance(self, instance: Any) -> dict[str, Any]:
+        """allauth's copy for the session, without an Account's password
+        hash or a player's names (#177).
+
+        A login that waits keeps the whole Account there, and nothing
+        needs the hash. The names are no Account fields: allauth sets them
+        from the signup form. The signup details hold them instead, and
+        are dropped once the Player exists; this copy would not be.
+        """
+        data: dict[str, Any] = super().serialize_instance(instance)
+        if isinstance(instance, get_user_model()):
+            for name in ("password", "first_name", "last_name"):
+                data.pop(name, None)
+        return data
+
+    def deserialize_instance(self, model: Any, data: Any) -> Any:
+        """allauth's instance from that copy. A stored Account's password
+        is deferred, so it is read from the database when needed and a save
+        never writes an empty one."""
+        instance = super().deserialize_instance(model, data)
+        if (
+            isinstance(instance, get_user_model())
+            and instance.pk is not None
+            and "password" not in data
+        ):
+            del instance.__dict__["password"]
+        return instance
 
     def is_auto_signup_allowed(
         self, request: "HttpRequest", sociallogin: "SocialLogin"

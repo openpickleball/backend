@@ -25,6 +25,7 @@ class AccountsConfig(AppConfig):
             lock_before_update,
             record_connect,
         )
+        from apps.accounts.social_callback import install_callback_transactions
 
         checks.register(check_webauthn_origins)
 
@@ -44,6 +45,8 @@ class AccountsConfig(AppConfig):
             dispatch_uid="apps.accounts.lock_before_update",
         )
         install_frontend_callback_urls()
+        # And a callback asks the provider with no transaction open (#177).
+        install_callback_transactions()
         social_account_added.connect(
             record_connect, dispatch_uid="apps.accounts.record_connect"
         )
