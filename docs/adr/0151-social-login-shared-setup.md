@@ -5,6 +5,7 @@
 - Amends: [ADR 0014](0014-headless-account-authentication.md) (social login is installed, on the browser client only; login is still by email, by a passkey, or by a provider account already connected, never by an address a provider sends)
 - Amends: [ADR 0084](0084-reauthentication-before-changing-the-login-email.md) (an Account with no usable password and no MFA can now sign in, through a provider; it reauthenticates only after it sets a password by reset)
 - Amended by: issue #768, 2026-12-23 (a first password set by reset keeps the provider account the player is signed in with; before, a reset disconnected every one)
+- Amended by: issue #177, 2026-12-23 (Google is the first provider, off by default; a provider turned off again leaves its connected accounts listed and disconnectable; see "Google (#177)")
 
 This answers issue #176. The maintainer's decisions are on the issue (1a, 2a, 3a, 4a).
 
@@ -12,11 +13,11 @@ This answers issue #176. The maintainer's decisions are on the issue (1a, 2a, 3a
 
 Players want to sign in to the PWA with an account they already have at a large provider, such as Google. A provider login is identity linking, a security-sensitive area (hard rule 8): a mistake here lets one person sign in as another. It is also a new source of personal data.
 
-This record covers the setup every provider shares. Each provider gets its own issue, which turns it on in settings and adds its credentials. Until one does, no provider is installed and nothing changes for players.
+This record covers the setup every provider shares. Each provider gets its own issue, which turns it on in settings and adds its credentials. Until a provider's settings turn it on, it is not installed and nothing changes for players.
 
 ## Decision
 
-django-allauth's `allauth.socialaccount` is installed, with no provider app outside the tests. The tests install allauth's `dummy` provider, which stands in for a real one; a test checks that production settings install none.
+django-allauth's `allauth.socialaccount` is installed. A provider's app is installed only when its settings turn it on, and every provider is off by default; a test checks that. The tests install allauth's `dummy` provider, which stands in for a real one, and Google's app with no credentials.
 
 What a provider login may do:
 
@@ -62,6 +63,24 @@ Where it is served:
 - The callback URL a provider is sent is built on `FRONTEND_URL`'s origin, never the request's Host header. OPEN wraps `OAuth2Adapter.get_callback_url` and `OpenIDConnectOAuth2Adapter.get_callback_url` for this, which Google and Facebook use. Some providers build the URL elsewhere (OAuth 1 providers, and a few OAuth 2 ones), so each provider issue checks its provider. Changing `FRONTEND_URL` changes the callback URL of every provider pinned to it. The redirect form's `callback_url` must be a path on the same origin or a URL on `FRONTEND_URL`'s exact origin. A failed login goes back to the form's `callback_url` with `?error=`; one whose state is lost (unknown or expired) goes to `{FRONTEND_URL}/account/provider/callback`, which is also OPEN's fallback after a connect (`get_connect_redirect_url`).
 - Provider settings come from the environment through one helper (`_social_provider()` in `config/settings.py`): a provider is on only with its flag and both credentials, and settings refuse a half-set provider.
 - allauth calls each provider's fixed token and profile endpoints with its own HTTP session, not `apps/outbound_http`. Those hosts are fixed in allauth's provider code, never taken from input, so the SSRF rules of ADR 0065 do not apply.
+
+### Google (#177)
+
+Google is the first provider. It is off by default: `GOOGLE_LOGIN_ENABLED`, `GOOGLE_CLIENT_ID`, and `GOOGLE_SECRET` turn it on together. `docs/social-login.md` has the console steps and how to turn it on and off.
+
+A Google login never signs in to an existing Account by its address, whether or not Google verified the address. The player signs in first and connects Google in settings. The reasons:
+
+- Google says the address of a Google account can change and is not an identifier. The account id (`sub`) is, and it is the uid OPEN stores.
+- `email_verified` says the address was verified. It does not say that its owner today is the owner of the OPEN Account.
+- Linking by address would let whoever controls a Google account for that address skip the Account's password.
+
+OPEN asks for the scopes `openid` and `email` only, never `profile`, since it uses no name or picture. It uses PKCE and online access, so Google sends no refresh token. Parameters added to OPEN's redirect endpoint change none of these. The callback URL is built on `FRONTEND_URL`, as the shared rule says.
+
+A provider can be turned off again, or its client id changed, while players use it:
+
+- A connected provider account stays. The player still sees it in the list, with the provider's name and no flows, and can disconnect it under the same rules: the reauthentication, the lock, the event, and the refusal to remove the last way to sign in.
+- A pending signup from the provider, or from its old client id, no longer counts. The session gets ordinary answers, and `auth/provider/signup` answers 409.
+- Signing in with the provider stops. Players use their password or passkey, or set a password by reset.
 
 ## Consequences
 
