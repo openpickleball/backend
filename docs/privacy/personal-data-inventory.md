@@ -15,6 +15,8 @@ A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-ident
 - **Who can see a copy:** the approved volunteer it was made for, under a signed agreement, and the maintainer who makes it.
 - **Retention:** each copy is deleted within 90 days. Account deletion does not reach a copy already handed over.
 
+The evaluation needs another export, with OPEN Codes and real dates (#789). It does not exist, and this purpose does not cover it. [ADR 0157](../adr/0157-evaluation-export.md) records the decisions about it, and its [privacy review](evaluation-export-review.md) what has to happen before it runs.
+
 ## Community stats
 
 Another purpose of these fields only (#719, [ADR 0153](../adr/0153-rules-for-community-stats.md)): charts about OPEN as a whole, for signed-in players. The match charts by month, weekday, and format are built (#722) and read `matches.Match.played_on` and `matches.Match.format`. The rating spread for singles and for doubles is built (#723) and reads `ratings.RatingState.rating` and `rating_format`, with `engine_version` and `parameter_fingerprint` for the versions a release keeps. The ratings by age and by gender division, each for singles and for doubles, are built (#733). They read the same fields, and `players.Player.birth_year`, `birth_month`, and `gender_division`, which are decrypted only inside the monthly task and never stored, logged, or returned by it. The charts by state, the time of day, the upset rate, and the live predictions are still planned.
