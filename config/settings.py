@@ -2482,8 +2482,9 @@ WEBAUTHN_ALLOWED_ORIGINS = _origins(
 # staff may sign in and reauthenticate with a passkey (#466, ADR 0158).
 # Optional: empty means the admin takes only codes, and a passkey from its
 # origin is refused for everyone. A passkey from it is never accepted from
-# a player, nor to add a passkey (apps/accounts/passkeys.py). An exact
-# origin like FRONTEND_URL, https when DEBUG is off, and under
+# a player, nor to add a passkey (apps/accounts/passkeys.py), so never put
+# it in WEBAUTHN_ALLOWED_ORIGINS too: that accepts it for every player. An
+# exact origin like FRONTEND_URL, https when DEBUG is off, and under
 # WEBAUTHN_RP_ID (accounts.W001).
 ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
     "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG

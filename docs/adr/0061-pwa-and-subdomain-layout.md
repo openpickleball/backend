@@ -1,6 +1,7 @@
 # 0061. A PWA for the MVP, and the openpb.org subdomain layout
 
 - Status: Proposed
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: with `ADMIN_WEBAUTHN_ORIGIN` set, active staff may also use a passkey from the admin's own origin, on the admin's login page; players' passkeys still work from `https://app.openpb.org` alone)
 - Date: 2026-11-27
 
 This sets the client and domain choices that [ADR 0014](0014-headless-account-authentication.md) left open. ADR 0014's decisions stand.
