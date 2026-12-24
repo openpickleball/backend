@@ -7,6 +7,7 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.insights.disclosure import SizeRange
+from apps.insights.milestones import MilestoneKind
 from apps.insights.personal import (
     ACTIVITY_MAX_DAYS,
     CLOSE_GAME_MARGIN,
@@ -288,6 +289,54 @@ def season_recap_out(found: SeasonRecap) -> SeasonRecapOut:
             None if found.partner is None else RecapPartnerOut.from_orm(found.partner)
         ),
         ratings=[year_rating_out(rating) for rating in found.ratings],
+    )
+
+
+_KIND = (
+    "What the milestone counts: matches, win_streak (wins in a row), partners "
+    "(different partners), or opponents (different opponents)."
+)
+
+
+class MilestoneOut(Schema):
+    """A milestone you reached."""
+
+    kind: MilestoneKind = Field(description=_KIND)
+    target: int = Field(ge=1, description="The number you reached, such as 10.")
+    reached_on: date = Field(
+        description="The date played, as recorded, of the match that reached it."
+    )
+
+
+class UpcomingMilestoneOut(Schema):
+    """The next milestone of one kind."""
+
+    kind: MilestoneKind = Field(description=_KIND)
+    target: int = Field(ge=1, description="The number to reach.")
+    count: int = Field(
+        ge=0,
+        description="How many you have now. For win_streak, the run of wins you "
+        "are on: 0 when your newest match is not a win.",
+    )
+    needed: int = Field(ge=1, description="How many more it takes to reach target.")
+
+
+class MilestonesOut(Schema):
+    """The milestones of your matches, singles and doubles together. Plain
+    counts only, no rating."""
+
+    state: ShownState = Field(description=f"Counts matches: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    reached: list[MilestoneOut] = Field(
+        description="The milestones you reached, newest first by the match that "
+        "reached them. Those of one match are in the order matches, win_streak, "
+        "partners, opponents."
+    )
+    upcoming: list[UpcomingMilestoneOut] = Field(
+        description="The next milestone of each kind, the one that needs the "
+        "fewest more first. A kind is left out once you reached its last one. "
+        "Empty when you have no match."
     )
 
 
