@@ -64,6 +64,7 @@ Where it is served:
 - Provider settings come from the environment through one helper (`_social_provider()` in `config/settings.py`): a provider is on only with its flag and both credentials, and settings refuse a half-set provider.
 - allauth calls each provider's fixed token and profile endpoints with its own HTTP session, not `apps/outbound_http`. Those hosts are fixed in allauth's provider code, never taken from input, so the SSRF rules of ADR 0065 do not apply.
 - Provider callbacks are limited to 30 a minute per client IP (`provider_callback` in `ACCOUNT_RATE_LIMITS`, the login limit's rate, #177), since each can make OPEN wait up to 5 seconds for the provider's token endpoint. The limit is checked before the callback's transaction opens. Over it, nothing is sent to the provider, nobody is signed in, the state stays unused, and the browser goes to `{FRONTEND_URL}/account/provider/callback?error=rate_limited`. The redirect form has no limit: concurrent callbacks can share one state, so a limit there would leak.
+- A callback that another request of the same browser overtook, such as a reload while the provider is asked for a token, rolls back and goes to the same page with `error=unknown`, leaving the session cookie as it is, since the sign-in that won may just have set it (#177).
 
 ### Google (#177)
 

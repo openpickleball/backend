@@ -97,5 +97,5 @@ Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 - Google shows `deleted_client`: the client was deleted, perhaps for lack of use. Create a new one, and set both credentials.
 - The PWA gets `error=cancelled`: the player cancelled at Google.
 - The PWA gets `error=rate_limited`: more than 30 provider sign-ins came back from one IP address in a minute. OPEN sent nothing to Google for this one. Wait a minute, then try again.
-- The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another.
+- The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another. So is a page reloaded while signing in: start again.
 - The app does not start and names a `GOOGLE_` variable: one credential is missing, or the flag is on without both.
