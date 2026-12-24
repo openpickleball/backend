@@ -25,7 +25,7 @@ Log in with OPEN ([ADR 0115](0115-log-in-with-open.md)) is built for platforms t
 
 The operations the server needs take only a signed-in session, not an OAuth token.
 
-MCP has [its own authorization rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for servers reached over HTTP. It says a local one, which talks over standard input and output (stdio), should not follow them. So this one would be an ordinary OAuth client of OPEN.
+MCP has [its own authorization rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for servers reached over HTTP. It says a local one, which talks over standard input and output (stdio), should not follow them, and should take its credentials from the environment instead. So this one would be an ordinary OAuth client of OPEN. It would keep its tokens in the computer's password store, because an environment variable or settings file usually holds a token in plain text.
 
 ## Decision
 
@@ -129,6 +129,8 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
   - Backend: the public client and its approval rules, the port exception in OPEN's own stricter check, the scope, the second sign-in, the new operation, and asking for consent every time.
   - PWA: its consent page opens only `https` addresses, so it must accept the two local ones, and it needs the new consent text.
   - #251 cannot sign in until both are done.
+  - Privacy Policy: the wording section 4 asks for.
+  - Local sandbox: a public client for contributors. Today it has only `open-sandbox-client`, which has a secret.
 - A computer with no browser or password store cannot sign in.
 - Another program could use our client id, but only on the player's computer and after the player chooses Allow.
 - If accepted, this amends ADR 0115 (public clients and exact return addresses), ADR 0116 (remembered consent), [ADR 0067](0067-partner-bearer-authentication.md) and [ADR 0030](0030-api-throttling.md) (a player's token on the app's operations, counted per Account), and ADR 0068 (a public client at the token and revoke endpoints).
