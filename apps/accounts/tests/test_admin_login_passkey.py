@@ -134,10 +134,8 @@ def test_the_page_runs_no_inline_script_and_keeps_the_policy(
         response = client.get(reverse("admin:login"))
         content = response.content.decode()
         assert response.status_code == 200
-        assert "<script>" not in content
-        for tag in re.findall(r"<script[^>]*>", content):
-            assert "src=" in tag
-        assert not re.search(r"\son[a-z]+=", content)
+        assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", content, re.IGNORECASE)
+        assert not re.search(r"\son[a-z]+=", content, re.IGNORECASE)
         assert " style=" not in content
         policies.append(
             {
