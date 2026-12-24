@@ -1,0 +1,5 @@
+/* OPEN's admin login (issue #466). Django's .errornote is display: block,
+   which beats the hidden attribute and showed an empty box. */
+#open-admin-error[hidden] {
+  display: none;
+}
