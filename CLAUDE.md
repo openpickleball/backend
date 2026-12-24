@@ -73,8 +73,8 @@ Keep this file under 40,000 characters: put a new area's rules in its own rules 
 
 ## Account emails
 
-- An Account's email is its login. Forms (through `clean()`) and the manager normalize it: strip, NFKC, strip again, then lowercase one character at a time.
-- Normalize text only through `config.unicode_text.nfkc`, never `unicodedata.normalize` (a test checks it): it returns text over 1,024 characters unchanged, because normalizing long text can be slow. Strip whitespace that does not count before calling it, and refuse or never match a result over 254 characters (#401).
+- An Account's email is its login. Forms (through `clean()`) and the manager normalize it: NFKC, strip, then lowercase one character at a time.
+- Normalize text only through `config.unicode_text.nfkc`, never `unicodedata.normalize` (a test checks it): it returns text over 1,024 characters unchanged, because normalizing long text can be slow. Strip whitespace that does not count before calling it, and refuse or never match a result over 254 characters. Django's own `AbstractBaseUser.clean()` has no such limit, so refuse a long address before `full_clean()` on an Account (#401).
 - The normalized email must be ASCII, at most 254 characters, and a valid address. The field validator and the manager enforce these rules. Keep every new check on the normalized value, not the raw input.
 - The database enforces the column length, case-insensitive uniqueness (`Lower("email")`), and ASCII. It does not normalize. Raw writes (`save()` without `full_clean()`, `bulk_create`, `update`) skip normalization, so create Accounts through the manager or a form.
 - Find an Account by email (an identity lookup, such as login or linking) only through `get_user_model().objects.get_by_natural_key()` (or `aget_by_natural_key()`), which compares with the unique constraint's own `Lower("email")` expression. Do not use `email__iexact` or an exact match on raw input: on Postgres `iexact` compares `UPPER()`, which can match accounts the constraint treats as distinct.
