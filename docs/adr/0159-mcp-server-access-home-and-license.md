@@ -19,7 +19,7 @@ This answers issue #250. It is a proposal: **nothing here is built**, and nothin
 
 ## Context
 
-[ADR 0031](0031-rating-lookup-and-history.md) shows players and ratings only to signed-in Accounts (the one exception is the rating card), so a server with no sign-in would have no player tools.
+[ADR 0031](0031-rating-lookup-and-history.md) keeps players and ratings behind sign-in. The exceptions are for approved partners, which can read ratings ([ADR 0086](0086-partner-rating-reads.md)) and show a linked player's rating card. So a server with no sign-in would have no player tools.
 
 Log in with OPEN ([ADR 0115](0115-log-in-with-open.md)) is built for platforms that keep a client secret on their own server. A program on a player's computer cannot keep a secret, because anyone can read it out of the package. OAuth calls that a public client. OPEN refuses them today, and ADR 0115 left them to this decision.
 
@@ -37,7 +37,8 @@ The server would open the player's normal browser at OPEN's authorize page. The 
 
 - Plain `http` is acceptable here because the request never leaves the computer (RFC 8252, section 8.3). `localhost` would not be accepted: the same section advises against it.
 - The port may differ, because the computer picks a free one each time. Everything else must match exactly. [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) (section 4.1.3) makes this the only exception to exact matching, and requires it.
-- The server would listen only on that address, and only while a sign-in is open.
+- The server would listen only on that address, and only while a sign-in is open. It would check that the answer matches its request (`state`) and comes from OPEN (`iss`).
+- The exchange of the code for tokens must name the same return address as the request, port included.
 
 **The site-wide rule stays https only.** Allowing `http` in the settings would fail our deploy check ([`oauth2_provider.E003`](https://github.com/django-oauth/django-oauth-toolkit/blob/3.4.2/oauth2_provider/checks.py)). Instead, only a public client whose every return address is one of those two forms would be allowed `http`. We tried this on django-oauth-toolkit 3.4.2. The deploy check stayed clean. The library accepted any port on the two addresses, and refused another path, `localhost`, and a look-alike domain.
 
@@ -47,11 +48,11 @@ The server would open the player's normal browser at OPEN's authorize page. The 
 
 ### 2. Who registers
 
-OPEN would register one Partner Application, "OPEN MCP server". Its client id is public and ships in the package. Moderators would approve it like any platform.
+OPEN would register one Partner Application, "OPEN MCP server". Its client id is public and ships in the package. Moderators would approve it like any platform, once for production and once for Log in with OPEN.
 
 The approval rules would need a reviewed exception for a public client. It would have no secret and no Scope Set, and could use only the sign-in and refresh grants.
 
-**To settle first: who approves it.** Our rules need an owner Account and two other moderators, all with two-factor: three people.
+**To settle first: who approves it.** Our rules need an owner Account and two other moderators, all with two-factor: three people. The other way is an application owned by a verified Organizer, which needs one moderator, so two people, but OPEN would first have to be verified as an Organizer.
 
 ### 3. What it may read
 
@@ -65,14 +66,14 @@ The scopes we have do not fit:
 
 **Only this client could hold `players:read`.** It reaches more than any partner can: partners have no search ([ADR 0018](0018-player-search-by-display-name.md)) and no rankings ([ADR 0074](0074-player-rankings.md)). Giving it to another application would need its own decision.
 
-**How the operations would accept the token.** A fixed list of `GET` operations, those in #252, would accept a second kind of sign-in beside the app's session. It would make the same checks on the token and application as a partner request, then act as the player's Account. So:
+**How the operations would accept the token.** A fixed list of `GET` operations, those in #252 and one new one below, would accept a second kind of sign-in beside the app's session. It would make the same checks as a partner request, with one difference: it takes only a public client's token, and partner operations keep refusing one. OPEN would give a public client only `players:read`, and a platform never. The request then acts as the player's Account. So:
 
 - Privacy rules run unchanged, because each request goes through the same code as the app's.
-- The assistant and the app share the player's one request limit. A limit per application would make every player's assistant share one.
+- The assistant and the app share the player's request limits. A limit per application would make every player's assistant share one.
 - The app's holds still apply. A player with new agreements to accept is refused until they accept ([ADR 0082](0082-holding-an-account-until-it-accepts-new-agreement-versions.md)). An Account that must have two-factor and does not is refused ([ADR 0043](0043-mfa-totp-and-recovery-codes.md)). An Account that turned it on after connecting the server signs in again.
 - These operations stay outside the partner API promise ([ADR 0121](0121-partner-api-versioning-and-deprecation.md)).
 
-The server also needs the player's own OPEN Code. `GET /api/v1/me` would accept this token and give it. `GET /api/v1/me/player` would not, because it returns the full name and birth year and month.
+The server also needs the player's own OPEN Code. A small new `GET` operation would return only that and the player's profile address. Neither existing one fits: `/api/v1/me` is a partner operation with one limit per application, and `/api/v1/me/player` returns the full name and birth year and month.
 
 ### 4. Why ADR 0031 still holds
 
@@ -82,14 +83,15 @@ What changes is where the answer goes. **The assistant's provider receives what 
 
 ### 5. Players aged 13 to 17
 
-They could use it. Issue #250 says they cannot link an app until 18, but [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) changed that later. Their token would read what their Account reads. A player whose birth year and month were removed cannot link. OPEN's page tells them so without naming an age. If they deny the request, the server learns only that access was denied.
+They could use it. Issue #250 says they cannot link an app until 18, but [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) changed that later. Their token would read what their Account reads. An Account with no Player cannot link, and neither can a player whose birth year and month were removed. OPEN's page tells them so without naming an age. If they deny the request, the server learns only that access was denied.
 
 ### 6. Keeping the sign-in safe on the player's computer
 
-- **Storage.** The refresh token would go in the system's own password store through [`keyring`](https://keyring.readthedocs.io/en/latest/): macOS Keychain, Windows Credential Locker, or Secret Service or KWallet on Linux. The access token stays in memory. If there is no such store, sign-in stops with a clear message. It never uses a plain file.
+- **Storage.** Both tokens would go in the system's own password store through [`keyring`](https://keyring.readthedocs.io/en/latest/): macOS Keychain, Windows Credential Locker, or Secret Service or KWallet on Linux. Only those stores count, because `keyring` can be set to use others. Without one, sign-in stops with a clear message. Tokens never go in a plain file, and never come from a settings file or environment variable.
 - **The limit of this.** Other programs the player runs may be able to read that store. A token that only reads limits the harm.
-- **Several assistants at once.** Each starts its own copy of the server, and all share one refresh token. They would take turns to refresh it. Otherwise two uses of one token could look like theft and end the sign-in.
-- **Signing out.** A `sign-out` command would end the token at OPEN and delete it from the computer. If OPEN cannot be reached, it still deletes it, and tells the player to remove the app under Connected apps. A player can do that at any time, which ends the tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). Changing a password does not end linked apps' tokens today, and this record does not change that.
+- **Several assistants at once.** Each starts its own copy of the server, and all share the stored tokens. A refresh ends the old access token for every copy, and using an old refresh token looks like theft and ends the sign-in. So a copy reads the store before each request. It refreshes only when the access token has expired or was refused: it takes a lock the copies share, reads the store again, and refreshes only if no other copy has.
+- **Changing the API address.** This is possible, for the local sandbox. The address is set together with its own client id, and must be https except on the player's own computer. A token is only ever sent to the address that issued it.
+- **Signing out.** A `sign-out` command would end the token at OPEN and delete it from the computer. If OPEN cannot be reached, it still deletes it, and tells the player to remove the app under Connected apps. A player can do that at any time, which ends the tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)); after a `sign-out` the app stays listed there until they do. Changing a password does not end linked apps' tokens today, and this record does not change that.
 - **No leaks.** No token in logs, errors, or tool output.
 
 ### 7. Keeping it read-only
@@ -97,7 +99,7 @@ They could use it. Issue #250 says they cannot link an app until 18, but [ADR 01
 Four things would each stop a write:
 
 1. The token holds one scope, and it only reads.
-2. OPEN accepts the token only on the listed `GET` operations. A test would check every operation in the API and fail on any other.
+2. OPEN accepts the token only on the fixed list of `GET` operations in section 3. A test would check every operation in the API and fail on any other.
 3. The server's API client can send only `GET`. Its only `POST`s go to the token and revoke endpoints.
 4. No tool writes.
 
@@ -125,7 +127,7 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
 ## Consequences
 
 - **Some work has no issue yet.**
-  - Backend: the public client and its approval rules, the port exception in OPEN's own stricter check, the scope, the second sign-in on the listed operations, `GET /api/v1/me`, and asking for consent every time.
+  - Backend: the public client and its approval rules, the port exception in OPEN's own stricter check, the scope, the second sign-in on the listed operations, the new operation for the player's own OPEN Code, and asking for consent every time.
   - PWA: its consent page opens only `https` addresses, so it must accept the two local ones. It also needs the new consent text.
   - #251 cannot sign in until both are done.
 - A computer with no browser or password store cannot sign in.
@@ -139,6 +141,8 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
 - **Reading with no sign-in.** Rejected by the owner. No player tools unless ADR 0031 changes.
 - **The app's session token.** Rejected by the owner. It has full access to the Account, writes included.
 - **A code typed into a web page** (the device grant, [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)). An attacker can start the sign-in and send a player the code to approve (section 5.4). The RFC also says it is not meant to replace browser sign-in on devices that can do it. We could add it later for computers with no browser.
+- **A fixed registered port.** It may be in use, and RFC 8252 (section 7.3) requires any port to work.
+- **A page hosted by OPEN that receives the answer.** OPEN would hold players' codes, for no gain.
 - **A custom link type, such as `openmcp://`.** The operating system must know it, and a `uvx` package does not register one.
 - **A token the player pastes into a settings file.** Long-lived, in plain text, and easy to share by mistake.
 
