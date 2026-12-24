@@ -15,7 +15,7 @@ A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-ident
 - **Who can see a copy:** the approved volunteer it was made for, under a signed agreement, and the maintainer who makes it.
 - **Retention:** each copy is deleted within 90 days. Account deletion does not reach a copy already handed over.
 
-The evaluation needs another export, with OPEN Codes and real dates (#789). It does not exist, and this purpose does not cover it. Its [privacy review](evaluation-export-review.md) lists what has to be decided first.
+The evaluation needs another export, with OPEN Codes and real dates (#789). It does not exist, and this purpose does not cover it. [ADR 0157](../adr/0157-evaluation-export.md) records the decisions about it, and its [privacy review](evaluation-export-review.md) what has to happen before it runs.
 
 ## Community stats
 

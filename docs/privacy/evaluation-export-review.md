@@ -1,11 +1,12 @@
 # Privacy review: the evaluation export
 
-- Status: **open. Nothing here is decided.** The export must not be built or run until the project owner has answered the questions below.
-- Date: 2026-12-23
+- Status: **approved, and the 20 questions are answered.** The project owner accepted every recommendation and approved the review on 2026-12-24. [ADR 0157](../adr/0157-evaluation-export.md) records the answers. The export is not built, and must not run before the steps in [Before the export can run](#before-the-export-can-run).
+- **Still open:** which deletion day the Audit Event holds, because answers 16 and 17 do not fit together there ([question 17](#17-what-does-the-audit-event-record)). Also the game rules (win by 1, and a score cap) and the matches confirmed without a player on each team. Those two were not among the questions. See [Differences found](#differences-found).
+- Date: 2026-12-23, answers added 2026-12-24
 - Issue: [#789](https://github.com/openpickleball/backend/issues/789)
 - Reviewed against: [METHOD.md](https://github.com/openpickleball/evaluation/blob/491cc1e5c69e142a25bbcc03114f47a481192a62/METHOD.md) of `openpickleball/evaluation` (a draft, "not locked"), Privacy Policy version 28 and Terms version 9 as openpb.org showed them on this date, [ADR 0009](../adr/0009-personal-data.md), and [ADR 0144](../adr/0144-de-identified-engine-dataset.md)
 
-No lawyer has reviewed this. A line marked "Recommended" is a proposal, not a decision. Once the questions are answered, an ADR records the answers.
+No lawyer has reviewed this. "Recommended" marks what the review proposed. The line "Decided" under each question gives the owner's answer. The options that were not chosen stay, with their reasons.
 
 ## In short
 
@@ -15,12 +16,14 @@ The evaluation checks how well OPEN's ratings predict real matches. For that it 
 - **The published Privacy Policy does not cover it.** It describes another kind of copy, with random codes and moved dates, and it says that OPEN Codes, events, and clubs are left out. A new version is needed first.
 - **The existing command cannot be used.** `export_engine_dataset` protects a copy that is handed to a volunteer. The same protections break the evaluation.
 - **Some fields can hold less.** Leaving out the time of day and who confirmed changes no rating. Leaving out the gender category of doubles matches changes no singles or overall doubles rating, but the category stats can then not be scored.
-- **METHOD.md sets no end date for the files.** The review proposes one.
+- **METHOD.md sets no end date for the files.** Question 16 sets one.
 - **METHOD.md and the backend disagree on the game rules.** A counted match can be win by 1 or have a score cap, and METHOD.md allows neither. This has to be settled before cycle 1 locks. See [Differences found](#differences-found).
 
-There are 20 questions. [Questions for the project owner](#questions-for-the-project-owner) lists them.
+There were 20 questions. [Questions for the project owner](#questions-for-the-project-owner) lists them with the answers.
 
 ## What the export would hold
+
+This part describes METHOD.md as it was before the answers. Answers 4, 5, 6, 11, and 19 change what the files hold.
 
 METHOD.md, section 2, defines two files and a few counts. A new copy is made every Monday for the weekly count, and at 12:00 UTC on export day for scoring. Each copy holds the whole history, not only what is new.
 
@@ -58,7 +61,7 @@ These count as personal data too, because they hold codes:
 - `history.csv`, the list of matches that `open-eval lock` keeps for each lock. It holds who played, the date, time and order of play, the rating format, and the game format. It has no scores, confirmations, or submitters.
 - The private notes METHOD.md asks for: the largest rating changes (section 10), the matches per submitter (section 13), and the weekly monitoring output (section 12).
 
-Only totals and averages are published, with the checks of METHOD.md, section 15. Each lock also publishes sha256 hashes, counts, and the first and last match date. A hash cannot be turned back into the file. But the hash of the history covers no scores and no private key, so while there are only a few matches, someone who knows them could test a guess, such as a time of play or a category, against it. The recommended answers to questions 4 and 5 take both out of the file.
+Only totals and averages are published, with the checks of METHOD.md, section 15. Each lock also publishes sha256 hashes, counts, and the first and last match date. A hash cannot be turned back into the file. But the hash of the history covers no scores and no private key, so while there are only a few matches, someone who knows them could test a guess, such as a time of play or a category, against it. The answers to questions 4 and 5 take both out of the file.
 
 ## Why `export_engine_dataset` does not meet METHOD.md
 
@@ -121,6 +124,8 @@ openpb.org shows Privacy Policy 28 (effective January 9, 2027) and Terms 9 (effe
 
 ### 1. How is this use covered in the policies?
 
+**Decided: A** (2026-12-24).
+
 - **A. A new Privacy Policy version with its own section, published and asked for by the backend before the first export. The Terms stay as they are.** Recommended. [Suggested text](#suggested-privacy-policy-text) is below. It can go in a weekly batch (openpickleball/frontend#778).
 - B. Treat the current section as enough. The table above shows that it says the opposite on several points.
 - C. No export. Cycle 1 cannot lock.
@@ -129,6 +134,8 @@ METHOD.md change: none.
 
 ### 2. When does the pilot notice change?
 
+**Decided: A** (2026-12-24).
+
 - **A. Correct it now, while comments are open, and say so in the discussion.** Recommended. People can still comment on what will really happen.
 - B. Correct it after January 19 with the other changes from the comments. Those who commented did not know about this use.
 - C. Leave it, and start the evaluation only on matches played after a later notice. Cycle 1 is delayed.
@@ -136,6 +143,8 @@ METHOD.md change: none.
 The sign-up note for leagues ("OPEN also uses match results, with names taken out, to improve its rating engine") stays true. METHOD.md change: none.
 
 ### 3. Stable codes: OPEN Codes, or private codes made for the evaluation?
+
+**Decided: A** (2026-12-24).
 
 This covers players, matches, events, and clubs.
 
@@ -149,6 +158,8 @@ METHOD.md change: none for A. B changes section 2 (the "From the backend" cells 
 
 ### 4. Dates: the real day, and the time too?
 
+**Decided: B** (2026-12-24).
+
 - A. The real date and the time of play with its UTC offset, as METHOD.md says.
 - **B. The real date, and the match's place in the order of that day instead of the time.** Recommended. Lock dates, windows, and counts need the real day. METHOD.md uses the time only for "ordering within a day", and so does engine 1.0.0 (`ledger_order`). When and where a person usually plays is among the most revealing things in the file, and some of these players are 13 to 17.
 - C. Moved dates. The weekly count and the lock compare match dates with today's date, so this does not work.
@@ -159,6 +170,8 @@ METHOD.md change: none for A. For B, section 2, the `played_at` and `sequence` r
 
 ### 5. Doubles categories, which show gender divisions?
 
+**Decided: B** (2026-12-24).
+
 - A. All five rating formats, as METHOD.md says. The policy must then say that a copy can show a player's gender division. That includes players who hide it, and players aged 13 to 17, who cannot show it.
 - **B. `singles` and `doubles` only.** Recommended. OPEN has two official ratings, singles and overall doubles, and the categories are stats (ADR 0103). The policy's promise to leave gender divisions out stays true. The engine gives the same overall doubles ratings either way (see [What was checked](#what-was-checked)).
 
@@ -167,6 +180,8 @@ What B costs: the evaluation cannot score the category stats. Mixed, men's, and 
 METHOD.md change: none for A. For B, the `rating_format` row in section 2, and in section 3 "(`rating_format` is `doubles` or one of the doubles categories)" and the sentence that starts "A category match". Section 6 ("each baseline keeps one rating per player per rating format") and the experience groups in section 11 rest on the categories too.
 
 ### 6. Confirmations: who confirmed, or only which teams?
+
+**Decided: B** (2026-12-24).
 
 - A. The codes of the players who confirmed, as METHOD.md says.
 - **B. Only which teams confirmed: `A`, `B`, or both.** Recommended. The engine checks only that a player on each team confirmed, so no rating changes. OPEN shows nobody which partner confirmed, and the file would not either. The gain is small: in singles, the team is the player.
@@ -178,6 +193,8 @@ METHOD.md change: none for A. For B, the `confirmed_by` row in section 2 and the
 
 ### 7. Submitters: the player's code?
 
+**Decided: A** (2026-12-24).
+
 - **A. The submitting player's OPEN Code, else an `S-` code, as METHOD.md says.** Recommended, with the policy naming it.
 - B. An `S-` code for everyone. This hides little: `submitter_team` gives the player away in singles, and often in doubles over a few matches.
 - C. Leave out `submitter`, and keep `submitted_via` and `submitter_team`. Two things are lost: the private check for one submitter who sends far more than the rest, or invents matches, and the published summary of matches per submitter. The check of one-sided submission stays.
@@ -188,6 +205,8 @@ METHOD.md change: none for A. B and C change the `submitter` row and the paragra
 
 ### 8. Where is the key for the `S-` codes kept?
 
+**Decided: A** (2026-12-24).
+
 The codes are a keyed hash of an account's or an application's id. Ids are small numbers, so whoever has the key can work out every id.
 
 - **A. A new random key, used for nothing else, in the maintainer's password manager with one offline copy. It is given to the command for each run.** Recommended. The key is never in the database, a repository, the export folder, or production's settings.
@@ -197,6 +216,8 @@ The codes are a keyed hash of an account's or an application's id. Ids are small
 If the key is lost, new exports get new `S-` codes, and only the check by submitter across exports breaks. The key should change only between cycles. An account and an application with the same id must not get the same code. METHOD.md change: none.
 
 ### 9. Players who have not accepted the policy version that describes this?
+
+**Decided: A** (2026-12-24).
 
 METHOD.md wants every counted match. ADR 0144 leaves these players' matches out of the volunteers' copies.
 
@@ -210,6 +231,8 @@ METHOD.md change: none for A or C. B changes section 2, "Which matches `matches.
 
 ### 10. Players who deleted their Account?
 
+**Decided: A** (2026-12-24).
+
 - **A. Keep their matches under the same OPEN Code, as METHOD.md says.** Recommended. The policy already says that matches, who played, and the OPEN Code stay in the Ledger, and that these matches can be used to improve the engine. It must stop saying that every copy gives them a new code. The cost: someone who noted the code before the deletion can still follow the player through a file.
 - B. Keep the matches with one private code from the deletion on. An older file still links the two codes, and the method's rule that a code never changes has to go.
 - C. A new code in every match, as in the volunteers' copies. The counts of earlier matches become wrong.
@@ -218,6 +241,8 @@ METHOD.md change: none for A or C. B changes section 2, "Which matches `matches.
 METHOD.md change: none for A. B and C change the paragraph that starts "A player's code never changes". D changes "Which matches `matches.csv` holds".
 
 ### 11. Players a moderator removed for being under 13?
+
+**Decided: B** (2026-12-24).
 
 The policy promises an answer before their matches are used, so this needs a decision whatever else is chosen.
 
@@ -230,12 +255,16 @@ METHOD.md change: none for A. For B, section 2, "Which matches `matches.csv` hol
 
 ### 12. Players aged 13 to 17?
 
+**Decided: A** (2026-12-24).
+
 - **A. Include their matches like everyone else's, and say so.** Recommended. This is what the policy, the pilot notice, and ADR 0123 say about the volunteers' copies. Questions 4 and 5 take out the two most sensitive fields.
 - B. Leave them out. That drops the matches of every adult they played with, and the export would have to read birth dates, which it otherwise never touches.
 
 This is a new question and not settled by ADR 0123, because that decision was about a copy without OPEN Codes. METHOD.md change: none for A. B changes "Which matches `matches.csv` holds".
 
 ### 13. Can a player opt out?
+
+**Decided: A** (2026-12-24).
 
 The policy says: "You can't opt out yet. We plan to add a way to."
 
@@ -247,6 +276,8 @@ METHOD.md change: none for A or C.
 
 ### 14. Who may run the export?
 
+**Decided: A** (2026-12-24).
+
 - **A. Only the maintainer, today the interim steward, with a superuser Account and on their own machine.** Recommended. One person, no handover, and no agreement needed.
 - B. The maintainer and one named deputy. A missed Monday becomes less likely, but a second person holds the files. A missed Monday is only a reported deviation (METHOD.md, section 14).
 - C. A scheduled job on the server. Nobody has to be there on a Monday, but the files still have to reach the machine that runs `open-eval`, and production would hold them for a while.
@@ -257,13 +288,15 @@ METHOD.md change: none for A. B and C change "on the maintainer's machine" in se
 
 ### 15. Where are the files kept?
 
+**Decided: B** (2026-12-24).
+
 METHOD.md says "outside this repository, on the maintainer's machine".
 
 - A. One encrypted disk, and no other copy. If the disk fails during a cycle, the lock's files are gone and the cycle cannot be checked.
 - **B. One encrypted disk and one encrypted backup that the maintainer holds offline. Both are deleted on the same date.** Recommended.
 - C. Cloud storage. Another company holds the files, and the policy must name it.
 
-These rules would go with any answer. They follow the volunteer agreement in the [Engine Dataset runbook](../runbooks/engine-dataset.md):
+These rules go with any answer. They follow the volunteer agreement in the [Engine Dataset runbook](../runbooks/engine-dataset.md):
 
 - the folder is outside every repository and every synced folder, and only its owner can read it
 - no file, row, or code goes into an issue, a pull request, a chat, an online tool, or an AI service. That includes a coding assistant working in the evaluation repository
@@ -273,6 +306,8 @@ These rules would go with any answer. They follow the volunteer agreement in the
 METHOD.md change: none for A. For B, section 2, "Privacy", names the backup. C changes the same sentence.
 
 ### 16. How long are the files kept?
+
+**Decided: B** (2026-12-24).
 
 METHOD.md, section 14, keeps every export "while any rule of this method can still use it", and then it "may be deleted". It sets no last day, and `open-eval` never deletes an export. Each file holds the whole history, so about 50 full copies a year would pile up.
 
@@ -294,13 +329,19 @@ METHOD.md change: A none. B changes the whole "Retention" paragraph in section 1
 
 ### 17. What does the Audit Event record?
 
+**Decided: A** (2026-12-24).
+
 - **A. One event for every export, the Monday ones included.** Recommended. The actor is the superuser who ran it. It holds a random export id, the purpose (count, lock, or score), the number of matches, the sha256 of the files, and the day they must be deleted. It never holds a code, the path, or anything about the `S-` key. As in ADR 0144, the event is stored before any data is written.
 - B. Only for lock and scoring exports. Most copies would leave no trace.
 - C. No event. Nobody could check later which copies were made.
 
+**Still open:** the event is stored before the export, and Audit Events do not change. With answer 16 B, the day of deletion usually depends on what happens later: whether something else uses the export, and when a report is published. Only the 18-month limit is known at that moment. In the same way, a Monday count can turn into a lock. The project owner has to say what the event holds.
+
 METHOD.md change: none.
 
 ### 18. Is the published table by club safe enough?
+
+**Decided: B** (2026-12-24).
 
 METHOD.md, section 10, publishes figures for each club with "at least 50 scored matches in the window", labelled Club 1, Club 2, and so on by number of matches. The limit counts matches, not people: eight regular players can play 50 matches. People who know the local scene may guess which club it is.
 
@@ -312,6 +353,8 @@ METHOD.md change: none for A. B and C change section 10, from "Segment calibrati
 
 ### 19. Does `withheld.csv` need match codes?
 
+**Decided: B** (2026-12-24).
+
 - A. Yes, as METHOD.md says: one row per match, with codes and dates.
 - **B. No. The export writes only the number of these chains in the window by state, as it does for the other counts.** Recommended. The report uses only the numbers. A list of matches that were disputed or voided says something about the people in them, and nobody needs it by code to publish a count. The cost: a figure cannot be traced back to its matches from the file, only from the database.
 - C. Rows with dates and states, but no codes. The rows then need a plain chain number, because METHOD.md counts chains and not matches.
@@ -321,6 +364,8 @@ B and C need a change to `open-eval`, which reads the file as it is defined toda
 METHOD.md change: none for A. B and C change "The file `withheld.csv`" in section 2. B also changes "Dependency" in section 2, and "never appears in either export file" in section 13.
 
 ### 20. Is there a smallest number of players?
+
+**Decided: A** (2026-12-24).
 
 The volunteers' command refuses to make a copy with fewer than 50 players. METHOD.md has no such limit.
 
@@ -332,7 +377,7 @@ METHOD.md change: none for A. B adds a condition to section 8, "Order of lock, w
 
 ## Suggested Privacy Policy text
 
-This fits the recommended answers. If an answer differs, the text has to change with it. It is a draft for openpickleball/frontend, and is not published anywhere.
+This fits the answers. It is a draft for openpickleball/frontend, and is not published anywhere.
 
 A new part at the end of "Improving the rating engine":
 
@@ -360,7 +405,7 @@ Changes to the text that is there:
 
 ## Suggested METHOD.md text
 
-This also fits the recommended answers. Nothing in `openpickleball/evaluation` has been changed.
+This also fits the answers. Nothing in `openpickleball/evaluation` has been changed.
 
 | Question | Where | Now | Suggested |
 | --- | --- | --- | --- |
@@ -384,7 +429,7 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 
 ## Suggested pilot notice text
 
-This fits the recommended answers too, and changes if questions 3, 4, 10, 12, or 14 get another answer.
+This fits the answers too. It rests on questions 3, 4, 10, 12, and 14.
 
 In "How matches are used", "Volunteers approved by OPEN do that work on copies" becomes "Volunteers approved by OPEN do part of that work, on copies". Then add a new paragraph at the end of the section, so that "These copies include matches of players aged 13 to 17" still means the volunteers' copies:
 
@@ -394,7 +439,7 @@ In "How matches are used", "Volunteers approved by OPEN do that work on copies" 
 
 - **Issue #789 and METHOD.md.** The issue says that the scoring export at 12:00 UTC "also feeds the Monday counts, which run before 10:00 UTC". In METHOD.md, sections 2 and 8, these are separate runs at their own times. METHOD.md is the source.
 - **METHOD.md and the backend.** METHOD.md says that a player-submitted match is confirmed once a player on each team confirms it. There is one more way: when a member of an event's organizer sends exactly the same match, the backend confirms the player's pending report ("Matches" rules, duplicate detection). Such a match can be in `counted()` without a confirmation from each team. The engine then does not rate it, but the rule of 5 earlier matches would count it.
-- **Game rules, METHOD.md and the backend.** METHOD.md allows only `2` for `win_by` and only an empty `cap`, and calls both "the backend's game rule". The backend stores both for each match, and a submitter can send win by 1 or a score cap (#564, `docs/partners/match-payload.md`). `open-eval` refuses a file with such a row, but only when it reads the whole row, as `open-eval validate` does. `count` and `lock` skip both columns and assume win by 2 and no cap. So a cycle could be locked with such a match in its history, and the problem would come up only later, when METHOD.md allows no change to a locked cycle without marking its result as evidence only. Writing `2` and empty instead would be false. METHOD.md and `open-eval` need to allow the real values, or say what happens to such a match, before cycle 1 locks.
+- **Still open: game rules, METHOD.md and the backend.** METHOD.md allows only `2` for `win_by` and only an empty `cap`, and calls both "the backend's game rule". The backend stores both for each match, and a submitter can send win by 1 or a score cap (#564, `docs/partners/match-payload.md`). `open-eval` refuses a file with such a row, but only when it reads the whole row, as `open-eval validate` does. `count` and `lock` skip both columns and assume win by 2 and no cap. So a cycle could be locked with such a match in its history, and the problem would come up only later, when METHOD.md allows no change to a locked cycle without marking its result as evidence only. Writing `2` and empty instead would be false. METHOD.md and `open-eval` need to allow the real values, or say what happens to such a match, before cycle 1 locks.
 - **METHOD.md's retention rule does not name the private notes** made from an export (the largest rating changes, the matches per submitter, the monitoring output). They can hold codes too (question 16).
 
 ## What was checked
@@ -412,10 +457,10 @@ These were single passes in order of play, without the weekly replays that METHO
 
 ## Before the export can run
 
-In this order, except that the pilot notice can be corrected as soon as question 2 and the questions its text rests on (3, 4, 10, 12, and 14) are answered:
+In this order, except that the pilot notice can be corrected now. The questions its text rests on (3, 4, 10, 12, and 14) are answered:
 
-1. The owner answers the questions, and an ADR records the answers. It amends ADR 0009 with this purpose.
-2. METHOD.md and `open-eval` change where an answer needs it.
+1. Done on 2026-12-24: the owner answered the questions, and [ADR 0157](../adr/0157-evaluation-export.md) records the answers. It amends ADR 0009 with this purpose.
+2. METHOD.md and `open-eval` change where an answer needs it. The game rules are still open, and have to be settled before cycle 1 locks.
 3. The Privacy Policy and the pilot notice are published, and the backend asks for that policy version.
 4. The export is built, with tests on made-up data. The [personal data inventory](personal-data-inventory.md), the audit rules, and a runbook change in the same pull request.
 5. OPEN is reset (#711) and the pilot opens. Nothing from before the reset is ever exported.
