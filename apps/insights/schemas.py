@@ -106,6 +106,51 @@ class CloseGamesOut(Schema):
     )
 
 
+class ComebacksOut(Schema):
+    """Your comebacks: matches your team won after losing game 1.
+
+    Only a best of 3 or best of 5 match counts.
+    """
+
+    state: ShownState = Field(
+        description=f"Counts matches in which your team lost game 1: {_STATE}"
+    )
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won: int = Field(
+        ge=0,
+        description="Best of 3 or 5 matches your team won after losing game 1.",
+    )
+    matches_count: int = Field(
+        ge=0,
+        description="All best of 3 or 5 matches in which your team lost game 1, "
+        "whatever the result.",
+    )
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="won out of matches_count, as a fraction from 0 to 1. Null "
+        "unless the part is ready.",
+    )
+
+
+class DecidingGamesOut(Schema):
+    """Your deciding games: game 3 of a best of 3, or game 5 of a best of 5,
+    when both teams had won as many games before it."""
+
+    state: ShownState = Field(description=f"Counts deciding games: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won: int = Field(ge=0, description="Deciding games your team won.")
+    lost: int = Field(ge=0, description="Deciding games your team lost.")
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="The deciding games you won, as a fraction from 0 to 1. Null "
+        "unless the part is ready.",
+    )
+
+
 class PointsOut(Schema):
     """The points of your matches."""
 
@@ -154,8 +199,8 @@ class VarietyOut(Schema):
 
 
 class InsightsSummaryOut(Schema):
-    """Your matches in one format, with close games, points, streaks, and
-    variety of play. Plain counts only, no rating."""
+    """Your matches in one format, with close games, comebacks, deciding
+    games, points, streaks, and variety of play. Plain counts only, no rating."""
 
     format: MatchFormat = Field(description="The match format summed up.")
     matches: list[SummaryMatchOut] = Field(
@@ -164,6 +209,8 @@ class InsightsSummaryOut(Schema):
         "rest by time played, then by sequence."
     )
     close_games: CloseGamesOut
+    comebacks: ComebacksOut
+    deciding_games: DecidingGamesOut
     points: PointsOut
     streaks: StreaksOut
     variety: VarietyOut

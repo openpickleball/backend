@@ -11,9 +11,9 @@ each day played, as plain counts with no rating. An Account with no
 Player gets an empty list, like one that has not played.
 
 The summary (``get_my_insights``, #725) gives the counted matches in one
-format with their close games, points, streaks, and variety of play, as
-plain counts with no rating. Each part says whether it is empty, sparse
-(under its minimum, plain counts only), or ready.
+format with their close games, comebacks and deciding games (#784), points,
+streaks, and variety of play, as plain counts with no rating. Each part says
+whether it is empty, sparse (under its minimum, plain counts only), or ready.
 
 The season recap (``get_my_season_recap``, #737) gives one calendar year
 of counted matches, singles and doubles together, as plain counts, with
@@ -114,7 +114,7 @@ def get_my_activity(request: HttpRequest, query: Query[ActivityQuery]) -> Activi
 def get_my_insights(
     request: HttpRequest, query: Query[SummaryQuery]
 ) -> InsightsSummaryOut:
-    """Your matches in one format, with close games, points, streaks, and variety.
+    """Your matches in one format, with close games, comebacks, streaks, and more.
 
     Counts your matches that count toward ratings: a pending, disputed,
     held, or voided match is left out everywhere. Doubles counts every
@@ -122,8 +122,11 @@ def get_my_insights(
     in the order played (date, then time, then sequence), each with its
     result and points.
 
-    A close game is one won by 1 or 2 points. Streaks are runs of wins or
-    losses in the order played; a match that is neither ends a run.
+    A close game is one won by 1 or 2 points. A comeback is a best of 3 or
+    5 match your team won after losing game 1. A deciding game is game 3 of
+    a best of 3, or game 5 of a best of 5, when both teams had won as many
+    games before it. A best of 1 match counts in neither. Streaks are runs
+    of wins or losses in the order played; a match that is neither ends a run.
     Variety counts the different partners and opponents you played.
 
     Each part has a state: empty, sparse (under its minimum: show the

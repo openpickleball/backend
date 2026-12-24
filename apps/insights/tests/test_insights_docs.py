@@ -21,6 +21,8 @@ PAGE = Path(settings.BASE_DIR) / "docs/insights/README.md"
 MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
     "Your own insights": {
         "close_games": (personal, "CLOSE_GAMES_MINIMUM"),
+        "comebacks": (personal, "COMEBACKS_MINIMUM"),
+        "deciding_games": (personal, "DECIDING_GAMES_MINIMUM"),
         "points": (personal, "POINTS_MINIMUM"),
         "streaks": (personal, "STREAKS_MINIMUM"),
         "variety": (personal, "VARIETY_MINIMUM"),

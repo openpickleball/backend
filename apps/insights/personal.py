@@ -3,9 +3,10 @@
 The activity calendar (issue #726) counts the matches that count toward
 ratings (``Match.objects.counted()``) on each day the player played. The
 summary (issue #725) lists the player's counted matches in one format,
-with their close games, points, streaks, and variety of play. The season
-recap (issue #737, ``apps.insights.recap``) reads the same matches for a
-calendar year through ``own_matches()``.
+with their close games, comebacks and deciding games (issue #784), points,
+streaks, and variety of play. The season recap (issue #737,
+``apps.insights.recap``) reads the same matches for a calendar year through
+``own_matches()``.
 Every value is a plain count of stored results and game scores, or a
 plain fraction of two counts. Nothing here is rating math (hard rule 2),
 and no rating is read.
@@ -16,7 +17,7 @@ its own Player is ever read.
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
 
@@ -25,7 +26,7 @@ from apps.matches.services import latest_played_on
 from apps.ratings.stats import Outcome, games_won, outcome
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from django.contrib.auth.models import _User
     from django.db.models import QuerySet
@@ -109,6 +110,8 @@ def matches_per_day(account: "_User", start: date, end: date) -> "Iterable[DayCo
 
 # The summary's minimums: under one, a part shows plain counts only.
 CLOSE_GAMES_MINIMUM = 5
+COMEBACKS_MINIMUM = 5
+DECIDING_GAMES_MINIMUM = 5
 POINTS_MINIMUM = 5
 STREAKS_MINIMUM = 3
 VARIETY_MINIMUM = 3
@@ -157,7 +160,12 @@ class Shown:
 
 @dataclass(frozen=True, slots=True)
 class OwnMatch:
-    """One counted match, from the player's side."""
+    """One counted match, from the player's side.
+
+    ``lost_game_one`` and ``deciding_game`` are for a best of 3 or 5 only.
+    ``deciding_game`` is the result of the last game the match can have,
+    when the games before it were level, else None.
+    """
 
     code: str
     format: MatchFormat
@@ -167,10 +175,34 @@ class OwnMatch:
     points_lost: int
     close_won: int
     close_lost: int
+    lost_game_one: bool
+    deciding_game: MatchResult | None
 
 
 @dataclass(frozen=True, slots=True)
 class CloseGames:
+    state: ShownState
+    minimum: int
+    needed: int
+    won: int
+    lost: int
+    share: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Comebacks:
+    """Wins (``won``) out of the matches with game 1 lost (``matches_count``)."""
+
+    state: ShownState
+    minimum: int
+    needed: int
+    won: int
+    matches_count: int
+    share: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class DecidingGames:
     state: ShownState
     minimum: int
     needed: int
@@ -215,6 +247,8 @@ class InsightsSummary:
     format: MatchFormat
     matches: list[OwnMatch]
     close_games: CloseGames
+    comebacks: Comebacks
+    deciding_games: DecidingGames
     points: Points
     streaks: Streaks
     variety: Variety
@@ -241,6 +275,40 @@ def _close_won(team: Team) -> Q:
             f"match__games__{own}__lte": other_score + CLOSE_GAME_MARGIN,
         }
     )
+
+
+def _numbered_game_won(team: Team, number: int | F) -> Q:
+    """The game ``number`` of a Match Participant row's match, won by ``team``.
+
+    Never a game of a best of 1.
+    """
+    own, other = (
+        ("team_a_score", "team_b_score")
+        if team == Team.A
+        else ("team_b_score", "team_a_score")
+    )
+    return Q(
+        **{
+            "match__best_of__gt": 1,
+            "match__games__game_number": number,
+            f"match__games__{own}__gt": F(f"match__games__{other}"),
+        }
+    )
+
+
+def _deciding_game(
+    games_won: int, games_lost: int, *, won_last: bool, lost_last: bool
+) -> MatchResult | None:
+    """The deciding game's result, or None for a match without one.
+
+    ``won_last`` and ``lost_last`` are about the last game the match can
+    have. Taking that game off the games won and lost must leave them level.
+    """
+    if won_last and games_won - games_lost == 1:
+        return MatchResult.WIN
+    if lost_last and games_lost - games_won == 1:
+        return MatchResult.LOSS
+    return None
 
 
 def streak_lengths(results: list[MatchResult]) -> tuple[MatchResult | None, int, int]:
@@ -299,6 +367,8 @@ def own_matches(account: "_User", which: Q) -> list[OwnMatch]:
     day untimed before timed and by the time played, then sequence, then
     OPEN Code. One query, however many matches.
     """
+    # The last game the match can have: game 3 of a best of 3.
+    last = F("match__best_of")
     # One row per participation: the games join cannot repeat a match.
     rows = (
         MatchParticipant.objects.filter(
@@ -310,6 +380,10 @@ def own_matches(account: "_User", which: Q) -> list[OwnMatch]:
             b_points=Sum("match__games__team_b_score"),
             a_close=Count("match__games", filter=_close_won(Team.A)),
             b_close=Count("match__games", filter=_close_won(Team.B)),
+            a_first=Count("match__games", filter=_numbered_game_won(Team.A, 1)),
+            b_first=Count("match__games", filter=_numbered_game_won(Team.B, 1)),
+            a_last=Count("match__games", filter=_numbered_game_won(Team.A, last)),
+            b_last=Count("match__games", filter=_numbered_game_won(Team.B, last)),
             **games_won(),
         )
         # The ledger's order of play, as the engine's ``ledger_order``:
@@ -327,6 +401,10 @@ def own_matches(account: "_User", which: Q) -> list[OwnMatch]:
         on_a = row["team"] == Team.A
         a_points, b_points = row["a_points"] or 0, row["b_points"] or 0
         a_close, b_close = row["a_close"], row["b_close"]
+        # The type checker cannot see the names games_won() adds.
+        games = cast("Mapping[str, int]", row)
+        a_games, b_games = games["a_games"], games["b_games"]
+        a_last, b_last = row["a_last"], row["b_last"]
         matches.append(
             OwnMatch(
                 code=row["match__public_code"],
@@ -337,6 +415,13 @@ def own_matches(account: "_User", which: Q) -> list[OwnMatch]:
                 points_lost=b_points if on_a else a_points,
                 close_won=a_close if on_a else b_close,
                 close_lost=b_close if on_a else a_close,
+                lost_game_one=bool(row["b_first"] if on_a else row["a_first"]),
+                deciding_game=_deciding_game(
+                    a_games if on_a else b_games,
+                    b_games if on_a else a_games,
+                    won_last=bool(a_last if on_a else b_last),
+                    lost_last=bool(b_last if on_a else a_last),
+                ),
             )
         )
     return matches
@@ -353,10 +438,16 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
     matches = own_matches(account, Q(match__format=match_format))
     close_won = sum(m.close_won for m in matches)
     close_lost = sum(m.close_lost for m in matches)
+    behind = [m for m in matches if m.lost_game_one]
+    comebacks_won = sum(m.result == MatchResult.WIN for m in behind)
+    deciding_won = sum(m.deciding_game == MatchResult.WIN for m in matches)
+    deciding_lost = sum(m.deciding_game == MatchResult.LOSS for m in matches)
     partners, opponents = _variety(account, match_format) if matches else (0, 0)
 
     played = len(matches)
     close = Shown.of(close_won + close_lost, CLOSE_GAMES_MINIMUM)
+    comebacks = Shown.of(len(behind), COMEBACKS_MINIMUM)
+    deciding = Shown.of(deciding_won + deciding_lost, DECIDING_GAMES_MINIMUM)
     points = Shown.of(played, POINTS_MINIMUM)
     streaks = Shown.of(played, STREAKS_MINIMUM)
     variety = Shown.of(played, VARIETY_MINIMUM)
@@ -373,6 +464,22 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             won=close_won,
             lost=close_lost,
             share=_share(close_won, close_lost, close),
+        ),
+        comebacks=Comebacks(
+            state=comebacks.state,
+            minimum=comebacks.minimum,
+            needed=comebacks.needed,
+            won=comebacks_won,
+            matches_count=len(behind),
+            share=_share(comebacks_won, len(behind) - comebacks_won, comebacks),
+        ),
+        deciding_games=DecidingGames(
+            state=deciding.state,
+            minimum=deciding.minimum,
+            needed=deciding.needed,
+            won=deciding_won,
+            lost=deciding_lost,
+            share=_share(deciding_won, deciding_lost, deciding),
         ),
         points=Points(
             state=points.state,
