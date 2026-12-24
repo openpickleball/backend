@@ -1,15 +1,18 @@
-"""A player's recaps of their own matches: a season (#737) and a month (#782).
+"""A player's recaps of their own matches: a season (#737), a month, and an
+Event (#782).
 
-A season is one calendar year. Each recap covers the matches that count
-toward ratings (``Match.objects.counted()``) played in its period, by
-``played_on`` as recorded, singles and doubles together. ``_counts()``
-counts them for every recap. Every value is a plain count of stored results
-and game scores. The most frequent partner is a number of matches only:
-nothing here says who it is.
+A season is one calendar year. Every recap covers matches that count toward
+ratings (``Match.objects.counted()``), singles and doubles together. A
+season or a month takes them by ``played_on`` as recorded. An Event takes
+the ones that name it, whatever their dates. ``_counts()`` counts them for
+every recap. Every value is a plain count of stored results and game
+scores. The most frequent partner is a number of matches only: nothing here
+says who it is.
 
-The ratings are stored rating history rows (``apps.ratings.year_ratings``),
-returned as they are: nothing is calculated (hard rule 2). They are read
-only for a period with enough matches.
+The ratings of a season or a month are stored rating history rows
+(``apps.ratings.year_ratings``), returned as they are: nothing is
+calculated (hard rule 2). They are read only for a period with enough
+matches. An Event's recap reads no rating.
 """
 
 from calendar import monthrange
@@ -19,6 +22,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from django.db.models import Count, F, Q
 
+from apps.events.models import Event
 from apps.insights.personal import (
     Shown,
     ShownState,
@@ -35,6 +39,7 @@ if TYPE_CHECKING:
 # Under this many matches a recap shows plain counts only.
 RECAP_MINIMUM = 5
 MONTH_RECAP_MINIMUM = 3
+EVENT_RECAP_MINIMUM = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +54,14 @@ class RecapPartner:
 
     matches_together: int
     doubles_matches: int
+
+
+@dataclass(frozen=True, slots=True)
+class RecapEvent:
+    """The Event a recap is about."""
+
+    code: str
+    name: str
 
 
 class _Counts(TypedDict):
@@ -93,6 +106,13 @@ class MonthRecap(_Recap):
     year: int
     month: int
     ratings: list[YearRating]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EventRecap(_Recap):
+    """A player's counted matches of one Event."""
+
+    event: RecapEvent
 
 
 def _most_together(account: "_User", which: Q) -> int | None:
@@ -177,4 +197,21 @@ def month_recap(account: "_User", year: int, month: int) -> MonthRecap:
         month=month,
         ratings=month_ratings(account, year, month) if ready else [],
         **counts,
+    )
+
+
+def event_recap(account: "_User", code: str) -> EventRecap | None:
+    """``account``'s Player's recap of the Event with the canonical ``code``,
+    over its counted matches that name it.
+
+    None when there is no such match, whether the Event exists or not: the
+    Event itself is read only once a match is found, so both take the same
+    one query. At most three queries, however many matches.
+    """
+    counts = _counts(account, EVENT_RECAP_MINIMUM, event__public_code=code)
+    if not counts["matches_played"]:
+        return None
+    event = Event.objects.only("public_code", "name").get(public_code=code)
+    return EventRecap(
+        event=RecapEvent(code=event.public_code, name=event.name), **counts
     )

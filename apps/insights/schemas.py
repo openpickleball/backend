@@ -20,7 +20,7 @@ from apps.insights.personal import (
     ShownState,
 )
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
-from apps.insights.recap import MonthRecap, SeasonRecap
+from apps.insights.recap import EventRecap, MonthRecap, SeasonRecap
 from apps.matches.models import MatchFormat, OfficialRatingFormat
 from apps.matches.schemas import ParticipantOut
 from apps.ratings.schemas import (
@@ -363,6 +363,44 @@ def month_recap_out(found: MonthRecap) -> MonthRecapOut:
         ),
         ratings=[month_rating_out(rating) for rating in found.ratings],
     )
+
+
+class RecapEventOut(Schema):
+    """The event a recap is about."""
+
+    code: str = Field(description="The event's OPEN Code.")
+    name: str = Field(description="The event's name.")
+
+
+class EventRecapOut(Schema):
+    """Your matches of one event, singles and doubles together. Plain counts
+    only, no rating."""
+
+    event: RecapEventOut
+    state: ShownState = Field(
+        description="Counts matches: sparse (under its minimum) or ready. Never "
+        "empty: an event with no match of yours that counts gets 404."
+    )
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    matches_played: int = Field(
+        ge=1, description="Your matches of the event that count toward ratings."
+    )
+    days_played: int = Field(ge=1, description="Different days you played on.")
+    best_win_streak: int = Field(
+        ge=0,
+        description="Your longest run of wins within the event, in the order "
+        "played. A match that is neither a win nor a loss ends a run.",
+    )
+    close_games: RecapCloseGamesOut
+    partner: RecapPartnerOut | None = Field(
+        description="Your most frequent doubles partner, as numbers only. Null "
+        "when you played no doubles in the event."
+    )
+
+
+def event_recap_out(found: EventRecap) -> EventRecapOut:
+    return EventRecapOut.from_orm(found)
 
 
 _KIND = (

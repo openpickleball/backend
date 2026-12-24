@@ -21,7 +21,9 @@ the stored singles and doubles ratings before and after the year. The most
 frequent partner is a number of matches, never named.
 
 The month recap (``get_my_month_recap``, #782) gives the same for one
-calendar month.
+calendar month. The event recap (``get_my_event_recap``, #782) gives the
+same counts for the matches of one Event, with no rating. An Event the
+player has no counted match in gets the 404 of one that does not exist.
 
 The milestones (``get_my_milestones``, #785) give the steps the counted
 matches reached, singles and doubles together, each with its date, and the
@@ -44,7 +46,9 @@ ratings by age and by division, over all of OPEN. They are read from the
 stored releases and never from a rating, a player, or a match.
 """
 
-from django.http import HttpRequest
+from typing import Annotated
+
+from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
 from ninja import Query, Router
 from ninja.decorators import decorate_view
@@ -60,12 +64,13 @@ from apps.insights.personal import (
     insights_summary,
     matches_per_day,
 )
-from apps.insights.recap import month_recap, season_recap
+from apps.insights.recap import event_recap, month_recap, season_recap
 from apps.insights.schemas import (
     ActivityDayOut,
     ActivityOut,
     ActivityQuery,
     CommunityInsightsOut,
+    EventRecapOut,
     FrequentOpponentsOut,
     InsightsSummaryOut,
     MilestonesOut,
@@ -76,14 +81,20 @@ from apps.insights.schemas import (
     RecapQuery,
     SeasonRecapOut,
     SummaryQuery,
+    event_recap_out,
     frequent_opponents_out,
     month_recap_out,
     season_recap_out,
 )
 from apps.matches.api import request_account
+from apps.public_ids.api import PublicCodePath
+from apps.public_ids.codes import CodeType
 from apps.ratings.schemas import DEMONSTRATION_RATINGS
+from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import account_throttle
+
+EventCode = Annotated[str, PublicCodePath(CodeType.EVENT)]
 
 me_router = Router(tags=["insights"], auth=account_auth, throttle=account_throttle)
 router = Router(tags=["insights"], auth=account_auth, throttle=account_throttle)
@@ -226,6 +237,39 @@ def get_my_month_recap(
     return month_recap_out(
         month_recap(request_account(request), query.year, query.month)
     )
+
+
+@me_router.get(
+    "/insights/recap/events/{code}",
+    response={200: EventRecapOut, 404: ErrorResponse},
+    operation_id="get_my_event_recap",
+)
+@decorate_view(never_cache)
+def get_my_event_recap(request: HttpRequest, code: EventCode) -> EventRecapOut:
+    """Your matches of one event, with your best run, close games, and more.
+
+    code is the event's OPEN Code, as in the event of a match on your match
+    list. Counts your matches recorded with the event that count toward
+    ratings, whatever their dates: a pending, disputed, held, or voided
+    match is left out everywhere. Singles and doubles count together. An
+    event still under way is answered with what there is so far.
+
+    A close game is one won by 1 or 2 points. partner is how many doubles
+    matches you played with your most frequent partner: a number only, the
+    partner is never named.
+
+    The state is sparse (under 2 matches) or ready, with how many more
+    matches it needs. No rating is read or worked out.
+
+    It covers your own matches only. You get 404 when you have no match
+    that counts in the event, and the same 404 when there is no such event
+    or you have no player yet. Not stored by clients: the answer is sent
+    with Cache-Control: no-store.
+    """
+    found = event_recap(request_account(request), code)
+    if found is None:
+        raise Http404
+    return event_recap_out(found)
 
 
 @me_router.get(
