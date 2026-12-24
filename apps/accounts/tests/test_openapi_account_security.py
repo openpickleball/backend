@@ -62,6 +62,22 @@ def test_the_lockout_429_is_documented(spec: dict[str, Any], path: str) -> None:
     assert responses["429"] == {"$ref": "#/components/responses/TooManyRequests"}
 
 
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("client", ["{client}", "browser"])
+def test_the_passkey_step_documents_the_401_for_no_waiting_login(
+    client: str, method: str
+) -> None:
+    """As the code step does: no login waits, or the password changed
+    since it began (#801, #466)."""
+    clients = ("app", "browser") if client == "{client}" else (client,)
+    with override_settings(HEADLESS_CLIENTS=clients):
+        paths = open_schema()["paths"]
+    step = paths[f"/_allauth/{client}/v1/auth/webauthn/authenticate"][method]
+    code_step = paths[f"/_allauth/{client}/v1/auth/2fa/authenticate"]["post"]
+
+    assert step["responses"]["401"] == code_step["responses"]["401"]
+
+
 def test_the_password_check_lists_the_breached_code(spec: dict[str, Any]) -> None:
     assert "password_breached" in spec["paths"][PASSWORD_CHECK]["post"]["description"]
 

@@ -6,8 +6,8 @@ path, so OPEN's views for ``/_allauth/openapi.json`` and ``.yaml``
 signup age check (ADR 0020) and password check (ADR 0039) added, and
 with OPEN's account security changes (#100, ADR 0047): sessions by
 opaque string ids, the app client's ``X-Device-Token`` on login and the
-MFA login stage (passkey login and the passkey stage too), and login's
-429, and social login on the browser client only, with no provider token
+MFA login stage (passkey login and the passkey stage too), login's
+429, the passkey stage's 401 (#466), and social login on the browser client only, with no provider token
 login (#176, ADR 0151). Passkeys (#117, ADR 0056) are named by
 opaque string ids too, never a row id. This uses allauth's internal
 ``get_schema``: check it when upgrading allauth (a test pins the result).
@@ -336,6 +336,13 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
         operation = spec["paths"][f"{root}/{client}/v1/{endpoint}"]["post"]
         operation["responses"]["429"] = {
             "$ref": "#/components/responses/TooManyRequests"
+        }
+    # No login waits, or the password changed since it began (#801). allauth
+    # documents it on the code step only.
+    passkey_step = spec["paths"][f"{root}/{client}/v1/auth/webauthn/authenticate"]
+    for method in ("get", "post"):
+        passkey_step[method]["responses"]["401"] = {
+            "$ref": "#/components/responses/Authentication"
         }
     # Each needs a recent reauthentication (ACCOUNT_REAUTHENTICATION_REQUIRED,
     # #427): allauth documents the answer on adding an address only.
