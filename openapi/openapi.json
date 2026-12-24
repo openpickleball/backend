@@ -5949,7 +5949,7 @@
         "type": "object"
       },
       "OrganizerClubGrantOut": {
-        "description": "A Club that allows the Organizer to name it, as the Organizer's\nadmin members see it: the Club's OPEN Code, name, city, and region,\nand when it allowed it.",
+        "description": "A Club that allows the Organizer to name it, as the Organizer's\nmembers see it: the Club's OPEN Code, name, city, and region,\nand when it allowed it.",
         "properties": {
           "city": {
             "title": "City",
@@ -21968,7 +21968,7 @@
     },
     "/api/v1/organizer/organizers/{code}/club-grants": {
       "get": {
-        "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For an admin member with MFA.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one.",
+        "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one. Anyone else, a member on a New Member Hold\nincluded, gets the same 404 as an unknown code.",
         "operationId": "list_organizer_club_grants",
         "parameters": [
           {

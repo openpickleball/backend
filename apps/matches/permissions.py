@@ -756,7 +756,8 @@ def is_organizer_member(actor: Actor, organizer_id: int) -> bool:
     """True when ``actor`` is an active Account with MFA that is a member
     (either role) of ``organizer_id``, with no New Member Hold in force,
     verified or not. Who may read the Organizer's Partner Applications
-    (#231). Read from the database by id."""
+    (#231) and the Clubs that granted it (#776). Read from the database by
+    id."""
     account = _account(actor)
     if account is None:
         return False

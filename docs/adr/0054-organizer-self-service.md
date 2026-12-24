@@ -8,6 +8,7 @@
 - Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: the Organizer's admin members with MFA read the open request's form)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#674, 2026-12-18: the form asks for two attestations, no longer for one about players under 13)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#687, 2026-12-19: an admin member can withdraw the open request, and new requests are limited per Organizer per day)
+- Amended by: issue #776, 2026-12-23 (one operation with an Organizer code in its path, `list_organizer_club_grants` of [ADR 0055](0055-club-self-service.md), is no longer an admin action: a match manager with MFA and no New Member Hold in force reads it too)
 
 This amends [ADR 0029](0029-moderator-review-in-the-admin.md) (the Moderator group also views Verification Requests and closes them from the admin), [ADR 0030](0030-api-throttling.md) (inviting an Organizer member has its own day throttle), [ADR 0048](0048-account-deletion.md) (deletion also removes Organizer Invites and blanks a renamed Organizer's statements; the new events keep an Account row), [ADR 0050](0050-own-organizer-memberships.md) (memberships are made by Accounts too and gain `verification_requested`), and [ADR 0051](0051-player-data-export.md) (the export's membership shape gains `verification_requested`; Organizer Invites and the statement are left out; since #372 the submitting admin's export holds the structured requests they sent).
 
