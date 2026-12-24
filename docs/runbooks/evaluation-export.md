@@ -1,0 +1,73 @@
+# Make an evaluation export
+
+How the maintainer exports the counted matches for the evaluation of the ratings ([ADR 0157](../adr/0157-evaluation-export.md), issue #789). `METHOD.md` of [openpickleball/evaluation](https://github.com/openpickleball/evaluation) says when an export is needed and what is done with it.
+
+The files are identifiable personal data. They hold no names, but they hold OPEN Codes, and any signed-in player can look up an active player's name by their code. This is not the volunteers' [Engine Dataset](engine-dataset.md), and it is never given to anyone.
+
+## Rules
+
+They come from the [privacy review](../privacy/evaluation-export-review.md):
+
+- Only the maintainer runs it, on their own machine, with their own superuser Account.
+- The files stay on one encrypted disk, with one encrypted backup that the maintainer holds offline. The folder is outside every repository and every synced folder, and only its owner can read it.
+- No file, row, or code goes into an issue, a pull request, a chat, an online tool, or an AI service. That includes a coding assistant working in the evaluation repository.
+- Both copies are deleted on the same date ([below](#delete-the-files)).
+
+## Before the first export ever
+
+1. The Privacy Policy version with the section on checking how well ratings predict matches is published.
+2. A pull request sets `MIN_PRIVACY_VERSION` in `apps/ratings/evaluation_export.py` to that version, and `PRIVACY_POLICY_VERSION` in the settings asks for it or a later one. Until then the command refuses every run. Never set the number of a version that is not published.
+3. OPEN is reset (#711). Nothing from before the reset is ever exported.
+4. Make the key for the `S-` codes, the private codes of submitters who have no Player:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   Keep it in your password manager, with one offline copy, and use it for nothing else. Never put it in a settings file, the export folder, a repository, or a command. If it is lost, new exports get other `S-` codes, and only the check by submitter across exports breaks. Change it only between cycles.
+
+## For each export
+
+1. **Find your Account's row id** in the admin: the number in its admin URL.
+2. **For scoring only, look up the daily expiry job.** In Sentry Crons, find each run of the expiry of disputes and holds (03:30 UTC) in the 48 hours before the export, and note its time. OPEN keeps no record of past runs, so the command takes what you give it.
+3. **Open the database to your address** as [data store access](data-store-access.md), section 1, describes. Unset every `PG*` environment variable first (`env | grep '^PG'` prints nothing), since one can send the command to another database.
+4. **Run the export** from a checkout of the deployed commit. Name the production database on the command itself: without `DATABASE_URL`, it reads the database in your local `.env`, and exports made-up data without saying so. The other settings can stay local, since the export reads no encrypted field. But check that a local `PRIVACY_POLICY_VERSION` does not differ from production's. `--output-dir` is a new directory on the encrypted disk.
+
+   For the weekly count, or with `--purpose lock` for a lock:
+
+   ```bash
+   DATABASE_URL='postgresql://open_app:<password>@<pg host>:25060/open?sslmode=require' DIRECT_DATABASE_URL= DATABASE_POOLED= uv run python manage.py export_evaluation_data --run-by 45 --purpose count --output-dir /mnt/encrypted/evaluation/export-1
+   ```
+
+   For scoring, at 12:00 UTC on export day. Repeat `--expiry-run` for each run, or give `--no-expiry-runs` when the job did not run at all:
+
+   ```bash
+   DATABASE_URL='postgresql://open_app:<password>@<pg host>:25060/open?sslmode=require' DIRECT_DATABASE_URL= DATABASE_POOLED= uv run python manage.py export_evaluation_data --run-by 45 --purpose score --output-dir /mnt/encrypted/evaluation/export-2 --window-start 2027-03-09 --stopping-date 2027-04-10 --expiry-run 2027-05-11T03:30:00+00:00 --expiry-run 2027-05-12T03:30:00+00:00
+   ```
+
+   It asks for the key and does not show it. When standard input is not a terminal, it reads the key from its first line.
+5. **Close the database** to your address again.
+6. **Copy the directory** to the encrypted offline backup.
+
+It writes `matches.csv`, and for scoring also `window_counts.json`. It prints counts only. "Counted matches left out" are the matches of a player removed for being under 13.
+
+## When it refuses or fails
+
+- **A player or a submitter has not accepted the policy version.** The steps above are ordered so that this cannot happen. Do not work around it: find out why the backend let an Account in without the acceptance.
+- **"The export failed".** Nothing was exported. If a directory is left at the output path, delete it, and run it again.
+- **"The export was recorded, but its files could not be written".** The Audit Event stays, for an export that does not exist. Free the disk, and run it again. If the message says that some files may be left, delete the directory first.
+- **The run was killed.** Delete the directory it started, whatever it holds. It may be empty, cut short, or whole.
+
+## Delete the files
+
+| Export | Delete both copies |
+| --- | --- |
+| A weekly count that nothing else uses | Once the next count is recorded |
+| Any other, with everything made from it that holds codes | 90 days after the report of the last cycle that used it |
+| Every export | At the latest on `delete_by` in its Audit Event, 18 months after the export, even if a rule could still use it |
+
+Each export records one `evaluation.export` Audit Event with a random id (`export`), the purpose, the number of matches, the sha256 of each file, and `delete_by`. To find the event of a file, compare `sha256sum matches.csv` with `matches_sha256`. No event records the deletion.
+
+## If a file is lost or leaks
+
+Treat it as a breach: [incident response](../security/incident-response.md).
