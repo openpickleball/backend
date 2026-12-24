@@ -58,7 +58,7 @@ These count as personal data too, because they hold codes:
 - `history.csv`, the list of matches that `open-eval lock` keeps for each lock. It holds who played, the date, time and order of play, the rating format, and the game format. It has no scores, confirmations, or submitters.
 - The private notes METHOD.md asks for: the largest rating changes (section 10), the matches per submitter (section 13), and the weekly monitoring output (section 12).
 
-Only totals and averages are published, with the checks of METHOD.md, section 15. Each lock also publishes sha256 hashes, counts, and the first and last match date. A hash cannot be turned back into the file. But the hash of the history covers no scores and no private key, so while there are only a few matches, someone who knows them could test a guess, such as a time of play or a category, against it. The recommended answers to questions 4 and 5 take both out of the file. The lock record also has a hash of `withheld.csv`, which question 19 is about.
+Only totals and averages are published, with the checks of METHOD.md, section 15. Each lock also publishes sha256 hashes, counts, and the first and last match date. A hash cannot be turned back into the file. But the hash of the history covers no scores and no private key, so while there are only a few matches, someone who knows them could test a guess, such as a time of play or a category, against it. The recommended answers to questions 4 and 5 take both out of the file.
 
 ## Why `export_engine_dataset` does not meet METHOD.md
 
@@ -308,7 +308,7 @@ METHOD.md, section 10, publishes figures for each club with "at least 50 scored 
 - **B. Also ask for at least 20 different players, for a club and for the two pooled groups ("other clubs" and "no club").** Recommended. Without the second part, a club with 60 matches and 8 players could be the only one in "other clubs", and its figures would be published there. METHOD.md already asks for 20 members in its other summaries, and community stats have the same floor (ADR 0153, CS10).
 - C. Publish nothing by club.
 
-METHOD.md change: none for A. B and C change section 10, from "Segment calibration by club is published only for clubs with" to the end of that point.
+METHOD.md change: none for A. B and C change section 10, from "Segment calibration by club is published only for clubs with" to the end of that point. C also takes "by club" out of the start of that point, and out of the reasons for the `club` column in section 2.
 
 ### 19. Does `withheld.csv` need match codes?
 
@@ -368,7 +368,7 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 | 4 | Section 2 | The paragraph that starts "`played_at` carries its UTC offset" | "`sequence` can change between exports when another match of the day is confirmed late or voided, so exports are compared by `match_id`." |
 | 5 | Section 2, `rating_format` row | The five formats, from `Match.rating_format` | Allowed: "`singles`, `doubles`". From the backend: "`Match.format`. The doubles categories are left out, because they show gender divisions" |
 | 5 | Section 3 | "it is doubles (`rating_format` is `doubles` or one of the doubles categories) with side-out scoring" | "it is doubles with side-out scoring" |
-| 5 | Sections 3, 6, and 11 | The sentence in section 3 that starts "A category match", "OPEN rates five" in section 6, and "with category matches feeding overall doubles" in section 11 | Removed, with "OPEN has two official ratings, singles and overall doubles, and the evaluation scores those" in section 6 |
+| 5 | Sections 3, 6, and 11 | The sentence in section 3 that starts "A category match", the clause "a category match also updates the players' overall doubles ratings" and "OPEN rates five" in section 6, and "with category matches feeding overall doubles" in section 11 | Removed. Section 6 then says: "each baseline keeps one rating per player for singles and one for doubles, like the engine on this file" |
 | 6 | Section 2, `confirmed_by` row | Player codes | A column `confirmed_teams`. What it holds: "The teams with a player who confirmed". Allowed: "`A`, `B`, `A;B`, or empty" |
 | 6 | Section 2 | The paragraph that starts "`confirmed_by` is added" | The same, with `confirmed_teams` as the column's name |
 | 11 | Section 2, "Which matches" | "Every such match is in the file, whoever submitted it and whatever its format or match type." | Add: "The one exception is a match with a player whom a moderator removed for being under 13. It is left out of every file and count." |
@@ -376,7 +376,7 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 | 15 | Section 2, "Privacy" | "The data stay outside this repository, on the maintainer's machine." | Add: "The maintainer also holds one encrypted backup offline." |
 | 16 | Section 14, "Retention" | "After that it may be deleted." and the sentence after it | "After that it must be deleted, with everything made from it that holds a code: a weekly export that nothing else uses once the next count is recorded, and any other 90 days after the report of the last cycle that used it. None is kept more than 18 months after the export, even if a rule could still use it." |
 | 16 | Section 9, "Which rule a candidate uses" | "That export is kept under the retention rule of section 14, so the fit can be reproduced." | Add: "If the export would pass 18 months before the cycle's report, the value is fitted again on a newer export before the lock." |
-| 16 | Section 9, the check of an engine release against the scored window | No deadline | Add: "The check is made within 90 days of the report, while the export is still held." |
+| 16 | Section 9, the check of an engine release against the scored window | No deadline | Add: "The check is made within 90 days of the report, while the export is still held. A release that comes later is tested as a normal candidate in a later cycle." |
 | 18 | Section 10 | "Segment calibration by club is published only for clubs with at least 50 scored matches in the window." | "Segment calibration by club is published only for clubs with at least 50 scored matches and at least 20 different players in the window." "Smaller clubs are pooled" becomes "All other clubs are pooled", and a pooled segment with fewer than 50 matches or 20 players is shown as a count only |
 | 19 | Section 2, "The file `withheld.csv`" and "Dependency" | One private row per match | The number of withheld chains by state, with no file and no rows |
 | 19 | Section 13, "One-sided submission" | "never appears in either export file" | "never appears in the export file" |
