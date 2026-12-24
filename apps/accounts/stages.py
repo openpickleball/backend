@@ -31,5 +31,8 @@ class AuthenticateStage(BaseAuthenticateStage):  # type: ignore[misc]
 
     def password_unchanged(self) -> bool:
         """Whether the Account's password is still the one the login began
-        with. False with no noted hash (a login from before #801)."""
+        with. False with no noted hash (a login from before #801), and when
+        the Account is gone."""
+        if self.login.user is None:
+            return False
         return auth_hash_matches(self.login.user, self.state.get(_AUTH_HASH_KEY))

@@ -59,11 +59,12 @@ rule is unaffected), so that session keeps its access.
 
 Waiting logins (#801, ADR 0047). A login that waits at the MFA stage ends
 when the Account's password changed after it began, by a reset, a
-signed-in change, or the admin. Under the Account lock, both login stage
-views compare the session auth hash the stage noted
-(``apps/accounts/stages.py``) with the Account's own. A login that does
-not match is cleared before the input is read, so no code is used up and
-nothing is recorded, and the answer is allauth's 401 for no waiting login.
+signed-in change, or the admin, or when the Account is gone. Under the
+Account lock, both login stage views compare the session auth hash the
+stage noted (``apps/accounts/stages.py``) with the Account's own. A login
+that does not match is cleared before the input is read, so no code is
+used up and nothing is recorded, and the answer is allauth's 401 for no
+waiting login.
 
 Order of checks, a deliberate departure from allauth: for TOTP add and
 remove and for regenerating codes, the reauthentication requirement is
@@ -116,8 +117,9 @@ from allauth.account.internal.flows.logout import logout
 from allauth.account.internal.flows.reauthentication import (
     raise_if_reauthentication_required,
 )
-from allauth.account.internal.stagekit import clear_login, get_pending_stage
+from allauth.account.internal.stagekit import clear_login
 from allauth.account.models import Login
+from allauth.account.stages import LoginStageController
 from allauth.headless.base.response import (
     APIResponse,
     AuthenticationResponse,
@@ -348,18 +350,20 @@ class _LocksSignedInAccount:
 
 class _EndsLoginAfterPasswordChange:
     """Lock the waiting login's Account first, inside the atomic dispatch,
-    and end the login if the password changed since it began (#801)."""
+    and end the login if the password changed since it began, or if the
+    Account is gone (#801). Finds the stage as allauth's own handler does,
+    so both act on the same login."""
 
     def dispatch(
         self, request: "HttpRequest", *args: Any, **kwargs: Any
     ) -> "HttpResponseBase":
-        stage = get_pending_stage(request)
+        stage = LoginStageController.enter(request, AuthenticateStage.key)
         if stage is not None and stage.login.user is not None:
             _lock_account(stage.login.user.pk)
             # Read the Account again: a reset may have held the lock.
-            stage = get_pending_stage(request)
-            if isinstance(stage, AuthenticateStage) and not stage.password_unchanged():
-                clear_login(request)
+            stage = LoginStageController.enter(request, AuthenticateStage.key)
+        if stage is not None and not stage.password_unchanged():
+            clear_login(request)
         response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
             request, *args, **kwargs
         )
