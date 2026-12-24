@@ -1,13 +1,15 @@
 """Social login's shared setup (#176, ADR 0151): settings, URLs, and what
 is never served.
 
-No provider is configured in production yet, so these tests read the
-production settings module itself (``config.settings``), or start it in a
-subprocess, and use allauth's ``dummy`` provider, which only the test
-settings install.
+Every provider is off by default. These tests read the production settings
+module itself (``config.settings``), or start it in a subprocess with a
+fixed environment, and use allauth's ``dummy`` provider, which only the
+test settings install. Google (#177) is the first real provider. Made-up
+credentials only.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -18,9 +20,17 @@ from django.urls import NoReverseMatch, reverse
 import config.settings as production
 from apps.accounts.tests.headless import APP, BROWSER, browser_client, csrf_header
 from config.settings import _social_provider
+from config.test_runner import _with_test_providers
 from config.tests.test_settings import LOCAL_DEBUG, PRODUCTION_LIKE, _run
 
 DUMMY_APP = "allauth.socialaccount.providers.dummy"
+GOOGLE_APP = "allauth.socialaccount.providers.google"
+GOOGLE_VARS = ("GOOGLE_LOGIN_ENABLED", "GOOGLE_CLIENT_ID", "GOOGLE_SECRET")
+MADE_UP_GOOGLE = {
+    "GOOGLE_CLIENT_ID": "made-up-client-id",
+    "GOOGLE_SECRET": "made-up-secret",
+}
+GOOGLE_ON = {**MADE_UP_GOOGLE, "GOOGLE_LOGIN_ENABLED": "true"}
 
 
 def test_socialaccount_is_installed_after_the_account_app() -> None:
@@ -29,14 +39,10 @@ def test_socialaccount_is_installed_after_the_account_app() -> None:
     assert apps.index("allauth.socialaccount") == (apps.index("allauth.account") + 1)
 
 
-def test_production_settings_install_no_provider() -> None:
-    assert production.SOCIAL_LOGIN_PROVIDER_APPS == []
-    assert production.SOCIALACCOUNT_PROVIDERS == {}
-    assert not [
-        app
-        for app in production.INSTALLED_APPS
-        if app.startswith("allauth.socialaccount.providers.")
-    ]
+def test_the_production_spec_does_not_turn_google_on() -> None:
+    spec = Path(settings.BASE_DIR, ".do", "production.yaml").read_text()
+
+    assert not [name for name in GOOGLE_VARS if name in spec]
 
 
 PRINT_PROVIDERS = """
@@ -45,30 +51,116 @@ import django
 from django.conf import settings
 django.setup()
 from allauth.socialaccount.providers import registry
+apps = settings.INSTALLED_APPS
 print(json.dumps({
-    "apps": [a for a in settings.INSTALLED_APPS if "providers" in a],
+    "apps": [a for a in apps if "providers" in a],
+    "after": apps[apps.index("allauth.socialaccount") + 1],
     "providers": [c.id for c in registry.get_class_list()],
     "configured": settings.SOCIALACCOUNT_PROVIDERS,
 }))
 """
 
 
-@pytest.mark.parametrize("base", [LOCAL_DEBUG, PRODUCTION_LIKE], ids=["debug", "live"])
-def test_settings_start_with_no_provider(base: dict[str, str]) -> None:
-    result = _run(["-c", PRINT_PROVIDERS], base)
+in_both_modes = pytest.mark.parametrize(
+    "base", [LOCAL_DEBUG, PRODUCTION_LIKE], ids=["debug", "live"]
+)
+
+
+@in_both_modes
+@pytest.mark.parametrize("google", [{}, MADE_UP_GOOGLE], ids=["empty", "flag-off"])
+def test_settings_start_with_no_provider(
+    base: dict[str, str], google: dict[str, str]
+) -> None:
+    result = _run(["-c", PRINT_PROVIDERS], {**base, **google})
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
         "apps": [],
+        "after": "allauth.mfa",
         "providers": [],
         "configured": {},
     }
 
 
-def test_the_dummy_provider_is_installed_only_for_tests() -> None:
+@in_both_modes
+def test_google_is_on_with_its_flag_and_both_credentials(base: dict[str, str]) -> None:
+    result = _run(["-c", PRINT_PROVIDERS], {**base, **GOOGLE_ON})
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "apps": [GOOGLE_APP],
+        "after": GOOGLE_APP,
+        "providers": ["google"],
+        "configured": {
+            "google": {
+                "SCOPE": ["openid", "email"],
+                "AUTH_PARAMS": {"access_type": "online"},
+                "OAUTH_PKCE_ENABLED": True,
+                "APPS": [
+                    {
+                        "client_id": "made-up-client-id",
+                        "secret": "made-up-secret",
+                        "key": "",
+                    }
+                ],
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize("missing", GOOGLE_VARS[1:])
+def test_half_set_google_stops_startup_without_echoing_a_value(missing: str) -> None:
+    result = _run(["manage.py", "check"], {**PRODUCTION_LIKE, **GOOGLE_ON, missing: ""})
+
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert missing in result.stderr
+    assert "made-up-client-id" not in result.stderr
+    assert "made-up-secret" not in result.stderr
+
+
+def test_google_turned_on_without_credentials_stops_startup() -> None:
+    result = _run(
+        ["manage.py", "check"], {**PRODUCTION_LIKE, "GOOGLE_LOGIN_ENABLED": "true"}
+    )
+
+    assert result.returncode != 0
+    for name in GOOGLE_VARS:
+        assert name in result.stderr
+
+
+def test_the_tests_install_the_dummy_and_google_providers() -> None:
     assert DUMMY_APP in settings.INSTALLED_APPS
+    assert GOOGLE_APP in settings.INSTALLED_APPS
     assert DUMMY_APP not in production.INSTALLED_APPS
+    # Google has no credentials here, so it is not listed.
     assert settings.SOCIALACCOUNT_PROVIDERS == {"dummy": {}}
+
+
+@pytest.mark.parametrize("already", [[], [GOOGLE_APP]], ids=["off", "on"])
+def test_the_tests_install_each_provider_once(already: list[str]) -> None:
+    apps = ["allauth.socialaccount", *already, "allauth.mfa"]
+
+    assert _with_test_providers(apps) == [
+        "allauth.socialaccount",
+        DUMMY_APP,
+        GOOGLE_APP,
+        "allauth.mfa",
+    ]
+
+
+def test_a_developers_env_never_configures_google_in_the_tests() -> None:
+    script = (
+        "import os; os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings_test'\n"
+        "import json; from django.conf import settings\n"
+        "print(json.dumps([settings.SOCIALACCOUNT_PROVIDERS,"
+        f" settings.INSTALLED_APPS.count({GOOGLE_APP!r})]))"
+    )
+
+    result = _run(["-c", script], {**LOCAL_DEBUG, **GOOGLE_ON})
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [{"dummy": {}}, 1]
 
 
 @pytest.mark.parametrize(
@@ -91,8 +183,13 @@ def test_social_settings_are_pinned(name: str, value: object) -> None:
 
 
 def test_no_provider_trusts_an_email_by_setting() -> None:
-    for config in settings.SOCIALACCOUNT_PROVIDERS.values():
+    configured = [
+        *settings.SOCIALACCOUNT_PROVIDERS.values(),
+        production.GOOGLE_PROVIDER_OPTIONS,
+    ]
+    for config in configured:
         assert "VERIFIED_EMAIL" not in config
+        assert "EMAIL_AUTHENTICATION" not in config
         for app in config.get("APPS", []):
             assert "verified_email" not in app.get("settings", {})
 
@@ -146,6 +243,24 @@ def test_a_provider_is_on_with_its_flag_and_both_credentials() -> None:
     assert providers == {
         "example": {
             "APPS": [{"client_id": "made-up-id", "secret": "made-up-secret", "key": ""}]
+        }
+    }
+
+
+def test_a_providers_options_are_set_next_to_its_credentials() -> None:
+    options = {"SCOPE": ["made-up"], "AUTH_PARAMS": {"made": "up"}}
+
+    providers, _ = _register(
+        enabled=True, client_id="made-up-id", secret="made-up-secret", options=options
+    )
+
+    assert providers == {
+        "example": {
+            "SCOPE": ["made-up"],
+            "AUTH_PARAMS": {"made": "up"},
+            "APPS": [
+                {"client_id": "made-up-id", "secret": "made-up-secret", "key": ""}
+            ],
         }
     }
 
