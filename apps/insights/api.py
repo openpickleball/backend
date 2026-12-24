@@ -247,9 +247,10 @@ def get_my_frequent_opponents(request: HttpRequest) -> FrequentOpponentsOut:
     them together. That item has no date.
 
     The state is empty with no match to count, sparse until one opponent is
-    listed, or ready. It is empty when you have no player yet. No rating is
-    read or worked out. Not stored by clients: the answer is sent with
-    Cache-Control: no-store.
+    listed, or ready. It is also empty when your only matches are 1 or 2
+    against opponents whose Account is inactive or deleted, and when you
+    have no player yet. No rating is read or worked out. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
     """
     return frequent_opponents_out(frequent_opponents(request_account(request)))
 

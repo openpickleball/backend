@@ -31,7 +31,8 @@ hidden opponents counts once, or a win would count twice. The item has no
 date: a date would point at one match of one hidden player.
 
 Each takes one query, however many matches the player has. Who may see
-them is the caller's rule (``apps.ratings.api``).
+them is the caller's rule: ``apps.ratings.api`` for partner records and a
+head-to-head, ``apps.insights.opponents`` for ``opponent_records()``.
 """
 
 from dataclasses import dataclass

@@ -20,7 +20,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
-Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. Only `get_my_frequent_opponents` names other players. The other two give everyone the same answer.
+Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. Only `get_my_frequent_opponents` names other players. The two under `/api/v1/insights/`, `get_prediction_results` and `get_community_insights`, give everyone the same answer.
 
 ## Words used everywhere
 
@@ -50,7 +50,7 @@ Each part has a `state`:
 - `sparse`: it has something, but less than its `minimum`. Show the plain counts only.
 - `ready`: it has the minimum or more.
 
-`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there. `share`, in close games, comebacks, deciding games, and points, is the part you won, from 0 to 1. For comebacks, it is `won` out of `matches_count`. It is null unless the part is ready. For points, it is also null when no point was played.
+`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there, except in `get_my_frequent_opponents`: its list is empty until it is ready, so there is no count to show. `share`, in close games, comebacks, deciding games, and points, is the part you won, from 0 to 1. For comebacks, it is `won` out of `matches_count`. It is null unless the part is ready. For points, it is also null when no point was played.
 
 ### Activity
 
@@ -108,7 +108,7 @@ The steps are in `MILESTONE_STEPS`, in `apps/insights/milestones.py`. Opponents 
 - **Who is listed.** Opponents you met 3 times or more, singles and doubles together, and at most 10 by name. One you met less often is left out, and the answer does not say how many there are.
 - **Order.** Most matches first, then the one you met last, then by OPEN Code. It never goes by wins, and there is no label such as "toughest opponent".
 - **`last_met_on`** is the date of your newest match against them, in any format.
-- **The state** goes by the opponent you met most. It is `ready` exactly when the list is not empty.
+- **The state** goes by the opponent you met most. It is `ready` exactly when the list is not empty. It is `empty` with no counted match, and also when your only counted matches are 1 or 2 against hidden opponents (see below).
 - **Settings.** You played in every match counted, so no setting of an opponent is read, and one aged 13 to 17 is named like an adult. Only their display name and OPEN Code are shown.
 
 #### Hidden opponents
