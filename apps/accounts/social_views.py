@@ -49,7 +49,11 @@ from apps.accounts.headless_views import (
     _signup_not_allowed,
     is_any_accounts_login,
 )
-from apps.accounts.social_adapter import lock_account, record_social_change
+from apps.accounts.social_adapter import (
+    is_provider_uid_conflict,
+    lock_account,
+    record_social_change,
+)
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.players.signup import (
@@ -126,7 +130,7 @@ class ProviderSignupInput(BaseSignupInput):
         except IntegrityError as error:
             # Another signup or connect inserted the same provider account
             # after the check: everything this signup wrote rolls back.
-            if _is_provider_uid_conflict(error):
+            if is_provider_uid_conflict(error):
                 raise ProviderAccountTaken from error
             raise
         session = request.session
@@ -166,17 +170,6 @@ class ProviderSignupInput(BaseSignupInput):
 
 class ProviderAccountTaken(Exception):
     """The provider account of a pending signup is another Account's."""
-
-
-# The unique constraint allauth's migration puts on (provider, uid).
-_PROVIDER_UID_CONSTRAINT = "socialaccount_socialaccount_provider_uid_"
-
-
-def _is_provider_uid_conflict(error: IntegrityError) -> bool:
-    """Whether ``error`` is the (provider, uid) unique constraint's."""
-    diag = getattr(error.__cause__, "diag", None)
-    name = getattr(diag, "constraint_name", None) or ""
-    return name.startswith(_PROVIDER_UID_CONSTRAINT)
 
 
 # allauth's own signup limit, on OPEN's handle, as at email signup: every

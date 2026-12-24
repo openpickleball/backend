@@ -21,7 +21,7 @@ from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
 from django.contrib.auth import HASH_SESSION_KEY, get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.accounts.sessions import auth_hash_matches
 from apps.accounts.validators import normalize_email_address
@@ -155,7 +155,9 @@ def lock_accounts(pks: Iterable[int]) -> None:
     never interleave. ``FOR UPDATE`` would also exclude the ``FOR KEY
     SHARE`` that an Audit Event's foreign key takes at commit: a request
     that deleted a session row would then wait for the Account while a
-    callback that holds the Account waits for that row (#177).
+    callback that holds the Account waits for that row (#177). A password
+    reset still takes ``FOR UPDATE`` later (``remove_passkeys_after_reset``),
+    so it can still clash with such a request.
     """
     list(
         get_user_model()
@@ -169,6 +171,17 @@ def lock_accounts(pks: Iterable[int]) -> None:
 def lock_account(pk: int) -> None:
     """Take one Account row's lock (``lock_accounts``)."""
     lock_accounts([pk])
+
+
+# The unique constraint allauth's migration puts on (provider, uid).
+_PROVIDER_UID_CONSTRAINT = "socialaccount_socialaccount_provider_uid_"
+
+
+def is_provider_uid_conflict(error: IntegrityError) -> bool:
+    """Whether ``error`` is the (provider, uid) unique constraint's."""
+    diag = getattr(error.__cause__, "diag", None)
+    name = getattr(diag, "constraint_name", None) or ""
+    return name.startswith(_PROVIDER_UID_CONSTRAINT)
 
 
 def record_social_change(action: AuditAction, account: Any, social: Any) -> None:

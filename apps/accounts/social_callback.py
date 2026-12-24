@@ -26,12 +26,19 @@ from collections.abc import Callable
 from functools import wraps
 from typing import TYPE_CHECKING, Any
 
+from allauth.headless.internal.authkit import AuthenticationStatus
+from allauth.socialaccount.adapter import get_adapter
+from allauth.socialaccount.providers.base.constants import AuthError
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.models import Session
-from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
-from django.db import transaction
+from django.core.exceptions import (
+    ObjectDoesNotExist,
+    PermissionDenied,
+    ValidationError,
+)
+from django.db import IntegrityError, transaction
 
-from apps.accounts.social_adapter import lock_accounts
+from apps.accounts.social_adapter import is_provider_uid_conflict, lock_accounts
 
 if TYPE_CHECKING:
     from allauth.socialaccount.models import SocialLogin
@@ -111,12 +118,27 @@ def _lock_and_read_again(
             raise UpdateError from error
 
 
+def _refuse_if_nothing_began(request: "HttpRequest") -> None:
+    """Raise when allauth returned a refusal: nobody is signed in, and no
+    login or signup waits. The same test its headless caller makes after
+    this returns, with the same ``error=unknown``."""
+    status = AuthenticationStatus(request)
+    if not (
+        status.is_authenticated
+        or status.has_pending_signup
+        or status.get_pending_stage()
+    ):
+        raise ValidationError("The login was refused.", code=AuthError.UNKNOWN)
+
+
 def complete_in_one_transaction(original: Callable[..., Any]) -> Callable[..., Any]:
     """allauth's ``complete_login`` in one transaction, Accounts first.
 
-    With ``raises``, which the headless callbacks pass, every refusal
-    leaves the transaction as an exception, so it rolls back. After any
-    exception the request has its session and Account as the database does.
+    With ``raises``, which the headless callbacks pass, most refusals leave
+    allauth as an exception. The rest, such as an inactive Account's, are
+    responses: ``_refuse_if_nothing_began`` turns those into one. So every
+    refusal rolls back. After any exception the request has its session and
+    Account as the database does.
     """
 
     @wraps(original)
@@ -129,6 +151,8 @@ def complete_in_one_transaction(original: Callable[..., Any]) -> Callable[..., A
             with transaction.atomic():
                 _lock_and_read_again(request, sociallogin, key)
                 response = original(request, sociallogin, *args, **kwargs)
+                if kwargs.get("raises"):
+                    _refuse_if_nothing_began(request)
                 session = request.session
                 if session.modified and session.session_key == key:
                     # A login that waits (a second factor, a signup) keeps
@@ -137,9 +161,13 @@ def complete_in_one_transaction(original: Callable[..., Any]) -> Callable[..., A
                     session.save()
                     session.modified = False
                 return response
-        except Exception:
+        except Exception as error:
             unread_session(request, key)
             request.user = user
+            if isinstance(error, IntegrityError) and is_provider_uid_conflict(error):
+                # Another Account connected the same provider account at the
+                # same moment: allauth's answer when it already had.
+                raise get_adapter().validation_error("connected_other") from error
             raise
 
     return complete_login

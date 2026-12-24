@@ -18,6 +18,7 @@ from django.conf import settings as django_settings
 from django.contrib.auth.signals import user_logged_in
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError
 from django.http import HttpRequest, HttpResponseBase
 
 from apps.accounts.models import User
@@ -179,7 +180,9 @@ def _failing_receiver(error: Exception) -> Callable[..., None]:
     return fail
 
 
-@pytest.mark.parametrize("error", [PermissionDenied(), RuntimeError("made up")])
+@pytest.mark.parametrize(
+    "error", [PermissionDenied(), RuntimeError("made up"), IntegrityError("made up")]
+)
 def test_a_failure_after_the_writes_keeps_nothing(
     fake_google: FakeGoogle, error: Exception
 ) -> None:
