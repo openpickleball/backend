@@ -5380,6 +5380,90 @@
         "title": "MemberRole",
         "type": "string"
       },
+      "MilestoneKind": {
+        "description": "What a milestone counts, in the order ties are listed.",
+        "enum": [
+          "matches",
+          "win_streak",
+          "partners",
+          "opponents"
+        ],
+        "title": "MilestoneKind",
+        "type": "string"
+      },
+      "MilestoneOut": {
+        "description": "A milestone you reached.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MilestoneKind",
+            "description": "What the milestone counts: matches, win_streak (wins in a row), partners (different partners), or opponents (different opponents)."
+          },
+          "reached_on": {
+            "description": "The date played, as recorded, of the match that reached it.",
+            "format": "date",
+            "title": "Reached On",
+            "type": "string"
+          },
+          "target": {
+            "description": "The number you reached, such as 10.",
+            "minimum": 1,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "reached_on"
+        ],
+        "title": "MilestoneOut",
+        "type": "object"
+      },
+      "MilestonesOut": {
+        "description": "The milestones of your matches, singles and doubles together. Plain\ncounts only, no rating.",
+        "properties": {
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "reached": {
+            "description": "The milestones you reached, newest first by the match that reached them. Those of one match are in the order matches, win_streak, partners, opponents.",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneOut"
+            },
+            "title": "Reached",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "upcoming": {
+            "description": "The next milestone of each kind, the one that needs the fewest more first. A kind is left out once you reached its last one. Empty when you have no match.",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingMilestoneOut"
+            },
+            "title": "Upcoming",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "reached",
+          "upcoming"
+        ],
+        "title": "MilestonesOut",
+        "type": "object"
+      },
       "MyDecision": {
         "description": "The viewer's own latest decision on a match.",
         "enum": [
@@ -11283,6 +11367,41 @@
         "title": "TeamConfirmationsOut",
         "type": "object"
       },
+      "UpcomingMilestoneOut": {
+        "description": "The next milestone of one kind.",
+        "properties": {
+          "count": {
+            "description": "How many you have now. For win_streak, the run of wins you are on: 0 when your newest match is not a win.",
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MilestoneKind",
+            "description": "What the milestone counts: matches, win_streak (wins in a row), partners (different partners), or opponents (different opponents)."
+          },
+          "needed": {
+            "description": "How many more it takes to reach target.",
+            "minimum": 1,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "target": {
+            "description": "The number to reach.",
+            "minimum": 1,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "count",
+          "needed"
+        ],
+        "title": "UpcomingMilestoneOut",
+        "type": "object"
+      },
       "VarietyOut": {
         "description": "How many different players you played with and against.",
         "properties": {
@@ -16206,6 +16325,76 @@
           }
         ],
         "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/milestones": {
+      "get": {
+        "description": "The milestones you reached in your matches, and the next ones.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. There are milestones for matches played, wins in a row\n(win_streak), different partners, and different opponents.\n\nEach milestone you reached has the date played of the match that\nreached it. They are worked out anew each time and never stored. When a\nmatch one rested on stops counting, the milestone goes away, or its\ndate moves to the later match that reaches it now.\n\nA run is wins in a row in the order played (date, then time, then\nsequence). A match that is not a win ends it. A run you reached stays\nafter it ends. upcoming has the next milestone of each kind, closest\nfirst. For win_streak its count is the run you are on now, and 0 when\nyour newest match is not a win.\n\nIt covers your own matches only, and no other player is named. It is\nempty when you have no match that counts or no player yet, and ready\nfrom your first match. No rating is read or worked out. Not stored by\nclients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_milestones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Milestones",
         "tags": [
           "insights"
         ]
@@ -29203,7 +29392,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, the milestones they reached, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

@@ -20,6 +20,11 @@ of counted matches, singles and doubles together, as plain counts, with
 the stored singles and doubles ratings before and after the year. The most
 frequent partner is a number of matches, never named.
 
+The milestones (``get_my_milestones``, #785) give the steps the counted
+matches reached, singles and doubles together, each with its date, and the
+next step of each kind, as plain counts with no rating. No partner or
+opponent is named.
+
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
@@ -38,6 +43,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.insights import published_predictions
 from apps.insights.community import community_insights
+from apps.insights.milestones import milestones
 from apps.insights.personal import (
     ActivityRangeRefused,
     activity_range,
@@ -51,6 +57,7 @@ from apps.insights.schemas import (
     ActivityQuery,
     CommunityInsightsOut,
     InsightsSummaryOut,
+    MilestonesOut,
     PredictionGroupOut,
     PredictionResultsOut,
     RecapQuery,
@@ -170,6 +177,37 @@ def get_my_season_recap(
     no-store.
     """
     return season_recap_out(season_recap(request_account(request), query.year))
+
+
+@me_router.get(
+    "/insights/milestones", response=MilestonesOut, operation_id="get_my_milestones"
+)
+@decorate_view(never_cache)
+def get_my_milestones(request: HttpRequest) -> MilestonesOut:
+    """The milestones you reached in your matches, and the next ones.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. Singles and doubles count
+    together. There are milestones for matches played, wins in a row
+    (win_streak), different partners, and different opponents.
+
+    Each milestone you reached has the date played of the match that
+    reached it. They are worked out anew each time and never stored. When a
+    match one rested on stops counting, the milestone goes away, or its
+    date moves to the later match that reaches it now.
+
+    A run is wins in a row in the order played (date, then time, then
+    sequence). A match that is not a win ends it. A run you reached stays
+    after it ends. upcoming has the next milestone of each kind, closest
+    first. For win_streak its count is the run you are on now, and 0 when
+    your newest match is not a win.
+
+    It covers your own matches only, and no other player is named. It is
+    empty when you have no match that counts or no player yet, and ready
+    from your first match. No rating is read or worked out. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
+    """
+    return MilestonesOut.from_orm(milestones(request_account(request)))
 
 
 @router.get(

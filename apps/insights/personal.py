@@ -6,7 +6,8 @@ summary (issue #725) lists the player's counted matches in one format,
 with their close games, comebacks and deciding games (issue #784), points,
 streaks, and variety of play. The season recap (issue #737,
 ``apps.insights.recap``) reads the same matches for a calendar year through
-``own_matches()``.
+``own_matches()``, and so do the milestones (issue #785,
+``apps.insights.milestones``), over every counted match.
 Every value is a plain count of stored results and game scores, or a
 plain fraction of two counts. Nothing here is rating math (hard rule 2),
 and no rating is read.

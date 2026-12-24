@@ -261,6 +261,7 @@ def test_every_insights_operation_needs_a_signed_in_active_account(
         "/api/v1/insights/community",
         "/api/v1/insights/predictions",
         "/api/v1/me/insights/activity",
+        "/api/v1/me/insights/milestones",
         "/api/v1/me/insights/recap",
         "/api/v1/me/insights/summary",
     } <= set(paths)

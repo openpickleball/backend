@@ -4,7 +4,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Milestone, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -15,6 +15,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_activity` | `GET /api/v1/me/insights/activity` | Your matches on each day |
 | `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, comebacks, deciding games, points, streaks, and variety |
 | `get_my_season_recap` | `GET /api/v1/me/insights/recap` | One calendar year of your matches |
+| `get_my_milestones` | `GET /api/v1/me/insights/milestones` | The milestones you reached, and the next ones |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
@@ -39,6 +40,7 @@ These are plain counts of stored results and scores, worked out on request and n
 | `streaks` | 3 matches | Your current run of wins or losses, and your longest run of wins |
 | `variety` | 3 matches | How many different partners and opponents you played |
 | `get_my_season_recap` | 5 matches in the year | See "Season recap" below |
+| `get_my_milestones` | 1 match | See "Milestones" below |
 
 Each part has a `state`:
 
@@ -74,6 +76,26 @@ Each part has a `state`:
 - `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
 - `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
 - A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
+
+### Milestones
+
+`get_my_milestones` covers every counted match, singles and doubles together. It takes no parameter. `reached` holds the steps you reached, and `upcoming` the next step of each kind.
+
+| Kind | Steps | What it counts |
+| --- | --- | --- |
+| `matches` | 1, 10, 50, 100 | Matches |
+| `win_streak` | 3, 5, 10 | Wins in a row |
+| `partners` | 5, 10, 25 | Different partners |
+| `opponents` | 10, 25, 50 | Different opponents |
+
+The steps are in `MILESTONE_STEPS`, in `apps/insights/milestones.py`. Opponents have higher steps than partners because a doubles match has two.
+
+- **Date.** `reached_on` is the date of the match that reached the step, in the order of play above. It is not the date the match was recorded.
+- **Order.** `reached` is newest first. Steps that one match reached are in the order of the table.
+- **When a match stops counting.** Nothing is stored, so a milestone that rested on the match goes away. If a later match still reaches the step, the date moves to that match. A match recorded late can move a date too. When a voided loss had ended a run of wins, the wins on both sides of it join, so a run can also get longer.
+- **Wins in a row.** A match that is not a win ends the run. A step you reached stays after the run ends.
+- **The next step.** `upcoming` is closest first, by `needed`. For `win_streak`, `count` is the run you are on now, and 0 when your newest match is not a win. For the others it is the total. A kind is left out once you reached its last step. With no counted match, `reached` and `upcoming` are both empty.
+- **No names.** The answer never says who a partner or an opponent is, or which match reached a step.
 
 ## Prediction results
 
@@ -181,7 +203,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 ## Add a personal insight
 
-1. **Count it** in `apps/insights/personal.py`. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
+1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py` and `milestones.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
 2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
 3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
 4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player, and the answer must not name anyone else.

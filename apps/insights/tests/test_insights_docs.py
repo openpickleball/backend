@@ -8,8 +8,15 @@ from types import ModuleType
 
 from django.conf import settings
 
-from apps.insights import disclosure, personal, published_predictions, recap
+from apps.insights import (
+    disclosure,
+    milestones,
+    personal,
+    published_predictions,
+    recap,
+)
 from apps.insights.disclosure import CommunityChart
+from apps.insights.milestones import MILESTONE_STEPS
 from apps.insights.schemas import SERVED_CHARTS
 from apps.ratings import percentiles
 from config.api import api
@@ -27,6 +34,7 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
         "streaks": (personal, "STREAKS_MINIMUM"),
         "variety": (personal, "VARIETY_MINIMUM"),
         "get_my_season_recap": (recap, "RECAP_MINIMUM"),
+        "get_my_milestones": (milestones, "MILESTONES_MINIMUM"),
     },
     "Community charts": {
         "rating_spread": (disclosure, "MINIMUM_SPREAD"),
@@ -120,7 +128,14 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         *OTHER_LIMITS,
         *(constant for group in MEASURES.values() for _, constant in group.values()),
     }
-    modules = (personal, recap, disclosure, published_predictions, percentiles)
+    modules = (
+        personal,
+        recap,
+        milestones,
+        disclosure,
+        published_predictions,
+        percentiles,
+    )
 
     assert {
         name
@@ -128,6 +143,15 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         for name, value in vars(module).items()
         if "MINIMUM" in name and isinstance(value, int)
     } <= compared
+
+
+def test_every_milestone_step_is_listed() -> None:
+    shown = {
+        kind: tuple(int(number) for number in re.findall(r"\d+", row["Steps"]))
+        for kind, row in _table("Milestones").items()
+    }
+
+    assert shown == {kind.value: steps for kind, steps in MILESTONE_STEPS.items()}
 
 
 def test_relative_links_resolve() -> None:
