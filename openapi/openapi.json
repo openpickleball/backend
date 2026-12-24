@@ -624,6 +624,62 @@
         "title": "ClubUpdateIn",
         "type": "object"
       },
+      "ComebacksOut": {
+        "description": "Your comebacks: matches your team won after losing game 1.\n\nOnly a best of 3 or best of 5 match counts.",
+        "properties": {
+          "matches_count": {
+            "description": "All best of 3 or 5 matches in which your team lost game 1, whatever the result.",
+            "minimum": 0,
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "won out of matches_count, as a fraction from 0 to 1. Null unless the part is ready.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches in which your team lost game 1: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Best of 3 or 5 matches your team won after losing game 1.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won",
+          "matches_count",
+          "share"
+        ],
+        "title": "ComebacksOut",
+        "type": "object"
+      },
       "CommunityChartOut": {
         "description": "One community chart, as of its last release.",
         "properties": {
@@ -1186,6 +1242,62 @@
           "requested_at"
         ],
         "title": "DataExportRequestOut",
+        "type": "object"
+      },
+      "DecidingGamesOut": {
+        "description": "Your deciding games: game 3 of a best of 3, or game 5 of a best of 5,\nwhen both teams had won as many games before it.",
+        "properties": {
+          "lost": {
+            "description": "Deciding games your team lost.",
+            "minimum": 0,
+            "title": "Lost",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deciding games you won, as a fraction from 0 to 1. Null unless the part is ready.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts deciding games: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Deciding games your team won.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won",
+          "lost",
+          "share"
+        ],
+        "title": "DecidingGamesOut",
         "type": "object"
       },
       "DisputeCorrectionIn": {
@@ -3890,10 +4002,16 @@
         "type": "object"
       },
       "InsightsSummaryOut": {
-        "description": "Your matches in one format, with close games, points, streaks, and\nvariety of play. Plain counts only, no rating.",
+        "description": "Your matches in one format, with close games, comebacks, deciding\ngames, points, streaks, and variety of play. Plain counts only, no rating.",
         "properties": {
           "close_games": {
             "$ref": "#/components/schemas/CloseGamesOut"
+          },
+          "comebacks": {
+            "$ref": "#/components/schemas/ComebacksOut"
+          },
+          "deciding_games": {
+            "$ref": "#/components/schemas/DecidingGamesOut"
           },
           "format": {
             "$ref": "#/components/schemas/MatchFormat",
@@ -3921,6 +4039,8 @@
           "format",
           "matches",
           "close_games",
+          "comebacks",
+          "deciding_games",
           "points",
           "streaks",
           "variety"
@@ -16187,7 +16307,7 @@
     },
     "/api/v1/me/insights/summary": {
       "get": {
-        "description": "Your matches in one format, with close games, points, streaks, and variety.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\nin the order played (date, then time, then sequence), each with its\nresult and points.\n\nA close game is one won by 1 or 2 points. Streaks are runs of wins or\nlosses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "Your matches in one format, with close games, comebacks, streaks, and more.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\nin the order played (date, then time, then sequence), each with its\nresult and points.\n\nA close game is one won by 1 or 2 points. A comeback is a best of 3 or\n5 match your team won after losing game 1. A deciding game is game 3 of\na best of 3, or game 5 of a best of 5, when both teams had won as many\ngames before it. A best of 1 match counts in neither. Streaks are runs\nof wins or losses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "get_my_insights",
         "parameters": [
           {
@@ -29083,7 +29203,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

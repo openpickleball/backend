@@ -1,8 +1,8 @@
 """The insights summary at /api/v1/me/insights/summary (#725).
 
 A signed-in Account's own Player only: their counted matches in one
-format, close games, points, streaks, and variety of play, as plain counts
-with no rating. Made-up data only.
+format, close games, comebacks, deciding games, points, streaks, and variety
+of play, as plain counts with no rating. Made-up data only.
 """
 
 import secrets
@@ -87,12 +87,14 @@ def play(
     on: date = DAY,
     status: MatchStatus = MatchStatus.CONFIRMED,
     rating_format: RatingFormat | None = None,
+    last_game_first: bool = False,
     **values: Any,
 ) -> Match:
     """A match of ``me`` on ``team`` with ``games`` as (team A, team B).
 
     Doubles when ``partner`` is given or ``doubles`` is set; a missing
-    partner or opponent is a made-up player.
+    partner or opponent is a made-up player. ``last_game_first`` stores the
+    games in reverse, each with its own number.
     """
     doubles = doubles or partner is not None
     size = 2 if doubles else 1
@@ -112,13 +114,32 @@ def play(
         MatchParticipant.objects.create(match=match, player=player, team=team)
     for player in theirs:
         MatchParticipant.objects.create(match=match, player=player, team=other)
-    for number, (a, b) in enumerate(games, start=1):
+    numbered = list(enumerate(games, start=1))
+    for number, (a, b) in reversed(numbered) if last_game_first else numbered:
         Game.objects.create(
             match=match, game_number=number, team_a_score=a, team_b_score=b
         )
     raw_update(match, status=status)
     match.refresh_from_db()
     return match
+
+
+def series(
+    me: Player, games: str, *, best_of: int = 3, team: Team = Team.A, **values: Any
+) -> Match:
+    """A match with one letter for each game, from the side of ``me``.
+
+    W is a game won, L one lost, and T one with equal scores.
+    """
+    scores = {"W": (11, 5), "L": (5, 11), "T": (7, 7)}
+    own_first = [scores[game] for game in games]
+    return play(
+        me,
+        games=own_first if team == Team.A else [(b, a) for a, b in own_first],
+        best_of=best_of,
+        team=team,
+        **values,
+    )
 
 
 def ask(client: Client, match_format: str | None = "singles") -> Any:
@@ -131,6 +152,16 @@ def summary(client: Client, match_format: str = "singles") -> dict[str, Any]:
     assert response.status_code == 200, response.content
     body: dict[str, Any] = response.json()
     return body
+
+
+def comebacks_of(body: dict[str, Any]) -> tuple[int, int]:
+    """Comebacks, and the matches with game 1 lost."""
+    return body["comebacks"]["won"], body["comebacks"]["matches_count"]
+
+
+def deciding_games_of(body: dict[str, Any]) -> tuple[int, int]:
+    """Deciding games won and lost."""
+    return body["deciding_games"]["won"], body["deciding_games"]["lost"]
 
 
 # The format
@@ -187,32 +218,42 @@ def test_a_doubles_match_does_not_count_under_singles(
 def test_a_match_that_is_not_confirmed_is_left_out_everywhere(
     client: Client, me: Player, status: MatchStatus
 ) -> None:
-    play(me, games=((11, 9),), status=status)
+    play(me, games=((9, 11), (11, 9), (11, 9)), best_of=3, status=status)
 
     body = summary(client)
 
     assert body["matches"] == []
     assert body["close_games"]["won"] == 0
+    assert comebacks_of(body) == (0, 0)
+    assert deciding_games_of(body) == (0, 0)
     assert body["points"]["won"] == 0
     assert body["streaks"]["best_win"] == 0
     assert body["variety"]["opponents"] == 0
 
 
 def test_a_held_match_is_left_out(client: Client, me: Player) -> None:
-    earlier, later = play(me), play(me)
+    earlier, later = series(me, "LWW"), series(me, "LWW")
     MatchFlag.objects.create(
         match=later, reason=FlagReason.POSSIBLE_DUPLICATE, duplicate_of=earlier
     )
 
-    assert summary(client)["matches"] == []
+    body = summary(client)
+
+    assert body["matches"] == []
+    assert comebacks_of(body) == (0, 0)
+    assert deciding_games_of(body) == (0, 0)
 
 
 def test_only_the_accounts_own_matches_count(client: Client, me: Player) -> None:
     other = PlayerFactory.create()
-    play(other)
+    series(other, "LWW")
     mine = play(me)
 
-    assert [m["code"] for m in summary(client)["matches"]] == [mine.public_code]
+    body = summary(client)
+
+    assert [m["code"] for m in body["matches"]] == [mine.public_code]
+    assert comebacks_of(body) == (0, 0)
+    assert deciding_games_of(body) == (0, 0)
 
 
 # The matches
@@ -387,6 +428,147 @@ def test_no_close_game_is_empty(client: Client, me: Player) -> None:
         "lost": 0,
         "share": None,
     }
+
+
+# Comebacks and deciding games
+
+
+@pytest.mark.parametrize("team", list(Team))
+@pytest.mark.parametrize(
+    ("best_of", "games", "comebacks", "deciding"),
+    [
+        # Every way to finish a best of 3.
+        (3, "WW", (0, 0), (0, 0)),
+        (3, "WLW", (0, 0), (1, 0)),
+        (3, "WLL", (0, 0), (0, 1)),
+        (3, "LWW", (1, 1), (1, 0)),
+        (3, "LWL", (0, 1), (0, 1)),
+        (3, "LL", (0, 1), (0, 0)),
+        # A best of 5 is decided in game 5 only.
+        (5, "WWW", (0, 0), (0, 0)),
+        (5, "LWWW", (1, 1), (0, 0)),
+        (5, "WLLL", (0, 0), (0, 0)),
+        (5, "LLWWW", (1, 1), (1, 0)),
+        (5, "WWLLL", (0, 0), (0, 1)),
+        (5, "LWLWL", (0, 1), (0, 1)),
+        # Ended early: the result goes by the games won so far.
+        (3, "L", (0, 1), (0, 0)),
+        (3, "LW", (0, 1), (0, 0)),
+        (5, "LWW", (1, 1), (0, 0)),
+        (5, "LW", (0, 1), (0, 0)),
+        # A game with equal scores is neither won nor lost.
+        (3, "TWW", (0, 0), (0, 0)),
+        (3, "LWT", (0, 1), (0, 0)),
+    ],
+)
+def test_comebacks_and_deciding_games_of_one_match(
+    client: Client,
+    me: Player,
+    team: Team,
+    best_of: int,
+    games: str,
+    comebacks: tuple[int, int],
+    deciding: tuple[int, int],
+) -> None:
+    series(me, games, best_of=best_of, team=team)
+
+    body = summary(client)
+
+    assert comebacks_of(body) == comebacks
+    assert deciding_games_of(body) == deciding
+
+
+@pytest.mark.parametrize("games", ["W", "L"])
+def test_a_best_of_one_is_in_neither_part(
+    client: Client, me: Player, games: str
+) -> None:
+    series(me, games, best_of=1)
+
+    body = summary(client)
+
+    assert len(body["matches"]) == 1
+    assert body["comebacks"]["state"] == "empty"
+    assert body["deciding_games"]["state"] == "empty"
+
+
+def test_games_are_read_by_number_not_in_the_order_stored(
+    client: Client, me: Player
+) -> None:
+    series(me, "LWW", last_game_first=True)
+    series(me, "WLL", last_game_first=True)
+
+    body = summary(client)
+
+    assert comebacks_of(body) == (1, 1)
+    assert deciding_games_of(body) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("played", "expected"),
+    [
+        (["WLW"], ("empty", 5, 0, 0, None)),
+        (["LWW", "LL", "LL", "LWL"], ("sparse", 1, 1, 4, None)),
+        (["LWW", "LL", "LL", "LWL", "LWW"], ("ready", 0, 2, 5, 2 / 5)),
+    ],
+)
+def test_comebacks_need_five_matches_with_game_one_lost(
+    client: Client,
+    me: Player,
+    played: list[str],
+    expected: tuple[str, int, int, int, float | None],
+) -> None:
+    for games in played:
+        series(me, games)
+
+    state, needed, won, matches_count, share = expected
+    assert summary(client)["comebacks"] == {
+        "state": state,
+        "minimum": 5,
+        "needed": needed,
+        "won": won,
+        "matches_count": matches_count,
+        "share": share,
+    }
+
+
+@pytest.mark.parametrize(
+    ("played", "expected"),
+    [
+        (["LL", "WW"], ("empty", 5, 0, 0, None)),
+        (["LWW", "WLW", "WLW", "WLL"], ("sparse", 1, 3, 1, None)),
+        (["LWW", "WLW", "WLW", "WLL", "LWL"], ("ready", 0, 3, 2, 3 / 5)),
+    ],
+)
+def test_deciding_games_need_five(
+    client: Client,
+    me: Player,
+    played: list[str],
+    expected: tuple[str, int, int, int, float | None],
+) -> None:
+    for games in played:
+        series(me, games)
+
+    state, needed, won, lost, share = expected
+    assert summary(client)["deciding_games"] == {
+        "state": state,
+        "minimum": 5,
+        "needed": needed,
+        "won": won,
+        "lost": lost,
+        "share": share,
+    }
+
+
+def test_singles_and_doubles_keep_their_own_comebacks_and_deciding_games(
+    client: Client, me: Player
+) -> None:
+    series(me, "LWW")
+    series(me, "LWL", doubles=True)
+
+    singles, doubles = summary(client), summary(client, "doubles")
+
+    assert (comebacks_of(singles), deciding_games_of(singles)) == ((1, 1), (1, 0))
+    assert (comebacks_of(doubles), deciding_games_of(doubles)) == ((0, 1), (0, 1))
 
 
 # Points
@@ -570,6 +752,22 @@ def test_an_account_with_no_player_gets_every_part_empty() -> None:
         "format": "doubles",
         "matches": [],
         "close_games": {
+            "state": "empty",
+            "minimum": 5,
+            "needed": 5,
+            "won": 0,
+            "lost": 0,
+            "share": None,
+        },
+        "comebacks": {
+            "state": "empty",
+            "minimum": 5,
+            "needed": 5,
+            "won": 0,
+            "matches_count": 0,
+            "share": None,
+        },
+        "deciding_games": {
             "state": "empty",
             "minimum": 5,
             "needed": 5,

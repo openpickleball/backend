@@ -13,7 +13,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | Operation | Path | What it gives |
 | --- | --- | --- |
 | `get_my_activity` | `GET /api/v1/me/insights/activity` | Your matches on each day |
-| `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, points, streaks, and variety |
+| `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, comebacks, deciding games, points, streaks, and variety |
 | `get_my_season_recap` | `GET /api/v1/me/insights/recap` | One calendar year of your matches |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
@@ -33,6 +33,8 @@ These are plain counts of stored results and scores, worked out on request and n
 | Part | Minimum | What it counts |
 | --- | --- | --- |
 | `close_games` | 5 close games | Games won by 1 or 2 points, that your team won or lost |
+| `comebacks` | 5 matches with game 1 lost | Best of 3 or 5 matches your team won after losing game 1, out of all those in which it lost game 1 |
+| `deciding_games` | 5 deciding games | Deciding games your team won and lost |
 | `points` | 5 matches | Your team's points and the other team's |
 | `streaks` | 3 matches | Your current run of wins or losses, and your longest run of wins |
 | `variety` | 3 matches | How many different partners and opponents you played |
@@ -44,7 +46,7 @@ Each part has a `state`:
 - `sparse`: it has something, but less than its `minimum`. Show the plain counts only.
 - `ready`: it has the minimum or more.
 
-`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there. `share`, in close games and points, is the part you won, from 0 to 1. It is null unless the part is ready. For points, it is also null when no point was played.
+`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there. `share`, in close games, comebacks, deciding games, and points, is the part you won, from 0 to 1. For comebacks, it is `won` out of `matches_count`. It is null unless the part is ready. For points, it is also null when no point was played.
 
 ### Activity
 
@@ -57,6 +59,11 @@ Each part has a `state`:
 - **Result.** The team that won more games won the match. When both won as many, or the match has no game, the result is `neither`.
 - **Order of play.** By date. Within a day, matches with no time come first, then the rest by the time played, then by `sequence`, then by OPEN Code. This is the order the engine uses.
 - **Streaks** follow that order. A `neither` match ends a run and starts none. When it is your newest match, you have no current streak.
+- **Comebacks.** `matches_count` holds every best of 3 or 5 match in which your team lost game 1, whatever the result. `won` holds those whose result is a win. A game 1 with equal scores was not lost.
+- **Deciding games.** A deciding game is the last game the match can have, game 3 of a best of 3 or game 5 of a best of 5, when both teams had won as many games before it. One with equal scores is not counted.
+- **Best of 1** matches count in neither comebacks nor deciding games.
+- **A match that ended early** follows the same rules: its result goes by the games it has, and it has no deciding game unless the last one was played. OPEN refuses such a match today.
+- **Game numbers.** Games are read by `game_number`, never by the order they were stored.
 - **Points and close games** include those of a `neither` match.
 - **Variety.** `partners` is null for singles.
 

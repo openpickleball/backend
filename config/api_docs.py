@@ -149,11 +149,12 @@ API_TAGS: list[dict[str, str]] = [
         "name": "insights",
         "description": _app_only(
             "The signed-in player's own matches per day, for an activity "
-            "calendar, their summary of close games, points, streaks, and "
-            "variety of play, their recap of one calendar year, how the "
-            "engine's published predictions turned out, weekly charts of how "
-            "ratings are spread and of the matches played across OPEN, and "
-            "monthly charts of the ratings by age and by division."
+            "calendar, their summary of close games, comebacks, deciding "
+            "games, points, streaks, and variety of play, their recap of one "
+            "calendar year, how the engine's published predictions turned "
+            "out, weekly charts of how ratings are spread and of the matches "
+            "played across OPEN, and monthly charts of the ratings by age and "
+            "by division."
         ),
     },
     {
