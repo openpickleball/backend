@@ -308,7 +308,11 @@ _Avoid_: checkpoint (a Replay's saved state may use the same row, but the term i
 
 **Engine Dataset**:
 A de-identified copy of the counted Matches, made for one approved volunteer to test and improve the rating engine or the Rating Spec. Each Player is a random code made for that copy, and every date is moved by the same secret number of days. It is still personal data, is never published, and is deleted within 90 days. Backend: `apps.ratings.engine_dataset`, written by `manage.py export_engine_dataset` (ADR 0144).
-_Avoid_: anonymous data, public dataset, data export (a player's copy of their own data).
+_Avoid_: anonymous data, public dataset, data export (a player's copy of their own data), Evaluation Export (the maintainer's own, with OPEN Codes).
+
+**Evaluation Export**:
+The maintainer's private files of the counted Matches (without those of a Player removed for being under 13), with OPEN Codes and real dates, that `openpickleball/evaluation` reads to check how well ratings predict Matches. It is identifiable personal data, is never shared or published, and is kept at most 18 months. Backend: `apps.ratings.evaluation_export`, written by `manage.py export_evaluation_data` (ADR 0157).
+_Avoid_: Engine Dataset (a volunteer's de-identified copy), data export.
 
 **Rating History**:
 The append-only record of every change to a Player's Rating in one Rating Format, with what caused it: a Live Update from one Match, or a Replay. A Replay that no longer produces a Rating removes it, with a `removed` row that keeps the removed values. Each other row holds the Rating's values after the change and the engine and spec versions that produced them. Backend: `ratings.RatingHistory`.

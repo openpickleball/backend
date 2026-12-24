@@ -113,7 +113,11 @@ from apps.accounts.session_views import (
     ResetPasswordView,
     SessionsView,
 )
-from apps.accounts.validators import is_canonical_email, normalize_email_address
+from apps.accounts.validators import (
+    EMAIL_MAX_LENGTH,
+    is_canonical_email,
+    normalize_email_address,
+)
 from apps.players.age import is_old_enough
 from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
@@ -440,18 +444,20 @@ class SignupPasswordCheckInput(inputs.Input):
     The address is never validated or looked up: a missing, non-string, or
     malformed one is simply not compared (the password still gets every
     other rule), so the answer never depends on whether an Account has it.
-    It is normalized as sign-up normalizes it, so both compare the same
-    text.
+    So is one longer than an Account's address can be: comparing takes
+    longer the longer the text is. It is normalized as sign-up normalizes
+    it, so both compare the same text.
     """
 
     password = SignupPasswordField()
 
     def clean(self) -> dict[str, Any]:
         cleaned: dict[str, Any] = super().clean() or {}
-        email = self.data.get("email")
-        _check_password(
-            self, normalize_email_address(email) if isinstance(email, str) else None
-        )
+        sent = self.data.get("email")
+        email = normalize_email_address(sent) if isinstance(sent, str) else None
+        if email is not None and len(email) > EMAIL_MAX_LENGTH:
+            email = None
+        _check_password(self, email)
         return cleaned
 
 
