@@ -51,13 +51,14 @@ from django.contrib.auth import SESSION_KEY
 from django.contrib.sessions.backends.base import SessionBase
 from django.contrib.sessions.models import Session
 from django.utils import timezone
-from django.utils.crypto import salted_hmac
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.notifications.subscriptions import delete_for_sessions
 
 if TYPE_CHECKING:
+    from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import _User
     from django.http import HttpRequest
 
@@ -167,6 +168,20 @@ def check_lifetime(session: SessionBase) -> bool:
     elif noted:
         _set_times(session, started, seen)
     return True
+
+
+def auth_hash_matches(account: "AbstractBaseUser", held: object) -> bool:
+    """Whether ``held`` is ``account``'s session auth hash, so its password
+    has not changed since ``held`` was noted. As in
+    ``django.contrib.auth.get_user``, the fallback keys' hashes count."""
+    if not isinstance(held, str) or not held:
+        return False
+    if constant_time_compare(held, account.get_session_auth_hash()):
+        return True
+    return any(
+        constant_time_compare(held, fallback)
+        for fallback in account.get_session_auth_fallback_hash()
+    )
 
 
 def end_session(session: SessionBase) -> None:

@@ -52,18 +52,19 @@ def _signed_in(session: HeadlessSession) -> bool:
 
 
 def _between_get_and_save(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
-    """Run ``change(row)`` right after the lookup reads the row."""
+    """Run ``change(row)`` right after the lookup reads the row, on its own
+    connection: the login's transaction rolls back when it is refused."""
     original = SocialAccount.objects.get
 
     def get(*args: Any, **kwargs: Any) -> Any:
         row = original(*args, **kwargs)
-        change(row)
+        in_thread(lambda: change(row), []).join(timeout=20)
         return row
 
     monkeypatch.setattr(SocialAccount.objects, "get", get)
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_a_row_deleted_before_the_save_is_not_written_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -83,7 +84,7 @@ def test_a_row_deleted_before_the_save_is_not_written_again(
     assert not _signed_in(session)
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_a_row_moved_to_another_account_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

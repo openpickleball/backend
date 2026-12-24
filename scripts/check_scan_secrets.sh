@@ -4,11 +4,12 @@
 # Usage: bash scripts/check_scan_secrets.sh <gitleaks-binary>
 #
 # Builds throwaway repositories in a temporary directory and scans each one:
-# a key in a commit, a key added only while resolving a merge conflict, keys
-# that try to hide behind an inline allow comment or a repository config, a
-# merge of three branches, a shallow clone, and histories gitleaks cannot
-# fully scan. Prints one line per case and exits nonzero if any case did not
-# behave as expected. The Secrets workflow runs it before the real scan, so a
+# a key in a commit, a key added only by a merge commit (with a conflict or
+# without one), keys that try to hide behind an inline allow comment or a
+# repository config, a merge of three branches, a shallow clone, histories
+# gitleaks cannot fully scan, keys that git leaves out of its log unless told
+# otherwise (#800), and an accepted finding. Prints one line per case and
+# exits nonzero if any case did not behave as expected. The Secrets workflow runs it before the real scan, so a
 # gitleaks upgrade that changes its error output fails here first.
 set -euo pipefail
 
@@ -175,6 +176,68 @@ git -C "$repo" rm -q settings.txt
 git -C "$repo" commit -q -m "Remove settings"
 git clone -q --depth 1 "file://$repo" "$work/shallow"
 expect "shallow clone" "$work/shallow" 3 "This is a shallow clone, so the history was not fully scanned." || true
+
+# k. A .gitattributes that turns off a file's diff does not hide a key.
+repo="$(new_repo attributes)"
+key_line | commit_file "$repo" file.txt "Add file"
+echo "file.txt -diff" | commit_file "$repo" .gitattributes "Turn off the diff"
+expect "diff turned off in .gitattributes" "$repo" 1 "leaks found" || true
+
+# l. A NUL byte, which makes git treat a file as binary, does not hide a key.
+repo="$(new_repo binary)"
+echo "nothing secret here" | commit_file "$repo" notes.txt "Add notes"
+{ key_line; printf 'end\0\n'; } | commit_file "$repo" file.txt "Add file"
+expect "file with a NUL byte" "$repo" 1 "leaks found" || true
+
+# m. gitleaks skips .png paths. A key committed as one is found once the file
+# is renamed, although the rename changes no content.
+repo="$(new_repo rename)"
+key_line | commit_file "$repo" x.png "Add image"
+git -C "$repo" mv x.png file.txt
+git -C "$repo" commit -q -m "Rename image"
+expect "rename from a skipped path" "$repo" 1 "leaks found" || true
+
+# n. The caller's git configuration cannot leave out the root commit.
+repo="$(new_repo root)"
+key_line | commit_file "$repo" settings.txt "Add settings"
+echo "nothing secret here" | commit_file "$repo" notes.txt "Add notes"
+printf '[log]\n\tshowRoot = false\n' > "$work/no-root.gitconfig"
+GIT_CONFIG_GLOBAL="$work/no-root.gitconfig" expect "root commit left out by git config" "$repo" 1 "leaks found" || true
+
+# o. A replacement object does not hide the commit it replaces.
+repo="$(new_repo replace)"
+echo "nothing secret here" | commit_file "$repo" notes.txt "Add notes"
+key_line | commit_file "$repo" settings.txt "Add settings"
+git -C "$repo" replace HEAD HEAD~1
+expect "replaced commit" "$repo" 1 "leaks found" || true
+
+# p. A finding listed in .gitleaksignore passes, and the log names it.
+repo="$(new_repo ignored)"
+key_line | commit_file "$repo" settings.txt "Add settings"
+fingerprint="$(git -C "$repo" rev-parse HEAD):settings.txt:generic-api-key:1"
+printf '# A made-up key.\n\n%s\n' "$fingerprint" | commit_file "$repo" .gitleaksignore "Accept the finding"
+expect "finding listed in .gitleaksignore" "$repo" 0 "$fingerprint" || true
+
+# q. A key in a file that only the merge commit adds, in a merge with no
+# conflict, fails.
+repo="$(new_repo quietmerge)"
+echo "nothing secret here" | commit_file "$repo" notes.txt "Add notes"
+git -C "$repo" checkout -q -b other
+echo "other" | commit_file "$repo" other.txt "Add other"
+git -C "$repo" checkout -q main
+echo "main" | commit_file "$repo" main.txt "Add main"
+if ! git -C "$repo" merge -q --no-commit --no-ff other > /dev/null 2>&1; then
+  fail_case "key added in a merge with no conflict: the merge conflicted"
+else
+  key_line > "$repo/settings.txt"
+  git -C "$repo" add settings.txt
+  git -C "$repo" commit -q --no-edit
+  if git -C "$repo" grep -qF -- "$key" HEAD^1 HEAD^2; then
+    fail_case "key added in a merge with no conflict: a parent holds the key"
+  else
+    expect "key added in a merge with no conflict" "$repo" 1 "settings.txt" || true
+  fi
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) did not behave as expected." >&2

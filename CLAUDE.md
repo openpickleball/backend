@@ -54,7 +54,7 @@ Keep this file under 40,000 characters: put a new area's rules in its own rules 
 - Settings from environment variables via django-environ; `.env.example` holds placeholders only
 - pytest, pytest-django, pytest-cov, pytest-xdist, factory_boy; ruff, mypy with django-stubs, pre-commit
 - gunicorn serves the app (`gunicorn.conf.py`), WhiteNoise serves static files, django-cors-headers handles CORS
-- django-allauth 65 in headless mode for Account sign-up, login, email verification, and password reset (ADR 0014), with `allauth.socialaccount` for social login on the browser client only, no provider turned on yet (#176, ADR 0151)
+- django-allauth 65 in headless mode for Account sign-up, login, email verification, and password reset (ADR 0014), with `allauth.socialaccount` for social login on the browser client only; Google is the one provider, off by default (#176, #177, ADR 0151, `docs/social-login.md`)
 - django-oauth-toolkit 3.4 for partner OAuth2 (decisions Q2, Q3), with local type stubs in `typings/oauth2_provider` (`mypy_path`)
 - django-anymail 15 with the Resend extra for outgoing email (ADR 0016); only the Resend extra is installed
 - django-csp 4 for the Content Security Policy (ADR 0040), in its 4.x settings format (`CONTENT_SECURITY_POLICY` dicts); its system check refuses the old `CSP_*` settings, so no Django setting may be named `CSP_REPORT_ONLY`
@@ -154,6 +154,7 @@ uv run pre-commit run --all-files
 - `docs/privacy/personal-data-inventory.md`: every personal data field, with purpose, visibility, retention, and encryption (ADR 0009).
 - `docs/engine.md`: the engine pin, how to read the installed engine version, and the upgrade procedure.
 - `docs/email.md`: the sending domain `mail.openpb.org`, its Resend setup and DNS records (SPF, DKIM, DMARC), and the DMARC rollout.
+- `docs/social-login.md`: Sign in with Google (#177): its three variables, the Google console setup, why an address never signs in to an Account, and turning it on and off.
 - `docs/data-export.md`: the player data export format (#39, ADR 0051), the file `download_data_export` returns.
 - `docs/runbook.md`: when something breaks in production: the health checks, App Platform insights and runtime logs (search by request ID), Sentry issues and Crons, the staff Operations page, App Platform and database alerts, and log retention.
 - `docs/runbooks/restore.md`: managed backups and point-in-time recovery, the off-platform copy (ADR 0089; deferred until the first real player data, then run on a Droplet in the backup account), restoring either into a new cluster, `check_restore`, and the restore drill.
