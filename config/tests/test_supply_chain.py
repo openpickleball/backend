@@ -359,6 +359,15 @@ def test_other_package_not_from_pypi_fails(source: str) -> None:
         audit.check_lock_sources(lock)
 
 
+def test_the_source_error_does_not_mention_hashes() -> None:
+    # pip-audit gets names and versions only, never the hashes.
+    with pytest.raises(audit.AuditConfigError) as error:
+        audit.check_lock_sources(_lock(("other", TEST_PYPI_SOURCE)))
+    assert str(error.value) == (
+        "other is not installed from PyPI, so pip-audit cannot check it"
+    )
+
+
 PYPI_FILE = (
     "https://files.pythonhosted.org/packages/10/96/a5/example-1.0-py3-none-any.whl"
 )
