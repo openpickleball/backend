@@ -2,10 +2,11 @@
 
 Players can sign in to the PWA with a provider account they already have. Google is the only provider so far (#177). This page tells a maintainer how to set it up, turn it on, and turn it off. The rules a provider login follows are in [ADR 0151](adr/0151-social-login-shared-setup.md).
 
-Google is off by default, in every environment. Turn it on in production only after both of these:
+Google is off by default, in every environment. Turn it on in production only after all of these:
 
 - The published Privacy Policy names Google (openpickleball/frontend#766).
 - The PWA release with the Google button is out.
+- The wait for Google inside the callback's transaction is settled ([Turn it on in production](#turn-it-on-in-production)).
 
 ## Settings
 
@@ -71,6 +72,8 @@ You can also create a separate client for local work, with only the localhost UR
 The tests never contact Google and need no credentials.
 
 ## Turn it on in production
+
+Settle this before `GOOGLE_LOGIN_ENABLED` is turned on: a callback waits for Google inside its database transaction, for up to 5 seconds. Meanwhile it holds the player's session row and, for a signed-in player, the Account row. Other changes to that Account wait, and rare clashes between requests are possible. Asking Google before the transaction starts would remove this. It changes how allauth's callback runs and what is undone when it fails (ADR 0151, Consequences).
 
 1. In the live app spec, add the three variables at app level, scope `RUN_TIME`, with `GOOGLE_SECRET` as an encrypted secret. Apply them in one change, since settings refuse a half-set provider. To do it in two steps, set both credentials first and `GOOGLE_LOGIN_ENABLED=true` last.
 2. Bring `.do/production.yaml` in line in a pull request: the flag and the client id with their values, and `GOOGLE_SECRET` declared as a secret with no value. The deploy workflow uses the live spec, not this file (see [App Platform](../README.md#app-platform)). In the same pull request, change:
