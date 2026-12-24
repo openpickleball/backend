@@ -32,6 +32,9 @@ const passkeyButton = document.getElementById("open-admin-passkey");
 const base = form.dataset.base;
 const next = form.dataset.next;
 let mode = form.dataset.mode;
+// Where the keyboard focus goes when the running step ends. A disabled
+// button takes no focus, and run() disables the buttons during a step.
+let focusNext = null;
 
 function cookie(name) {
   for (const part of document.cookie.split(";")) {
@@ -116,7 +119,7 @@ function showSecondStep(types) {
   codeRow.hidden = !takesCode;
   codeInput.required = takesCode;
   submitRow.hidden = !takesCode;
-  (takesCode ? codeInput : passkeyButton).focus();
+  focusNext = takesCode ? codeInput : passkeyButton;
 }
 
 function done() {
@@ -214,10 +217,9 @@ async function askForPasskey(publicKey) {
     clientDataJSON: textFrom(clientDataJSON),
     authenticatorData: textFrom(authenticatorData),
     signature: textFrom(signature),
+    // Null, never "", when the authenticator gives none.
+    userHandle: userHandle?.byteLength ? textFrom(userHandle) : null,
   };
-  if (userHandle) {
-    response.userHandle = textFrom(userHandle);
-  }
   const id = textFrom(credential.rawId);
   return {
     id,
@@ -269,6 +271,8 @@ async function confirmPasskey(endpoint) {
 // Run one step at a time, with its error or none on the page.
 async function run(step) {
   errorBox.hidden = true;
+  focusNext = null;
+  const held = document.activeElement;
   const buttons = [submitButton, passkeyButton].filter(Boolean);
   for (const button of buttons) {
     button.disabled = true;
@@ -280,6 +284,12 @@ async function run(step) {
   } finally {
     for (const button of buttons) {
       button.disabled = false;
+    }
+    if (focusNext !== null) {
+      focusNext.focus();
+    } else if (document.activeElement === document.body) {
+      // The pressed button lost the focus when it was disabled.
+      held.focus();
     }
   }
 }
