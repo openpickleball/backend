@@ -77,7 +77,7 @@ A session that another request replaced or ended meanwhile (a reload whose first
 
 Django saves a session whole. So another request of the same browser that read the session before the state was used, and saves it after, can put the state back. This is accepted: the provider's code works once, and PKCE ties it to the state.
 
-A login that waits, at the MFA step or for its address to be verified, is kept in the session with the Account's fields, the provider account, and the addresses the provider sent with whether it verified each (after a provider signup, only the address the player chose). It never holds the password hash.
+A login that waits, at the MFA step or for its address to be verified, is kept in the session with the Account's fields, the provider account, and the addresses the provider sent with whether it verified each (after a provider signup, only the address the player chose). It never holds the password hash or the names given at signup.
 
 Two Accounts can connect the same new provider account at the same moment. The unique constraint refuses the second, which rolls back and gets allauth's `connected_other`, as when the other Account already held it.
 

@@ -312,11 +312,17 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
 
     def serialize_instance(self, instance: Any) -> dict[str, Any]:
         """allauth's copy for the session, without an Account's password
-        hash: a login that waits at the MFA step keeps the whole Account
-        there, and nothing needs the hash (#177)."""
+        hash or a player's names (#177).
+
+        A login that waits keeps the whole Account there, and nothing
+        needs the hash. The names are no Account fields: allauth sets them
+        from the signup form. The signup details hold them instead, and
+        are dropped once the Player exists; this copy would not be.
+        """
         data: dict[str, Any] = super().serialize_instance(instance)
         if isinstance(instance, get_user_model()):
-            data.pop("password", None)
+            for name in ("password", "first_name", "last_name"):
+                data.pop(name, None)
         return data
 
     def deserialize_instance(self, model: Any, data: Any) -> Any:
