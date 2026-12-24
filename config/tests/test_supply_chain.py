@@ -104,6 +104,18 @@ def test_audit_workflow_runs_on_pull_requests_main_and_weekly() -> None:
     assert "uv run python scripts/audit_dependencies.py" in steps
 
 
+def test_audit_workflow_refuses_a_stale_lock_before_auditing() -> None:
+    # The script reads uv.lock as it is. Only this step fails when the lock
+    # is out of step with pyproject.toml (#800).
+    workflow = _load(GITHUB_DIR / "workflows" / "audit.yml")
+    steps = workflow["jobs"]["audit"]["steps"]
+    runs = [step.get("run") for step in steps]
+    sync = runs.index("uv sync --locked")
+    assert sync < runs.index("uv run python scripts/audit_dependencies.py")
+    assert "if" not in steps[sync]
+    assert "continue-on-error" not in steps[sync]
+
+
 DEPENDENCY_REVIEW = GITHUB_DIR / "workflows" / "dependency-review.yml"
 
 
@@ -508,12 +520,11 @@ Rows = list[dict[str, Any]]
 class _PipAudit:
     """Stands in for subprocess.run: reports on the pins pip-audit is given.
 
-    It leaves out a pin with an environment marker, as pip-audit does when
-    the marker does not match the machine. Any other command runs for real.
+    It refuses any other command, and a pin with an environment marker, which
+    pip-audit skips when the marker does not match the machine.
     """
 
     def __init__(self) -> None:
-        self.run = subprocess.run
         self.vulns: dict[str, list[dict[str, Any]]] = {}
         self.status: int | None = None
         self.edit: Callable[[Rows], object] = lambda rows: {"dependencies": rows}
@@ -523,20 +534,13 @@ class _PipAudit:
         self.batches: list[list[str]] = []
 
     def __call__(self, command: list[str], **kwargs: Any) -> Any:
-        if "pip_audit" not in command:
-            return self.run(command, **kwargs)
         assert command[:3] == [sys.executable, "-m", "pip_audit"]
         requirements = Path(command[command.index("--requirement") + 1])
-        lines = [
-            line.removesuffix(" \\")
-            for line in requirements.read_text(encoding="utf-8").splitlines()
-            if "==" in line
-        ]
+        lines = requirements.read_text(encoding="utf-8").splitlines()
+        assert not any(";" in line for line in lines), lines
         self.batches.append(lines)
         rows: Rows = []
         for line in lines:
-            if ";" in line:
-                continue
             name, _, version = line.partition("==")
             vulns = self.vulns.get(name, [])
             rows.append({"name": name, "version": version, "vulns": vulns})
