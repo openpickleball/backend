@@ -4,7 +4,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Milestone, Frequent Opponent, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -13,12 +13,14 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | Operation | Path | What it gives |
 | --- | --- | --- |
 | `get_my_activity` | `GET /api/v1/me/insights/activity` | Your matches on each day |
-| `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, points, streaks, and variety |
+| `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, comebacks, deciding games, points, streaks, and variety |
 | `get_my_season_recap` | `GET /api/v1/me/insights/recap` | One calendar year of your matches |
+| `get_my_milestones` | `GET /api/v1/me/insights/milestones` | The milestones you reached, and the next ones |
+| `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
-Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. The other two give everyone the same answer.
+Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. Only `get_my_frequent_opponents` names other players. The two under `/api/v1/insights/`, `get_prediction_results` and `get_community_insights`, give everyone the same answer.
 
 ## Words used everywhere
 
@@ -33,10 +35,14 @@ These are plain counts of stored results and scores, worked out on request and n
 | Part | Minimum | What it counts |
 | --- | --- | --- |
 | `close_games` | 5 close games | Games won by 1 or 2 points, that your team won or lost |
+| `comebacks` | 5 matches with game 1 lost | Best of 3 or 5 matches your team won after losing game 1, out of all those in which it lost game 1 |
+| `deciding_games` | 5 deciding games | Deciding games your team won and lost |
 | `points` | 5 matches | Your team's points and the other team's |
 | `streaks` | 3 matches | Your current run of wins or losses, and your longest run of wins |
 | `variety` | 3 matches | How many different partners and opponents you played |
 | `get_my_season_recap` | 5 matches in the year | See "Season recap" below |
+| `get_my_milestones` | 1 match | See "Milestones" below |
+| `get_my_frequent_opponents` | 3 matches against one opponent | See "Frequent opponents" below |
 
 Each part has a `state`:
 
@@ -44,7 +50,7 @@ Each part has a `state`:
 - `sparse`: it has something, but less than its `minimum`. Show the plain counts only.
 - `ready`: it has the minimum or more.
 
-`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there. `share`, in close games and points, is the part you won, from 0 to 1. It is null unless the part is ready. For points, it is also null when no point was played.
+`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there, except in `get_my_frequent_opponents`: its list is empty until it is ready, so there is no count to show. `share`, in close games, comebacks, deciding games, and points, is the part you won, from 0 to 1. For comebacks, it is `won` out of `matches_count`. It is null unless the part is ready. For points, it is also null when no point was played.
 
 ### Activity
 
@@ -57,6 +63,11 @@ Each part has a `state`:
 - **Result.** The team that won more games won the match. When both won as many, or the match has no game, the result is `neither`.
 - **Order of play.** By date. Within a day, matches with no time come first, then the rest by the time played, then by `sequence`, then by OPEN Code. This is the order the engine uses.
 - **Streaks** follow that order. A `neither` match ends a run and starts none. When it is your newest match, you have no current streak.
+- **Comebacks.** `matches_count` holds every best of 3 or 5 match in which your team lost game 1, whatever the result. `won` holds those whose result is a win. A game 1 with equal scores was not lost.
+- **Deciding games.** A deciding game is the last game the match can have, game 3 of a best of 3 or game 5 of a best of 5, when both teams had won as many games before it. One with equal scores is not counted.
+- **Best of 1** matches count in neither comebacks nor deciding games.
+- **A match that ended early** follows the same rules: its result goes by the games it has, and it has no deciding game unless the last one was played. OPEN refuses such a match today.
+- **Game numbers.** Games are read by `game_number`, never by the order they were stored.
 - **Points and close games** include those of a `neither` match.
 - **Variety.** `partners` is null for singles.
 
@@ -67,6 +78,49 @@ Each part has a `state`:
 - `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
 - `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
 - A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
+
+### Milestones
+
+`get_my_milestones` covers every counted match, singles and doubles together. It takes no parameter. `reached` holds the steps you reached, and `upcoming` the next step of each kind.
+
+| Kind | Steps | What it counts |
+| --- | --- | --- |
+| `matches` | 1, 10, 50, 100 | Matches |
+| `win_streak` | 3, 5, 10 | Wins in a row |
+| `partners` | 5, 10, 25 | Different partners |
+| `opponents` | 10, 25, 50 | Different opponents |
+
+The steps are in `MILESTONE_STEPS`, in `apps/insights/milestones.py`. Opponents have higher steps than partners because a doubles match has two.
+
+- **Date.** `reached_on` is the date of the match that reached the step, in the order of play above. It is not the date the match was recorded.
+- **Order.** `reached` is newest first. Steps that one match reached are in the order of the table.
+- **When a match stops counting.** Nothing is stored, so a milestone that rested on the match goes away. If a later match still reaches the step, the date moves to that match. A match recorded late can move a date too. When a voided loss had ended a run of wins, the wins on both sides of it join, so a run can also get longer.
+- **Wins in a row.** A match that is not a win ends the run. A step you reached stays after the run ends.
+- **The next step.** `upcoming` is closest first, by `needed`. For `win_streak`, `count` is the run you are on now, and 0 when your newest match is not a win. For the others it is the total. A kind is left out once you reached its last step. With no counted match, `reached` and `upcoming` are both empty.
+- **No names.** The answer never says who a partner or an opponent is, or which match reached a step.
+
+### Frequent opponents
+
+`get_my_frequent_opponents` lists the opponents you met most, with your matches, wins, and losses against each: overall, in singles, and in doubles. It takes no parameter. This is the only personal insight that names other players.
+
+- **The numbers** are the ones `get_player_head_to_head` gives for the two of you. Both count by the same rules, in `apps/ratings/records.py`. A match you played as partners is not a meeting.
+- **Doubles** holds every doubles match. The answer never says which kind, because mixed, men's, or women's doubles would tell a player's gender division.
+- **Who is listed.** Opponents you met 3 times or more, singles and doubles together, and at most 10 by name. One you met less often is left out, and the answer does not say how many there are.
+- **Order.** Most matches first, then the one you met last, then by OPEN Code. It never goes by wins, and there is no label such as "toughest opponent".
+- **`last_met_on`** is the date of your newest match against them, in any format.
+- **The state** goes by the opponent you met most. It is `ready` exactly when the list is not empty. It is `empty` with no counted match, and also when your only counted matches are 1 or 2 against hidden opponents (see below).
+- **Settings.** You played in every match counted, so no setting of an opponent is read, and one aged 13 to 17 is named like an adult. Only their display name and OPEN Code are shown.
+
+#### Hidden opponents
+
+An opponent whose Account is inactive or deleted is hidden: no name and no code (ADR 0078, ADR 0139). The answer must not let you tell one hidden player from another.
+
+- All of them are one item with a null `code`, named "Deleted player" when every one of those Accounts was deleted, else "Inactive player".
+- The item adds up every hidden opponent, however few matches each had. The minimum of 3 is for the total. If it were used on each of them, an item of 3 matches would mean one player with 3.
+- A doubles match with two hidden opponents counts once.
+- `last_met_on` is null, because a date would point at one match.
+- The item is always last and does not take one of the 10 places, so its place says nothing.
+- While the item is not listed, its matches do not count toward `needed`: no new match can name a player while their Account is inactive.
 
 ## Prediction results
 
@@ -161,6 +215,7 @@ Other limits, by the name of the constant in the code.
 | `ROUNDING` | 10 | Counts are rounded down to a multiple of this |
 | `CLOSE_GAME_MARGIN` | 2 | Points a close game is won by, at most |
 | `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request |
+| `FREQUENT_OPPONENTS_LIMIT` | 10 | Opponents listed by name, the merged hidden ones apart |
 | `SMALL_GROUP_MATCHES` | 20 | A prediction group with fewer is marked `small` |
 | `PERCENTILE_MINIMUM_POPULATION` | 20 | Players in a format before it has percentiles |
 
@@ -174,10 +229,10 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 ## Add a personal insight
 
-1. **Count it** in `apps/insights/personal.py`. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
+1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py`, `milestones.py`, and `opponents.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
 2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
 3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
-4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player, and the answer must not name anyone else.
+4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player. Do not name anyone else unless the insight is about them. If it is, follow [Hidden opponents](#hidden-opponents): show only a display name and an OPEN Code, and merge every player whose Account is inactive into one item that says nothing about any one of them.
 5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. Then run the whole suite: see [When a test fails](#when-a-test-fails).
 6. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
 7. **Update the docs**: this page, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Personal Insights in `CONTEXT.md`, and the `insights` tag in `config/api_docs.py`. A new operation also goes in "Operations" above, and in the docstrings of `apps/insights/api.py` and `config/api.py`. In `docs/privacy/personal-data-inventory.md`, update the row of every field the insight reads, such as those of `matches.Match`: it says where the value is shown, and no test notices when it is out of date. Say in the pull request whether the Privacy Policy already covers it.

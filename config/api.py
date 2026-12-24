@@ -87,8 +87,10 @@ is at /api/v1/me, /api/v1/me/eligibility (#563), and
 match prediction (`apps.ratings.api.me_router`, #261) is at
 /api/v1/me/match-prediction, their matches per day
 (`apps.insights.api.me_router`, #726) at /api/v1/me/insights/activity,
-their insights summary (#725) at /api/v1/me/insights/summary, and their
-season recap (#737) at /api/v1/me/insights/recap.
+their insights summary (#725) at /api/v1/me/insights/summary, their
+season recap (#737) at /api/v1/me/insights/recap, their milestones
+(#785) at /api/v1/me/insights/milestones, and the opponents they met most
+(#783) at /api/v1/me/insights/opponents.
 How the engine's published predictions turned out
 (`apps.insights.api.router`, #724), the same for everyone signed in, is
 at /api/v1/insights/predictions, and the weekly and monthly community
