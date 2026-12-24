@@ -9,8 +9,10 @@ from typing import Final
 
 TARGET_NAMES: Final = ("codes", "email", "csv", "submission", "url")
 
-# What Atheris watches to find input that reaches new code. A change to one
-# of these files starts the Fuzz workflow (.github/workflows/fuzz.yml).
+# The modules whose code the targets test. A change to one of these files
+# starts the Fuzz workflow (.github/workflows/fuzz.yml). Atheris uses only the
+# first part of each name, so it watches everything imported under ``apps``
+# and ``config`` to find input that reaches new code.
 PARSER_MODULES: Final = (
     "apps.accounts.validators",
     "apps.matches.csv_format",

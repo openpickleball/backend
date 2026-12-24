@@ -16,6 +16,11 @@ def nfkc(text: str) -> str:
     the limit is over 254 characters normalized or not. The caller must
     still refuse, or never match, a result that is too long, and must
     remove any whitespace that does not count before calling.
+
+    Django's own ``AbstractBaseUser.clean()`` normalizes an Account's email
+    with no limit, and ``full_clean()`` calls it even when a field's check
+    failed. So a form or other caller must refuse a long address before it
+    calls ``full_clean()`` on an Account.
     """
     if len(text) > NFKC_MAX_LENGTH:
         return text
