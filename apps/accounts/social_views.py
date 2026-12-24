@@ -18,6 +18,7 @@ from allauth.headless.base.response import ConflictResponse
 from allauth.headless.internal.restkit.response import ErrorResponse
 from allauth.headless.socialaccount.forms import RedirectToProviderForm
 from allauth.headless.socialaccount.inputs import SignupInput as BaseSignupInput
+from allauth.headless.socialaccount.response import SocialAccountsResponse
 from allauth.headless.socialaccount.views import (
     ManageProvidersView as BaseManageProvidersView,
 )
@@ -29,7 +30,9 @@ from allauth.headless.socialaccount.views import (
 )
 from allauth.socialaccount.adapter import get_adapter as get_socialaccount_adapter
 from allauth.socialaccount.internal import flows
-from allauth.socialaccount.models import SocialAccount
+from allauth.socialaccount.models import SocialAccount, SocialApp
+from allauth.socialaccount.providers import registry
+from allauth.socialaccount.providers.base import Provider, ProviderAccount
 from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -46,7 +49,11 @@ from apps.accounts.headless_views import (
     _signup_not_allowed,
     is_any_accounts_login,
 )
-from apps.accounts.social_adapter import lock_account, record_social_change
+from apps.accounts.social_adapter import (
+    is_provider_uid_conflict,
+    lock_account,
+    record_social_change,
+)
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.players.signup import (
@@ -123,7 +130,7 @@ class ProviderSignupInput(BaseSignupInput):
         except IntegrityError as error:
             # Another signup or connect inserted the same provider account
             # after the check: everything this signup wrote rolls back.
-            if _is_provider_uid_conflict(error):
+            if is_provider_uid_conflict(error):
                 raise ProviderAccountTaken from error
             raise
         session = request.session
@@ -163,17 +170,6 @@ class ProviderSignupInput(BaseSignupInput):
 
 class ProviderAccountTaken(Exception):
     """The provider account of a pending signup is another Account's."""
-
-
-# The unique constraint allauth's migration puts on (provider, uid).
-_PROVIDER_UID_CONSTRAINT = "socialaccount_socialaccount_provider_uid_"
-
-
-def _is_provider_uid_conflict(error: IntegrityError) -> bool:
-    """Whether ``error`` is the (provider, uid) unique constraint's."""
-    diag = getattr(error.__cause__, "diag", None)
-    name = getattr(diag, "constraint_name", None) or ""
-    return name.startswith(_PROVIDER_UID_CONSTRAINT)
 
 
 # allauth's own signup limit, on OPEN's handle, as at email signup: every
@@ -258,6 +254,35 @@ class RedirectToProviderView(BaseRedirectToProviderView):
         return response
 
 
+class TurnedOffProvider(Provider):
+    """Stands in for the provider of a connected provider account that the
+    settings no longer hold (#177).
+
+    It has the id and a name and starts no login, so allauth can still
+    list and disconnect the provider account.
+    """
+
+    uses_apps = False
+    account_class = ProviderAccount
+
+    def __init__(self, request: "HttpRequest", provider_id: str) -> None:
+        super().__init__(request)
+        known = registry.get_class(provider_id)
+        self.id = provider_id
+        self.name = known.name if known else provider_id.capitalize()
+
+
+def _with_provider(request: "HttpRequest", social: Any) -> Any:
+    """``social`` with its provider looked up, or its stand-in when the
+    provider is turned off. ``SocialAccount.get_provider`` keeps the first
+    provider it finds on the instance, so allauth asks for no other."""
+    try:
+        social.get_provider(request)
+    except SocialApp.DoesNotExist:
+        social._provider = TurnedOffProvider(request, social.provider)
+    return social
+
+
 @method_decorator(transaction.atomic, name="dispatch")
 class ManageProvidersView(BaseManageProvidersView):
     """allauth's provider account list and disconnect, audited.
@@ -266,7 +291,22 @@ class ManageProvidersView(BaseManageProvidersView):
     then records one ``social.disconnect`` event (the provider id only) in
     a savepoint before allauth's delete, so allauth's reauthentication
     refusal rolls the event back.
+
+    A provider account whose provider is turned off is still listed, with
+    no flows, and disconnected by the same rules (#177).
     """
+
+    @classmethod
+    def respond_provider_accounts(
+        cls, request: "HttpRequest"
+    ) -> SocialAccountsResponse:
+        return SocialAccountsResponse(
+            request,
+            [
+                _with_provider(request, social)
+                for social in SocialAccount.objects.filter(user=request.user)
+            ],
+        )
 
     def dispatch(
         self, request: "HttpRequest", *args: Any, **kwargs: Any
@@ -279,7 +319,7 @@ class ManageProvidersView(BaseManageProvidersView):
     def delete(
         self, request: "HttpRequest", *args: Any, **kwargs: Any
     ) -> "HttpResponse":
-        social = self.input.cleaned_data["account"]
+        social = _with_provider(request, self.input.cleaned_data["account"])
         with transaction.atomic():
             record_social_change(AuditAction.SOCIAL_DISCONNECT, request.user, social)
             response: HttpResponse = super().delete(request, *args, **kwargs)

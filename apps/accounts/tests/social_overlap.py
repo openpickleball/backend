@@ -1,0 +1,131 @@
+"""Helpers for tests of a provider callback that overlaps another request
+(#177, ADR 0151).
+
+Google's stand-in is the meeting point: ``while_google_answers`` runs the
+other request inside the token request, so nothing depends on timing.
+Every wait is bounded, so code that blocks fails the test and never hangs
+it. Made-up data only.
+"""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+import requests
+from allauth.account.models import EmailAddress
+from django.conf import settings as django_settings
+from django.db import connection, transaction
+
+from apps.accounts.models import User
+from apps.accounts.tests.factories import UserFactory
+from apps.accounts.tests.google import FakeGoogle
+from apps.accounts.tests.headless import BROWSER, PASSWORD, HeadlessSession
+from apps.accounts.tests.social import error_of
+from apps.audit.models import AuditEvent
+from apps.partners.tests.admin_overlap import in_thread, waits_on_a_lock
+
+EMAIL = "overlapping.player@example.org"
+AUDIT_TABLE = f'"{AuditEvent._meta.db_table}"'
+
+
+def remove_audit_rows() -> None:
+    """Empty the audit table, which refuses the truncate that ends a
+    transactional test once it has a row. The events must be real in these
+    tests: their foreign key is one of the locks."""
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(f"ALTER TABLE {AUDIT_TABLE} DISABLE TRIGGER USER")
+        cursor.execute(f"DELETE FROM {AUDIT_TABLE}")  # noqa: S608 - a fixed name
+        cursor.execute(f"ALTER TABLE {AUDIT_TABLE} ENABLE TRIGGER USER")
+
+
+def verified_player(email: str = EMAIL, **fields: Any) -> User:
+    account: User = UserFactory.create(email=email, password=PASSWORD, **fields)
+    EmailAddress.objects.create(user=account, email=email, primary=True, verified=True)
+    return account
+
+
+def signed_in(email: str = EMAIL) -> HeadlessSession:
+    """A browser signed in by password, and just reauthenticated."""
+    session = HeadlessSession(BROWSER)
+    assert session.login(email).status_code == 200
+    assert session.reauthenticate().status_code == 200
+    return session
+
+
+def same_browser(session: HeadlessSession) -> HeadlessSession:
+    """Another request of the same browser: its cookies as they are now."""
+    other = HeadlessSession(BROWSER)
+    for name, morsel in session.client.cookies.items():
+        other.client.cookies[name] = morsel.value
+    return other
+
+
+def is_signed_in(session: HeadlessSession) -> bool:
+    return bool(session.get("auth/session").status_code == 200)
+
+
+def other_session_id(session: HeadlessSession) -> str:
+    """The public id of the Account's one other session."""
+    listed = session.get("auth/sessions").json()["data"]
+    (other,) = [str(item["id"]) for item in listed if not item["is_current"]]
+    return other
+
+
+def a_request_waits() -> bool:
+    """Whether a request waits on a lock now, asked on another connection:
+    inside a transaction the answer would not change."""
+    answer: list[object] = []
+    in_thread(lambda: waits_on_a_lock(timeout=0.2), answer).join(10)
+    return answer == [True]
+
+
+class OtherRequest:
+    """A request on its own thread and connection.
+
+    ``waited`` says whether it had to wait for a lock before it ended.
+    """
+
+    def __init__(self, act: Callable[[], object]) -> None:
+        self.act = act
+        self.outcome: list[object] = []
+        self.waited = False
+
+    def run(self) -> None:
+        """Start it, and return once it ended or waits on a lock."""
+        self.thread = in_thread(self.act, self.outcome)
+        for _ in range(100):
+            self.thread.join(0.1)
+            if not self.thread.is_alive():
+                return
+            if a_request_waits():
+                self.waited = True
+                return
+        pytest.fail("The other request neither ended nor waited on a lock.")
+
+    def result(self) -> object:
+        """What it returned, or the exception it raised."""
+        self.thread.join(30)
+        assert not self.thread.is_alive()
+        (outcome,) = self.outcome
+        return outcome
+
+
+def while_google_answers(
+    monkeypatch: pytest.MonkeyPatch, google: FakeGoogle, act: Callable[[], object]
+) -> None:
+    """Run ``act`` inside every token request, before Google answers."""
+    answer = google.request
+
+    def request(
+        session: requests.Session, method: str, url: str, **kwargs: Any
+    ) -> requests.Response:
+        act()
+        return answer(session, method, url, **kwargs)
+
+    monkeypatch.setattr(google, "request", request)
+
+
+def assert_overtaken(response: Any) -> None:
+    """``error=unknown``, with the session cookie neither set nor deleted."""
+    assert error_of(response) == "unknown"
+    assert django_settings.SESSION_COOKIE_NAME not in response.cookies

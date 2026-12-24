@@ -4,7 +4,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Milestone, Frequent Opponent, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -15,6 +15,8 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_activity` | `GET /api/v1/me/insights/activity` | Your matches on each day |
 | `get_my_insights` | `GET /api/v1/me/insights/summary` | Your matches in one format, with close games, comebacks, deciding games, points, streaks, and variety |
 | `get_my_season_recap` | `GET /api/v1/me/insights/recap` | One calendar year of your matches |
+| `get_my_month_recap` | `GET /api/v1/me/insights/recap/month` | One calendar month of your matches |
+| `get_my_event_recap` | `GET /api/v1/me/insights/recap/events/{code}` | Your matches of one event |
 | `get_my_milestones` | `GET /api/v1/me/insights/milestones` | The milestones you reached, and the next ones |
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
@@ -30,7 +32,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The backend does no rating math. An Account with no Player gets an empty answer, not an error.
+These are plain counts of stored results and scores, worked out on request and never stored. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -41,6 +43,8 @@ These are plain counts of stored results and scores, worked out on request and n
 | `streaks` | 3 matches | Your current run of wins or losses, and your longest run of wins |
 | `variety` | 3 matches | How many different partners and opponents you played |
 | `get_my_season_recap` | 5 matches in the year | See "Season recap" below |
+| `get_my_month_recap` | 3 matches in the month | See "Month recap" below |
+| `get_my_event_recap` | 2 matches in the event | See "Event recap" below |
 | `get_my_milestones` | 1 match | See "Milestones" below |
 | `get_my_frequent_opponents` | 3 matches against one opponent | See "Frequent opponents" below |
 
@@ -78,6 +82,21 @@ Each part has a `state`:
 - `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
 - `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
 - A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
+
+### Month recap
+
+`get_my_month_recap` takes a `year` and a `month` from 1 to 12, both required. It gives the season recap's numbers for that calendar month, by the date played, with the same rules. A month with no counted match is `empty`. The month now under way is answered with what there is so far.
+
+`ratings` follows the season's rules too, with the month in place of the year. A format is left out more often than for a year. When a match stops counting after you were rated in a later month, no new rating is stored for the earlier month. The format then stays out of that month, unless the match counts again.
+
+### Event recap
+
+`get_my_event_recap` takes an event's OPEN Code and covers your counted matches recorded with that event, whatever their dates. It gives the season recap's counts over those matches.
+
+- `event` holds the event's OPEN Code and name, which your match list shows you too. It does not say who organized it.
+- **Labels do not count.** A match that has only a text label for its event (`event_label`) is in no event recap.
+- **No ratings.** The answer has no `ratings` field and reads no rating. Other matches played between the event's matches would be in the ratings too.
+- **404.** With no counted match of yours in the event, the answer is 404, so the state is never `empty`. The 404 is the same for an event that does not exist, one you did not play in, one where your matches do not count, and an Account with no Player. The event itself is read only after a counted match is found, so nobody can use the operation to learn which events exist.
 
 ### Milestones
 
