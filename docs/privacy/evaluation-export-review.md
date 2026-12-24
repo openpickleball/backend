@@ -58,7 +58,7 @@ These count as personal data too, because they hold codes:
 - `history.csv`, the list of matches that `open-eval lock` keeps for each lock. It holds who played, the date, time and order of play, the rating format, and the game format. It has no scores, confirmations, or submitters.
 - The private notes METHOD.md asks for: the largest rating changes (section 10), the matches per submitter (section 13), and the weekly monitoring output (section 12).
 
-Only totals and averages are published, with the checks of METHOD.md, section 15. Each lock also publishes sha256 hashes, counts, and the first and last match date. A hash cannot be turned back into the file. But the hash of the history covers no scores and no private key, so while there are only a few matches, someone who knows them could test a guess, such as a time of play or a category, against it. The recommended answers to questions 4 and 5 take both out of the file.
+Only totals and averages are published, with the checks of METHOD.md, section 15. Each lock also publishes sha256 hashes, counts, and the first and last match date. A hash cannot be turned back into the file. But the hash of the history covers no scores and no private key, so while there are only a few matches, someone who knows them could test a guess, such as a time of play or a category, against it. The recommended answers to questions 4 and 5 take both out of the file. The lock record also has a hash of `withheld.csv`, which question 19 is about.
 
 ## Why `export_engine_dataset` does not meet METHOD.md
 
@@ -155,7 +155,7 @@ METHOD.md change: none for A. B changes section 2 (the "From the backend" cells 
 
 B needs no change to the evaluation's code: `played_at` may be empty and `sequence` may be any whole number. Two costs: a match's place can change between exports when another match of that day is confirmed late or voided, so two exports have to be compared by `match_id` and not by whole rows. And a later engine that used the time itself could not be tested.
 
-METHOD.md change: none for A. For B, section 2, the last cell of `played_at` and `sequence`, and the paragraph that starts "`played_at` carries its UTC offset".
+METHOD.md change: none for A. For B, section 2, the `played_at` and `sequence` rows, and the paragraph that starts "`played_at` carries its UTC offset".
 
 ### 5. Doubles categories, which show gender divisions?
 
@@ -305,20 +305,20 @@ METHOD.md change: none.
 METHOD.md, section 10, publishes figures for each club with "at least 50 scored matches in the window", labelled Club 1, Club 2, and so on by number of matches. The limit counts matches, not people: eight regular players can play 50 matches. People who know the local scene may guess which club it is.
 
 - A. Leave the rule as it is.
-- **B. Also ask for at least 20 different players.** Recommended. METHOD.md already asks for 20 members in its other summaries, and community stats have the same floor (ADR 0153, CS10).
+- **B. Also ask for at least 20 different players, for a club and for the two pooled groups ("other clubs" and "no club").** Recommended. Without the second part, a club with 60 matches and 8 players could be the only one in "other clubs", and its figures would be published there. METHOD.md already asks for 20 members in its other summaries, and community stats have the same floor (ADR 0153, CS10).
 - C. Publish nothing by club.
 
-METHOD.md change: none for A. B and C change the sentence in section 10 that starts "Segment calibration by club is published only for clubs with".
+METHOD.md change: none for A. B and C change section 10, from "Segment calibration by club is published only for clubs with" to the end of that point.
 
 ### 19. Does `withheld.csv` need match codes?
 
 - A. Yes, as METHOD.md says: one row per match, with codes and dates.
 - **B. No. The export writes only the number of these chains in the window by state, as it does for the other counts.** Recommended. The report uses only the numbers. A list of matches that were disputed or voided says something about the people in them, and nobody needs it by code to publish a count. The cost: a figure cannot be traced back to its matches from the file, only from the database.
-- C. Rows with dates and states, but no codes.
+- C. Rows with dates and states, but no codes. The rows then need a plain chain number, because METHOD.md counts chains and not matches.
 
 B and C need a change to `open-eval`, which reads the file as it is defined today.
 
-METHOD.md change: none for A. B and C change "The file `withheld.csv`" in section 2.
+METHOD.md change: none for A. B and C change "The file `withheld.csv`" in section 2. B also changes "Dependency" in section 2, and "never appears in either export file" in section 13.
 
 ### 20. Is there a smallest number of players?
 
@@ -363,16 +363,23 @@ This also fits the recommended answers. Nothing in `openpickleball/evaluation` h
 
 | Question | Where | Now | Suggested |
 | --- | --- | --- | --- |
-| 4 | Section 2, `played_at`, last cell | "`Match.played_at` with `Match.played_at_utc_offset`; empty when the backend stores no time" | "Always empty. The export gives the order in `sequence`, so that no time of play leaves the backend" |
-| 4 | Section 2, `sequence`, last cell | "`Match.sequence`" | "The match's place, from 0, among the day's counted matches in the engine's order of play" |
-| 5 | Section 2, `rating_format`, last two cells | The five formats, from `Match.rating_format` | "`singles`, `doubles`", from `Match.format`. "The doubles categories are left out, because they show gender divisions" |
-| 5 | Section 3 | "it is doubles (`rating_format` is `doubles` or one of the doubles categories) with side-out scoring" | "it is doubles with side-out scoring". The sentence that starts "A category match" goes, and sections 6 and 11 follow |
-| 6 | Section 2, `confirmed_by` | Player codes | A column `confirmed_teams`: `A`, `B`, `A;B`, or empty. "The teams with a player who confirmed" |
+| 4 | Section 2, `played_at` row | The time of play with its UTC offset | What it holds: "Not used. The export leaves it empty, so that no time of play leaves the backend". Allowed: "Empty" |
+| 4 | Section 2, `sequence` row | "The order within a day given at submission", from "`Match.sequence`" | What it holds: "The match's place in its day". From the backend: "Counted from 0 over the day's counted matches, in the engine's order of play" |
+| 4 | Section 2 | The paragraph that starts "`played_at` carries its UTC offset" | "`sequence` can change between exports when another match of the day is confirmed late or voided, so exports are compared by `match_id`." |
+| 5 | Section 2, `rating_format` row | The five formats, from `Match.rating_format` | Allowed: "`singles`, `doubles`". From the backend: "`Match.format`. The doubles categories are left out, because they show gender divisions" |
+| 5 | Section 3 | "it is doubles (`rating_format` is `doubles` or one of the doubles categories) with side-out scoring" | "it is doubles with side-out scoring" |
+| 5 | Sections 3, 6, and 11 | The sentence in section 3 that starts "A category match", "OPEN rates five" in section 6, and "with category matches feeding overall doubles" in section 11 | Removed, with "OPEN has two official ratings, singles and overall doubles, and the evaluation scores those" in section 6 |
+| 6 | Section 2, `confirmed_by` row | Player codes | A column `confirmed_teams`. What it holds: "The teams with a player who confirmed". Allowed: "`A`, `B`, `A;B`, or empty" |
+| 6 | Section 2 | The paragraph that starts "`confirmed_by` is added" | The same, with `confirmed_teams` as the column's name |
 | 11 | Section 2, "Which matches" | "Every such match is in the file, whoever submitted it and whatever its format or match type." | Add: "The one exception is a match with a player whom a moderator removed for being under 13. It is left out of every file and count." |
+| 11 | Section 14, "Reported deviations" | No such item | Add: "a window match left out after its export because a player in it was removed for being under 13" |
 | 15 | Section 2, "Privacy" | "The data stay outside this repository, on the maintainer's machine." | Add: "The maintainer also holds one encrypted backup offline." |
-| 16 | Section 14, "Retention" | "After that it may be deleted." | "After that it must be deleted, with everything made from it that holds a code: a weekly export that nothing else uses once the next count is recorded, any other 90 days after the report of the last cycle that used it, and none later than 18 months after the export." The sentences around it follow |
-| 18 | Section 10 | "clubs with at least 50 scored matches in the window" | "clubs with at least 50 scored matches and at least 20 different players in the window" |
-| 19 | Section 2, "The file `withheld.csv`" | One row per match | The number of withheld chains by state, and no rows |
+| 16 | Section 14, "Retention" | "After that it may be deleted." and the sentence after it | "After that it must be deleted, with everything made from it that holds a code: a weekly export that nothing else uses once the next count is recorded, and any other 90 days after the report of the last cycle that used it. None is kept more than 18 months after the export, even if a rule could still use it." |
+| 16 | Section 9, "Which rule a candidate uses" | "That export is kept under the retention rule of section 14, so the fit can be reproduced." | Add: "If the export would pass 18 months before the cycle's report, the value is fitted again on a newer export before the lock." |
+| 16 | Section 9, the check of an engine release against the scored window | No deadline | Add: "The check is made within 90 days of the report, while the export is still held." |
+| 18 | Section 10 | "Segment calibration by club is published only for clubs with at least 50 scored matches in the window." | "Segment calibration by club is published only for clubs with at least 50 scored matches and at least 20 different players in the window." "Smaller clubs are pooled" becomes "All other clubs are pooled", and a pooled segment with fewer than 50 matches or 20 players is shown as a count only |
+| 19 | Section 2, "The file `withheld.csv`" and "Dependency" | One private row per match | The number of withheld chains by state, with no file and no rows |
+| 19 | Section 13, "One-sided submission" | "never appears in either export file" | "never appears in the export file" |
 
 ## Suggested pilot notice text
 
@@ -384,7 +391,7 @@ In "How matches are used", as a new paragraph after the one that starts "Pilot m
 
 - **Issue #789 and METHOD.md.** The issue says that the scoring export at 12:00 UTC "also feeds the Monday counts, which run before 10:00 UTC". In METHOD.md, sections 2 and 8, these are separate runs at their own times. METHOD.md is the source.
 - **METHOD.md and the backend.** METHOD.md says that a player-submitted match is confirmed once a player on each team confirms it. There is one more way: when a member of an event's organizer sends exactly the same match, the backend confirms the player's pending report ("Matches" rules, duplicate detection). Such a match can be in `counted()` without a confirmation from each team. The engine then does not rate it, but the rule of 5 earlier matches would count it.
-- **Game rules, METHOD.md and the backend.** METHOD.md allows only `2` for `win_by` and only an empty `cap`, and calls both "the backend's game rule". The backend stores both for each match, and a submitter can send win by 1 or a score cap (#564, `docs/partners/match-payload.md`). `open-eval` refuses a file with such a row, so one of these matches would stop every count and lock. Writing `2` and empty instead would be false. METHOD.md and `open-eval` need to allow the real values, or say what happens to such a match, before cycle 1 locks.
+- **Game rules, METHOD.md and the backend.** METHOD.md allows only `2` for `win_by` and only an empty `cap`, and calls both "the backend's game rule". The backend stores both for each match, and a submitter can send win by 1 or a score cap (#564, `docs/partners/match-payload.md`). `open-eval` refuses a file with such a row, but only when it reads the whole row, as `open-eval validate` does. `count` and `lock` skip both columns and assume win by 2 and no cap. So a cycle could be locked with such a match in its history, and the problem would come up only later, when METHOD.md allows no change to a locked cycle without marking its result as evidence only. Writing `2` and empty instead would be false. METHOD.md and `open-eval` need to allow the real values, or say what happens to such a match, before cycle 1 locks.
 - **METHOD.md's retention rule does not name the private notes** made from an export (the largest rating changes, the matches per submitter, the monitoring output). They can hold codes too (question 16).
 
 ## What was checked
