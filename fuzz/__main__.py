@@ -22,14 +22,15 @@ from types import FrameType
 from typing import IO, Final
 
 from fuzz import TARGET_NAMES
-from fuzz.limits import INPUT_MEGABYTES, INPUT_SECONDS
+from fuzz.limits import INPUT_MEGABYTES, STUCK_SECONDS
 
 BASE_DIR: Final = Path(__file__).resolve().parent.parent
 SAVED: Final = "var/fuzz"
 # Longer than Django takes to start and libFuzzer to report.
 GRACE_SECONDS = 120
 _LIMITS: Final = (
-    f"-timeout={INPUT_SECONDS}",
+    f"-timeout={STUCK_SECONDS}",
+    f"-report_slow_units={STUCK_SECONDS}",
     f"-rss_limit_mb={INPUT_MEGABYTES}",
     "-max_len=4096",
 )
