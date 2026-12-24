@@ -100,6 +100,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `CSP_REPORT_ONLY` | Content Security Policy mode (ADR 0040). Empty means report-only with DEBUG on, enforced with it off. | no | no | `false` | default |
 | `WEBAUTHN_RP_ID` | The passkey relying party ID (ADR 0056). Default `openpb.org`. | no | no | `example.org` | default |
 | `WEBAUTHN_ALLOWED_ORIGINS` | Exact origins passkeys may be used from, https with DEBUG off. Empty means `FRONTEND_URL`. | no | no | `https://app.example.org` | default |
+| `ADMIN_WEBAUTHN_ORIGIN` | The admin's exact origin, https with DEBUG off, where active staff may use a passkey (ADR 0158). Empty means the admin takes only codes. | no | no | `https://api.example.org` | default |
 | `OPEN_PUBLIC_PROFILE_URL` | The base of the rating lookup's `profile_url`. Default `https://app.openpb.org/players/`. | no | no | `https://app.example.org/players/` | default |
 | `SECURITY_TXT_CONTACT` | The contact in `/.well-known/security.txt`. The email change notice also shows it as plain text; an https value makes the notice show the default's address instead. Default `mailto:security@openpb.org`. | no | no | `mailto:security@example.org` | default |
 | `SECURITY_TXT_CANONICAL` | The canonical URL in `/.well-known/security.txt`. Empty means the request's URL. | no | no | `https://api.example.org/.well-known/security.txt` | default |

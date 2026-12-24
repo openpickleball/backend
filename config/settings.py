@@ -559,11 +559,11 @@ def _frontend_url(name: str, *, require_https: bool) -> str:
     return value
 
 
-def _backend_url(name: str, *, require_https: bool) -> str:
+def _optional_origin(name: str, *, require_https: bool, reason: str = "") -> str:
     """Read an optional exact origin, failing fast without echoing it.
 
     Unset or empty gives "". With require_https (DEBUG off), only an https
-    origin is accepted.
+    origin is accepted; ``reason`` says why in that error.
     """
     value = _raw(name).strip()
     if not value:
@@ -577,8 +577,8 @@ def _backend_url(name: str, *, require_https: bool) -> str:
         )
     if require_https and not value.startswith("https://"):
         raise ImproperlyConfigured(
-            f"{name} must use https when DJANGO_DEBUG is off: emails load the "
-            "logo from it (see .env.example)."
+            f"{name} must use https when DJANGO_DEBUG is off{reason} "
+            "(see .env.example)."
         )
     return value
 
@@ -2417,7 +2417,9 @@ FRONTEND_URL = _frontend_url("FRONTEND_URL", require_https=not DEBUG)
 # Optional: empty means emails show the OPEN wordmark as text and no
 # image, the document names no server, and the page runs on any origin.
 # An exact origin like FRONTEND_URL, https when DEBUG is off.
-BACKEND_URL = _backend_url("BACKEND_URL", require_https=not DEBUG)
+BACKEND_URL = _optional_origin(
+    "BACKEND_URL", require_https=not DEBUG, reason=": emails load the logo from it"
+)
 # Pages of the web app that allauth's email links open. Each takes the key
 # from its path and posts it back to /_allauth/.
 HEADLESS_FRONTEND_URLS = {
@@ -2476,6 +2478,16 @@ WEBAUTHN_RP_ID = _rp_id("WEBAUTHN_RP_ID", "openpb.org")
 WEBAUTHN_ALLOWED_ORIGINS = _origins(
     "WEBAUTHN_ALLOWED_ORIGINS", require_https=not DEBUG
 ) or [FRONTEND_URL]
+# The admin's own origin, for example https://api.example.org, where active
+# staff may sign in and reauthenticate with a passkey (#466, ADR 0158).
+# Optional: empty means the admin takes only codes, and a passkey from its
+# origin is refused for everyone. A passkey from it is never accepted from
+# a player, nor to add a passkey (apps/accounts/passkeys.py). An exact
+# origin like FRONTEND_URL, https when DEBUG is off, and under
+# WEBAUTHN_RP_ID (accounts.W001).
+ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
+    "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG
+)
 # No "trust this browser": every login with a method asks for a code.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
