@@ -95,7 +95,8 @@ def _before_the_account_lock(change: Callable[[], object]) -> Any:
 
     def wrapper(execute: Any, sql: Any, params: Any, many: Any, context: Any) -> Any:
         nonlocal ran
-        if not ran and "FOR UPDATE" in str(sql) and '"accounts_user"' in str(sql):
+        locks = "FOR UPDATE" in str(sql) or "FOR NO KEY UPDATE" in str(sql)
+        if not ran and locks and '"accounts_user"' in str(sql):
             ran = True
             change()
         return execute(sql, params, many, context)
