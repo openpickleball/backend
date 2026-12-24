@@ -16,6 +16,7 @@ import pytest
 
 from fuzz import TARGET_NAMES
 from fuzz import __main__ as command
+from fuzz.limits import INPUT_SECONDS, STUCK_SECONDS
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DONE = "import sys; print('Done 1234 runs in 2 second(s)')"
@@ -32,14 +33,18 @@ def _atheris_installed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _use_workers(monkeypatch: pytest.MonkeyPatch, **programs: str) -> list[list[str]]:
-    """Run ``programs`` by target in place of the real workers; return the
-    arguments of each worker started."""
+    """Run ``programs`` by target in place of the real workers, and the one
+    named ``describe`` to print a value; return the arguments of each worker
+    started."""
     started: list[list[str]] = []
 
     def worker_command(*arguments: str) -> list[str]:
         started.append(list(arguments))
         mode, name, *_ = arguments
-        program = DESCRIBE if mode == "describe" else programs.get(name, DONE)
+        if mode == "describe":
+            program = programs.get("describe", DESCRIBE)
+        else:
+            program = programs.get(name, DONE)
         return [sys.executable, "-c", program]
 
     monkeypatch.setattr(command, "worker_command", worker_command)
@@ -105,6 +110,27 @@ def test_a_worker_that_never_ends_is_stopped(
 
     assert time.monotonic() - started < 30
     assert "did not end in time" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("_atheris_installed")
+def test_a_value_that_takes_too_long_to_build_does_not_hold_the_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(command, "DESCRIBE_SECONDS", 1, raising=False)
+    stuck = "import time; time.sleep(20)"
+    _use_workers(monkeypatch, describe=stuck, email=CRASH)
+    started = time.monotonic()
+
+    assert command.main(["email"]) == 1
+
+    assert time.monotonic() - started < 15
+    out = capsys.readouterr().out
+    assert "took too long to build" in out
+    assert "email: FAILED" in out
+
+
+def test_an_input_that_ends_is_judged_before_libfuzzer_gives_up() -> None:
+    assert INPUT_SECONDS * 2 <= STUCK_SECONDS < command.GRACE_SECONDS
 
 
 @pytest.mark.usefixtures("_atheris_installed")

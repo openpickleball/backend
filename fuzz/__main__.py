@@ -28,6 +28,8 @@ BASE_DIR: Final = Path(__file__).resolve().parent.parent
 SAVED: Final = "var/fuzz"
 # Longer than Django takes to start and libFuzzer to report.
 GRACE_SECONDS = 120
+# For Django to start and one value to be built.
+DESCRIBE_SECONDS = 60
 _LIMITS: Final = (
     f"-timeout={STUCK_SECONDS}",
     f"-report_slow_units={STUCK_SECONDS}",
@@ -72,14 +74,19 @@ def _start(name: str, *flags: str) -> _Worker:
 
 def _describe(name: str, saved: str, *, whole: bool = False) -> None:
     """Print the value a saved input builds."""
-    result = subprocess.run(  # noqa: S603 - our own module, no shell
-        worker_command("describe", name, saved, *(["whole"] if whole else [])),
-        cwd=BASE_DIR,
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
-    )
+    try:
+        result = subprocess.run(  # noqa: S603 - our own module, no shell
+            worker_command("describe", name, saved, *(["whole"] if whole else [])),
+            cwd=BASE_DIR,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            timeout=DESCRIBE_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        print("The value took too long to build, so it is not shown.")
+        return
     print(f"The value:\n{result.stdout.strip() or result.stderr.strip()}")
 
 
