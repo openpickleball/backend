@@ -12,6 +12,8 @@ Account's id, never from an instance cache:
   takes (``config/admin.py``, #466, ADR 0158): TOTP or a passkey when
   ``ADMIN_WEBAUTHN_ORIGIN`` is set, TOTP only when it is empty, since a
   passkey from the admin's origin is then refused.
+- ``has_passkey`` and ``has_code_method`` (TOTP or recovery codes): what
+  the admin's login page offers a signed-in Account.
 - ``is_staff_or_superuser``: whether the stored Account has ``is_staff`` or
   ``is_superuser``. A password reset keeps such an Account's passkeys (ADR
   0158).
@@ -100,28 +102,36 @@ def _saved_account_pk(actor: object) -> int | None:
     return pk
 
 
+def _has_any(actor: object, types: tuple[str, ...]) -> bool:
+    """True when ``actor`` is a saved Account with an authenticator of one of
+    ``types``, read from the database by id."""
+    pk = _saved_account_pk(actor)
+    if pk is None:
+        return False
+    found: bool = Authenticator.objects.filter(user_id=pk, type__in=types).exists()
+    return found
+
+
 def has_mfa(actor: object) -> bool:
     """True when ``actor`` is a saved Account with a method (TOTP or a
     passkey)."""
-    pk = _saved_account_pk(actor)
-    if pk is None:
-        return False
-    found: bool = Authenticator.objects.filter(
-        user_id=pk, type__in=MFA_METHOD_TYPES
-    ).exists()
-    return found
+    return _has_any(actor, MFA_METHOD_TYPES)
 
 
 def has_totp(actor: object) -> bool:
-    """True when ``actor`` is a saved Account with a TOTP authenticator,
-    read from the database by id."""
-    pk = _saved_account_pk(actor)
-    if pk is None:
-        return False
-    found: bool = Authenticator.objects.filter(
-        user_id=pk, type=Authenticator.Type.TOTP
-    ).exists()
-    return found
+    """True when ``actor`` is a saved Account with a TOTP authenticator."""
+    return _has_any(actor, (Authenticator.Type.TOTP,))
+
+
+def has_passkey(actor: object) -> bool:
+    """True when ``actor`` is a saved Account with a passkey."""
+    return _has_any(actor, (Authenticator.Type.WEBAUTHN,))
+
+
+def has_code_method(actor: object) -> bool:
+    """True when ``actor`` is a saved Account that can type a code: TOTP or
+    recovery codes. Never the question of whether it has MFA."""
+    return _has_any(actor, (Authenticator.Type.TOTP, Authenticator.Type.RECOVERY_CODES))
 
 
 def has_admin_method(actor: object) -> bool:

@@ -33,8 +33,11 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   allauth's headless browser client (``auth/login``, then
   ``auth/2fa/authenticate``), so allauth's login rules, rate limits, and
   OPEN's MFA views apply, or confirms a code for a signed-in session
-  (``auth/2fa/reauthenticate``). A staff Account without MFA gets a page
-  that tells it to set one up in the OPEN app.
+  (``auth/2fa/reauthenticate``). With ``ADMIN_WEBAUTHN_ORIGIN`` set it
+  also takes a passkey, alone or after the password
+  (``auth/webauthn/login``, ``auth/webauthn/authenticate``), or to
+  confirm (``auth/webauthn/reauthenticate``). A staff Account without a
+  method gets a page that tells it to set one up in the OPEN app.
 
 - ``operations/`` is the staff Operations page (#141): whether ratings,
   replays, moderation, and background work are keeping up
@@ -71,7 +74,12 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 
-from apps.accounts.mfa import has_admin_method, last_mfa_at
+from apps.accounts.mfa import (
+    has_admin_method,
+    has_code_method,
+    has_passkey,
+    last_mfa_at,
+)
 from apps.audit.admin_audit import audited_admin_class
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -268,7 +276,8 @@ class OpenAdminSite(admin.AdminSite):
     def login(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
-        """OPEN's login page: a sign-in or a code, never a password form."""
+        """OPEN's login page: a sign-in or a step to confirm, never a
+        password form."""
         self._refuse_non_staff(request)
         if request.method not in ("GET", "HEAD"):
             return HttpResponseNotAllowed(["GET", "HEAD"])
@@ -298,6 +307,11 @@ class OpenAdminSite(admin.AdminSite):
         context.update(
             {
                 "mode": "login" if account is None else "code",
+                # A sign-in offers a passkey to anyone: the page cannot
+                # know who it is yet. A signed-in Account is offered what
+                # it has.
+                "offer_passkey": passkeys and (account is None or has_passkey(account)),
+                "offer_code": account is not None and has_code_method(account),
                 "next": target,
                 "allauth_base": ALLAUTH_BROWSER_BASE,
                 "csrf_cookie_name": settings.CSRF_COOKIE_NAME,

@@ -1,10 +1,12 @@
 {% extends "admin/base_site.html" %}
 {% load static %}
 {% comment %}
-OPEN's admin login (issue #101). It takes no password itself: its script
-(accounts/admin_login.js) signs in through allauth's headless browser
-client, the password and then a code, or in code mode confirms a code
-for a signed-in session. No inline script or style (the CSP refuses them).
+OPEN's admin login (issue #101, issue #466). It takes no password itself:
+its script (accounts/admin_login.js) signs in through allauth's headless
+browser client, the password and then a code, or a passkey, or in code
+mode confirms a code or a passkey for a signed-in session. The passkey
+button is there only when ADMIN_WEBAUTHN_ORIGIN is set (ADR 0158).
+No inline script or style (the CSP refuses them).
 The form posts (a native submit gets 405) and its inputs have no names,
 so without the script nothing typed is sent anywhere.
 {% endcomment %}
@@ -31,7 +33,13 @@ so without the script nothing typed is sent anywhere.
   {% csrf_token %}
   <p class="errornote" id="open-admin-error" role="alert" hidden></p>
   {% if mode == "code" %}
+  {% if offer_code and offer_passkey %}
+  <p>Use a passkey, or enter a code from your authenticator app or a recovery code, to continue.</p>
+  {% elif offer_passkey %}
+  <p>Use a passkey to continue.</p>
+  {% else %}
   <p>Enter a code from your authenticator app, or a recovery code, to continue.</p>
+  {% endif %}
   {% else %}
   <div class="form-row" id="open-admin-credentials">
     <label class="required" for="open-admin-email">Email:</label>
@@ -42,13 +50,18 @@ so without the script nothing typed is sent anywhere.
     <input type="password" id="open-admin-password" autocomplete="current-password" required>
   </div>
   {% endif %}
-  <div class="form-row" id="open-admin-code-row"{% if mode != "code" %} hidden{% endif %}>
+  <div class="form-row" id="open-admin-code-row"{% if not offer_code %} hidden{% endif %}>
     <label class="required" for="open-admin-code">Code:</label>
-    <input type="text" id="open-admin-code" autocomplete="one-time-code" inputmode="numeric"{% if mode == "code" %} required autofocus{% endif %}>
+    <input type="text" id="open-admin-code" autocomplete="one-time-code" inputmode="numeric"{% if offer_code %} required autofocus{% endif %}>
   </div>
-  <div class="submit-row">
+  <div class="submit-row" id="open-admin-submit-row"{% if mode == "code" and not offer_code %} hidden{% endif %}>
     <input type="submit" value="{% if mode == "code" %}Continue{% else %}Log in{% endif %}">
   </div>
+  {% if offer_passkey %}
+  <div class="submit-row" id="open-admin-passkey-row">
+    <button type="button" class="button" id="open-admin-passkey"{% if mode == "code" and not offer_code %} autofocus{% endif %}>{% if mode == "code" %}Use a passkey{% else %}Sign in with a passkey{% endif %}</button>
+  </div>
+  {% endif %}
 </form>
 </div>
 {% endblock %}
