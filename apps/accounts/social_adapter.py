@@ -297,6 +297,28 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         except SocialApp.DoesNotExist as error:
             raise ProviderNotConfigured from error
 
+    def serialize_instance(self, instance: Any) -> dict[str, Any]:
+        """allauth's copy for the session, without an Account's password
+        hash: a login that waits at the MFA step keeps the whole Account
+        there, and nothing needs the hash (#177)."""
+        data: dict[str, Any] = super().serialize_instance(instance)
+        if isinstance(instance, get_user_model()):
+            data.pop("password", None)
+        return data
+
+    def deserialize_instance(self, model: Any, data: Any) -> Any:
+        """allauth's instance from that copy. A stored Account's password
+        is deferred, so it is read from the database when needed and a save
+        never writes an empty one."""
+        instance = super().deserialize_instance(model, data)
+        if (
+            isinstance(instance, get_user_model())
+            and instance.pk is not None
+            and "password" not in data
+        ):
+            del instance.__dict__["password"]
+        return instance
+
     def is_auto_signup_allowed(
         self, request: "HttpRequest", sociallogin: "SocialLogin"
     ) -> bool:
