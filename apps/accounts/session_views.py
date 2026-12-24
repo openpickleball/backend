@@ -16,7 +16,8 @@ clients, ahead of allauth's URLconf.
 - ``ResetPasswordView`` (``auth/password/reset``): allauth's reset from a
   key, checked again once the Account is locked so that one key resets
   one time (#768), then one ``password.change`` Audit Event, the removal
-  of every passkey (audited, ADR 0056) and of every provider account
+  of every passkey (audited, ADR 0056; staff and superusers keep theirs,
+  #466, ADR 0158) and of every provider account
   (audited, ADR 0151), and the end of every session of the Account, in
   one transaction. One provider account stays when the Account had no
   password and the reset came from a browser signed in through it
@@ -199,7 +200,7 @@ class ResetPasswordView(BaseResetPasswordView):
                 after={"method": "reset"},
             )
             # A passkey someone added with the old password goes too
-            # (#117, ADR 0056).
+            # (#117, ADR 0056). Staff keep theirs (#466, ADR 0158).
             remove_passkeys_after_reset(account)
             # And so does a provider account connected with it (#176,
             # decision 3, ADR 0151), except the one a player with no

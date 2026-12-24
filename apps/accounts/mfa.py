@@ -10,6 +10,9 @@ Account's id, never from an instance cache:
 - ``has_totp``: the Account has a TOTP authenticator. The admin needs
   this method in particular, since its login script takes only codes
   (``config/admin.py``, ADR 0056); a passkey does not meet it there.
+- ``is_staff_or_superuser``: whether the stored Account has ``is_staff`` or
+  ``is_superuser``. A password reset keeps such an Account's passkeys (ADR
+  0158).
 - ``needs_user_verification``: whether every passkey step of the Account
   needs user verification (staff and superusers, #466, ADR 0158).
 - ``accounts_with_mfa``: the ids of those Accounts, for ``pk__in=`` and
@@ -118,22 +121,28 @@ def has_totp(actor: object) -> bool:
     return found
 
 
-def needs_user_verification(account: object) -> bool:
-    """True when every passkey step of ``account`` (passkey login, the step
-    after a password, a reauthentication, and adding one) needs user
-    verification, the device's PIN, fingerprint, or face check: a saved
-    Account with ``is_staff`` or ``is_superuser``, read from the database by
-    id. A passkey step opens the admin, so a touch alone never counts there
-    (#466, ADR 0158). It does not depend on ``ADMIN_WEBAUTHN_ORIGIN``."""
+def is_staff_or_superuser(account: object) -> bool:
+    """True when ``account`` is a saved Account with ``is_staff`` or
+    ``is_superuser``, active or not, read from the database by id."""
     pk = _saved_account_pk(account)
     if pk is None:
         return False
-    needed: bool = (
+    found: bool = (
         get_user_model()
         .objects.filter(Q(is_staff=True) | Q(is_superuser=True), pk=pk)
         .exists()
     )
-    return needed
+    return found
+
+
+def needs_user_verification(account: object) -> bool:
+    """True when every passkey step of ``account`` (passkey login, the step
+    after a password, a reauthentication, and adding one) needs user
+    verification, the device's PIN, fingerprint, or face check: staff and
+    superusers. A passkey step opens the admin, so a touch alone never
+    counts there (#466, ADR 0158). It does not depend on
+    ``ADMIN_WEBAUTHN_ORIGIN``."""
+    return is_staff_or_superuser(account)
 
 
 def accounts_with_mfa() -> QuerySet[Authenticator, dict[str, int]]:

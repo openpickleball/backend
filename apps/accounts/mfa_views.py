@@ -88,10 +88,10 @@ before allauth verifies it. All but add also accept the admin's origin,
 ``ADMIN_WEBAUTHN_ORIGIN``, for an active staff Account only (#466, ADR
 0158). An Account with ``is_staff`` or ``is_superuser`` needs user
 verification on each of them: the options ask for it as required, and an
-answer without it is refused the same way. The passkey view needs the session rule and
-a recent reauthentication on every method, its creation options
-included. Passkey login finds the Account by the credential id and
-locks its row before allauth's login, which keeps every login rule.
+answer without it is refused the same way. The passkey view needs the
+session rule and a recent reauthentication on every method, its creation
+options included. Passkey login finds the Account by the credential id
+and locks its row before allauth's login, which keeps every login rule.
 
 A removal that succeeds ends the Account's other sessions (#100, ADR
 0047): those with a user session row, in the removal's transaction.

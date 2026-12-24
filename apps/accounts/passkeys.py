@@ -67,6 +67,7 @@ from fido2.webauthn import (
 
 from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
+    is_staff_or_superuser,
     needs_user_verification,
     record_mfa_change,
 )
@@ -264,6 +265,10 @@ def remove_passkeys_after_reset(account: "_User") -> None:
     the Account row is locked first, before any authenticator row. When
     the passkeys were the last method, the other admins get the security
     notice (#232), registered in this transaction.
+
+    An Account that is staff or a superuser, read under that lock, keeps its
+    passkeys and codes, and nothing is recorded (#466, ADR 0158): one passkey
+    opens the admin, so the mailbox alone must never replace it.
     """
     list(
         get_user_model()
@@ -271,6 +276,8 @@ def remove_passkeys_after_reset(account: "_User") -> None:
         .filter(pk=account.pk)
         .values_list("pk", flat=True)
     )
+    if is_staff_or_superuser(account):
+        return
     rows = list(
         Authenticator.objects.select_for_update().filter(
             user_id=account.pk, type=Authenticator.Type.WEBAUTHN
