@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from django.core.exceptions import ValidationError
 
 from apps.accounts import validators
 from apps.accounts.validators import normalize_email_address, normalized_email_errors
@@ -178,6 +179,28 @@ def _echo_input(error: dict[str, Any]) -> list[api_errors.FieldError]:
     ]
 
 
+def _with_any_prefix(raw: str, code_type: CodeType) -> str | None:
+    """``normalize`` that reads a code after another type's prefix."""
+    typed = raw.lstrip(" -")
+    other = any(typed[:1].upper() == kind.prefix for kind in CodeType)
+    return normalize(raw, code_type) or (
+        normalize(typed[1:], code_type) if other else None
+    )
+
+
+def _as_any_type(raw: str, code_type: CodeType) -> str | None:
+    """``normalize`` that takes a code of every type."""
+    return next((code for kind in CodeType if (code := normalize(raw, kind))), None)
+
+
+def _without_the_ascii_rule(normalized: str) -> list[ValidationError]:
+    return [
+        error
+        for error in normalized_email_errors(normalized)
+        if error.code != "email_not_ascii"
+    ]
+
+
 @pytest.mark.parametrize(
     ("name", "module", "attribute", "broken", "caught"),
     [
@@ -186,6 +209,14 @@ def _echo_input(error: dict[str, Any]) -> list[api_errors.FieldError]:
         ),
         pytest.param(
             "codes", codes, "_LOOKALIKES", {}, TargetFailure, id="look-alike letters"
+        ),
+        pytest.param(
+            "codes",
+            targets,
+            "normalize",
+            _with_any_prefix,
+            TargetFailure,
+            id="another type's prefix",
         ),
         pytest.param(
             "email",
@@ -204,12 +235,28 @@ def _echo_input(error: dict[str, Any]) -> list[api_errors.FieldError]:
             id="email length",
         ),
         pytest.param(
+            "email",
+            targets,
+            "normalized_email_errors",
+            _without_the_ascii_rule,
+            TargetFailure,
+            id="look-alike address",
+        ),
+        pytest.param(
             "csv",
             csv_format,
             "_SCORE",
             re.compile(r"[^,]*"),
             ValueError,
             id="score cells",
+        ),
+        pytest.param(
+            "csv",
+            csv_format,
+            "normalize",
+            _as_any_type,
+            TargetFailure,
+            id="another type's code",
         ),
         pytest.param(
             "csv",

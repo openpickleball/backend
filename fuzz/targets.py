@@ -133,6 +133,11 @@ def build_code(reader: Reader) -> CodeInput:
         body = body[:place] + wrong + body[place + 1 :]
         expected = ""
     typed = [] if _one_in(reader, 3) else [code_type.prefix]
+    if _one_in(reader, 6):
+        # Another type's prefix, with a body that is right for this type.
+        others = tuple(kind.prefix for kind in CodeType if kind is not code_type)
+        typed = [_pick(reader, others)]
+        expected = ""
     typed.extend(_pick(reader, _LOOKALIKES.get(char, (char,))) for char in body)
     raw = ""
     for char in typed:
@@ -147,7 +152,7 @@ def check_code(value: CodeInput) -> None:
     if value.expected is not None and len(value.raw) <= 64:
         _require(
             code == (value.expected or None),
-            "a typed code gives the code it spells, or None when one character is wrong",
+            "a typed code gives the code it spells, or None when part of it is wrong",
         )
     if code is None:
         return
@@ -166,8 +171,8 @@ def check_code(value: CodeInput) -> None:
 
 @dataclass(frozen=True)
 class EmailInput:
-    """``stored`` is the address ``raw`` spells, or None when the builder
-    does not know."""
+    """``stored`` is the address ``raw`` spells, "" when it must be refused,
+    or None when the builder does not know."""
 
     raw: str
     stored: str | None
@@ -206,6 +211,19 @@ _EMAIL_PIECES: Final = (
     "xn--",
     "\ud800",
 )
+# Characters NFKC and lowercasing turn into an ASCII letter.
+_EMAIL_FOLDED: Final = {"s": "\u017f", "k": "\u212a"}
+# Letters that look like ASCII ones and stay other characters. An address
+# with one would be a second Account that reads like another player's.
+_EMAIL_LOOKALIKES: Final = (
+    "\u0131",  # dotless i
+    "\u0430",  # Cyrillic a
+    "\u043e",  # Cyrillic o
+    "\u0435",  # Cyrillic e
+    "\u03bf",  # Greek omicron
+    "\u03b1",  # Greek alpha
+    "\u00e9",  # e with an acute accent
+)
 _EMAIL_REPEATS: Final = (1, 1, 1, 2, 63, 64, 254, 255, 1_024, 1_025)
 
 
@@ -229,15 +247,29 @@ def build_email(reader: Reader) -> EmailInput:
     else:
         name, domain = _pick(reader, _EMAIL_NAMES), _pick(reader, _EMAIL_DOMAINS)
     stored = f"{name}@{domain}"
+    lookalike = -1
+    if _one_in(reader, 4):
+        # The place of a letter or digit in the name, or in the domain.
+        start, part = _pick(reader, ((len(name) + 1, domain), (0, name)))
+        places = [start + at for at, char in enumerate(part) if char.isalnum()]
+        lookalike = _pick(reader, tuple(places))
     typed = ""
-    for char in stored:
-        style = reader.ConsumeIntInRange(0, 3)
+    for place, char in enumerate(stored):
+        if place == lookalike:
+            typed += _pick(reader, _EMAIL_LOOKALIKES)
+            continue
+        style = reader.ConsumeIntInRange(0, 4)
+        if style == 4:
+            typed += _EMAIL_FOLDED.get(char, char)
+            continue
         if style & 1:
             char = char.upper()
         # The fullwidth form of a visible ASCII character.
         typed += chr(ord(char) + 0xFEE0) if style & 2 else char
     before, after = _pick(reader, _EMAIL_SPACES), _pick(reader, _EMAIL_SPACES)
-    return EmailInput(before + typed + after, stored if len(stored) <= 254 else None)
+    if lookalike >= 0 or len(stored) > 254:
+        stored = ""
+    return EmailInput(before + typed + after, stored)
 
 
 def _is_email(text: str) -> bool:
@@ -252,7 +284,9 @@ def check_email(value: EmailInput) -> None:
     raw = value.raw
     normalized = normalize_email_address(raw)
     accepted = not normalized_email_errors(normalized)
-    if value.stored is not None:
+    if value.stored == "":
+        _require(not accepted, "a look-alike or overlong address is refused")
+    elif value.stored is not None:
         _require(normalized == value.stored, "an address gives the one it spells")
         _require(accepted, "an ordinary address is accepted")
         _require(
@@ -299,14 +333,18 @@ class CsvInput:
     score_cap: int | None
 
 
-def _player_code(random_part: str) -> str:
-    return format_code(
-        CodeType.PLAYER, random_part + check_character(f"P{random_part}")
-    )
+def _code(code_type: CodeType, random_part: str) -> str:
+    check = check_character(code_type.prefix + random_part)
+    return format_code(code_type, random_part + check)
 
 
 PLAYER_CODES: Final = tuple(
-    _player_code(part) for part in ("7K3MQX9", "4T8WRN2", "0H1ZC5V", "9PJ6GAB")
+    _code(CodeType.PLAYER, part)
+    for part in ("7K3MQX9", "4T8WRN2", "0H1ZC5V", "9PJ6GAB")
+)
+_OTHER_CODES: Final = tuple(
+    _code(kind, "7K3MQX9")
+    for kind in (CodeType.EVENT, CodeType.CLUB, CodeType.ORGANIZER)
 )
 _CSV_MAX_ROWS: Final = 5
 _CSV_FILE_ERRORS: Final = frozenset(
@@ -365,6 +403,8 @@ def _csv_row(reader: Reader, columns: tuple[str, ...]) -> list[str]:
             row[place] = reader.ConsumeUnicode(12)
         elif "Game" in columns[place]:
             row[place] = _pick(reader, _CSV_SCORES)
+        elif columns[place].endswith("Id") and _one_in(reader, 2):
+            row[place] = _pick(reader, _OTHER_CODES)
         else:
             row[place] = _pick(reader, _CSV_CELLS)
     if _one_in(reader, 8):
