@@ -28,6 +28,8 @@ SELF_REPORTED_CAP = (
     "they play: 60 or more needs at least 3 matches from a tournament, a "
     "league, or verified rec play in the same rating format."
 )
+# Stored values from before that rule stay until a replay, and in history.
+OLDER_VALUE = "A value stored before this rule started can show more."
 PARTNER_LOOKUP = "/api/v1/partner/ratings"
 PARTNER_LOOKUP_POST = "/api/v1/partner/ratings/lookup"
 PARTNER_PLAYER_RATINGS = "/api/v1/partner/players/{code}/ratings"
@@ -325,12 +327,16 @@ def test_reliability_says_self_reported_matches_count_less(
     document: dict[str, Any],
 ) -> None:
     """Issue #418: wherever reliability is described, say how matches count."""
+    assert {"StoredRatingOut", "ExportRatingHistoryItemOut"} <= set(
+        _rating_schemas(document)
+    )
     for name, schema in _rating_schemas(document).items():
         text = _flat(schema["properties"]["reliability"]["description"])
         assert "Confirmed self-reported matches count" in text, name
         assert "but less than matches from an organized event" in text, name
         assert "not established labeled as provisional" in text, name
         assert SELF_REPORTED_CAP in text.lower(), name
+        assert OLDER_VALUE in text, name
 
 
 def test_reliability_level_says_what_60_needs(
@@ -340,6 +346,7 @@ def test_reliability_level_says_what_60_needs(
     for name, schema in _rating_schemas(document).items():
         text = _flat(schema["properties"]["reliability_level"]["description"])
         assert SELF_REPORTED_CAP in text.lower(), name
+        assert OLDER_VALUE in text, name
 
 
 @pytest.mark.parametrize(
@@ -362,16 +369,7 @@ def test_rating_operations_say_how_matches_count(
     assert "not established is shown as provisional" in description
     assert "Confirmed self-reported matches count, but less than" in description
     assert SELF_REPORTED_CAP in description.lower()
-
-
-@pytest.mark.parametrize("path", [HISTORY, PARTNER_PLAYER_HISTORY])
-def test_the_history_says_an_older_change_can_show_more(
-    document: dict[str, Any], path: str
-) -> None:
-    """History rows are never changed, so those from before ADR 0161 stay."""
-    description = _flat(document["paths"][path]["get"]["description"])
-
-    assert "A change stored before this rule started can show more." in description
+    assert OLDER_VALUE in description
 
 
 def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:

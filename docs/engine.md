@@ -231,7 +231,9 @@ already had (ADR 0145). A `rating.updated` webhook
 goes out only where a value it shows changed.
 
 Running the recompute again is safe. If you go back to the old release, the
-same gap opens the other way, so run these steps on it too.
+same gap opens the other way, so run these steps on it too. Going back from
+1.1.0, created can be above 0 in the dry run: the category ratings that the
+shared limit removed come back.
 
 ## The recompute
 

@@ -299,15 +299,16 @@ def get_player_ratings(
     matches count, but less than matches from an organized event.
     Reliability for a player with only self-reported matches stays below 60,
     however many they play: 60 or more needs at least 3 matches from a
-    tournament, a league, or verified rec play in the same rating format.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package. Each rating also gives how many matches it rests
-    on and the date of the latest one: the player sees both, except in a
-    preview with view_as; anyone else sees them only on the singles and
-    doubles ratings, and gets null on mixed, men's, and women's doubles. An
-    unknown or malformed code and a player whose Account is inactive get the
-    same 404. With ``view_as=signed_in``, the player sees their own ratings
-    as another signed-in player sees them.
+    tournament, a league, or verified rec play in the same rating format. A
+    value stored before this rule started can show more. Every rating is a
+    demonstration rating while the engine is a demonstration package. Each
+    rating also gives how many matches it rests on and the date of the
+    latest one: the player sees both, except in a preview with view_as;
+    anyone else sees them only on the singles and doubles ratings, and gets
+    null on mixed, men's, and women's doubles. An unknown or malformed code
+    and a player whose Account is inactive get the same 404. With
+    ``view_as=signed_in``, the player sees their own ratings as another
+    signed-in player sees them.
 
     Singles and doubles also carry a percentile: the share of the other
     players in that rating's population rated lower, from 0 to 100: 100
@@ -399,7 +400,7 @@ def list_player_rating_history(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. A change stored before this rule started can show more. Every
+    format. A value stored before this rule started can show more. Every
     rating is a demonstration rating while the engine is a demonstration
     package. Every signed-in player sees it, players aged 13 to 17 included;
     a player whose Account is inactive gets 404, as for an unknown code.
@@ -873,10 +874,11 @@ def lookup_partner_ratings(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. Every rating is a demonstration rating while the engine is a
-    demonstration package. Only the singles and doubles ratings are shown,
-    the two official OPEN ratings: a mixed, men's, or women's doubles
-    category stat would name the player's gender division.
+    format. A value stored before this rule started can show more. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. Only the singles and doubles ratings are shown, the two
+    official OPEN ratings: a mixed, men's, or women's doubles category stat
+    would name the player's gender division.
 
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
@@ -930,11 +932,11 @@ def lookup_partner_ratings_by_body(
     matches from an organized event. Reliability for a player with only
     self-reported matches stays below 60, however many they play: 60 or more
     needs at least 3 matches from a tournament, a league, or verified rec
-    play in the same rating format. Every rating is a demonstration rating
-    while the engine is a demonstration package. Only the singles and
-    doubles ratings are shown, the two official OPEN ratings: a mixed,
-    men's, or women's doubles category stat would name the player's gender
-    division.
+    play in the same rating format. A value stored before this rule started
+    can show more. Every rating is a demonstration rating while the engine
+    is a demonstration package. Only the singles and doubles ratings are
+    shown, the two official OPEN ratings: a mixed, men's, or women's doubles
+    category stat would name the player's gender division.
 
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is
@@ -977,12 +979,13 @@ def get_partner_player_ratings(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. Every rating is a demonstration rating while the engine is a
-    demonstration package. Only the singles and doubles ratings are shown,
-    the two official OPEN ratings: a mixed, men's, or women's doubles
-    category stat would name the player's gender division. A player OPEN
-    does not share with partners gets the same 404 as an unknown or
-    malformed code. A player aged 13 to 17 is shown like an adult.
+    format. A value stored before this rule started can show more. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. Only the singles and doubles ratings are shown, the two
+    official OPEN ratings: a mixed, men's, or women's doubles category stat
+    would name the player's gender division. A player OPEN does not share
+    with partners gets the same 404 as an unknown or malformed code. A
+    player aged 13 to 17 is shown like an adult.
     """
     player = _partner_player(code)
     if not ratings_shared_with_partners(player):
@@ -1022,7 +1025,7 @@ def list_partner_player_rating_history(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. A change stored before this rule started can show more. Every
+    format. A value stored before this rule started can show more. Every
     rating is a demonstration rating while the engine is a demonstration
     package. No item names a match; a live update shows the change it made
     in `delta`. A player OPEN does not share with partners gets the same 404

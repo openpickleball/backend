@@ -128,10 +128,13 @@ _NOT_ESTABLISHED = (
 )
 # The engine's rule since 1.1.0 (ADR 0161). A test checks the 60 and the 3
 # against the loaded config.
+# History, recaps, the data export, and ratings no replay has reached yet
+# can still hold a value from before the rule.
 _SELF_REPORTED_CAP = (
     "A player with only self-reported matches stays below 60, however many "
     "they play: 60 or more needs at least 3 matches from a tournament, a "
-    "league, or verified rec play in the same rating format."
+    "league, or verified rec play in the same rating format. A value stored "
+    "before this rule started can show more."
 )
 _RELIABILITY = (
     "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app "

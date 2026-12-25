@@ -30,7 +30,7 @@ So between the deploy of the new engine and the first full replay, every stored 
 ## Consequences
 
 - The recompute lowers the reliability of some players with only self-reported matches. Ratings move where the same two teams self-reported in more than one doubles format. A player can also lose a category rating there, when every match behind it is now over the shared limit.
-- Rating history is never changed. A change stored before this release can still show a reliability of 60 or more for a player with only self-reported matches, and the two history operations say so.
+- Rating history is never changed. A value stored before this release can still show a reliability of 60 or more for a player with only self-reported matches: in the rating history, in the month and year recaps, in the data export, and in current ratings until the first replay. The API's descriptions of reliability say so.
 - Every stored rating gets one history row and one Audit Event from the first replay, because the engine version is stored with it. With rating change emails on, that replay sends none for a rating the player already had ([ADR 0145](0145-rating-change-emails.md)). So the match that asked for the replay, and any other match it is the first to rate, makes no email, unless it gives the player a first rating.
 - Two matches of the same teams on the same date can still be taken live in another order than a replay takes them. The next replay settles it, as before.
 - Going back to the old release opens the same gap the other way: it needs a recompute too.

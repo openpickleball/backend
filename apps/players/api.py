@@ -509,8 +509,9 @@ def search_players(
     count, but less than matches from an organized event. Reliability for a
     player with only self-reported matches stays below 60, however many they
     play: 60 or more needs at least 3 matches from a tournament, a league,
-    or verified rec play in the same rating format. Every rating is a
-    demonstration rating while the engine is a demonstration package.
+    or verified rec play in the same rating format. A value stored before
+    this rule started can show more. Every rating is a demonstration rating
+    while the engine is a demonstration package.
     """
     viewer = request_account(request)
     players = search_players_by_name(query.q, query.limit)
