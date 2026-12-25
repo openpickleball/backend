@@ -59,6 +59,11 @@ plain data. It does no rating math.
   rule 4). `rating_summary()` leaves out the engine's imported reliability,
   since OPEN takes no external rating (hard rule 5, ADR 0150), and
   `apps.ratings.services` stores its values (ADR 0025).
+- `reliability_path()` turns the engine's `ReliabilityPath`, its estimate of
+  what would raise a player's reliability, into a plain dataclass inside each
+  `RatingSummary` (#567, ADR 0163). Both come from the engine at the same
+  reference date. It leaves out `contacts_for_full_variety`, which OPEN does
+  not store.
 - `predict_match_win()` answers a match prediction (#261, ADR 0146). It
   builds an empty engine, adds only the players in the match, each a
   provisional seed of their stored rating, and returns the engine's own win
@@ -185,7 +190,9 @@ The engine puts its own version in the config version. So after every engine
 release, the stored ratings and the stored snapshot belong to the old release
 until a full replay runs (ADR 0161). Until then:
 
-- Stored ratings and reliability stay the old release's values.
+- Stored ratings and reliability stay the old release's values. So does each
+  rating's reliability path (ADR 0163), whose `engine_version` names the old
+  release.
 - When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
   0146). When it is off, they answer 404 as always.
 - A match that is confirmed changes no rating by itself. It asks for a full
@@ -229,6 +236,13 @@ Each rating gets one history row and one Audit Event from the first replay.
 When rating change emails are on, none goes out for a rating the player
 already had (ADR 0145). A `rating.updated` webhook
 goes out only where a value it shows changed.
+
+The release that adds the reliability path changes no engine version, but run
+the recompute once after it is deployed too: it fills the path of every rating
+at once. Otherwise the weekly scheduled replay does. The dry run counts a
+rating as unchanged when only its path would change. After going back to a
+release without the path and forward again, run the recompute as well, because
+the older code changes ratings and leaves their paths as they were.
 
 Running the recompute again is safe. If you go back to the old release, the
 same gap opens the other way, so run these steps on it too. Going back from
