@@ -184,7 +184,7 @@ Create a separate test app, so the production secret is on no developer's machin
    - `config/tests/test_app_spec.py`: the flag and the App ID in `LITERALS`, `FACEBOOK_SECRET` in `SECRETS`, and a made-up `FACEBOOK_SECRET` in `_bound_env`.
    - The test that keeps Facebook out of the file: remove `test_the_production_spec_does_not_turn_facebook_on` from `apps/accounts/tests/test_social_facebook.py`.
 3. Check `https://app.openpb.org/_allauth/browser/v1/config`: the list of providers names `facebook`.
-4. Try a sign-up, a sign-in, and a cancelled sign-in, with a Facebook account that has no role on the app. A sign-in that completes also shows that Meta still serves the Graph API version.
+4. Try a sign-up, a sign-in, and a cancelled sign-in, with a Facebook account that has no role on the app. A sign-in that completes also shows that Meta accepts the version OPEN sends.
 5. Try a sign-in on a phone with the Facebook app installed. The link may open in that app, and the sign-in must still end in the PWA.
 
 ### Turn Facebook off
@@ -198,7 +198,7 @@ Set `FACEBOOK_LOGIN_ENABLED` to `false`. The credentials can stay. Everything in
 
 ### Check the Graph API version every year
 
-A Graph API version lasts about two years. v26.0 came out on 2026-07-29, and Meta gave no end date for it on 2026-12-25.
+A Graph API version lasts about two years. v26.0 came out on 2026-07-29, and Meta gave no end date for it on 2026-12-25. After a version ends, Meta [answers its calls with the next usable one](https://developers.facebook.com/docs/graph-api/guides/versioning/), so sign-ins can keep working and give no sign of it.
 
 1. Look it up in [Meta's list of versions](https://developers.facebook.com/docs/graph-api/changelog/versions/).
 2. To move to a newer one, change `VERSION` in `FACEBOOK_PROVIDER_OPTIONS`, and the tests that name it.
@@ -210,6 +210,6 @@ The `error` values in [Troubleshooting](#troubleshooting) mean the same with Fac
 
 - Facebook refuses the redirect URI: it is not in Valid OAuth Redirect URIs exactly. Compare the scheme, host, path, and trailing slash.
 - Only people with a role on the app can sign in: the app is not live, or the two permissions have only Standard Access.
-- The PWA gets `error=unknown` for every player: the App Secret is wrong, or Meta ended the app's access or the Graph API version.
+- The PWA gets `error=unknown` for every player: the App Secret is wrong, Meta ended the app's access, or Meta now answers with a newer Graph API version that changed something.
 - A connected player gets the signup form: the Meta app was replaced, or the player used another Facebook account.
 - The app does not start and names a `FACEBOOK_` variable: one credential is missing, or the flag is on without both.
