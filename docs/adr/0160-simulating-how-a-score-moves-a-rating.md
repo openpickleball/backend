@@ -13,7 +13,7 @@ This answers issue #736. It is a proposal: **the feature is not built**, and not
 | --- | --- | --- |
 | 1. Build it on engine 1.0.0, or wait for a new engine function? | Build it on 1.0.0, using the saved engine state | Waiting makes each request cheap at any size, but needs engine work and a release |
 | 2. Show it when a win would lower the rating? | Yes, with a sentence that says why | Hiding it would mislead. If players should not see it, do not build the feature |
-| 3. How do we know what kind of match it is? | The player says, every time | Assuming one kind can be wrong by up to 2.5 times |
+| 3. How do we know what kind of match it is? | The player says, every time | Assuming one kind can be wrong by 2.5 times, and by more when the same teams report several matches themselves |
 | 4. Offer it for singles? | Yes, with the same warning as predictions | Doubles only, until singles matches have been checked |
 | 5. When does it turn on? | After match predictions are on, and a published Privacy Policy describes it | Sooner is not possible without the policy text |
 
@@ -38,7 +38,7 @@ Made-up players only. `apps/ratings/tests/test_rating_simulation_prototype.py` c
 
 A saved state written by hand from our stored ratings did load, but only with values OPEN does not store and would have to make up. The engine's checks exist to stop that, so we rule it out.
 
-**What the engine would need for the light way:** a public function that takes one match and the state of only its players (rating, RD, and the date of that RD), changes nothing, and returns each player's change. For self-reported matches it also needs the dates of earlier ones between the same two teams. The unreleased engine code we looked at does not have it either. #703 already plans something close: "Rate a match from only its players' state".
+**What the engine would need for the light way:** a public function that takes one match and the state of only its players (rating, RD, and the date of that RD), changes nothing, and returns each player's change. For self-reported matches it also needs the dates of earlier ones between the same two teams (on 1.0.0, in the same category). The unreleased engine code we looked at does not have it either. #703 already plans something close: "Rate a match from only its players' state".
 
 ### What a player would see
 
@@ -60,7 +60,7 @@ This is how parameter set `v1` works: only the share of points counts, not who w
 
 Use the stored `EngineSnapshot`. `engine_adapter` loads it into a new engine, records the made-up match on that copy, and returns only the caller's change. The copy is thrown away. The engine does all the math (hard rule 2).
 
-ADR 0146 rejected the snapshot for predictions because of its cost. Here nothing smaller gives a right answer. The cost, for 5,000 players and 25,000 matches on a development computer, database time left out: 14 MB of JSON, about 0.3 seconds, and about 70 MB of memory for each request. It is far less today, and grows with OPEN. So:
+ADR 0146 rejected the snapshot for predictions because of its cost. Here nothing smaller gives a right answer. The cost, for 5,000 players and 25,000 mixed doubles matches on a development computer, database time left out: 24 MB of JSON, about half a second, and about 115 MB of memory for each request. It is far less today, and grows with OPEN. So:
 
 - The feature has its own throttle, tighter than the usual one per Account.
 - #703, which replaces the snapshot, starts at about 5,000 players. The simulation must move to the engine function it adds. Until then it is a second reader of the snapshot that #703 has to know about.
@@ -79,14 +79,15 @@ Show the change as it is, with plain words: "Your rating follows the share of po
 - **Finished games.** One score for each game, best of 1, 3, or 5, to 11, 15, or 21, win by 1 or 2, under the rules for a recorded match. No score cap, as for predictions.
 - **The kind of match is required:** tournament, league, verified recreational, or self-reported. A tournament match counts 2.5 times as much as a self-reported one. For a self-reported match we assume both teams confirm it. The engine then also counts earlier ones between the same two teams in the last 90 days: each halves the next change, and after four a new one does not count. The answer says so instead of giving a change.
 - **Side-out scoring only.** Rally waits until a published parameter set is fitted on it (out of scope in #736).
-- **Singles or doubles.** Doubles means the overall doubles rating. A mixed, men's, or women's match changes that rating by the same amount as the same score in plain doubles, so we need not ask, and the answer shows no gender division.
+- **Singles or doubles.** Doubles means the overall doubles rating. A mixed, men's, or women's match changes that rating by the same amount as the same score in plain doubles, so we need not ask, and the answer shows no gender division. Self-reported matches are the one exception, next.
+- **Repeated self-reported doubles.** Engine 1.0.0 counts repeats in each doubles category apart. So a plain doubles simulation misses earlier mixed ones: it gave 0.010 where the real change was 0.005. When the same two teams have an earlier self-reported match that counts, from the last 90 days, the made-up match takes the category stored on the latest one. Those are the caller's own matches, no gender division is read, and the answer never names the category. The engine's unreleased code counts all doubles together, so this step can go once we pin a release with it.
 - **Singles** carries a warning: the parameters were fitted on doubles matches and have not been checked on singles.
 - **The date** is today (UTC), or the date of a player's last match if that is later.
 
 ### 4. Who it answers about
 
 - **Every player must be visible to the caller, or the whole request gets the same 404 as an unknown code.** The checks, and their order, are the prediction's: no rating is read and no engine state is loaded before the 404. This matters as much here. The change, the scores, and the public engine rules let someone work out a hidden player's rating.
-- **Only the caller's change is returned.** A partner's or an opponent's would show how unsure the engine is about them, which the API does not show.
+- **Only the caller's change is returned,** as #736 asks. This is a limit on purpose, not secrecy: reliability and past changes are already visible.
 - **A player with no rating in the format** means no change is given, and the answer says who has none.
 - **Players aged 13 to 17** are treated like adults, as in ADR 0146. No age is read.
 - **Partner Applications** may not use it.
@@ -110,7 +111,7 @@ No new personal data is collected. Before this turns on, a published version sho
 
 - If accepted, the feature can be built with no engine change. It would be off by default behind its own setting, like predictions. openpickleball/frontend#806 waits for it.
 - The caller learns nothing about another player that they could not already look up.
-- An engine upgrade that changes any of the engine behavior above fails a test, and this record should then be read again.
+- Tests cover the engine behavior this decision rests on. If one fails after an engine upgrade, read this record again.
 - This record must be reviewed if a rating can be hidden again, if #703 replaces the snapshot, or if `win_weight`, which would make winning itself count, is no longer 0.
 
 ## Alternatives considered
@@ -119,4 +120,4 @@ No new personal data is collected. Before this turns on, a published version sho
 - **Correct the small engine's answer in the backend.** That is rating math, which belongs in the engine (hard rule 2).
 - **Keep the loaded state in each web worker.** It saves time but holds the memory all day, and goes stale after every match. Worth another look only if the feature is slow in practice.
 - **Work out a table of scores ahead of time.** It would store estimates, which #736 rules out, and go stale after every match.
-- **Return everyone's change.** Out of scope in #736, and it shows more about other players than they agreed to.
+- **Return everyone's change.** Out of scope in #736, and the question is about the caller's own rating.
