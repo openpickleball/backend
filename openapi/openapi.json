@@ -8649,6 +8649,17 @@
             "$ref": "#/components/schemas/ParticipantOut",
             "description": "The partner. Every partner whose Account is inactive is merged into one item with a null code, listed last. It is named \"Deleted player\" when all of those accounts were deleted, else \"Inactive player\"."
           },
+          "versus_expected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartnershipVersusExpectedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your team's results with this partner against what the rating engine expected. Only in your own list: left out of anyone else's, and of a preview with view_as. Null on the item with a null code."
+          },
           "wins": {
             "description": "Matches the player's team won more games in.",
             "title": "Wins",
@@ -8662,6 +8673,68 @@
           "losses"
         ],
         "title": "PartnerRecordOut",
+        "type": "object"
+      },
+      "PartnershipVersusExpectedOut": {
+        "description": "Your results with one partner against what the rating engine expected.\n\nThese are your team's results in matches you played together. It does\nnot rate you or your partner. Every value rests on demonstration ratings\nwhile the engine is a demonstration package.",
+        "properties": {
+          "average_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean, over the matches compared, of the share of the points the engine rated your team on minus the share it expected your team to win. Above 0, your team did better than the ratings predicted. Null under the minimum.",
+            "title": "Average Difference"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "matches_compared": {
+            "description": "How many of your counted doubles matches together can be compared.",
+            "minimum": 0,
+            "title": "Matches Compared",
+            "type": "integer"
+          },
+          "matches_left_out": {
+            "description": "Your other counted doubles matches together: the comparison is not worked out yet, the engine did not count the match, or a player in it has an inactive account. It does not say which. With matches_compared it adds up to matches_played.",
+            "minimum": 0,
+            "title": "Matches Left Out",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many compared matches it takes for an average.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes: 0 once it is met.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "provisional": {
+            "description": "True when any match compared has values from the update made when it was confirmed, not yet from a replay of the ledger. They can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "matches_compared",
+          "matches_left_out",
+          "minimum",
+          "needed",
+          "average_difference",
+          "provisional",
+          "demonstration"
+        ],
+        "title": "PartnershipVersusExpectedOut",
         "type": "object"
       },
       "PerformanceQuery": {
@@ -30091,7 +30164,7 @@
     },
     "/api/v1/players/{code}/stats/partners": {
       "get": {
-        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one item with no code, last. It is named\n\"Deleted player\" when all of those accounts were deleted, else\n\"Inactive player\".\n\nThe player sees their own, unless they ask for a preview with\n``view_as``. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.",
+        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one item with no code, last. It is named\n\"Deleted player\" when all of those accounts were deleted, else\n\"Inactive player\".\n\nThe player sees their own, unless they ask for a preview with\n``view_as``. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.\n\nOnly in your own list, each partner with a code also has\n`versus_expected`: your team's results in matches you played together,\nagainst what the rating engine expected. The average is the plain mean\nof the differences, once at least 5 matches can be compared. It does\nnot rate you or your partner, and it never changes the order. Anyone\nelse's answer, and your preview, have no such field. Every rating is a\ndemonstration rating while the engine is a demonstration package. Your\nown list is sent with Cache-Control: no-store.",
         "operationId": "list_player_partner_stats",
         "parameters": [
           {

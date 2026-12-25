@@ -65,6 +65,10 @@ The player's own Account sees them, unless it asks for a preview with
 every partner too, no longer has a setting). A partner whose Account is
 inactive has no name or code, and all of them are merged into one item,
 last, "Deleted player" or "Inactive player" (``apps.ratings.records``).
+Only the player's own answer has ``versus_expected`` (issue #732), their
+team's results with each partner against what the engine expected, and is
+sent with ``Cache-Control: no-store``. In every other answer, the preview
+included, the key is absent.
 
 A head-to-head record (``get_player_head_to_head``) counts the counted
 matches where two players were on opposite teams, from the first
@@ -152,7 +156,8 @@ from django.db.models import (
     When,
 )
 from django.db.models.expressions import Combinable
-from django.http import Http404, HttpRequest, HttpResponseBase
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase
+from django.utils.cache import add_never_cache_headers
 from django.views.decorators.cache import never_cache
 from ninja import Query, Router
 from ninja.decorators import decorate_view
@@ -563,10 +568,14 @@ def _records_shown(player: Player, viewer: "_User") -> bool:
     "/{code}/stats/partners",
     response={200: PlayerPartnerStatsOut, 404: ErrorResponse},
     operation_id="list_player_partner_stats",
+    exclude_unset=True,
 )
 def list_player_partner_stats(
-    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
-) -> PlayerPartnerStatsOut:
+    request: HttpRequest,
+    response: HttpResponse,
+    code: PlayerCode,
+    view_as: ViewAs | None = _VIEW_AS_QUERY,
+) -> dict[str, object]:
     """A player's record with each partner, from counted doubles matches.
 
     Matches played, won, and lost together, with every doubles match
@@ -582,6 +591,15 @@ def list_player_partner_stats(
     for an unknown code, otherwise or when the player's Account is
     inactive. With ``view_as=signed_in``, the player sees their own as
     another signed-in player sees them.
+
+    Only in your own list, each partner with a code also has
+    `versus_expected`: your team's results in matches you played together,
+    against what the rating engine expected. The average is the plain mean
+    of the differences, once at least 5 matches can be compared. It does
+    not rate you or your partner, and it never changes the order. Anyone
+    else's answer, and your preview, have no such field. Every rating is a
+    demonstration rating while the engine is a demonstration package. Your
+    own list is sent with Cache-Control: no-store.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
@@ -589,12 +607,19 @@ def list_player_partner_stats(
     )
     if not _records_shown(player, viewer):
         raise Http404
+    # From the viewer, never the request's Account: a preview is not one's own.
+    own = viewer.pk == player.account_id
+    if own:
+        add_never_cache_headers(response)
+    # With ``exclude_unset``, an answer that is not the player's own has no
+    # ``versus_expected`` key.
     return PlayerPartnerStatsOut(
         code=player.public_code,
         partners=[
-            partner_record_out(found) for found in partner_records(player, viewer)
+            partner_record_out(found, versus_expected=own)
+            for found in partner_records(player, viewer, versus_expected=own)
         ],
-    )
+    ).model_dump(exclude_unset=True)
 
 
 @router.get(

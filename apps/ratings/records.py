@@ -4,7 +4,7 @@ records against every opponent (issue #783).
 All count only the matches that count toward ratings
 (``Match.objects.counted()``). The team that won more games won; a match
 with equal games won, or no game, counts as played but is neither a win
-nor a loss, as in ``apps.ratings.stats``. Every value is a plain count of
+nor a loss, as in ``apps.ratings.stats``. Every record is a plain count of
 stored game scores. Nothing here is rating math (hard rule 2).
 
 None is split by doubles category. A category (mixed, men's, women's)
@@ -30,11 +30,19 @@ are merged into one last item, as partners are. There a match with two
 hidden opponents counts once, or a win would count twice. The item has no
 date: a date would point at one match of one hidden player.
 
-Each takes one query, however many matches the player has. Who may see
-them is the caller's rule: ``apps.ratings.api`` for partner records and a
-head-to-head, ``apps.insights.opponents`` for ``opponent_records()``.
+For the player's own answer only, ``partner_records()`` also compares
+their results with each named partner with what the engine expected (issue
+#732): ``Performance`` over the matches they played together, from
+``own_stored_matches()``. It is about the team, never the partner, and
+never changes the order. The merged item has none.
+
+Each takes one query, however many matches the player has, and the
+comparison takes one more. Who may see them is the caller's rule:
+``apps.ratings.api`` for partner records and a head-to-head,
+``apps.insights.opponents`` for ``opponent_records()``.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -47,6 +55,8 @@ from apps.matches.schemas import (
     hidden_player_name,
 )
 from apps.players.models import Player
+from apps.ratings.own_matches import own_stored_matches
+from apps.ratings.performance import MatchPerformance, Performance, match_performance
 from apps.ratings.stats import Outcome, games_won, outcome
 
 if TYPE_CHECKING:
@@ -75,11 +85,15 @@ class RecordCounts:
 @dataclass(frozen=True, slots=True)
 class PartnerRecord:
     """A player's record with one partner. ``code`` is None for the one
-    merged item of hidden partners."""
+    merged item of hidden partners.
+
+    ``versus_expected`` compares their matches together with what the engine
+    expected. It is None on the merged item, and when not asked for."""
 
     code: str | None
     display_name: str
     record: RecordCounts
+    versus_expected: Performance | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,13 +134,18 @@ def _merged_name(names: set[str]) -> str:
     return INACTIVE_PLAYER_NAME if others else name
 
 
-def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
+def partner_records(
+    player: Player, viewer: "_User", *, versus_expected: bool = False
+) -> list[PartnerRecord]:
     """``player``'s record with each partner, as ``viewer`` may see them.
 
     One item per teammate across ``player``'s counted doubles matches,
     ordered by matches played (most first), then wins (most first), then
     the partner's OPEN Code. Every partner hidden from ``viewer`` is
     merged into one item with no code, last.
+
+    ``versus_expected`` adds the comparison to each named partner, with one
+    more query. Ask for it only when ``viewer`` is ``player``'s own Account.
     """
     own_team = MatchParticipant.objects.filter(
         match=OuterRef("match"), player=player
@@ -142,6 +161,7 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
         .values(
             "pk",
             "team",
+            "match__public_code",
             "player__public_code",
             "player__display_name",
             "player__account_id",
@@ -153,6 +173,9 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
         .order_by()
     )
     shown: dict[str, tuple[str, RecordCounts]] = {}
+    # The partner shown in each match, by the match's code: a doubles match
+    # has one.
+    partner_in: dict[str, str] = {}
     hidden = RecordCounts()
     hidden_names: set[str] = set()
     for row in rows:
@@ -168,9 +191,16 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
         code = row["player__public_code"]
         name, counts = shown.get(code, (row["player__display_name"], RecordCounts()))
         shown[code] = (name, counts.plus(result))
+        partner_in[row["match__public_code"]] = code
 
+    compared = _versus_expected(player, viewer, partner_in) if versus_expected else {}
     found = [
-        PartnerRecord(code=code, display_name=name, record=counts)
+        PartnerRecord(
+            code=code,
+            display_name=name,
+            record=counts,
+            versus_expected=compared.get(code),
+        )
         for code, (name, counts) in shown.items()
     ]
     found.sort(
@@ -187,6 +217,28 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
             )
         )
     return found
+
+
+def _versus_expected(
+    player: Player, viewer: "_User", partner_in: dict[str, str]
+) -> dict[str, Performance]:
+    """The comparison for each partner in ``partner_in``, which gives the
+    partner's code by the code of each match ``player`` played with them.
+
+    A match is left out when it is in ``partner_in`` and has nothing to
+    compare, so the two counts add up to the partner's matches played even
+    when a match starts or stops counting between the two queries.
+    """
+    played = Counter(partner_in.values())
+    matches: dict[str, list[MatchPerformance]] = {code: [] for code in played}
+    for match in own_stored_matches(player, viewer, MatchFormat.DOUBLES).matches:
+        partner = partner_in.get(match.code)
+        if partner is not None:
+            matches[partner].append(match_performance(match))
+    return {
+        code: Performance(matches=found, left_out=played[code] - len(found))
+        for code, found in matches.items()
+    }
 
 
 def head_to_head(player: Player, opponent: Player) -> HeadToHead:
