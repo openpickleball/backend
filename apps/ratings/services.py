@@ -36,7 +36,7 @@ with a dry run that writes nothing.
 
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from enum import StrEnum
 from time import monotonic
@@ -62,6 +62,7 @@ from apps.ratings.engine_adapter import (
     LiveConfig,
     LiveUpdate,
     RatingSummary,
+    ReliabilityPath,
     ReplayProvenance,
     ReplayRun,
     counted_engine_matches,
@@ -93,7 +94,8 @@ _BROKER_ERRORS = (OperationalError, OSError)
 
 # The stored summary fields and the versions that produced them. They
 # decide whether an apply changes anything, and they are what the Audit
-# Event records before and after.
+# Event records before and after. The reliability path is not one of them
+# (ADR 0163): it is guidance about the rating, not a value of it.
 SUMMARY_FIELDS: tuple[str, ...] = (
     "rating",
     "rd",
@@ -223,6 +225,15 @@ def record_replay(
     return replay
 
 
+def _stored_path(path: ReliabilityPath | None) -> dict[str, Any] | None:
+    """``path`` as the plain JSON data ``RatingState`` stores."""
+    if path is None:
+        return None
+    stored = asdict(path)
+    stored["assumed_match"]["played_on"] = path.assumed_match.played_on.isoformat()
+    return stored
+
+
 def apply_rating(
     *,
     player: Player,
@@ -249,6 +260,13 @@ def apply_rating(
     update is not caught here: it writes another history row and replaces
     the live update's values. Ordering replay changes against live updates,
     a redelivered replay task included, is the replay caller's job (#47).
+
+    The summary's reliability path (#567, ADR 0163) is stored on the
+    ``RatingState`` in the same save as the values, never in the history
+    row or the Audit Event. When every value equals the stored state and
+    only the path differs (a rating stored before the path), it saves the
+    path alone, clears the player's cached answers, and still returns None:
+    ``updated_at`` does not move and ``rating_changed`` is not sent.
 
     Raises ``RatingApplyError`` (fixed text) before any write for input
     that names the wrong player, format, or cause: a live update needs a
@@ -281,6 +299,7 @@ def apply_rating(
     else:
         values["engine_version"] = engine_version()
         values["spec_version"] = settings.OPEN_RATING_SPEC_VERSION
+    path = _stored_path(summary.reliability_path)
 
     with transaction.atomic():
         # Serializes applies for one player, even when no state exists yet.
@@ -307,6 +326,11 @@ def apply_rating(
         if state is not None and all(
             getattr(state, name) == values[name] for name in VALUE_FIELDS
         ):
+            if state.reliability_path != path:
+                state.reliability_path = path
+                state.full_clean()
+                state.save(update_fields=["reliability_path"])
+                invalidate_on_commit(player_scope(player.public_code))
             return None
 
         before = None if state is None else snapshot(state, VALUE_FIELDS)
@@ -318,6 +342,7 @@ def apply_rating(
         else:
             for name, value in values.items():
                 setattr(state, name, value)
+        state.reliability_path = path
         history = RatingHistory(
             player=player,
             rating_format=summary.rating_format,
@@ -910,7 +935,8 @@ def _planned_changes(run: ReplayRun, spec_version: str) -> list[RecomputeChange]
     A replayed rating is unchanged when every value ``apply_rating()``
     would store (the summary, the replay's engine version, and
     ``spec_version``) equals the stored one, exactly as ``apply_rating()``
-    decides. The same order as ``_apply_replay()``.
+    decides, so one whose reliability path alone differs is unchanged. The
+    same order as ``_apply_replay()``.
     """
     summaries = _replayed_by_player(run)
     players = list(

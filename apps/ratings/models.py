@@ -37,7 +37,8 @@ skipping the service's checks and Audit Event. Raw SQL and raw saves
 """
 
 import math
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
+from datetime import date
 from typing import Any, ClassVar, NoReturn
 
 from django.core.exceptions import ValidationError
@@ -48,7 +49,7 @@ from django.utils import timezone
 
 from apps.clubs.models import _LinkMessagesModel
 from apps.events.models import CHOICE_MESSAGES
-from apps.matches.models import OfficialRatingFormat, RatingFormat
+from apps.matches.models import MatchType, OfficialRatingFormat, RatingFormat
 
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
@@ -78,6 +79,7 @@ _KIND_LINKS = (
 _DELTA_LIVE_ONLY = "Only a live update has a delta."
 _COUNTED_WITHIN_CONSIDERED = "A replay cannot count more matches than it considered."
 _NET_RATING_CREATED = "Give a finite number for each rating format."
+_RELIABILITY_PATH = "Give the engine's reliability path."
 _ONE_LIVE_UPDATE = "This match already updated this player's rating in this format."
 
 # Postgres orders NaN above every number, so a finite check needs both
@@ -106,6 +108,61 @@ def _valid_net_rating_created(value: object) -> None:
         for key, number in value.items()
     ):
         raise ValidationError(_NET_RATING_CREATED, code="invalid")
+
+
+def _is_count(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _is_optional_count(value: object) -> bool:
+    return value is None or _is_count(value)
+
+
+def _is_finite_number(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)  # type: ignore[arg-type]
+
+
+def _is_iso_date(value: object) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def _fits(value: object, checks: Mapping[str, Callable[[object], bool]]) -> bool:
+    """True for a dict with exactly the keys of ``checks``, each value passing."""
+    return (
+        isinstance(value, dict)
+        and value.keys() == checks.keys()
+        and all(check(value[key]) for key, check in checks.items())
+    )
+
+
+# The stored form of ``engine_adapter.AssumedMatch`` and ``ReliabilityPath``.
+_ASSUMED_MATCH_CHECKS: Mapping[str, Callable[[object], bool]] = {
+    "match_type": lambda value: type(value) is str and value in MatchType.values,
+    "best_of": _is_count,
+    "games_played": _is_count,
+    "game_target": _is_count,
+    "effective_weight": _is_finite_number,
+    "played_on": _is_iso_date,
+}
+_RELIABILITY_PATH_CHECKS: Mapping[str, Callable[[object], bool]] = {
+    "target": _is_finite_number,
+    "verified_matches_needed": _is_count,
+    "matches_needed_new_contacts": _is_optional_count,
+    "matches_needed_same_contacts": _is_optional_count,
+    "connectivity_capped": lambda value: type(value) is bool,
+    "assumed_match": lambda value: _fits(value, _ASSUMED_MATCH_CHECKS),
+}
+
+
+def _valid_reliability_path(value: object) -> None:
+    """The stored reliability path: exactly its keys, with plain values."""
+    if not _fits(value, _RELIABILITY_PATH_CHECKS):
+        raise ValidationError(_RELIABILITY_PATH, code="invalid")
 
 
 _RELIABILITY_VALIDATORS: list[Callable[[Any], None]] = [
@@ -452,6 +509,12 @@ class RatingState(_RatingValues):
     replay's private removal path (``services._remove_rating()``), when a
     replay no longer produces it; ``delete()`` and ``QuerySet.delete()``
     refuse.
+
+    ``reliability_path`` is the engine's estimate of what would raise
+    ``reliability`` (issue #567, ADR 0163), written in the same save as the
+    rating it explains. It is guidance, not a rating value, so
+    ``RatingHistory`` does not have it. Empty for a rating stored before it,
+    until the next full replay.
     """
 
     player = models.ForeignKey(
@@ -459,6 +522,15 @@ class RatingState(_RatingValues):
         on_delete=models.PROTECT,
         related_name="rating_states",
         error_messages=_PLAYER_MESSAGES,
+    )
+    reliability_path = models.JSONField(
+        null=True,
+        blank=True,
+        validators=[_valid_reliability_path],
+        help_text=(
+            "The engine's estimate of what would raise the reliability; empty "
+            "for a rating stored before this field"
+        ),
     )
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -478,6 +550,13 @@ class RatingState(_RatingValues):
     def __str__(self) -> str:
         # The OPEN Code, never a name.
         return f"{self.player.public_code} {self.rating_format}"
+
+    def clean(self) -> None:
+        super().clean()
+        # The field's validator skips empty values ({}, [], ""), so they are
+        # refused here. None is a rating stored before the field.
+        if self.reliability_path is not None and not self.reliability_path:
+            raise ValidationError({"reliability_path": _RELIABILITY_PATH})
 
     def delete(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise RatingStateWriteRefused
