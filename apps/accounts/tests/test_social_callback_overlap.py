@@ -248,8 +248,8 @@ def test_a_callback_waits_for_the_end_of_its_session_and_is_refused(
 def test_setting_a_password_and_ending_that_admin_session_deadlock_with_nothing(
     monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
-    """The admin's set-password page holds the acting session's row, and its
-    Audit Event's foreign key needs the staff Account at commit."""
+    """The admin's set-password page holds the staff Account and the acting
+    session's row, so the session's end waits for the Account (#833)."""
     settings.MFA_TOTP_TOLERANCE = 1
     staff, secret = staff_with_totp(is_superuser=True)
     target = verified_player()
