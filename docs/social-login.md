@@ -107,6 +107,8 @@ Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 
 ## Facebook
 
+Facebook is parked since 2026-12-25: Meta does not let the app go live without Business Verification (see [Going live](#going-live)). The code stays in place, turned off. Leave the three variables unset in production.
+
 Facebook is off by default, in every environment, and does not depend on Google. Turn it on in production only after all of these:
 
 - The published Privacy Policy names Facebook.
@@ -167,7 +169,15 @@ Meta says `email` and `public_profile` need no App Review. Both still start at S
 - Advanced Access to the two permissions.
 - The app live (published).
 
-Meta's page on access levels says that Advanced Access requires Business Verification. OPEN has no legal entity, so this may stop the public launch. Check what the dashboard asks for these two permissions before promising a date.
+Meta's page on access levels says that Advanced Access requires Business Verification. The dashboard agreed on 2026-12-25: with everything else done, the Publish button stayed greyed out, and Business Verification was the only requirement left. The app is connected to a business portfolio. For the verification, Meta recommended an IRS letter that confirms an EIN (a federal tax ID). OPEN has no legal entity, so Facebook is parked.
+
+Take it up again when one of these holds:
+
+- OPEN has a legal entity, formed for its own reasons and not for this.
+- The maintainers agree that one of them verifies as a person. The dashboard mentions this, but nobody has checked what it asks for or whether it is enough for these two permissions.
+- Meta lets an app with no business portfolio go live. Nobody has tried this. It means a new Meta app, which is safe only while no player has connected Facebook (see [Change the App Secret or the app](#change-the-app-secret-or-the-app)).
+
+Until then, people with a role on the app can still test the sign-in.
 
 Once an app has Advanced Access, Meta asks for a Data Use Checkup every year. Missing it can end the access.
 
