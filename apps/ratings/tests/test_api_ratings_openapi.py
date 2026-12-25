@@ -364,6 +364,16 @@ def test_rating_operations_say_how_matches_count(
     assert SELF_REPORTED_CAP in description.lower()
 
 
+@pytest.mark.parametrize("path", [HISTORY, PARTNER_PLAYER_HISTORY])
+def test_the_history_says_an_older_change_can_show_more(
+    document: dict[str, Any], path: str
+) -> None:
+    """History rows are never changed, so those from before ADR 0161 stay."""
+    description = _flat(document["paths"][path]["get"]["description"])
+
+    assert "A change stored before this rule started can show more." in description
+
+
 def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
     """Only established ratings are ranked, so no provisional label here."""
     description = _flat(document["paths"]["/api/v1/rankings"]["get"]["description"])

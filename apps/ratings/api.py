@@ -399,13 +399,14 @@ def list_player_rating_history(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. Every rating is a demonstration rating while the engine is a
-    demonstration package. Every signed-in player sees it, players aged 13
-    to 17 included; a player whose Account is inactive gets 404, as for an
-    unknown code. Anyone else gets the changes in mixed, men's, and women's
-    doubles only while the player's gender division setting shows them the
-    division, since those formats name it; otherwise only singles and
-    doubles, and the count leaves the others out.
+    format. A change stored before this rule started can show more. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. Every signed-in player sees it, players aged 13 to 17 included;
+    a player whose Account is inactive gets 404, as for an unknown code.
+    Anyone else gets the changes in mixed, men's, and women's doubles only
+    while the player's gender division setting shows them the division,
+    since those formats name it; otherwise only singles and doubles, and the
+    count leaves the others out.
 
     A live update names the match behind it and the change it made. The
     player sees the match code, except in a preview with ``view_as``.
@@ -1021,11 +1022,12 @@ def list_partner_player_rating_history(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. Every rating is a demonstration rating while the engine is a
-    demonstration package. No item names a match; a live update shows the
-    change it made in `delta`. A player OPEN does not share with partners
-    gets the same 404 as an unknown or malformed code. A player aged 13 to
-    17 is shown like an adult.
+    format. A change stored before this rule started can show more. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. No item names a match; a live update shows the change it made
+    in `delta`. A player OPEN does not share with partners gets the same 404
+    as an unknown or malformed code. A player aged 13 to 17 is shown like an
+    adult.
     """
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):

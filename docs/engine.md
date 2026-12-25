@@ -186,11 +186,14 @@ release, the stored ratings and the stored snapshot belong to the old release
 until a full replay runs (ADR 0161). Until then:
 
 - Stored ratings and reliability stay the old release's values.
-- Match predictions answer 503 (ADR 0146).
+- When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
+  0146). When it is off, they answer 404 as always.
 - A match that is confirmed changes no rating by itself. It asks for a full
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
   and moves every rating to the new engine in one transaction. The match list
-  shows no rating change for that match (ADR 0101).
+  shows no rating change for that match (ADR 0101). No rating change email
+  goes out for it either, or for any other match that replay is the first to
+  rate, unless it gives the player a first rating.
 - The weekly scheduled replay moves every rating too, if no match comes first.
 
 The recompute does the same without waiting for a match. Run it by hand:
@@ -198,9 +201,9 @@ The recompute does the same without waiting for a match. Run it by hand:
 1. Deploy the release that holds the new pin. Wait until the deployment is
    Active, so no process with the old engine still runs.
 2. Open `GET /api/v1/status/ratings`. `engine_version` must name the new
-   version. If `last_replay_config_version` still names the old one, go on. If
-   it names the new one, a replay already moved every rating, and you are
-   done.
+   version. If `last_replay_config_version` still names the old one, or is
+   null (no replay has run yet), go on. If it names the new one, a replay
+   already moved every rating, and you are done.
 3. From a console on the `worker` component, run the dry run:
 
    `python manage.py recompute_ratings --dry-run --verbosity 2`
@@ -208,18 +211,23 @@ The recompute does the same without waiting for a match. Run it by hand:
    Expect every rating under "changed", because the engine version is stored
    with each one. Created and removed should be 0. If they are not, find out
    why before you go on: read the engine's changelog, and look for a match
-   that was confirmed, voided, or held since the last replay.
+   that was confirmed, voided, or held since the last replay. In the move to
+   1.1.0, removed can be above 0: the same two teams now share one limit
+   across the doubles formats, so a player loses a category rating when every
+   match behind it is over that limit.
 4. Run the recompute:
 
    `python manage.py recompute_ratings`
 5. Run the dry run again. Every rating is now under "unchanged". A rating
    still counts as changed if a match was rated since step 4, or if the date
    in UTC is a new one, because each rating stores its replay's date.
-6. Open the status again. `last_replay_config_version` names the new version,
-   and a match prediction answers again.
+6. Open the status again. The recompute worked when
+   `last_replay_config_version` names the new version. When
+   `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer again too.
 
-Each rating gets one history row and one Audit Event from the first replay. No
-rating change email goes out for it (ADR 0145). A `rating.updated` webhook
+Each rating gets one history row and one Audit Event from the first replay.
+When rating change emails are on, none goes out for a rating the player
+already had (ADR 0145). A `rating.updated` webhook
 goes out only where a value it shows changed.
 
 Running the recompute again is safe. If you go back to the old release, the
