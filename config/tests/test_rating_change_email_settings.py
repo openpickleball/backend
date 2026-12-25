@@ -1,10 +1,8 @@
 """``RATING_CHANGE_EMAILS_ENABLED`` (#58, ADR 0145).
 
-Off unless set, in every environment: the Privacy Policy must list the
-rating change email before OPEN sends one.
+Unset, it is on with DEBUG on and off otherwise: the Privacy Policy must
+list the rating change email before production sends one.
 """
-
-import pytest
 
 from config.tests.test_settings import LOCAL_DEBUG, PRODUCTION_LIKE, _run
 
@@ -18,11 +16,27 @@ def _value(env: dict[str, str]) -> str:
     return result.stdout.strip()
 
 
-@pytest.mark.parametrize("base", [LOCAL_DEBUG, PRODUCTION_LIKE], ids=["debug", "live"])
-def test_it_is_off_unless_turned_on(base: dict[str, str]) -> None:
-    assert _value(base) == "False"
-    assert _value({**base, NAME: ""}) == "False"
-    assert _value({**base, NAME: "true"}) == "True"
+def test_unset_it_is_on_with_debug_on() -> None:
+    # Developers see finished features (#840).
+    assert _value(LOCAL_DEBUG) == "True"
+    assert _value({**LOCAL_DEBUG, NAME: ""}) == "True"
+    assert _value({**LOCAL_DEBUG, NAME: "false"}) == "False"
+
+
+def test_unset_it_is_off_with_debug_off() -> None:
+    assert _value(PRODUCTION_LIKE) == "False"
+    assert _value({**PRODUCTION_LIKE, NAME: ""}) == "False"
+    assert _value({**PRODUCTION_LIKE, NAME: "true"}) == "True"
+
+
+def test_debug_prints_the_emails_to_the_console() -> None:
+    # So the default above sends no real email from local development.
+    result = _run(
+        ["-c", "from django.conf import settings; print(settings.EMAIL_BACKEND)"],
+        LOCAL_DEBUG,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "django.core.mail.backends.console.EmailBackend"
 
 
 def test_a_bad_value_stops_startup_without_echoing_it() -> None:

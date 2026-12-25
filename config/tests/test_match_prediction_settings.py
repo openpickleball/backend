@@ -1,10 +1,10 @@
 """``MATCH_PREDICTIONS_ENABLED`` (#261, ADR 0146).
 
-Off unless set, in every environment, and off in tests: a published
-Privacy Policy must describe match predictions before OPEN answers one.
+Unset, it is on with DEBUG on and off otherwise, and it is off in tests: a
+published Privacy Policy must describe match predictions before production
+answers one.
 """
 
-import pytest
 from django.conf import settings
 
 from config.test_runner import _TEST_OVERRIDES
@@ -20,11 +20,17 @@ def _value(env: dict[str, str]) -> str:
     return result.stdout.strip()
 
 
-@pytest.mark.parametrize("base", [LOCAL_DEBUG, PRODUCTION_LIKE], ids=["debug", "live"])
-def test_it_is_off_unless_turned_on(base: dict[str, str]) -> None:
-    assert _value(base) == "False"
-    assert _value({**base, NAME: ""}) == "False"
-    assert _value({**base, NAME: "true"}) == "True"
+def test_unset_it_is_on_with_debug_on() -> None:
+    # Developers see finished features (#840).
+    assert _value(LOCAL_DEBUG) == "True"
+    assert _value({**LOCAL_DEBUG, NAME: ""}) == "True"
+    assert _value({**LOCAL_DEBUG, NAME: "false"}) == "False"
+
+
+def test_unset_it_is_off_with_debug_off() -> None:
+    assert _value(PRODUCTION_LIKE) == "False"
+    assert _value({**PRODUCTION_LIKE, NAME: ""}) == "False"
+    assert _value({**PRODUCTION_LIKE, NAME: "true"}) == "True"
 
 
 def test_a_bad_value_stops_startup_without_echoing_it() -> None:
