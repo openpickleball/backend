@@ -245,6 +245,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 - **Percentile**, in `get_player_ratings`: the share of the other counted players with a lower rating. It counts the same players as the rating spread, and is refreshed every 15 minutes.
 - **Rating history**, in `list_player_rating_history`.
 - **Stats by format**, in `get_player_stats`.
+- **Results against what the rating predicted**, in `get_player_performance`: for the player only, the share of points the engine expected in each match, the share it rated their team on, and from 5 matches the mean difference ([ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)).
 
 ## Add a personal insight
 

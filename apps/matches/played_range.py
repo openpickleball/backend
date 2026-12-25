@@ -17,7 +17,7 @@ _LONGEST = timedelta(days=ACTIVITY_MAX_DAYS - 1)
 
 @dataclass(frozen=True, slots=True)
 class ActivityRange:
-    """The dates an activity calendar covers, both included."""
+    """The dates a read covers, both included."""
 
     start: date
     end: date
