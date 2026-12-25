@@ -20,3 +20,8 @@
 # Made-up webhook signing secret for a test. It decodes to
 # "made-up-signing-secret-00000001". No endpoint uses it.
 77cee10e9be887814fb8676ff53c2af780a39da1:apps/webhooks/tests/test_fix_documented_check_refuses_any_timestamp.py:generic-api-key:15
+
+# Made-up Facebook app secret and appsecret_proof for a log scrubbing test
+# ("0123456789abcdef" and "fedcba9876543210", repeated). No Meta app uses them.
+6d3f2f968400d0b39768584b35957d786c3d2588:config/tests/test_facebook_scrub.py:generic-api-key:16
+6d3f2f968400d0b39768584b35957d786c3d2588:config/tests/test_facebook_scrub.py:generic-api-key:19
