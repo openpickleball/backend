@@ -19,6 +19,7 @@ from apps.insights import (
 from apps.insights.disclosure import CommunityChart
 from apps.insights.milestones import MILESTONE_STEPS
 from apps.insights.schemas import SERVED_CHARTS
+from apps.matches import played_range
 from apps.ratings import percentiles
 from config.api import api
 
@@ -61,7 +62,7 @@ OTHER_LIMITS: dict[str, ModuleType] = {
     "MINIMUM_AGE": disclosure,
     "ROUNDING": disclosure,
     "CLOSE_GAME_MARGIN": personal,
-    "ACTIVITY_MAX_DAYS": personal,
+    "ACTIVITY_MAX_DAYS": played_range,
     "FREQUENT_OPPONENTS_LIMIT": opponents,
     "SMALL_GROUP_MATCHES": published_predictions,
     "PERCENTILE_MINIMUM_POPULATION": percentiles,

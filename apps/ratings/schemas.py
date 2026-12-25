@@ -54,6 +54,11 @@ matches, with no rating and no rating format. A player whose Account is
 inactive shows as ``ParticipantOut`` with no code, as in a match (ADR
 0015, ADR 0139).
 
+``PlayerPerformanceOut`` is the signed-in player's results against what
+their rating predicted (issue #55, ADR 0162): shares of points from the
+stored ``MatchUpdate`` rows, their differences, and the plain mean. It
+names no other player, no rating, and no doubles category.
+
 ``RankingQuery`` and ``RankingOut`` are a player ranking (issue #259,
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
 only, no row id, no match, and no count. Only singles and doubles have
@@ -96,16 +101,19 @@ from apps.matches.models import (
     OFFICIAL_RATING_FORMATS,
     BestOf,
     GameTarget,
+    MatchFormat,
     OfficialRatingFormat,
     RatingFormat,
     WinBy,
 )
+from apps.matches.played_range import ACTIVITY_MAX_DAYS, ActivityRange
 from apps.matches.schemas import ParticipantOut
 from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
 from apps.public_ids.api import PublicCodePath
 from apps.public_ids.codes import CodeType
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.performance import PERFORMANCE_MINIMUM, Performance
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.reliability import ReliabilityLevel, reliability_level
@@ -957,6 +965,121 @@ def head_to_head_out(
         overall=record_out(found.overall),
         singles=record_out(found.singles),
         doubles=record_out(found.doubles),
+    )
+
+
+class PerformanceQuery(Schema):
+    """The match format, and the dates played, both included."""
+
+    format: MatchFormat = Field(
+        description="singles or doubles. Doubles covers every doubles match: "
+        "mixed, men's, and women's included, compared in overall doubles."
+    )
+    start_date: date | None = Field(
+        None,
+        description="The first day played. Left out, the range is the "
+        f"{ACTIVITY_MAX_DAYS} days up to end_date.",
+    )
+    end_date: date | None = Field(
+        None,
+        description="The last day played. Left out, it is the latest date it "
+        "is now anywhere on Earth, which can be a day ahead of yours.",
+    )
+
+
+class MatchPerformanceOut(Schema):
+    """One of your matches, with the expected and the actual share of points.
+
+    Every value is from your own team's side. They come from the rating
+    engine, which is a demonstration package.
+    """
+
+    code: str = Field(description="The match's OPEN Code.")
+    played_on: date = Field(description="The date played, as recorded.")
+    expected_share: float = Field(
+        ge=0,
+        le=1,
+        description="The share of the match's points the engine expected your "
+        "team to win, 0 to 1, from the ratings each player had just before "
+        "the match. Those are the ratings as the newest recalculation has "
+        "them, so this can change for a past match. A player new to OPEN "
+        "counts with the starting rating.",
+    )
+    actual_share: float = Field(
+        ge=0,
+        le=1,
+        description="The share of the match's points the engine rated your team "
+        "on, 0 to 1.",
+    )
+    difference: float = Field(
+        description="actual_share minus expected_share. Above 0, your team did "
+        "better than the ratings predicted."
+    )
+    provisional: bool = Field(
+        description="True when the values come from the update made when the "
+        "match was confirmed, not yet from a replay of the ledger. They can "
+        "change at the next replay."
+    )
+
+
+class PlayerPerformanceOut(Schema):
+    """Your results against what your rating predicted, in one format.
+
+    Every value rests on demonstration ratings while the engine is a
+    demonstration package.
+    """
+
+    code: str = Field(description="Your OPEN Code.")
+    format: MatchFormat = Field(description="The match format asked for.")
+    start_date: date = Field(description="The first day covered.")
+    end_date: date = Field(description="The last day covered.")
+    matches: list[MatchPerformanceOut] = Field(
+        description="Your matches that count toward ratings and can be "
+        "compared, oldest first, in the order they were played."
+    )
+    matches_compared: int = Field(ge=0, description="How many matches are listed.")
+    matches_left_out: int = Field(
+        ge=0,
+        description="Matches in the range that count toward ratings and are "
+        "not listed: the comparison is not worked out yet, the engine did "
+        "not count the match, or a player in it has an inactive account. It "
+        "does not say which.",
+    )
+    minimum: int = Field(
+        description="How many compared matches it takes for an average."
+    )
+    needed: int = Field(ge=0, description="How many more it takes: 0 once it is met.")
+    average_difference: float | None = Field(
+        description="The plain mean of the listed differences. Null under the minimum."
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
+def player_performance_out(
+    code: str, match_format: MatchFormat, asked: ActivityRange, found: Performance
+) -> PlayerPerformanceOut:
+    return PlayerPerformanceOut(
+        code=code,
+        format=match_format,
+        start_date=asked.start,
+        end_date=asked.end,
+        matches=[
+            MatchPerformanceOut(
+                code=match.code,
+                played_on=match.played_on,
+                expected_share=match.expected_share,
+                actual_share=match.actual_share,
+                difference=match.difference,
+                provisional=match.provisional,
+            )
+            for match in found.matches
+        ],
+        matches_compared=len(found.matches),
+        matches_left_out=found.left_out,
+        minimum=PERFORMANCE_MINIMUM,
+        needed=found.needed,
+        average_difference=found.average_difference,
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 

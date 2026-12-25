@@ -233,7 +233,7 @@ Other limits, by the name of the constant in the code.
 | `MINIMUM_AGE` | 18 | Age of a player counted by age, division, or state |
 | `ROUNDING` | 10 | Counts are rounded down to a multiple of this |
 | `CLOSE_GAME_MARGIN` | 2 | Points a close game is won by, at most |
-| `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request |
+| `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request, and in one `get_player_performance` request |
 | `FREQUENT_OPPONENTS_LIMIT` | 10 | Opponents listed by name, the merged hidden ones apart |
 | `SMALL_GROUP_MATCHES` | 20 | A prediction group with fewer is marked `small` |
 | `PERCENTILE_MINIMUM_POPULATION` | 20 | Players in a format before it has percentiles |
@@ -245,6 +245,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 - **Percentile**, in `get_player_ratings`: the share of the other counted players with a lower rating. It counts the same players as the rating spread, and is refreshed every 15 minutes.
 - **Rating history**, in `list_player_rating_history`.
 - **Stats by format**, in `get_player_stats`.
+- **Results against what the rating predicted**, in `get_player_performance`: for the player only, the share of points the engine expected in each match, the share it rated their team on, and from 5 matches the mean difference ([ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)).
 
 ## Add a personal insight
 

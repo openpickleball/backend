@@ -13,6 +13,9 @@ percentile in singles or doubles, written only by
 ``apps.ratings.percentiles`` (the refresh, and Account deletion's step).
 ``RatingNotice`` (#58, ADR 0145) marks the rating changes a Player's daily
 email has not told them about yet, written only by ``apps.ratings.notices``.
+``MatchUpdate`` (#55, ADR 0162) is what the engine reported for one Match in
+one rating format, for the current Ledger only: every full replay replaces
+all of them.
 
 The values are what the engine returned (``engine_adapter.RatingSummary``,
 hard rule 2): the backend stores them and never computes or rounds a
@@ -49,6 +52,7 @@ from django.utils import timezone
 from apps.clubs.models import _LinkMessagesModel
 from apps.events.models import CHOICE_MESSAGES
 from apps.matches.models import OfficialRatingFormat, RatingFormat
+from apps.ratings.engine_adapter import PlayerMatchValues
 
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
@@ -222,8 +226,11 @@ class _InsertOnlyModel(models.Model):
     """A row that is inserted once and never saved again or deleted.
 
     Only a new instance with no primary key may be saved, as a plain
-    insert. Raw writes (``loaddata``, raw SQL) skip this.
+    insert. Raw writes (``loaddata``, raw SQL) skip this. ``refused`` is
+    the error the refusals raise.
     """
+
+    refused: ClassVar[type[RuntimeError]] = RatingHistoryImmutable
 
     class Meta:
         abstract = True
@@ -242,7 +249,7 @@ class _InsertOnlyModel(models.Model):
             or not self._state.adding
             or self.pk is not None
         ):
-            raise RatingHistoryImmutable
+            raise self.refused()
         super().save_base(
             raw=raw,
             force_insert=force_insert,
@@ -252,7 +259,7 @@ class _InsertOnlyModel(models.Model):
         )
 
     def delete(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise RatingHistoryImmutable
+        raise self.refused()
 
 
 def _not_blank(field: str, prefix: str) -> models.CheckConstraint:
@@ -854,3 +861,136 @@ class RatingNotice(models.Model):
     def __str__(self) -> str:
         # The row id, never the Player.
         return f"Rating notice {self.pk}"
+
+
+class MatchUpdateWriteRefused(RuntimeError):
+    """Raised when code tries to change or delete a match update.
+
+    The message is fixed text.
+    """
+
+    message: ClassVar[str] = (
+        "Match updates change only through the live update and the replay: they "
+        "cannot be changed or deleted."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
+
+
+class MatchUpdateQuerySet(_GuardedQuerySet["MatchUpdate"]):
+    """Match updates, never changed, and deleted only all at once by a replay."""
+
+    refused = MatchUpdateWriteRefused
+
+    def delete_all_for_replay(self) -> None:
+        """Delete every row, before a full replay stores its own.
+
+        Only ``apps.ratings.services._replace_match_updates()`` calls it, in
+        the replay's transaction. It ignores any filter: the rows belong to
+        one replay, so they are replaced together.
+        """
+        models.QuerySet(self.model, using=self.db).delete()
+
+
+def _share_condition(field: str) -> Q:
+    # Postgres orders NaN above every number, so the upper bound refuses it.
+    return Q(**{f"{field}__gte": 0, f"{field}__lte": 1})
+
+
+class MatchUpdate(_InsertOnlyModel):
+    """What the engine reported for one Match in one rating format (#55, ADR 0162).
+
+    The values are ``engine_adapter.MatchUpdateValues``'s, never computed
+    here (hard rule 2). ``expected_a`` and ``actual_a`` are team A's
+    expected and rated share of the points, and ``win_probability_a`` its
+    chance to win, empty when the engine cannot give one. ``players`` holds
+    each player's rating before and after, delta, and reliability after,
+    keyed by OPEN Code: read it through ``values_for()``. A mixed, men's, or
+    women's doubles Match has a row in its own format and one in overall
+    ``doubles``.
+
+    The rows are derived from the current Ledger, and are not part of it.
+    Every full replay deletes them all and stores its own, in its
+    transaction, so a voided Match has none after it. A live update adds
+    the rows of its Match with ``replay`` empty, until the next replay
+    replaces them. Its writers are both in ``apps.ratings.services``. The
+    category row names the players' gender divisions (ADR 0024), and
+    ``players`` holds every player's rating: check who may see them before
+    showing either.
+    """
+
+    refused = MatchUpdateWriteRefused
+
+    match = models.ForeignKey(
+        "matches.Match",
+        on_delete=models.CASCADE,
+        related_name="rating_updates",
+        # No database foreign key: its check would lock every counted Match
+        # FOR KEY SHARE when a replay commits, which waits for, and can
+        # deadlock with, the workflow's Match locks. A replay never locks a
+        # Match row, and a Match is never deleted.
+        db_constraint=False,
+        # The unique constraint's index covers it.
+        db_index=False,
+    )
+    replay = models.ForeignKey(
+        RatingReplay,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        # Nothing reads by replay, and every row of a replay goes at once.
+        db_index=False,
+    )
+    rating_format = models.CharField(
+        max_length=16, choices=RatingFormat, error_messages=CHOICE_MESSAGES
+    )
+    expected_a = models.FloatField(error_messages=_FLOAT_MESSAGES)
+    actual_a = models.FloatField(error_messages=_FLOAT_MESSAGES)
+    win_probability_a = models.FloatField(
+        null=True, blank=True, error_messages=_FLOAT_MESSAGES
+    )
+    players = models.JSONField(
+        help_text="Each player's values from the engine, by OPEN Code"
+    )
+
+    objects = MatchUpdateQuerySet.as_manager()
+
+    class Meta:
+        base_manager_name = "objects"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=("match", "rating_format"),
+                name="ratings_matchupdate_one_per_match_and_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(rating_format__in=RatingFormat.values),
+                name="ratings_matchupdate_rating_format_valid",
+            ),
+            *(
+                models.CheckConstraint(
+                    condition=_share_condition(field),
+                    name=f"ratings_matchupdate_{field}_range",
+                )
+                for field in ("expected_a", "actual_a")
+            ),
+            models.CheckConstraint(
+                condition=Q(win_probability_a__isnull=True)
+                | _share_condition("win_probability_a"),
+                name="ratings_matchupdate_win_probability_a_range",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The Match's OPEN Code, never a Player.
+        return f"{self.match.public_code} {self.rating_format}"
+
+    @property
+    def provisional(self) -> bool:
+        """True for a live update's row, until a replay replaces it (hard rule 3)."""
+        return self.replay_id is None
+
+    def values_for(self, code: str) -> PlayerMatchValues:
+        """The values of the player with OPEN Code ``code``, who played in the Match."""
+        return PlayerMatchValues(**self.players[code])

@@ -3,12 +3,15 @@
 ``saved_match`` inserts a Match with chosen players, gender divisions,
 games, status, and confirmations, through the factories. It returns the
 Match fetched again, with nothing prefetched, and its players by team.
+``varied_ledger`` inserts a small ledger with most cases a rating update has.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
-from apps.events.models import Event
+from apps.clubs.tests.factories import verified_organizer
+from apps.events.models import Event, EventKind
+from apps.events.tests.factories import EventFactory
 from apps.matches.models import (
     BestOf,
     ConfirmationDecision,
@@ -19,6 +22,7 @@ from apps.matches.models import (
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    RatingFormat,
     ScoringType,
     Team,
 )
@@ -35,6 +39,7 @@ MIXED = {
     Team.A: (GenderDivision.MENS, GenderDivision.WOMENS),
     Team.B: (GenderDivision.WOMENS, GenderDivision.MENS),
 }
+MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
 
 
 def _player(division: str) -> Player:
@@ -122,3 +127,49 @@ def saved_match(
     if status != MatchStatus.PENDING:
         raw_update(made, status=status)
     return Match.objects.get(pk=made.pk), by_team
+
+
+def varied_ledger() -> list[Match]:
+    """Six matches in order of play: new players, first matches in a doubles
+    category with and without an overall doubles rating, a singles rematch,
+    and two self-reported ones."""
+    event = EventFactory.create(
+        kind=EventKind.TOURNAMENT, organizer=verified_organizer()
+    )
+    mixed, four = saved_match(event=event, divisions=MIXED, played_on=PLAYED_ON)
+    man_a, woman_a = four[Team.A]
+    woman_b, man_b = four[Team.B]
+    open_doubles, _ = saved_match(
+        event=event,
+        players=four,
+        rating_format=RatingFormat.DOUBLES,
+        played_on=PLAYED_ON + timedelta(days=1),
+        games=((3, 11), (11, 9), (2, 11)),
+    )
+    singles, two = saved_match(
+        event=event,
+        match_format=MatchFormat.SINGLES,
+        divisions=MENS_SINGLES,
+        played_on=PLAYED_ON + timedelta(days=2),
+    )
+    newcomer, other = two[Team.A][0], two[Team.B][0]
+    # Two players with an overall doubles rating, two with none.
+    mens, _ = saved_match(
+        event=event,
+        players={Team.A: [newcomer, other], Team.B: [man_a, man_b]},
+        played_on=PLAYED_ON + timedelta(days=9),
+    )
+    assert mens.rating_format == RatingFormat.DOUBLES_MEN
+    rematch, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [other], Team.B: [newcomer]},
+        confirm=[(Team.A, 0), (Team.B, 0)],
+        played_on=PLAYED_ON + timedelta(days=20),
+    )
+    again, _ = saved_match(
+        players={Team.A: [woman_a, man_a], Team.B: [man_b, woman_b]},
+        confirm=[(Team.A, 0), (Team.B, 0)],
+        played_on=PLAYED_ON + timedelta(days=21),
+        games=((11, 0), (11, 0)),
+    )
+    return [mixed, open_doubles, singles, mens, rematch, again]
