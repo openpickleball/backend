@@ -59,8 +59,6 @@ from apps.insights.community import community_insights
 from apps.insights.milestones import milestones
 from apps.insights.opponents import frequent_opponents
 from apps.insights.personal import (
-    ActivityRangeRefused,
-    activity_range,
     insights_summary,
     matches_per_day,
 )
@@ -87,6 +85,7 @@ from apps.insights.schemas import (
     season_recap_out,
 )
 from apps.matches.api import request_account
+from apps.matches.played_range import ActivityRangeRefused, activity_range
 from apps.public_ids.api import PublicCodePath
 from apps.public_ids.codes import CodeType
 from apps.ratings.schemas import DEMONSTRATION_RATINGS
