@@ -14,14 +14,13 @@ decision Q4's git pin in issue #1). Never install it from a git tag or from
 TestPyPI. `pyproject.toml` names the version:
 
 ```toml
-"openpickleball-engine==1.0.0",
+"openpickleball-engine==1.1.0",
 ```
 
-Version 1.0.0 lets a player with only self-reported matches earn reliability
-like any other player. That is a temporary launch choice (ADR 0099). When the
-pilot ends or engine 1.1.0 is adopted, whichever comes first, move the pin to
-the release with the reliability cap from openpickleball/engine#164 and run
-the recompute (issue #418).
+Since version 1.1.0, a player with only self-reported matches stays below 60
+reliability, however many they play. 60 or more needs at least 3 tournament,
+league, or rec verified matches in the same rating format (ADR 0161). The
+engine applies this rule, never the backend.
 
 `uv.lock` records the PyPI source and the sha256 hash of each artifact, the
 wheel and the sdist, so `uv sync` refuses a file that does not match. The
@@ -69,7 +68,7 @@ plain data. It does no rating math.
 
 ## New players and their opponents
 
-A new player's rating is uncertain. This is what engine 1.0.0 does with a
+A new player's rating is uncertain. This is what engine 1.1.0 does with a
 match between a new player and an established one (issue #51):
 
 - **The result counts the same.** It counts as much as one against an
@@ -92,11 +91,11 @@ other meanings here: a rating from a live update between replays, and the
 label shown to players on a rating that is not established. See `CONTEXT.md`.
 
 In the engine's code, the step is in
-[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.0.0/src/open_engine/_engine.py#L1358)
+[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_engine.py#L1401)
 and the uncertainty it reads is in
-[`player_k`](https://github.com/openpickleball/engine/blob/v1.0.0/src/open_engine/_math.py#L124).
+[`player_k`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_math.py#L172).
 The model document says the same under
-["K"](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#k).
+["K"](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#k).
 [openpickleball/engine#14](https://github.com/openpickleball/engine/issues/14)
 is where this came from: before it, a new opponent made an established player
 move more.
@@ -118,7 +117,7 @@ version, deploy, then run the recompute (`recompute_ratings`, below).
 ## The engine version
 
 `apps.ratings.engine_adapter.engine_version()` returns the installed engine's
-version, such as `1.0.0`:
+version, such as `1.1.0`:
 
 ```bash
 uv run python manage.py shell -c "from apps.ratings.engine_adapter import engine_version; print(engine_version())"
@@ -177,10 +176,54 @@ leave it alone (`.github/dependabot.yml`): follow the steps below.
    a reason before it ships. The backend has no backtest command yet.
 6. Open one pull request with the bump, the changelog notes from step 1, what
    you checked in step 2, and the backtest result.
-7. Once it is merged and deployed, run the recompute (below), so every
-   published rating comes from it (hard rule 3). From the deploy until the
-   recompute ends, match predictions answer 503: the stored ratings name the
-   old engine version or config (ADR 0146).
+7. Once it is merged and deployed, follow "Between the deploy and the
+   recompute" below, so every published rating comes from it (hard rule 3).
+
+## Between the deploy and the recompute
+
+The engine puts its own version in the config version. So after every engine
+release, the stored ratings and the stored snapshot belong to the old release
+until a full replay runs (ADR 0161). Until then:
+
+- Stored ratings and reliability stay the old release's values.
+- Match predictions answer 503 (ADR 0146).
+- A match that is confirmed changes no rating by itself. It asks for a full
+  replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
+  and moves every rating to the new engine in one transaction. The match list
+  shows no rating change for that match (ADR 0101).
+- The weekly scheduled replay moves every rating too, if no match comes first.
+
+The recompute does the same without waiting for a match. Run it by hand:
+
+1. Deploy the release that holds the new pin. Wait until the deployment is
+   Active, so no process with the old engine still runs.
+2. Open `GET /api/v1/status/ratings`. `engine_version` must name the new
+   version. If `last_replay_config_version` still names the old one, go on. If
+   it names the new one, a replay already moved every rating, and you are
+   done.
+3. From a console on the `worker` component, run the dry run:
+
+   `python manage.py recompute_ratings --dry-run --verbosity 2`
+
+   Expect every rating under "changed", because the engine version is stored
+   with each one. Created and removed should be 0. If they are not, find out
+   why before you go on: read the engine's changelog, and look for a match
+   that was confirmed, voided, or held since the last replay.
+4. Run the recompute:
+
+   `python manage.py recompute_ratings`
+5. Run the dry run again. Every rating is now under "unchanged". A rating
+   still counts as changed if a match was rated since step 4, or if the date
+   in UTC is a new one, because each rating stores its replay's date.
+6. Open the status again. `last_replay_config_version` names the new version,
+   and a match prediction answers again.
+
+Each rating gets one history row and one Audit Event from the first replay. No
+rating change email goes out for it (ADR 0145). A `rating.updated` webhook
+goes out only where a value it shows changed.
+
+Running the recompute again is safe. If you go back to the old release, the
+same gap opens the other way, so run these steps on it too.
 
 ## The recompute
 
