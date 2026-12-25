@@ -162,8 +162,6 @@ def ranking_page(
             "established",
             "calculated_as_of",
             "live_updates_since_recalculation",
-            "reliability_path",
-            "engine_version",
             "player__public_code",
             "player__display_name",
         )

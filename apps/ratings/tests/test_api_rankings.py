@@ -129,7 +129,6 @@ def test_each_entry_shows_the_rating_with_its_reliability_and_labels(
                 "rating": 4.25,
                 "reliability": 81.5,
                 "reliability_level": "reliable",
-                "reliability_path": None,
                 "established": True,
                 "provisional": True,
                 "demonstration": True,

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-25
 
-This answers issue #567. It adds a field to the ratings of [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0074](0074-player-rankings.md), [ADR 0086](0086-partner-rating-reads.md), and [ADR 0146](0146-match-prediction.md), and to the data export of [ADR 0051](0051-player-data-export.md).
+This answers issue #567. It adds a field to the ratings of [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0086](0086-partner-rating-reads.md), and [ADR 0146](0146-match-prediction.md), and to the data export of [ADR 0051](0051-player-data-export.md).
 
 ## Context
 
@@ -18,7 +18,8 @@ The engine needs its whole state for this, not only the stored rating.
 - **Stored with the rating it explains.** `RatingState.reliability_path` holds the engine's answer. The replay and the live update write it in the same save as the rating, from the same engine state and the same reference date as `reliability`. So a stored path never disagrees with the rating beside it. A live update changes only its own players' ratings, so it refreshes only their paths. The other players' paths still match their stored reliability.
 - **The engine's own values.** The adapter turns the engine's answer into plain data. The backend computes and adjusts nothing (hard rule 2). It never passes a target, so the target is always the engine's threshold for an established rating. A count the engine cannot give stays null. An established player has 0 for all three counts.
 - **What it holds.** The target, the three counts, whether the player's connections to other players hold the reliability down, and the assumed match. `contacts_for_full_variety` is neither stored nor served: nobody asked for it, and OPEN stores no more than it needs.
-- **Every current rating carries it.** `reliability_path` is on the rating lookup, player search, the match prediction, rankings, the partner rating reads, and the data export. It has the `engine_version` stored on the same row, never the installed one, so after an engine upgrade an old path still names the engine that made it. The descriptions say that the counts are estimates, what they assume, and what null and 0 mean.
+- **Every current rating carries it, except in rankings.** `reliability_path` is on the rating lookup, player search, the match prediction, the partner rating reads, and the data export. It has the `engine_version` stored on the same row, never the installed one, so after an engine upgrade an old path still names the engine that made it. The descriptions say that the counts are estimates, what they assume, and what null and 0 mean.
+- **Rankings do not carry it.** After a live update, the assumed match has the date of the player's last match, and decision 7 of [ADR 0074](0074-player-rankings.md) keeps that date out of a ranking entry. A ranking also lists only established ratings, where all three counts are 0, so the path would say nothing there. The rating lookup has it.
 - **Shown like `matches_played` and `last_played`.** Another viewer gets null on the mixed, men's, and women's doubles category stats ([ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md)). The counts and the date could be tied to matches there, and so name the other players' gender divisions. The player, and their export, get it in every format.
 - **Guidance, not a rating value.** The rating history, the Audit Event, and the recaps do not hold it. Whether a rating changed is decided without it. When a replay finds every value unchanged and only the path different, it saves only the path. There is no history row, no Audit Event, no webhook, and no email, and `updated_at` does not move. The player's cached answers are cleared.
 

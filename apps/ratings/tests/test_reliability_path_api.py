@@ -1,4 +1,4 @@
-"""The reliability path on every current rating the API returns (#567, ADR 0163).
+"""The reliability path on the current ratings the API returns (#567, ADR 0163).
 
 The stored path is served as it is, with the engine version stored on the
 same row. Another viewer never gets it on a doubles category: its counts
@@ -13,9 +13,7 @@ from typing import Any
 
 import pytest
 from django.core.cache import cache
-from django.db import connection
 from django.test import Client, override_settings
-from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.tests.factories import UserFactory
 from apps.embed.views import CardRating
@@ -28,6 +26,7 @@ from apps.ratings import engine_adapter
 from apps.ratings.models import RatingState
 from apps.ratings.schemas import (
     PartnerRatingHistoryItemOut,
+    RankingEntryOut,
     RatingHistoryItemOut,
     StoredRatingOut,
 )
@@ -197,26 +196,6 @@ def test_a_prediction_shows_each_players_path() -> None:
         }
 
 
-def test_a_ranking_shows_the_path_in_the_same_queries() -> None:
-    client = _signed_in(UserFactory.create())
-    for path in (STORED_RELIABILITY_PATH, None):
-        make_state(
-            PlayerFactory.create(),
-            established=True,
-            reliability=70.0,
-            rating=4.0 if path else 3.0,
-            reliability_path=path,
-        )
-
-    with CaptureQueriesContext(connection) as queries:
-        body = _json(client.get("/api/v1/rankings", {"rating_format": "doubles"}))
-
-    assert [entry["reliability_path"] for entry in body["entries"]] == [SERVED, None]
-    # One read of the ratings: a column left out of only() would load per row.
-    rating_reads = [q for q in queries if 'FROM "ratings_ratingstate"' in q["sql"]]
-    assert len(rating_reads) == 1
-
-
 def test_the_partner_reads_show_the_path() -> None:
     scene = make_scene()
     code = scene.player.public_code
@@ -271,10 +250,11 @@ def test_a_history_item_has_no_path(player: Player) -> None:
     assert "reliability_path" not in body["items"][0]
 
 
-def test_history_recaps_webhooks_and_the_card_have_no_path() -> None:
+def test_rankings_history_recaps_webhooks_and_the_card_have_no_path() -> None:
     for schema in (
         RatingHistoryItemOut,
         PartnerRatingHistoryItemOut,
+        RankingEntryOut,
         StoredRatingOut,
         RatingUpdatedData,
     ):
@@ -288,7 +268,7 @@ def test_history_recaps_webhooks_and_the_card_have_no_path() -> None:
 def test_the_document_says_what_the_counts_are() -> None:
     schemas = _json(Client().get("/api/v1/openapi.json"))["components"]["schemas"]
 
-    for name in ("RatingOut", "LookupRatingOut", "RankingEntryOut"):
+    for name in ("RatingOut", "LookupRatingOut"):
         assert "reliability_path" in schemas[name]["required"]
         text = schemas[name]["properties"]["reliability_path"]["description"]
         assert "estimate" in text

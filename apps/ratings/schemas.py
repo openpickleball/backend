@@ -20,8 +20,9 @@ replay id is returned.
 ``ReliabilityPathOut`` says what would raise a current rating's
 reliability (issue #567, ADR 0163): the engine's own estimate, stored with
 the rating and served as stored, with the engine version of that row. A
-current rating carries it; history items, recap ratings, and stats means
-do not.
+current rating carries it; ranking entries, history items, recap ratings,
+and stats means do not. Its assumed match can hold the date of the
+player's last match, which a ranking never shows (ADR 0074).
 
 Singles and doubles are the only official OPEN ratings (ADR 0103). The
 mixed, men's, and women's doubles values are category stats: the engine
@@ -213,13 +214,12 @@ _LAST_PLAYED = (
     "format; null when there is none. " + _PLAY_DETAIL_SHOWN
 )
 # What would raise the reliability (#567, ADR 0163).
-_PATH_STORED = (
+_RELIABILITY_PATH = (
     "What would raise this rating's reliability to the level the engine "
     "needs for an established rating, as the engine estimated it together "
     "with this rating. Null for a rating stored before OPEN kept this, until "
-    "the next full replay."
+    "the rating is next updated. " + _PLAY_DETAIL_SHOWN
 )
-_RELIABILITY_PATH = _PATH_STORED + " " + _PLAY_DETAIL_SHOWN
 _ESTIMATE = (
     "An estimate, not a promise: it assumes that every match is like "
     "assumed_match, that each one counts, and that nothing else changes. "
@@ -1238,7 +1238,6 @@ class RankingEntryOut(Schema):
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
-    reliability_path: ReliabilityPathOut | None = Field(description=_PATH_STORED)
     established: bool = Field(description=_ESTABLISHED)
     provisional: bool = Field(description=_PROVISIONAL)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -1294,7 +1293,6 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
                 reliability_level=reliability_level(
                     entry.state.reliability, established=entry.state.established
                 ),
-                reliability_path=reliability_path_out(entry.state),
                 established=entry.state.established,
                 provisional=entry.state.provisional,
                 demonstration=DEMONSTRATION_RATINGS,
