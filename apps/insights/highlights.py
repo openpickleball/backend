@@ -40,6 +40,9 @@ UPSET_CHANCE = 0.4
 # Upsets listed each way, for and against.
 UPSETS_LIMIT = 10
 BEST_WINS_LIMIT = 5
+# Team ratings are compared at this many decimals. It removes float noise only:
+# stored ratings have 3 decimals, and the mean of two has 4.
+COMPARED_DECIMALS = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +160,11 @@ def _best_wins(newest_first: list[RatedMatch]) -> BestWins:
     wins = [match for match in newest_first if match.stored.result == Outcome.WIN]
     shown = Shown.of(len(wins), BEST_WINS_MINIMUM)
     # The sort keeps the order of equal ratings, so the newest comes first.
-    best = sorted(wins, key=lambda match: match.opposing_team.rating, reverse=True)
+    best = sorted(
+        wins,
+        key=lambda match: round(match.opposing_team.rating, COMPARED_DECIMALS),
+        reverse=True,
+    )
     return BestWins(
         state=shown.state,
         minimum=shown.minimum,
@@ -204,7 +211,7 @@ def highlights(account: "_User", match_format: "MatchFormat") -> Highlights:
     by_gap: dict[RatingGap, list[RatedMatch]] = {gap: [] for gap in RATING_GAPS}
     for match in matches:
         difference = match.opposing_team.rating - match.own_team.rating
-        by_gap[rating_gap(difference)].append(match)
+        by_gap[rating_gap(round(difference, COMPARED_DECIMALS))].append(match)
     return Highlights(
         format=match_format,
         matches_compared=len(matches),
