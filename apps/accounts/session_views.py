@@ -43,6 +43,7 @@ from allauth.headless.base.response import APIResponse, AuthenticationResponse
 from allauth.headless.internal.restkit import inputs
 from allauth.headless.usersessions.views import SessionsView as BaseSessionsView
 from allauth.usersessions.models import UserSession
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
@@ -59,6 +60,7 @@ from apps.accounts.social_adapter import (
     lock_account,
     provider_proven_by_session,
 )
+from apps.accounts.social_callback import unread_session
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.notifications.subscriptions import follow_session_key
@@ -137,25 +139,32 @@ class SessionsView(BaseSessionsView):
         An MFA method removal and a password reset hold the Account while
         they end its sessions, so taking a session's row before the Account
         could deadlock with them (#833). This request may wait for one of
-        them, so what it read before the lock is read again: if its own
-        session has ended it ends nothing and answers signed out, and a
-        chosen session that has ended is not recorded again.
+        them, so what it read before the lock is read again. If its own
+        session has ended it ends nothing and answers signed out, leaving
+        the session cookie alone: the browser may hold a newer session by
+        now, as after its own password change. A chosen session that a
+        request holding the Account ended is not recorded again.
         """
         account = _account(request.user)
         with transaction.atomic():
             lock_account(account.pk)
             key = request.session.session_key
-            if key and request.session.exists(key):
+            live = bool(key and request.session.exists(key))
+            if live:
                 chosen = [row.pk for row in self.input.cleaned_data["sessions"]]
                 left = UserSession.objects.filter(user_id=account.pk).in_bulk(chosen)
                 end_sessions_by_player(
                     request, account, [left[pk] for pk in chosen if pk in left]
                 )
             else:
-                logout(request)
+                request.user = AnonymousUser()
         if request.user.is_authenticated:
             return self._respond_session_list()
         ended: HttpResponseBase = AuthenticationResponse(request)
+        if not live:
+            # Last: building the answer read the session, and the session
+            # middleware deletes the cookie of one that loads empty.
+            unread_session(request, key)
         return ended
 
     def _respond_session_list(self) -> SessionsResponse:
