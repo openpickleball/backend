@@ -104,6 +104,11 @@ _MATCH_TYPES: Mapping[str, open_engine.MatchType] = {
     str(MatchType.SELF_REPORTED.value): open_engine.MatchType.SELF_REPORTED,
 }
 
+# The other way, for the match a reliability path assumes.
+_MATCH_TYPE_VALUES: Mapping[open_engine.MatchType, str] = {
+    engine_value: value for value, engine_value in _MATCH_TYPES.items()
+}
+
 _SCORING_TYPES: Mapping[str, open_engine.ScoringType] = {
     str(ScoringType.SIDE_OUT.value): open_engine.ScoringType.SIDE_OUT,
     str(ScoringType.RALLY.value): open_engine.ScoringType.RALLY,
@@ -383,6 +388,42 @@ class ReplayProvenance:
 
 
 @dataclass(frozen=True)
+class AssumedMatch:
+    """The match every count in a ``ReliabilityPath`` assumes, as plain data.
+
+    The fields are ``open_engine.AssumedMatch``'s, with the match type as
+    the backend's stored value and ``points_to`` under the backend's name,
+    ``game_target``. ``played_on`` is the reference date.
+    """
+
+    match_type: str
+    best_of: int
+    games_played: int
+    game_target: int
+    effective_weight: float
+    played_on: date
+
+
+@dataclass(frozen=True)
+class ReliabilityPath:
+    """What would raise a rating's reliability to the target, as plain data.
+
+    The fields are ``open_engine.ReliabilityPath``'s that the backend
+    stores (issue #567, ADR 0163). The counts are the engine's estimates,
+    never computed or adjusted here (hard rule 2); None is a count over the
+    engine's limit of 1,000 matches, or a target it cannot reach. ``contacts_for_full_variety`` is not stored, so it
+    is left out.
+    """
+
+    target: float
+    verified_matches_needed: int
+    matches_needed_new_contacts: int | None
+    matches_needed_same_contacts: int | None
+    connectivity_capped: bool
+    assumed_match: AssumedMatch
+
+
+@dataclass(frozen=True)
 class RatingSummary:
     """A player's rating in one format, as plain data (#45).
 
@@ -392,7 +433,9 @@ class RatingSummary:
     here (hard rule 2). ``imported_reliability`` and the seed provenance
     fields (``initial_*``) are left out because OPEN takes no external
     rating (hard rule 5, ADR 0150). ``account_linked`` and ``connectivity``
-    are not stored, so they are left out too.
+    are not stored, so they are left out too. ``reliability_path`` is what
+    would raise ``reliability``, measured at the same reference date, without
+    the engine's ``contacts_for_full_variety``.
     """
 
     player_id: str
@@ -408,6 +451,7 @@ class RatingSummary:
     config_version: str
     params_version: str | None
     parameter_fingerprint: str
+    reliability_path: ReliabilityPath | None
 
 
 @dataclass(frozen=True)
@@ -474,8 +518,51 @@ def rating_update(result: open_engine.MatchResult) -> RatingUpdate:
     )
 
 
-def rating_summary(summary: open_engine.PlayerSummary) -> RatingSummary:
-    """Convert an engine ``PlayerSummary`` to a ``RatingSummary``."""
+def _plain_optional_int(value: int | None) -> int | None:
+    return None if value is None else int(value)
+
+
+def reliability_path(path: open_engine.ReliabilityPath) -> ReliabilityPath:
+    """Convert an engine ``ReliabilityPath`` to a ``ReliabilityPath``.
+
+    Raises ``EngineMappingError`` for a match type the backend does not know.
+    """
+    assumed = path.assumed_match
+    match_type = _MATCH_TYPE_VALUES.get(assumed.match_type)
+    if match_type is None:
+        raise EngineMappingError(
+            f"Reliability path: the match type {assumed.match_type!r} has no "
+            "backend value."
+        )
+    return ReliabilityPath(
+        target=float(path.target),
+        verified_matches_needed=int(path.verified_matches_needed),
+        matches_needed_new_contacts=_plain_optional_int(
+            path.matches_needed_new_contacts
+        ),
+        matches_needed_same_contacts=_plain_optional_int(
+            path.matches_needed_same_contacts
+        ),
+        connectivity_capped=bool(path.connectivity_capped),
+        assumed_match=AssumedMatch(
+            match_type=match_type,
+            best_of=int(assumed.best_of),
+            games_played=int(assumed.games_played),
+            game_target=int(assumed.points_to),
+            effective_weight=float(assumed.effective_weight),
+            played_on=_plain_date(assumed.played_on),
+        ),
+    )
+
+
+def rating_summary(
+    summary: open_engine.PlayerSummary, path: open_engine.ReliabilityPath
+) -> RatingSummary:
+    """Convert an engine ``PlayerSummary`` to a ``RatingSummary``.
+
+    ``path`` is the engine's reliability path for the same player, format,
+    and reference date.
+    """
     return RatingSummary(
         player_id=str(summary.player_id),
         rating_format=str(summary.rating_format.value),
@@ -492,6 +579,25 @@ def rating_summary(summary: open_engine.PlayerSummary) -> RatingSummary:
             None if summary.params_version is None else str(summary.params_version)
         ),
         parameter_fingerprint=str(summary.parameter_fingerprint),
+        reliability_path=reliability_path(path),
+    )
+
+
+def _current_summary(
+    engine: open_engine.RatingEngine,
+    player_id: str,
+    rating_format: open_engine.RatingFormat,
+    as_of: date | None = None,
+) -> RatingSummary:
+    """The player's summary and reliability path, at one reference date.
+
+    Both engine calls take the same arguments, so the path always explains
+    the reliability beside it. It never passes a target: the path is to the
+    engine's own established threshold.
+    """
+    return rating_summary(
+        engine.player_summary(player_id, rating_format, as_of=as_of),
+        engine.reliability_path(player_id, rating_format, as_of=as_of),
     )
 
 
@@ -615,8 +721,8 @@ def _summaries(
             # replay and the player's last match), passed explicitly since
             # player_summary refuses no as_of before any replay.
             dates = [d for d in (engine.calculated_as_of, last_played) if d is not None]
-            summary = engine.player_summary(player_id, rating_format, as_of=max(dates))
-            found.append((rating_summary(summary), float(delta)))
+            summary = _current_summary(engine, player_id, rating_format, max(dates))
+            found.append((summary, float(delta)))
     found.sort(key=lambda item: (item[0].rating_format, item[0].player_id))
     return tuple(found)
 
@@ -848,7 +954,7 @@ def run_replay(matches: list[open_engine.Match], as_of: date) -> ReplayRun:
         raise RuntimeError("The engine returned no replay provenance.")
     summaries = sorted(
         (
-            rating_summary(engine.player_summary(player_id, rating_format))
+            _current_summary(engine, player_id, rating_format)
             for player_id, player in engine.players.items()
             for rating_format in player.ratings
         ),

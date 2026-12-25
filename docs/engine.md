@@ -59,6 +59,11 @@ plain data. It does no rating math.
   rule 4). `rating_summary()` leaves out the engine's imported reliability,
   since OPEN takes no external rating (hard rule 5, ADR 0150), and
   `apps.ratings.services` stores its values (ADR 0025).
+- `reliability_path()` turns the engine's `ReliabilityPath`, its estimate of
+  what would raise a player's reliability, into a plain dataclass inside each
+  `RatingSummary` (#567, ADR 0163). Both come from the engine at the same
+  reference date. It leaves out `contacts_for_full_variety`, which OPEN does
+  not store.
 - `run_replay()` replays the whole ledger with the engine's
   `replay_with_updates` (#55, ADR 0162). It returns the ratings and the
   snapshot `replay` would give, plus what the engine reported for each match
@@ -192,7 +197,9 @@ The engine puts its own version in the config version. So after every engine
 release, the stored ratings and the stored snapshot belong to the old release
 until a full replay runs (ADR 0161). Until then:
 
-- Stored ratings and reliability stay the old release's values.
+- Stored ratings and reliability stay the old release's values. So does each
+  rating's reliability path (ADR 0163), whose `engine_version` names the old
+  release.
 - When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
   0146). When it is off, they answer 404 as always.
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
@@ -245,21 +252,31 @@ same gap opens the other way, so run these steps on it too. Going back from
 1.1.0, created can be above 0 in the dry run: the category ratings that the
 shared limit removed come back.
 
-### The first release with match updates
+### The first release with match updates and reliability paths
 
-The first release that stores match updates (#55, ADR 0162) needs one replay,
-even when production already ran its engine version. Until a replay runs, the
-table is empty, and `GET /api/v1/players/{code}/stats/performance` only counts
-a player's matches. Any full replay fills the table: the one an engine upgrade
-in the same release needs, the weekly scheduled one, or step 4 above. When the
-engine did not change, a confirmed match asks for no replay and adds only its
-own rows. Neither the status nor the dry run shows whether the table is
-filled, so run step 4 whatever steps 2 and 3 say.
+The first release that stores match updates (#55, ADR 0162) and reliability
+paths (#567, ADR 0163) needs one replay, even when production already ran its
+engine version. The same replay fills both. Until one runs:
 
-If you go back to a release without match updates, its replays do not change
-the rows that are already stored. Run the recompute after you go forward
-again. Until then a live update can fail when an old row is in its way. The
-failed task asks for a replay, which repairs it.
+- The table of match updates is empty, and
+  `GET /api/v1/players/{code}/stats/performance` only counts a player's
+  matches.
+- A rating's `reliability_path` is null, until a match updates that rating.
+
+Any full replay fills them: the one an engine upgrade in the same release
+needs, the weekly scheduled one, or step 4 above. When the engine did not
+change, a confirmed match asks for no replay. It adds only its own match
+updates and its own players' paths. Neither the status nor the dry run shows
+whether they are filled (a rating counts as unchanged when only its path would
+change), so run step 4 whatever steps 2 and 3 say. Run it only when every
+process of the old release has stopped, because an old worker can still change
+a rating and leave its path as it was.
+
+If you go back to a release without them, its live updates and replays do not
+change the match updates and paths that are already stored. After you go
+forward again, run the recompute in the same way. Until then a path can be
+older than its rating, and a live update can fail when an old match update is
+in its way. The failed task asks for a replay, which repairs both.
 
 ## The recompute
 

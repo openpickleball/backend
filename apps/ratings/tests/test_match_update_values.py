@@ -81,7 +81,8 @@ def test_reporting_the_updates_changes_no_replayed_rating() -> None:
     assert run.snapshot == engine.to_snapshot()
     assert {(s.player_id, s.rating_format): s for s in run.summaries} == {
         (player_id, str(rating_format.value)): rating_summary(
-            engine.player_summary(player_id, rating_format)
+            engine.player_summary(player_id, rating_format),
+            engine.reliability_path(player_id, rating_format),
         )
         for player_id, player in engine.players.items()
         for rating_format in player.ratings

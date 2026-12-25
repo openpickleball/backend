@@ -192,6 +192,51 @@
         "title": "ApplicationStatus",
         "type": "string"
       },
+      "AssumedMatchOut": {
+        "description": "The match every count in a reliability path assumes.\n\nThe engine picks it. Real matches differ, so show the counts as\nestimates and say what they assume.",
+        "properties": {
+          "best_of": {
+            "description": "The most games the assumed match can have.",
+            "title": "Best Of",
+            "type": "integer"
+          },
+          "effective_weight": {
+            "description": "How much the engine counts the assumed match for. A real match can weigh more or less.",
+            "title": "Effective Weight",
+            "type": "number"
+          },
+          "game_target": {
+            "description": "The points each game is played to.",
+            "title": "Game Target",
+            "type": "integer"
+          },
+          "games_played": {
+            "description": "How many games it is taken to have had.",
+            "title": "Games Played",
+            "type": "integer"
+          },
+          "match_type": {
+            "$ref": "#/components/schemas/MatchType",
+            "description": "The kind of match assumed."
+          },
+          "played_on": {
+            "description": "The date the estimate was made for: every assumed match is taken to be played on it. It is the date the reliability was measured at.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_type",
+          "best_of",
+          "games_played",
+          "game_target",
+          "effective_weight",
+          "played_on"
+        ],
+        "title": "AssumedMatchOut",
+        "type": "object"
+      },
       "AuditActor": {
         "description": "Who acted, without naming another Account.",
         "enum": [
@@ -3178,7 +3223,7 @@
         "type": "object"
       },
       "ExportRatingOut": {
-        "description": "A current rating, with its reliability and ``demonstration: true``,\nplus the stored detail and versions. The player's own data, so\n``matches_played`` and ``last_played`` are given in every format.",
+        "description": "A current rating, with its reliability and ``demonstration: true``,\nplus the stored detail and versions. The player's own data, so\n``matches_played``, ``last_played``, and ``reliability_path`` are given\nin every format (the path is null until the rating has one).",
         "properties": {
           "calculated_as_of": {
             "anyOf": [
@@ -3275,6 +3320,17 @@
             "$ref": "#/components/schemas/ReliabilityLevel",
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
+          "reliability_path": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReliabilityPathOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What would raise this rating's reliability to the level the engine needs for an established rating, as the engine estimated it together with this rating. Null for a rating stored before OPEN kept this, until the rating is next updated. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -3300,6 +3356,7 @@
           "rating",
           "reliability",
           "reliability_level",
+          "reliability_path",
           "provisional",
           "established",
           "spec_version",
@@ -4493,6 +4550,17 @@
             "$ref": "#/components/schemas/ReliabilityLevel",
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
+          "reliability_path": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReliabilityPathOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What would raise this rating's reliability to the level the engine needs for an established rating, as the engine estimated it together with this rating. Null for a rating stored before OPEN kept this, until the rating is next updated. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -4509,6 +4577,7 @@
           "rating",
           "reliability",
           "reliability_level",
+          "reliability_path",
           "provisional",
           "established",
           "spec_version",
@@ -10577,6 +10646,17 @@
             "$ref": "#/components/schemas/ReliabilityLevel",
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
+          "reliability_path": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReliabilityPathOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What would raise this rating's reliability to the level the engine needs for an established rating, as the engine estimated it together with this rating. Null for a rating stored before OPEN kept this, until the rating is next updated. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -10593,6 +10673,7 @@
           "rating",
           "reliability",
           "reliability_level",
+          "reliability_path",
           "provisional",
           "established",
           "spec_version",
@@ -10836,6 +10917,70 @@
         ],
         "title": "ReliabilityLevel",
         "type": "string"
+      },
+      "ReliabilityPathOut": {
+        "description": "What would raise a rating's reliability, as the engine estimates it.\n\nThe counts are estimates, not promises: they assume that every match is\nlike assumed_match, and real matches differ. A null count means that it\nwould take more than 1,000 such matches, or that the target cannot be\nreached that way. All three\ncounts are 0 for an established rating. The target is the engine's\nthreshold for an established rating.",
+        "properties": {
+          "assumed_match": {
+            "$ref": "#/components/schemas/AssumedMatchOut",
+            "description": "The match the counts assume."
+          },
+          "connectivity_capped": {
+            "description": "True when the player's reliability is held below the target because the people they play are not connected to the main network of players. More matches alone do not reach the target then, so both match counts are null.",
+            "title": "Connectivity Capped",
+            "type": "boolean"
+          },
+          "engine_version": {
+            "description": "The version of the rating engine that made this estimate, the same one that produced the rating.",
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "matches_needed_new_contacts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many more matches would reach the target if every other player in each match is someone new. An estimate, not a promise: it assumes that every match is like assumed_match, that each one counts, and that nothing else changes. Real matches can weigh more or less, so the real number can differ. Null when it would take more than 1,000 such matches, or when the target cannot be reached this way. 0 when the rating is already there.",
+            "title": "Matches Needed New Contacts"
+          },
+          "matches_needed_same_contacts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many more matches would reach the target if the player keeps playing with and against the same people. An estimate, not a promise: it assumes that every match is like assumed_match, that each one counts, and that nothing else changes. Real matches can weigh more or less, so the real number can differ. Null when it would take more than 1,000 such matches, or when the target cannot be reached this way. 0 when the rating is already there.",
+            "title": "Matches Needed Same Contacts"
+          },
+          "target": {
+            "description": "The reliability to reach, 0 to 100: the engine's threshold for an established rating.",
+            "title": "Target",
+            "type": "number"
+          },
+          "verified_matches_needed": {
+            "description": "How many more matches from a tournament, a league, or verified rec play the player needs in this rating format before the rating can be established. Self-reported matches never count here. 0 when the player has enough.",
+            "title": "Verified Matches Needed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "verified_matches_needed",
+          "matches_needed_new_contacts",
+          "matches_needed_same_contacts",
+          "connectivity_capped",
+          "assumed_match",
+          "engine_version"
+        ],
+        "title": "ReliabilityPathOut",
+        "type": "object"
       },
       "ResultRow": {
         "description": "The values of ``RowResult.result``.",
@@ -29097,7 +29242,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's, and\nwomen's doubles are category stats, not official OPEN ratings: each\nitem's official says which, so the app can show the category stats\napart. Every signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles category stats\nonly while the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. A rating\nthat is not established is shown as provisional. Confirmed self-reported\nmatches count, but less than matches from an organized event.\nReliability for a player with only self-reported matches stays below 60,\nhowever many they play: 60 or more needs at least 3 matches from a\ntournament, a league, or verified rec play in the same rating format. A\nvalue stored before this rule started can show more. Every rating is a\ndemonstration rating while the engine is a demonstration package. Each\nrating also gives how many matches it rests on and the date of the\nlatest one: the player sees both, except in a preview with view_as;\nanyone else sees them only on the singles and doubles ratings, and gets\nnull on mixed, men's, and women's doubles. An unknown or malformed code\nand a player whose Account is inactive get the same 404. With\n``view_as=signed_in``, the player sees their own ratings as another\nsigned-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100: 100\nonly when the rating is above every other player's in the population,\n0 when no other rating is lower; equal ratings get the same value. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player not in rankings, or fewer\nthan 20 players in the rating format. A player aged 13 to 17 is not in\nrankings, because the ranking setting is private and locked before\n18.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's, and\nwomen's doubles are category stats, not official OPEN ratings: each\nitem's official says which, so the app can show the category stats\napart. Every signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles category stats\nonly while the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. A rating\nthat is not established is shown as provisional. Confirmed self-reported\nmatches count, but less than matches from an organized event.\nReliability for a player with only self-reported matches stays below 60,\nhowever many they play: 60 or more needs at least 3 matches from a\ntournament, a league, or verified rec play in the same rating format. A\nvalue stored before this rule started can show more. Every rating is a\ndemonstration rating while the engine is a demonstration package. Each\nrating also gives how many matches it rests on, the date of the latest\none, and an estimate of what would raise its reliability: the player\nsees all three, except in a preview with view_as; anyone else sees them\nonly on the singles and doubles ratings, and gets null on mixed, men's,\nand women's doubles. An unknown or malformed code\nand a player whose Account is inactive get the same 404. With\n``view_as=signed_in``, the player sees their own ratings as another\nsigned-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100: 100\nonly when the rating is above every other player's in the population,\n0 when no other rating is lower; equal ratings get the same value. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player not in rankings, or fewer\nthan 20 players in the rating format. A player aged 13 to 17 is not in\nrankings, because the ranking setting is private and locked before\n18.",
         "operationId": "get_player_ratings",
         "parameters": [
           {

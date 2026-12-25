@@ -115,6 +115,7 @@ def _rating_json(state: RatingState, *, play_detail: bool) -> dict[str, Any]:
         "reliability_level": reliability_level(
             state.reliability, established=state.established
         ),
+        "reliability_path": None,
         "provisional": state.provisional,
         "established": state.established,
         "spec_version": state.spec_version,

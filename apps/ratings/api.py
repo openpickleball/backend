@@ -24,7 +24,8 @@ row. Each rating carries the stored
 ``matches_played`` and ``last_played`` (issue #405): another Account gets
 them only on ``singles`` and ``doubles``, null on a doubles category, whose
 count or date could be tied to the player's matches and name their
-category (ADR 0024, ADR 0073). Each singles and doubles rating also
+category (ADR 0024, ADR 0073). ``reliability_path`` (issue #567, ADR 0163)
+follows the same rule. Each singles and doubles rating also
 carries a ``percentile`` (issue #57, ADR 0109), from
 ``apps.ratings.percentiles``: the stored value, only while the player is
 in the population now, the same for every viewer; null otherwise and on a
@@ -314,10 +315,11 @@ def get_player_ratings(
     tournament, a league, or verified rec play in the same rating format. A
     value stored before this rule started can show more. Every rating is a
     demonstration rating while the engine is a demonstration package. Each
-    rating also gives how many matches it rests on and the date of the
-    latest one: the player sees both, except in a preview with view_as;
-    anyone else sees them only on the singles and doubles ratings, and gets
-    null on mixed, men's, and women's doubles. An unknown or malformed code
+    rating also gives how many matches it rests on, the date of the latest
+    one, and an estimate of what would raise its reliability: the player
+    sees all three, except in a preview with view_as; anyone else sees them
+    only on the singles and doubles ratings, and gets null on mixed, men's,
+    and women's doubles. An unknown or malformed code
     and a player whose Account is inactive get the same 404. With
     ``view_as=signed_in``, the player sees their own ratings as another
     signed-in player sees them.
