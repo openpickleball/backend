@@ -8,6 +8,7 @@ non-null reliability next to the rating and a ``demonstration`` that is
 always true, and the descriptions say why. Made-up data only.
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -21,10 +22,11 @@ HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
 RELIABILITY_NOTE = "requires any app that shows an OPEN rating to show its reliability"
-# ADR 0099: counting self-reported matches toward reliability is temporary.
-TIGHTEN_LATER = (
-    "The reliability rules for players with only self-reported matches will "
-    "tighten later, so their reliability may drop."
+# ADR 0161: the engine's rule for a player with only self-reported matches.
+SELF_REPORTED_CAP = (
+    "a player with only self-reported matches stays below 60, however many "
+    "they play: 60 or more needs at least 3 matches from a tournament, a "
+    "league, or verified rec play in the same rating format."
 )
 PARTNER_LOOKUP = "/api/v1/partner/ratings"
 PARTNER_LOOKUP_POST = "/api/v1/partner/ratings/lookup"
@@ -328,16 +330,16 @@ def test_reliability_says_self_reported_matches_count_less(
         assert "Confirmed self-reported matches count" in text, name
         assert "but less than matches from an organized event" in text, name
         assert "not established labeled as provisional" in text, name
-        assert TIGHTEN_LATER in text, name
+        assert SELF_REPORTED_CAP in text.lower(), name
 
 
-def test_reliability_level_says_the_rules_will_tighten(
+def test_reliability_level_says_what_60_needs(
     document: dict[str, Any],
 ) -> None:
-    """Issue #418, ADR 0099: the level describes reliability to players too."""
+    """Issue #418, ADR 0161: the level describes reliability to players too."""
     for name, schema in _rating_schemas(document).items():
         text = _flat(schema["properties"]["reliability_level"]["description"])
-        assert TIGHTEN_LATER in text, name
+        assert SELF_REPORTED_CAP in text.lower(), name
 
 
 @pytest.mark.parametrize(
@@ -359,7 +361,7 @@ def test_rating_operations_say_how_matches_count(
 
     assert "not established is shown as provisional" in description
     assert "Confirmed self-reported matches count, but less than" in description
-    assert TIGHTEN_LATER in description
+    assert SELF_REPORTED_CAP in description.lower()
 
 
 def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
@@ -367,4 +369,9 @@ def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
     description = _flat(document["paths"]["/api/v1/rankings"]["get"]["description"])
 
     assert "Confirmed self-reported matches count, but less than" in description
-    assert TIGHTEN_LATER in description
+    assert SELF_REPORTED_CAP in description.lower()
+
+
+def test_nothing_says_the_rules_will_tighten_later(document: dict[str, Any]) -> None:
+    """ADR 0161 ended the launch choice of ADR 0099, so nothing warns of it."""
+    assert "tighten" not in json.dumps(document).lower()

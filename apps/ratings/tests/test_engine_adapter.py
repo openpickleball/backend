@@ -16,7 +16,7 @@ from apps.ratings.engine_adapter import engine_version
 ENGINE_DISTRIBUTION = "openpickleball-engine"
 PYPI = "https://pypi.org/simple"
 # The release the backend runs. An upgrade changes it (docs/engine.md).
-EXPECTED_ENGINE_VERSION = "1.0.0"
+EXPECTED_ENGINE_VERSION = "1.1.0"
 
 
 def _read_toml(name: str) -> dict[str, Any]:

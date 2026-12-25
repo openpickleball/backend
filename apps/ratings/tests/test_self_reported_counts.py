@@ -2,11 +2,11 @@
 
 openpickleball/.github#14, as amended, says confirmed self-reported
 matches count toward ratings at their lower weight and cannot make a
-rating established on their own. Engine 1.0.0 labels a rating
-established only with enough verified (tournament, league, or rec
-verified) matches. Each case goes through the real services: a player's
-own submission, the other team's confirmation, the live update, and a
-full replay. Made-up data only.
+rating established on their own. The engine labels a rating established,
+and shows a reliability of 60 or more, only with enough verified
+(tournament, league, or rec verified) matches (ADR 0161). Each case goes
+through the real services: a player's own submission, the other team's
+confirmation, the live update, and a full replay. Made-up data only.
 """
 
 from collections.abc import Callable
@@ -110,16 +110,22 @@ def test_a_pending_self_reported_match_does_not_count(
     assert not RatingState.objects.exists()
 
 
-def test_only_confirmed_self_reported_matches_never_make_a_rating_established(
+def test_the_engine_rule_the_api_describes() -> None:
+    """The API's descriptions say 60 and 3 (``apps/ratings/schemas.py``)."""
+    config = load_config()
+
+    assert config.established_reliability_threshold == 60
+    assert config.established_min_verified_matches == 3
+
+
+def test_only_self_reported_matches_stay_below_the_established_threshold(
     django_capture_on_commit_callbacks: CaptureCallbacks,
 ) -> None:
     """Many confirmed wins against different opponents, none verified.
 
-    Under engine 1.0.0 the player's reliability passes the established
-    threshold, so the rating is not established only because no match is
-    verified. openpickleball/engine#164 keeps reliability below the
-    threshold instead: once that release is pinned, the reliability check
-    here changes to its new rule (issue #418).
+    Without the engine's rule, this player's reliability would pass the
+    threshold (openpickleball/engine#164). It holds after the live
+    updates and after the recompute.
     """
     player = PlayerFactory.create()
     opponents = _players(30)
@@ -130,11 +136,19 @@ def test_only_confirmed_self_reported_matches_never_make_a_rating_established(
         with django_capture_on_commit_callbacks(execute=True):
             confirm_match(match, actor=opponent.account)
 
+    threshold = load_config().established_reliability_threshold
+    live = RatingState.objects.get(player=player, rating_format=RatingFormat.SINGLES)
+    assert live.provisional is True
+    assert live.matches_played == len(opponents)
+    assert live.reliability < threshold
+    assert live.established is False
+
     # A fixed date, so reliability does not decay as the test ages.
     recompute_ratings(as_of=PLAYED_ON + timedelta(days=len(opponents)))
 
     state = RatingState.objects.get(player=player, rating_format=RatingFormat.SINGLES)
+    assert state.provisional is False
     assert state.matches_played == len(opponents)
-    assert state.reliability >= load_config().established_reliability_threshold
+    assert state.reliability < threshold
     assert state.established is False
     assert not RatingState.objects.filter(established=True).exists()

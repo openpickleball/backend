@@ -6,13 +6,13 @@ to it, and with ``established``: a rating that is not established is
 shown as provisional. Confirmed self-reported matches count, at a lower
 weight than matches from an organized event, and never make a rating
 established on their own (openpickleball/.github#14 as amended, issue
-#418). Counting them toward reliability is temporary (ADR 0099), so
-the description of every ``reliability`` and ``reliability_level``
-field says the rules will tighten later. Each rating and history item
-also carries ``reliability_level`` (issue #488, ADR 0110), a label for
-that row's stored reliability and ``established``, so every app shows
-the same level. Every rating is a demonstration rating while the
-engine is a demonstration package, so every entry, and the lookup's
+#418). A player with only self-reported matches stays below 60
+reliability (the engine's rule, ADR 0161), and the description of every
+``reliability`` and ``reliability_level`` field says so. Each rating and
+history item also carries ``reliability_level`` (issue #488, ADR 0110),
+a label for that row's stored reliability and ``established``, so every
+app shows the same level. Every rating is a demonstration rating while
+the engine is a demonstration package, so every entry, and the lookup's
 answer, carries ``demonstration: true``.
 Values are returned as stored, never rounded (hard rule 2). No row id or
 replay id is returned.
@@ -126,18 +126,19 @@ _NOT_ESTABLISHED = (
     "Show a rating that is not established labeled as provisional, next to "
     "its reliability."
 )
-# Counting self-reported matches toward reliability is a temporary launch
-# choice on engine 1.0.0 (ADR 0099), so players are told it will change.
-_TIGHTEN_LATER = (
-    "The reliability rules for players with only self-reported matches will "
-    "tighten later, so their reliability may drop."
+# The engine's rule since 1.1.0 (ADR 0161). A test checks the 60 and the 3
+# against the loaded config.
+_SELF_REPORTED_CAP = (
+    "A player with only self-reported matches stays below 60, however many "
+    "they play: 60 or more needs at least 3 matches from a tournament, a "
+    "league, or verified rec play in the same rating format."
 )
 _RELIABILITY = (
     "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app "
     "that shows an OPEN rating to show its reliability next to it. "
     + _MATCHES_COUNT
     + " "
-    + _TIGHTEN_LATER
+    + _SELF_REPORTED_CAP
     + " "
     + _NOT_ESTABLISHED
 )
@@ -150,7 +151,7 @@ _RELIABILITY_LEVEL = (
     "reliability as is, never rounded, so 59.6 is building. The OPEN "
     "standard requires any app that shows an OPEN rating to show its "
     "reliability next to it. Apps should show this level rather than "
-    "their own thresholds. " + _TIGHTEN_LATER
+    "their own thresholds. " + _SELF_REPORTED_CAP
 )
 _PROVISIONAL = (
     "True when the rating holds live updates not yet confirmed by a replay of "
