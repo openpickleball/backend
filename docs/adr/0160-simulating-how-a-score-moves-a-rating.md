@@ -1,13 +1,15 @@
 # 0160. Simulating how a score would move a rating
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
-This answers issue #736. It is a proposal: **the feature is not built**, and nothing should be until the project owner accepts it. A player would ask "if we win 11 to 7, what happens to my rating?" and see their own change.
+This answers issue #736. **The feature is not built yet.** A player would ask "if we win 11 to 7, what happens to my rating?" and see their own change.
 
-**Engine 1.0.0 can do this**, but only from its whole saved state. It cannot do it the light way match predictions work ([ADR 0146](0146-match-prediction.md)).
+**Engine 1.1.0, the version OPEN pins ([ADR 0161](0161-adopt-engine-1-1-0.md)), can do this**, but only from its whole saved state. It cannot do it the light way match predictions work ([ADR 0146](0146-match-prediction.md)).
 
-## What the owner chooses
+## What the owner chose
+
+The project owner accepted all five recommendations on 2026-12-25. The table is as they read it. OPEN moved to engine 1.1.0 the same day, and everything here was checked again on it: choice 1 now means 1.1.0, and no recommendation changes.
 
 | Choice | Recommendation | What another answer means |
 | --- | --- | --- |
@@ -25,7 +27,7 @@ The engine moves a rating by comparing the share of points a team won with the s
 
 So a simulation needs the caller's true RD. A prediction does not: it reads only ratings.
 
-### What we tried on engine 1.0.0
+### What we tried on engine 1.1.0
 
 Made-up players only. `apps/ratings/tests/test_rating_simulation_prototype.py` checks each row below, and the signs and order of the example scores further down. The figures come from its made-up matches. The timings, and the hand-written state, were tried by hand.
 
@@ -38,7 +40,7 @@ Made-up players only. `apps/ratings/tests/test_rating_simulation_prototype.py` c
 
 A saved state written by hand from our stored ratings did load, but only with values OPEN does not store and would have to make up. The engine's checks exist to stop that, so we rule it out.
 
-**What the engine would need for the light way:** a public function that takes one match and the state of only its players (rating, RD, and the date of that RD), changes nothing, and returns each player's change. For self-reported matches it also needs the dates of earlier ones between the same two teams (on 1.0.0, in the same category). The unreleased engine code we looked at does not have it either. #703 already plans something close: "Rate a match from only its players' state".
+**What the engine would need for the light way:** a public function that takes one match and the state of only its players (rating, RD, and the date of that RD), changes nothing, and returns each player's change. For self-reported matches it also needs the dates of earlier ones between the same two teams. Engine 1.1.0 does not have it. Its new `replay_with_updates` gives each match's changes, but only by replaying every match. #703 already plans something close: "Rate a match from only its players' state".
 
 ### What a player would see
 
@@ -60,7 +62,7 @@ This is how parameter set `v1` works: only the share of points counts, not who w
 
 Use the stored `EngineSnapshot`. `engine_adapter` loads it into a new engine, records the made-up match on that copy, and returns only the caller's change. The copy is thrown away. The engine does all the math (hard rule 2).
 
-ADR 0146 rejected the snapshot for predictions because of its cost. Here nothing smaller gives a right answer. The cost, for 5,000 players and 25,000 mixed doubles matches on a development computer, database time left out: 24 MB of JSON, about half a second, and about 115 MB of memory for each request. It is far less today, and grows with OPEN. So:
+ADR 0146 rejected the snapshot for predictions because of its cost. Here nothing smaller gives a right answer. The cost, for 5,000 players and 25,000 mixed doubles matches on a development computer, database time left out: 24 MB of JSON, half a second to a second depending on how busy the computer was, and about 115 MB of memory for each request. Engine 1.0.0 took about as long. The cost is far lower today, and grows with OPEN. So:
 
 - The feature has its own throttle, tighter than the usual one per Account.
 - #703, which replaces the snapshot, starts at about 5,000 players. The simulation must move to the engine function it adds. Until then it is a second reader of the snapshot that #703 has to know about.
@@ -79,8 +81,7 @@ Show the change as it is, with plain words: "Your rating follows the share of po
 - **Finished games.** One score for each game, best of 1, 3, or 5, to 11, 15, or 21, win by 1 or 2, under the rules for a recorded match. No score cap, as for predictions.
 - **The kind of match is required:** tournament, league, verified recreational, or self-reported. A tournament match counts 2.5 times as much as a self-reported one. For a self-reported match we assume both teams confirm it. The engine then also counts earlier ones between the same two teams in the last 90 days: each halves the next change, and after four a new one does not count. The answer says so instead of giving a change.
 - **Side-out scoring only.** Rally waits until a published parameter set is fitted on it (out of scope in #736).
-- **Singles or doubles.** Doubles means the overall doubles rating. A mixed, men's, or women's match changes that rating by the same amount as the same score in plain doubles, so we need not ask, and the answer shows no gender division. Self-reported matches are the one exception, next.
-- **Repeated self-reported doubles.** Engine 1.0.0 counts repeats in each doubles category apart. So a plain doubles simulation misses earlier mixed ones: it gave 0.011 where the real change was 0.005. When the same two teams have an earlier self-reported match that counts, from the last 90 days, the made-up match takes the category stored on the latest one. The answer is still the overall doubles change, never the category's. Those are the caller's own matches, no gender division is read, and the answer never names the category. The engine's unreleased code counts all doubles together, so this step can go once we pin a release with it.
+- **Singles or doubles.** Doubles means the overall doubles rating. A mixed, men's, or women's match changes that rating by the same amount as the same score in plain doubles, so we need not ask, and the answer shows no gender division. This holds for repeated self-reported matches too: the engine counts them across all doubles together.
 - **Singles** carries a warning: the parameters were fitted on doubles matches and have not been checked on singles.
 - **The date** is today (UTC), or the date of a player's last match if that is later.
 
@@ -101,7 +102,8 @@ Show the change as it is, with plain words: "Your rating follows the share of po
 ### 6. Storage and errors
 
 - **Nothing is stored** about who asked, about whom, or the score. The snapshot row is read without a lock and never saved. `Cache-Control: no-store`.
-- **After an engine or parameter change**, until the recompute, the answer is the prediction's fixed 503. It is also the answer when the saved state is missing, does not load, or lacks a rated player.
+- **Between an engine upgrade and the recompute**, the answer is the prediction's fixed 503. The stored ratings still name the old engine, and the new engine refuses a state the old one saved (`SnapshotError`). The first full replay moves both at once, and the simulation then works again. That replay is the recompute, the one a newly confirmed match asks for, or the weekly one (ADR 0161). A parameter change works the same way.
+- **The same 503** is the answer when the saved state is missing, does not load for another reason, or lacks a rated player.
 
 ## Privacy Policy
 
@@ -109,7 +111,7 @@ No new personal data is collected. Before this turns on, a published version sho
 
 ## Consequences
 
-- If accepted, the feature can be built with no engine change. It would be off by default behind its own setting, like predictions. openpickleball/frontend#806 waits for it.
+- The feature can be built with no engine change. It will be off by default behind its own setting, like predictions. openpickleball/frontend#806 waits for it.
 - The caller learns nothing about another player that they could not already look up.
 - Tests cover the engine behavior this decision rests on. If one fails after an engine upgrade, read this record again.
 - This record must be reviewed if a rating can be hidden again, if #703 replaces the snapshot, or if `win_weight`, which would make winning itself count, is no longer 0.
