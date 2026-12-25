@@ -202,13 +202,12 @@ def test_a_passkey_sign_in_while_google_is_asked_signs_in(
     assert is_signed_in(other_tab)
 
 
-def test_a_session_ended_while_its_callback_signs_in_deadlocks_with_nothing(
+def test_a_callback_waits_for_the_end_of_its_session_and_is_refused(
     fake_google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The other request deleted the session row and has not committed. The
-    callback holds the Account and signs the browser out of that session, so
-    it waits for the row. The Audit Event's foreign key then needs the
-    Account when the other request commits."""
+    """The other request deleted the session row and has not committed. It
+    holds the Account (#833), so the callback waits for it before it reads
+    its session again, and never signs in from a session that ended."""
     account = verified_player()
     SocialAccount.objects.create(user=account, provider="google", uid=GOOGLE_SUB)
     session = signed_in()
@@ -242,8 +241,8 @@ def test_a_session_ended_while_its_callback_signs_in_deadlocks_with_nothing(
     assert deleted_first == [True]
     assert ended == [200]
     assert callback_waited == [True]
-    assert error_of(response) is None
-    assert is_signed_in(session)
+    assert_overtaken(response)
+    assert not is_signed_in(session)
 
 
 def test_setting_a_password_and_ending_that_admin_session_deadlock_with_nothing(
