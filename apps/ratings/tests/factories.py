@@ -29,6 +29,23 @@ MADE_UP_ENGINE_VERSION = "9.9.9"
 MADE_UP_SPEC_VERSION = "spec-test"
 MADE_UP_FINGERPRINT = "0123456789abcdef"
 
+# ``reliability_path()`` as a ``RatingState`` stores it.
+STORED_RELIABILITY_PATH: dict[str, Any] = {
+    "target": 60.0,
+    "verified_matches_needed": 1,
+    "matches_needed_new_contacts": 4,
+    "matches_needed_same_contacts": 9,
+    "connectivity_capped": False,
+    "assumed_match": {
+        "match_type": "league",
+        "best_of": 3,
+        "games_played": 3,
+        "game_target": 11,
+        "effective_weight": 1.116,
+        "played_on": "2026-03-01",
+    },
+}
+
 
 def reliability_path(**overrides: Any) -> ReliabilityPath:
     """A valid ``ReliabilityPath`` for a rating that is not established."""

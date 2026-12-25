@@ -77,6 +77,8 @@ def rating_json(state: RatingState) -> dict[str, Any]:
         "reliability_level": reliability_level(
             state.reliability, established=state.established
         ),
+        # These rows were stored before the path (#567).
+        "reliability_path": None,
         "provisional": state.provisional,
         "established": state.established,
         "spec_version": state.spec_version,
@@ -272,6 +274,7 @@ def test_the_answer_holds_no_personal_or_internal_field(
             "rating",
             "reliability",
             "reliability_level",
+            "reliability_path",
             "provisional",
             "established",
             "spec_version",

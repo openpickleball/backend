@@ -49,6 +49,7 @@ from apps.ratings.services import (
 from apps.ratings.signals import rating_changed
 from apps.ratings.tests.builders import PLAYED_ON, saved_match
 from apps.ratings.tests.factories import (
+    STORED_RELIABILITY_PATH,
     make_state,
     rating_summary,
     replay_provenance,
@@ -61,22 +62,6 @@ from apps.ratings.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 AS_OF = PLAYED_ON + timedelta(days=30)
-
-STORED: dict[str, Any] = {
-    "target": 60.0,
-    "verified_matches_needed": 1,
-    "matches_needed_new_contacts": 4,
-    "matches_needed_same_contacts": 9,
-    "connectivity_capped": False,
-    "assumed_match": {
-        "match_type": "league",
-        "best_of": 3,
-        "games_played": 3,
-        "game_target": 11,
-        "effective_weight": 1.116,
-        "played_on": "2026-03-01",
-    },
-}
 
 
 def _as_stored(path: ReliabilityPath) -> dict[str, Any]:
@@ -146,7 +131,7 @@ def test_a_live_update_stores_the_path_with_the_rating() -> None:
         match=match,
     )
 
-    assert RatingState.objects.get().reliability_path == STORED
+    assert RatingState.objects.get().reliability_path == STORED_RELIABILITY_PATH
 
 
 def test_live_updates_and_a_replay_store_the_engines_own_path() -> None:
@@ -240,7 +225,7 @@ def test_a_path_that_changes_alone_moves_only_the_path(
     assert apply(made_up_path(matches_needed_new_contacts=5)) is None
 
     assert RatingState.objects.get().reliability_path == {
-        **STORED,
+        **STORED_RELIABILITY_PATH,
         "matches_needed_new_contacts": 5,
     }
     assert _rows() == rows
@@ -298,15 +283,17 @@ def test_a_recompute_fills_a_rating_stored_before_the_path(
 
 
 def _with(**changes: Any) -> dict[str, Any]:
-    return {**STORED, **changes}
+    return {**STORED_RELIABILITY_PATH, **changes}
 
 
 def _assuming(**changes: Any) -> dict[str, Any]:
-    return _with(assumed_match={**STORED["assumed_match"], **changes})
+    return _with(assumed_match={**STORED_RELIABILITY_PATH["assumed_match"], **changes})
 
 
 def _without(key: str) -> dict[str, Any]:
-    return {name: value for name, value in STORED.items() if name != key}
+    return {
+        name: value for name, value in STORED_RELIABILITY_PATH.items() if name != key
+    }
 
 
 def _state(path: Any) -> RatingState:
@@ -319,7 +306,7 @@ def _state(path: Any) -> RatingState:
     "path",
     [
         None,
-        STORED,
+        STORED_RELIABILITY_PATH,
         _with(matches_needed_new_contacts=None, matches_needed_same_contacts=None),
         _with(verified_matches_needed=0, connectivity_capped=True),
         _assuming(match_type="self_reported", effective_weight=0.0),
@@ -336,7 +323,7 @@ def test_a_valid_path_is_accepted(path: Any) -> None:
         [],
         "",
         "marker-7131",
-        [STORED],
+        [STORED_RELIABILITY_PATH],
         _without("target"),
         _without("assumed_match"),
         _with(contacts_for_full_variety=7131),
@@ -394,7 +381,9 @@ def test_a_malformed_path_writes_nothing() -> None:
 
 
 def test_the_stored_keys_are_the_adapters_fields() -> None:
-    assert set(STORED) == {f.name for f in dataclasses.fields(ReliabilityPath)}
-    assert set(STORED["assumed_match"]) == {
+    assert set(STORED_RELIABILITY_PATH) == {
+        f.name for f in dataclasses.fields(ReliabilityPath)
+    }
+    assert set(STORED_RELIABILITY_PATH["assumed_match"]) == {
         f.name for f in dataclasses.fields(AssumedMatch)
     }

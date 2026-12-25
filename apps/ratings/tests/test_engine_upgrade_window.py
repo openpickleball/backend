@@ -202,6 +202,29 @@ def test_the_recompute_brings_every_rating_to_the_installed_engine() -> None:
     assert f"Ratings unchanged: {len(stored)}" in again
 
 
+def test_a_path_keeps_its_ratings_engine_version_until_the_recompute() -> None:
+    me, rival = _pair()
+    _rate(_tournament_match((me, rival), 0))
+    _label_as_the_old_release_left_it()
+    stored = RatingState.objects.get(player=me).reliability_path
+    assert stored is not None
+    client = Client()
+    client.force_login(me.account)
+
+    def served() -> dict[str, object]:
+        body = client.get(f"/api/v1/players/{me.public_code}/ratings").json()
+        path: dict[str, object] = body["ratings"]["singles"]["reliability_path"]
+        return path
+
+    assert served() == {**stored, "engine_version": OLD_VERSION}
+
+    cache.clear()
+    recompute_ratings(as_of=AS_OF)
+
+    assert served()["engine_version"] == engine_version()
+    cache.clear()
+
+
 @pytest.fixture
 def _predictions() -> Iterator[None]:
     # The throttles' counters live in the cache.

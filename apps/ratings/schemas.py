@@ -17,6 +17,12 @@ answer, carries ``demonstration: true``.
 Values are returned as stored, never rounded (hard rule 2). No row id or
 replay id is returned.
 
+``ReliabilityPathOut`` says what would raise a current rating's
+reliability (issue #567, ADR 0163): the engine's own estimate, stored with
+the rating and served as stored, with the engine version of that row. A
+current rating carries it; history items, recap ratings, and stats means
+do not.
+
 Singles and doubles are the only official OPEN ratings (ADR 0103). The
 mixed, men's, and women's doubles values are category stats: the engine
 computes them and the player's app still gets them, but every rating and
@@ -96,6 +102,7 @@ from apps.matches.models import (
     OFFICIAL_RATING_FORMATS,
     BestOf,
     GameTarget,
+    MatchType,
     OfficialRatingFormat,
     RatingFormat,
     WinBy,
@@ -205,6 +212,89 @@ _LAST_PLAYED = (
     "The date of the player's latest match the engine counted in this rating "
     "format; null when there is none. " + _PLAY_DETAIL_SHOWN
 )
+# What would raise the reliability (#567, ADR 0163).
+_PATH_STORED = (
+    "What would raise this rating's reliability to the level the engine "
+    "needs for an established rating, as the engine estimated it together "
+    "with this rating. Null for a rating stored before OPEN kept this, until "
+    "the next full replay."
+)
+_RELIABILITY_PATH = _PATH_STORED + " " + _PLAY_DETAIL_SHOWN
+_ESTIMATE = (
+    "An estimate, not a promise: it assumes that every match is like "
+    "assumed_match, that each one counts, and that nothing else changes. "
+    "Real matches can weigh more or less, so the real number can differ."
+)
+_NULL_COUNT = (
+    "Null when the engine finds no number of matches that gets there this "
+    "way. 0 when the rating is already there."
+)
+
+
+class AssumedMatchOut(Schema):
+    """The match every count in a reliability path assumes.
+
+    The engine picks it. Real matches differ, so show the counts as
+    estimates and say what they assume.
+    """
+
+    match_type: MatchType = Field(description="The kind of match assumed.")
+    best_of: int = Field(description="The most games the assumed match can have.")
+    games_played: int = Field(description="How many games it is taken to have had.")
+    game_target: int = Field(description="The points each game is played to.")
+    effective_weight: float = Field(
+        description="How much the engine counts the assumed match for. A real "
+        "match can weigh more or less."
+    )
+    played_on: date = Field(
+        description="The date the estimate was made for: every assumed match is "
+        "taken to be played on it. It is the date the reliability was measured "
+        "at."
+    )
+
+
+class ReliabilityPathOut(Schema):
+    """What would raise a rating's reliability, as the engine estimates it.
+
+    The counts are estimates, not promises: they assume that every match is
+    like assumed_match, and real matches differ. A null count means the
+    engine finds no number of matches that gets there that way. All three
+    counts are 0 for an established rating. The target is the engine's
+    threshold for an established rating.
+    """
+
+    target: float = Field(
+        description="The reliability to reach, 0 to 100: the engine's threshold "
+        "for an established rating."
+    )
+    verified_matches_needed: int = Field(
+        description="How many more matches from a tournament, a league, or "
+        "verified rec play the player needs in this rating format before the "
+        "rating can be established. Self-reported matches never count here. 0 "
+        "when the player has enough."
+    )
+    matches_needed_new_contacts: int | None = Field(
+        description="How many more matches would reach the target if every other "
+        "player in each match is someone new. " + _ESTIMATE + " " + _NULL_COUNT
+    )
+    matches_needed_same_contacts: int | None = Field(
+        description="How many more matches would reach the target if the player "
+        "keeps playing with and against the same people. "
+        + _ESTIMATE
+        + " "
+        + _NULL_COUNT
+    )
+    connectivity_capped: bool = Field(
+        description="True when the player's reliability is held below the target "
+        "because the people they play are not connected to the main network of "
+        "players. More matches alone do not reach the target then, so both "
+        "match counts are null."
+    )
+    assumed_match: AssumedMatchOut = Field(description="The match the counts assume.")
+    engine_version: str = Field(
+        description="The version of the rating engine that made this estimate, "
+        "the same one that produced the rating."
+    )
 
 
 class RatingOut(Schema):
@@ -218,6 +308,7 @@ class RatingOut(Schema):
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
+    reliability_path: ReliabilityPathOut | None = Field(description=_RELIABILITY_PATH)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
@@ -350,13 +441,26 @@ class RatingHistoryItemOut(Schema):
     )
 
 
+def reliability_path_out(state: RatingState) -> ReliabilityPathOut | None:
+    """``state``'s stored reliability path, with its own engine version.
+
+    None for a rating stored before the path (ADR 0163).
+    """
+    if state.reliability_path is None:
+        return None
+    return ReliabilityPathOut(
+        **state.reliability_path, engine_version=state.engine_version
+    )
+
+
 def rating_out(state: RatingState, *, own: bool) -> RatingOut:
     """``state`` as a rating. ``own`` is True when the viewer is the player.
 
-    Another viewer gets ``matches_played`` and ``last_played`` only on
-    ``SHARED_KEYS`` (singles and doubles): on a doubles category they could
-    be tied to the player's matches and reveal each match's category, so
-    the other players' gender divisions (ADR 0024, ADR 0073).
+    Another viewer gets ``matches_played``, ``last_played``, and
+    ``reliability_path`` only on ``SHARED_KEYS`` (singles and doubles): on a
+    doubles category they could be tied to the player's matches and reveal
+    each match's category, so the other players' gender divisions (ADR
+    0024, ADR 0073, ADR 0163).
     """
     shown = own or state.rating_format in SHARED_KEYS
     return RatingOut(
@@ -365,6 +469,7 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         reliability_level=reliability_level(
             state.reliability, established=state.established
         ),
+        reliability_path=reliability_path_out(state) if shown else None,
         provisional=state.provisional,
         established=state.established,
         spec_version=state.spec_version,
@@ -1133,6 +1238,7 @@ class RankingEntryOut(Schema):
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
+    reliability_path: ReliabilityPathOut | None = Field(description=_PATH_STORED)
     established: bool = Field(description=_ESTABLISHED)
     provisional: bool = Field(description=_PROVISIONAL)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -1188,6 +1294,7 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
                 reliability_level=reliability_level(
                     entry.state.reliability, established=entry.state.established
                 ),
+                reliability_path=reliability_path_out(entry.state),
                 established=entry.state.established,
                 provisional=entry.state.provisional,
                 demonstration=DEMONSTRATION_RATINGS,
