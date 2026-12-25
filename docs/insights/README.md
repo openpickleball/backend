@@ -282,6 +282,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 - **Rating history**, in `list_player_rating_history`.
 - **Stats by format**, in `get_player_stats`.
 - **Results against what the rating predicted**, in `get_player_performance`: for the player only, the share of points the engine expected in each match, the share it rated their team on, and from 5 matches the mean difference ([ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)).
+- **Partner results**, in `list_player_partner_stats`: `versus_expected` on each partner, for the player only. It is the same mean difference over the doubles matches the two played together, from 5 compared matches. It describes the team, not the partner. The list is ordered by matches played, never by this value. A match with an inactive opponent, or with no stored values yet, is only in `matches_left_out`, which never says which. Inactive and deleted partners stay merged in one item, where it is null.
 
 ## Add a personal insight
 
