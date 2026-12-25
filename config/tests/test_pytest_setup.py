@@ -81,9 +81,8 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         != getattr(config.settings, name, object())
     }
     # An override may equal the base value in some environments (ADMIN_URL
-    # is admin/ locally, and the flags are off unless .env turns them
-    # on), so it need not show as changed; the per-name test above checks
-    # every override's value.
+    # is admin/ locally, and a flag may be off there too), so it need not
+    # show as changed; the per-name test above checks every override's value.
     assert changed <= set(_TEST_OVERRIDES)
     may_match = {
         "ADMIN_URL",

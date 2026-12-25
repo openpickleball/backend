@@ -2253,8 +2253,8 @@ ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupAgeForm"
 # the same release as the published page. The "Agreement versions" workflow
 # compares both defaults with openpb.org
 # (scripts/check_agreement_versions.py), which reads these two lines.
-TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 8)
-PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 25)
+TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 9)
+PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 30)
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_UNIQUE_EMAIL = True
 # Changing the address replaces it instead of adding a second one.
@@ -2710,8 +2710,8 @@ STORAGES = {
     },
 }
 
-# Player profile pictures (#169, ADR 0107). Off unless set, in every
-# environment: while off, no picture is shown and none can be uploaded or
+# Player profile pictures (#169, ADR 0107). Unset means on with DEBUG on
+# (#840) and off otherwise: while off, no picture is shown and none can be uploaded or
 # reported, but every removal still works. The pictures live in their own
 # storage alias: a private S3 bucket (a DigitalOcean Space, no public
 # URL, no versioning) when PROFILE_PICTURES_BUCKET is set, local files
@@ -2720,7 +2720,7 @@ STORAGES = {
 # keys, so boto3 never falls back to AWS variables or files on the host.
 # With DEBUG off and the setting on, a bucket is required. Errors name the
 # variable, never a value.
-PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", False)
+PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
 
 
 def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
@@ -2873,15 +2873,16 @@ EMAIL_DIGEST_RESERVE = _whole_number(
 )
 EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
 
-# The daily rating change email (#58, ADR 0145). Off unless set, in every
-# environment, and while off nothing is stored or sent. Turn it on only
-# once the published Privacy Policy lists this email.
-RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", False)
+# The daily rating change email (#58, ADR 0145). Unset means on with DEBUG
+# on (#840), where email prints to the console unless EMAIL_BACKEND is set,
+# and off otherwise. While off nothing is stored or sent. Turn it on in
+# production only once the published Privacy Policy lists this email.
+RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", DEBUG)
 
-# Match predictions (#261, ADR 0146). Off unless set, in every environment,
-# and while off the operation answers every request with the same 404.
-# Turn it on only once a published Privacy Policy describes predictions.
-MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", False)
+# Match predictions (#261, ADR 0146). Unset means on with DEBUG on (#840)
+# and off otherwise. While off the operation answers every request with the
+# same 404. Turn it on in production only once a published Privacy Policy describes predictions.
+MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", DEBUG)
 
 # Ratings on the rating card (#717, ADR 0149). Off unless set, in every
 # environment, and while off every card says "Rating not available". Turn it

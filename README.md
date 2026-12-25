@@ -110,8 +110,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `EMAIL_DAILY_BUDGET` | Emails a day, counted per UTC day in Valkey (#37, ADR 0127). Match notice digests and rating change emails wait for the next day near it; other emails always send. 1 to 1000000. Empty means 100. | no | no | `100` | default |
 | `EMAIL_DIGEST_RESERVE` | Sends of the daily budget kept for emails that never wait: match notice digests and rating change emails stop at the budget less this. 0 to one less than the budget. Empty means 20, or one less than a budget under 21. | no | no | `20` | default |
 | `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged, once a day. 1 to 100. Empty means 80. | no | no | `80` | default |
-| `RATING_CHANGE_EMAILS_ENABLED` | Turns on the daily rating change email (#58, ADR 0145). Default off: nothing is stored or sent. Turn it on only once the published Privacy Policy lists the email. | no | no | `false` | default |
-| `MATCH_PREDICTIONS_ENABLED` | Turns on the match prediction, `GET /api/v1/me/match-prediction` (#261, ADR 0146). Default off: every request gets 404. Turn it on only once the published Privacy Policy describes predictions. | no | no | `false` | default |
+| `RATING_CHANGE_EMAILS_ENABLED` | Turns on the daily rating change email (#58, ADR 0145). Default on with DEBUG on, off otherwise. While off, nothing is stored or sent. Turn it on in production only once the published Privacy Policy lists the email. | no | no | `false` | default |
+| `MATCH_PREDICTIONS_ENABLED` | Turns on the match prediction, `GET /api/v1/me/match-prediction` (#261, ADR 0146). Default on with DEBUG on, off otherwise. While off, every request gets 404. Turn it on in production only once the published Privacy Policy describes predictions. | no | no | `false` | default |
 | `RATING_CARDS_ENABLED` | Lets the rating card show ratings on the sites of an app the player linked (#717, ADR 0149). Default off: every card says "Rating not available". Turn it on only once the published Privacy Policy describes the card. | no | no | `false` | default |
 | `CLIENT_IP_HEADER` | The header the proxy sets to the client IP, for throttling. Default `do-connecting-ip`. | no | no | `do-connecting-ip` | default |
 | `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030). Default 120. | no | no | `120` | default |
@@ -127,7 +127,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |
 | `API_PICTURE_REPORT_THROTTLE_PER_DAY` | Profile picture reports per Account per day (ADR 0107). Default 5. | no | no | `5` | default |
-| `PROFILE_PICTURES_ENABLED` | Turns on player profile pictures (ADR 0107): upload, display, and reports. Default off. Removals work either way. | no | no | `false` | spec |
+| `PROFILE_PICTURES_ENABLED` | Turns on player profile pictures (ADR 0107): upload, display, and reports. Default on with DEBUG on, off otherwise. Removals work either way. | no | no | `false` | spec |
 | `PROFILE_PICTURES_BUCKET` | The private Space that holds profile pictures. Empty means local files under `var/profile-pictures` with DEBUG on (development); with DEBUG off, empty makes every picture call fail. Needed when `PROFILE_PICTURES_ENABLED` is on and DEBUG is off. Once pictures were ever on, keep all five picture storage variables set, even with pictures off: removed pictures are deleted from the Space only while it is reachable. | no | no | `open-pictures` | spec |
 | `PROFILE_PICTURES_REGION` | The Space's region. Optional. | no | no | `nyc3` | spec |
 | `PROFILE_PICTURES_ENDPOINT_URL` | The Space's endpoint, an exact https origin. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | no | `https://nyc3.digitaloceanspaces.com` | spec |
@@ -161,8 +161,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `ORGANIZER_SESSION_MAX_AGE_DAYS` | Session lifetime for Organizer members and Club Roles (ADR 0057). Default 7, or `SESSION_MAX_AGE_DAYS` when lower. | no | no | `7` | default |
 | `ORGANIZER_SESSION_IDLE_DAYS` | Idle limit for Organizer members and Club Roles. Default 1. | no | no | `1` | default |
 | `SIGN_IN_DEVICE_COOKIE_DAYS` | How long a browser or app is remembered for sign-in emails. Default 365. | no | no | `365` | default |
-| `TERMS_OF_SERVICE_VERSION` | The Terms of Service version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `8` | default |
-| `PRIVACY_POLICY_VERSION` | The Privacy Policy version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `25` | default |
+| `TERMS_OF_SERVICE_VERSION` | The Terms of Service version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `9` | default |
+| `PRIVACY_POLICY_VERSION` | The Privacy Policy version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `30` | default |
 | `MATCH_CONFIRMATION_EXPIRY_DAYS` | Days before a pending match is voided (ADR 0013). Default 30. | no | no | `30` | default |
 | `MATCH_DISPUTE_EXPIRY_DAYS` | Days a disputed match, or a dispute of an organizer's void (ADR 0131), waits for a resolution (ADR 0034). Default 30. | no | no | `30` | default |
 | `MATCH_DUPLICATE_HOLD_DAYS` | Days a possible duplicate flag stays open (ADR 0034). Default 14. | no | no | `14` | default |
