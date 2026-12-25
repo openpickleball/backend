@@ -27,12 +27,12 @@ So a simulation needs the caller's true RD. A prediction does not: it reads only
 
 ### What we tried on engine 1.0.0
 
-Made-up players only. `apps/ratings/tests/test_rating_simulation_prototype.py` holds the checks, apart from the timings.
+Made-up players only. `apps/ratings/tests/test_rating_simulation_prototype.py` checks each row below, and the signs and order of the example scores further down. The figures come from its made-up matches. The timings, and the hand-written state, were tried by hand.
 
 | Way to ask the engine | Result |
 | --- | --- |
 | Load the saved state (`from_snapshot`), then `record` the made-up match on that copy | **Works.** Exactly the change the real match then makes |
-| A small engine with only the match's players, as predictions use (`add_player`) | **Wrong answer.** A seeded player must have a new player's RD, so a settled player's change came out as 0.042 instead of 0.009 |
+| A small engine with only the match's players, as predictions use (`add_player`) | **Wrong answer.** A seeded player must have a new player's RD, so a settled player's change came out as 0.095 instead of 0.019 |
 | The same, with the player's true RD | Refused (`InvalidSeedError`) |
 | The saved state cut down to the match's players | Refused (`SnapshotError`), because they have met players who were cut |
 
@@ -42,15 +42,15 @@ A saved state written by hand from our stored ratings did load, but only with va
 
 ### What a player would see
 
-Two clear favorites, settled, both rated 3.79, play a pair rated 3.21 in a league match to 11:
+Two clear favorites, settled, both rated 3.81, play a pair rated 3.19 in a league match to 11:
 
 | Score | Each favorite's change |
 | --- | --- |
-| Win 11-0 | up 0.026 |
-| Win 11-3 | down 0.0003 |
-| Win 11-7 | down 0.022 |
-| Win 11-9 | down 0.029 |
-| Lose 9-11 | down 0.042 |
+| Win 11-0 | up 0.019 |
+| Win 11-3 | down 0.002 |
+| Win 11-7 | down 0.019 |
+| Win 11-9 | down 0.025 |
+| Lose 9-11 | down 0.035 |
 
 This is how parameter set `v1` works: only the share of points counts, not who won. The app already shows such a change after a match ([ADR 0101](0101-rating-change-on-my-matches.md)). The simulator would show it before one.
 
@@ -115,7 +115,7 @@ No new personal data is collected. Before this turns on, a published version sho
 
 ## Alternatives considered
 
-- **Use the small engine and accept the error.** It overstates a settled player's change several times over.
+- **Use the small engine and accept the error.** It overstates a settled player's change about five times over.
 - **Correct the small engine's answer in the backend.** That is rating math, which belongs in the engine (hard rule 2).
 - **Keep the loaded state in each web worker.** It saves time but holds the memory all day, and goes stale after every match. Worth another look only if the feature is slow in practice.
 - **Work out a table of scores ahead of time.** It would store estimates, which #736 rules out, and go stale after every match.
