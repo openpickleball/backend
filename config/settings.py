@@ -2106,10 +2106,9 @@ OPEN_PUBLIC_PROFILE_URL = _base_url(
 )
 
 # The peak rating window (#174): a player's window peak is their highest
-# rating from a replay dated on or after today (UTC) less this many days.
+# stored rating from a match played on or after today (UTC) less this many days.
 # A whole number from 1 to 36500; empty gives 365.
 OPEN_PEAK_RATING_WINDOW_DAYS = _days("OPEN_PEAK_RATING_WINDOW_DAYS", 365)
-
 
 # security.txt (RFC 9116, #105), served at /.well-known/security.txt by
 # config/security_txt.py.
