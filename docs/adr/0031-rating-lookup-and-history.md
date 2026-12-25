@@ -12,6 +12,7 @@
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: one rating read needs no sign-in, the public rating card of an adult who turned it on)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the one rating read without an OPEN sign-in is now the card of a player who linked an app, aged 13 to 17 as well as an adult, on that app's registered sites, to whoever the app lets see it; no setting)
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no rating carries `imported_reliability`)
+- Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each rating in the lookup carries `reliability_path`, null to another Account on a category stat)
 
 ## Context
 

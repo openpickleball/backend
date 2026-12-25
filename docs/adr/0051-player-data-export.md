@@ -20,6 +20,7 @@
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: `profile.privacy` gains `public_card`, with no `format_version` change)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: `profile.privacy` loses `public_card`, so `format_version` is `"7"`)
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: `imported_reliability` leaves each rating and rating history item, so `format_version` is `"6"`)
+- Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each current rating carries `reliability_path`; `format_version` does not change)
 
 ## Context
 
