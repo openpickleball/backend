@@ -987,8 +987,9 @@ if not DEBUG:
 # SOCIALACCOUNT_PROVIDERS, only when the flag is on and both credentials
 # are set. With every flag off, no provider is installed or listed, and
 # nothing else changes.
-# Never set VERIFIED_EMAIL: OPEN trusts only the email_verified claim the
-# provider sends for the address (apps/accounts/social_adapter.py).
+# Never set VERIFIED_EMAIL: OPEN counts an address as verified only when the
+# provider's answer says so for that address, as Google's email_verified
+# claim does (apps/accounts/social_adapter.py). Facebook's never does.
 SOCIAL_LOGIN_PROVIDER_APPS: list[str] = []
 SOCIALACCOUNT_PROVIDERS: dict[str, dict[str, Any]] = {}
 # Google (#177, docs/social-login.md). Only the account id and the address:
@@ -1012,6 +1013,34 @@ _social_provider(
     secret=_raw("GOOGLE_SECRET").strip(),
     secret_var="GOOGLE_SECRET",  # noqa: S106 - the name of a variable
     options=GOOGLE_PROVIDER_OPTIONS,
+)
+# Facebook (#178, docs/social-login.md). VERSION is the Graph API version:
+# allauth's default (v19.0) has expired, and each version lasts about two
+# years, so check it yearly. The scopes are the address and public_profile,
+# Facebook Login's basic permission, but FIELDS asks only for the account id
+# and the address, never a name (allauth's default asks for several). No
+# PKCE: allauth sends Facebook's token request as a GET and adds the PKCE
+# verifier only to a request with a body, so PKCE would protect nothing or
+# make the exchange fail.
+FACEBOOK_PROVIDER_OPTIONS: dict[str, Any] = {
+    "METHOD": "oauth2",
+    "VERSION": "v26.0",
+    "SCOPE": ["email", "public_profile"],
+    "FIELDS": ["id", "email"],
+    "OAUTH_PKCE_ENABLED": False,
+}
+_social_provider(
+    SOCIALACCOUNT_PROVIDERS,
+    SOCIAL_LOGIN_PROVIDER_APPS,
+    provider_id="facebook",
+    app_path="allauth.socialaccount.providers.facebook",
+    enabled=_flag("FACEBOOK_LOGIN_ENABLED", False),
+    enabled_var="FACEBOOK_LOGIN_ENABLED",
+    client_id=_raw("FACEBOOK_CLIENT_ID").strip(),
+    client_id_var="FACEBOOK_CLIENT_ID",
+    secret=_raw("FACEBOOK_SECRET").strip(),
+    secret_var="FACEBOOK_SECRET",  # noqa: S106 - the name of a variable
+    options=FACEBOOK_PROVIDER_OPTIONS,
 )
 
 
