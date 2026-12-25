@@ -2224,8 +2224,8 @@ ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupAgeForm"
 # the same release as the published page. The "Agreement versions" workflow
 # compares both defaults with openpb.org
 # (scripts/check_agreement_versions.py), which reads these two lines.
-TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 8)
-PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 25)
+TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 9)
+PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 30)
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_UNIQUE_EMAIL = True
 # Changing the address replaces it instead of adding a second one.

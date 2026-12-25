@@ -158,8 +158,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `ORGANIZER_SESSION_MAX_AGE_DAYS` | Session lifetime for Organizer members and Club Roles (ADR 0057). Default 7, or `SESSION_MAX_AGE_DAYS` when lower. | no | no | `7` | default |
 | `ORGANIZER_SESSION_IDLE_DAYS` | Idle limit for Organizer members and Club Roles. Default 1. | no | no | `1` | default |
 | `SIGN_IN_DEVICE_COOKIE_DAYS` | How long a browser or app is remembered for sign-in emails. Default 365. | no | no | `365` | default |
-| `TERMS_OF_SERVICE_VERSION` | The Terms of Service version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `8` | default |
-| `PRIVACY_POLICY_VERSION` | The Privacy Policy version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `25` | default |
+| `TERMS_OF_SERVICE_VERSION` | The Terms of Service version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `9` | default |
+| `PRIVACY_POLICY_VERSION` | The Privacy Policy version sign-up requires (ADR 0026). Raising it holds every Account on the API until it accepts (ADR 0082). Default in settings. | no | no | `30` | default |
 | `MATCH_CONFIRMATION_EXPIRY_DAYS` | Days before a pending match is voided (ADR 0013). Default 30. | no | no | `30` | default |
 | `MATCH_DISPUTE_EXPIRY_DAYS` | Days a disputed match, or a dispute of an organizer's void (ADR 0131), waits for a resolution (ADR 0034). Default 30. | no | no | `30` | default |
 | `MATCH_DUPLICATE_HOLD_DAYS` | Days a possible duplicate flag stays open (ADR 0034). Default 14. | no | no | `14` | default |
