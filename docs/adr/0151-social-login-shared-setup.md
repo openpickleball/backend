@@ -117,7 +117,7 @@ Facebook is the second provider. It is off by default: `FACEBOOK_LOGIN_ENABLED`,
 - **The id belongs to the Meta app.** Facebook gives each app its own id for a person. A new App Secret changes nothing, but after a move to a new Meta app connected accounts no longer match, and players connect again. Google's `sub` has no such limit.
 - **No deletion callback.** Meta accepts a page with instructions instead, and the Privacy Policy has them.
 
-Meta may require Business Verification before people with no role on the app can sign in. OPEN has no legal entity, so this may keep Facebook off in production.
+Meta requires Business Verification before the app can go live, as its dashboard showed on 2026-12-25. Until then, only people with a role on the app can sign in. OPEN has no legal entity, so Facebook is parked: the code stays, turned off (`docs/social-login.md`, "Going live").
 
 ## Consequences
 
