@@ -1,5 +1,5 @@
 from contextlib import suppress
-from typing import Any
+from typing import Any, cast
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
@@ -51,6 +51,7 @@ from apps.accounts.forms import (
 from apps.accounts.mfa import has_admin_method
 from apps.accounts.models import User
 from apps.accounts.sessions import end_sessions_after_password_change
+from apps.accounts.social_adapter import lock_accounts
 from apps.accounts.validators import normalize_email_address
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_audit import capture_on_save
@@ -407,7 +408,11 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         the staff member's own Account, the other sessions (#100). Only when
         the stored password hash really changed: Django also answers 302
         for conflicting form data, which saves nothing. A POST first locks the
-        stored Account and checks it may still be changed (#344). Its
+        staff member's Account and the stored one: Django gives the staff
+        member's session a new key, which deletes its row, and the Audit
+        Events need their Account at commit (#833). A session that ended
+        before the lock is refused, so it gets no new key. It then checks
+        that the stored Account may still be changed (#344). Its
         ``admin.change`` compares with the Account as the save writes it,
         under the row lock (#630)."""
         old_key = request.session.session_key
@@ -417,6 +422,9 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         before = None if stored is None else stored.password
         with transaction.atomic():
             if request.method == "POST" and stored is not None:
+                lock_accounts([cast("int", request.user.pk), stored.pk])
+                if not old_key or not request.session.exists(old_key):
+                    raise PermissionDenied
                 self._refuse_change_to_stored(request, stored.pk)
                 with capture_on_save(request, self.model, stored.pk):
                     response: HttpResponse = super().user_change_password(
