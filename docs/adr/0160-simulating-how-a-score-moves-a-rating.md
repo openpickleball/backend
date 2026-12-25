@@ -102,7 +102,7 @@ Show the change as it is, with plain words: "Your rating follows the share of po
 ### 6. Storage and errors
 
 - **Nothing is stored** about who asked, about whom, or the score. The snapshot row is read without a lock and never saved. `Cache-Control: no-store`.
-- **Between an engine upgrade and the recompute**, the answer is the prediction's fixed 503. The stored ratings still name the old engine, and the new engine refuses a state the old one saved (`SnapshotError`). The first full replay moves both at once, and the simulation then works again. That replay is the recompute, the one a newly confirmed match asks for, or the weekly one (ADR 0161). A parameter change works the same way.
+- **Between an engine upgrade and the recompute**, the answer is the prediction's fixed 503. The stored ratings still name the old engine, and the new engine refuses a state the old one saved (`SnapshotError`). The first full replay moves both at once, and the simulation then works again. That replay is the recompute, the one a newly confirmed match asks for, or the weekly one (ADR 0161). A parameter change also gives the 503 until a full replay has run.
 - **The same 503** is the answer when the saved state is missing, does not load for another reason, or lacks a rated player.
 
 ## Privacy Policy
