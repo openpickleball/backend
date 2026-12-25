@@ -42,6 +42,10 @@ empty engine, adds only the players in the match with their stored
 ratings, and returns the engine's own win probability. It never loads the
 ``EngineSnapshot``.
 
+A full replay (``run_replay``) also returns what the engine reported for
+each match that counted (``MatchUpdateValues``, #55), and a live update
+(``record_live``) returns the same values for its match.
+
 Every value goes through an explicit table. A value a table does not know
 raises ``EngineMappingError``, whose message names the field. A table
 takes only a ``str`` (or a ``str`` choice) for a text value and an
@@ -450,6 +454,38 @@ class RatingSummary:
     reliability_path: ReliabilityPath | None
 
 
+@dataclass(frozen=True)
+class PlayerMatchValues:
+    """What one match did to one player in one rating format, as plain data.
+
+    The fields are ``open_engine.PlayerUpdate``'s. ``frozen`` is left out:
+    it is about an imported rating, which OPEN never takes (hard rule 5).
+    """
+
+    rating_before: float
+    rating_after: float
+    delta: float
+    reliability_after: float
+
+
+@dataclass(frozen=True)
+class MatchUpdateValues:
+    """What the engine reported for one match in one rating format (#55).
+
+    The fields are ``open_engine.MatchUpdate``'s, with the players keyed by
+    OPEN Code, team A's first. ``expected_a`` and ``actual_a`` are team A's
+    shares of the points. ``win_probability_a`` is None when the engine
+    cannot give one.
+    """
+
+    match_code: str
+    rating_format: str
+    expected_a: float
+    actual_a: float
+    win_probability_a: float | None
+    players: dict[str, PlayerMatchValues]
+
+
 def _plain_date(value: date) -> date:
     return date(value.year, value.month, value.day)
 
@@ -585,6 +621,30 @@ def replay_provenance(info: open_engine.ReplayInfo) -> ReplayProvenance:
     )
 
 
+def match_update_values(update: open_engine.MatchUpdate) -> MatchUpdateValues:
+    """Convert an engine ``MatchUpdate`` to a ``MatchUpdateValues``."""
+    return MatchUpdateValues(
+        match_code=str(update.match_id),
+        rating_format=str(update.rating_format.value),
+        expected_a=float(update.expected_a),
+        actual_a=float(update.actual_a),
+        win_probability_a=(
+            None
+            if update.win_probability_a is None
+            else float(update.win_probability_a)
+        ),
+        players={
+            str(player.player_id): PlayerMatchValues(
+                rating_before=float(player.rating_before),
+                rating_after=float(player.rating_after),
+                delta=float(player.delta),
+                reliability_after=float(player.reliability_after),
+            )
+            for player in (*update.team_a, *update.team_b)
+        },
+    )
+
+
 # Live updates (#46, ADR 0027).
 
 
@@ -613,7 +673,9 @@ class LiveUpdate:
     player's last match. ``snapshot`` is the engine's ``to_snapshot()``
     after recording; save it only when the update counted and was not
     late. ``already_recorded`` is True when the snapshot had the Match
-    already (a redelivery): nothing was recorded.
+    already (a redelivery): nothing was recorded. ``updates`` holds what a
+    replay would report for the match (``MatchUpdateValues``), in the same
+    formats as ``summaries``: its own, then overall doubles.
     """
 
     counted: bool
@@ -621,6 +683,7 @@ class LiveUpdate:
     late: bool
     already_recorded: bool
     summaries: tuple[tuple[RatingSummary, float], ...]
+    updates: tuple[MatchUpdateValues, ...]
     snapshot: dict[str, object]
     parameter_fingerprint: str
     config_fingerprint: str
@@ -661,6 +724,95 @@ def _summaries(
             summary = _current_summary(engine, player_id, rating_format, max(dates))
             found.append((summary, float(delta)))
     found.sort(key=lambda item: (item[0].rating_format, item[0].player_id))
+    return tuple(found)
+
+
+@dataclass(frozen=True)
+class _Before:
+    """What the engine held for a live match before it was recorded."""
+
+    ratings: dict[str, float]
+    win_probability_a: float | None
+
+
+def _before(
+    engine: open_engine.RatingEngine, match: open_engine.Match
+) -> dict[open_engine.RatingFormat, _Before]:
+    """Each player's rating and team A's chance to win, before ``match``.
+
+    In the match's own format and its parent, the formats it can update.
+    A player the engine has no record of starts at the config's default
+    rating, as the engine starts them.
+    """
+    found: dict[open_engine.RatingFormat, _Before] = {}
+    for rating_format in (match.rating_format, match.rating_format.parent):
+        if rating_format is None:
+            continue
+        ratings: dict[str, float] = {}
+        for player_id in (*match.team_a, *match.team_b):
+            try:
+                summary = engine.player_summary(
+                    player_id, rating_format, as_of=match.played_on
+                )
+            except open_engine.UnknownPlayerError:
+                ratings[player_id] = float(engine.cfg.default_rating)
+            else:
+                ratings[player_id] = float(summary.rating)
+        try:
+            chance = float(
+                engine.predict_win_probability(
+                    match.team_a,
+                    match.team_b,
+                    rating_format,
+                    match.game_format,
+                    match.best_of,
+                )
+            )
+        except open_engine.EvaluationError:
+            chance = None
+        found[rating_format] = _Before(ratings=ratings, win_probability_a=chance)
+    return found
+
+
+def _live_match_updates(
+    engine: open_engine.RatingEngine,
+    match: open_engine.Match,
+    result: open_engine.MatchResult,
+    before: Mapping[open_engine.RatingFormat, _Before],
+) -> tuple[MatchUpdateValues, ...]:
+    """What ``replay_with_updates`` would report for ``match``, just recorded.
+
+    The engine reports updates only from a replay, so this reads the same
+    values through its public reads: ``before`` from before the match, and
+    each player's summary now, both at the date played. A test compares
+    them with a replay's.
+    """
+    found: list[MatchUpdateValues] = []
+    for update in (result, result.parent):
+        if update is None or not update.counted:
+            continue
+        held = before[update.rating_format]
+        players: dict[str, PlayerMatchValues] = {}
+        for player_id in (*match.team_a, *match.team_b):
+            after = engine.player_summary(
+                player_id, update.rating_format, as_of=match.played_on
+            )
+            players[str(player_id)] = PlayerMatchValues(
+                rating_before=held.ratings[player_id],
+                rating_after=float(after.rating),
+                delta=float(update.deltas[player_id]),
+                reliability_after=float(after.reliability),
+            )
+        found.append(
+            MatchUpdateValues(
+                match_code=str(match.match_id),
+                rating_format=str(update.rating_format.value),
+                expected_a=float(update.expected_a),
+                actual_a=float(update.actual_a),
+                win_probability_a=held.win_probability_a,
+                players=players,
+            )
+        )
     return tuple(found)
 
 
@@ -728,9 +880,11 @@ def record_live(snapshot: Mapping[str, object] | None, match: Match) -> LiveUpda
             late=False,
             already_recorded=True,
             summaries=(),
+            updates=(),
             snapshot=dict(snapshot) if snapshot is not None else engine.to_snapshot(),
             **vars(labels),
         )
+    before = _before(engine, engine_match)
     result = engine.record(engine_match)
     counted = bool(result.counted)
     late = bool(result.late) or (result.parent is not None and bool(result.parent.late))
@@ -740,6 +894,9 @@ def record_live(snapshot: Mapping[str, object] | None, match: Match) -> LiveUpda
         late=late,
         already_recorded=False,
         summaries=_summaries(engine, result) if counted else (),
+        updates=(
+            _live_match_updates(engine, engine_match, result, before) if counted else ()
+        ),
         snapshot=engine.to_snapshot(),
         **vars(labels),
     )
@@ -754,13 +911,17 @@ class ReplayRun:
 
     ``provenance`` is the replay's (hard rule 4). ``summaries`` holds a
     summary for every player and format the replayed engine holds a state
-    in, ordered by format, then player code. ``snapshot`` is the engine's
+    in, ordered by format, then player code. ``updates`` holds what the
+    engine reported for each match that counted, in the ledger's order of
+    play, a category match's own format before its overall doubles (#55).
+    ``snapshot`` is the engine's
     ``to_snapshot()`` taken right after the replay, so it can be resumed
     from. The labels are the loaded config's.
     """
 
     provenance: ReplayProvenance
     summaries: tuple[RatingSummary, ...]
+    updates: tuple[MatchUpdateValues, ...]
     snapshot: dict[str, object]
     parameter_fingerprint: str
     config_fingerprint: str
@@ -783,7 +944,10 @@ def run_replay(matches: list[open_engine.Match], as_of: date) -> ReplayRun:
     """
     cfg = load_config()
     labels = _live_config(cfg)
-    engine = open_engine.replay(matches, cfg=cfg, as_of=_plain_date(as_of))
+    replayed = open_engine.replay_with_updates(
+        matches, cfg=cfg, as_of=_plain_date(as_of)
+    )
+    engine = replayed.engine
     snapshot = engine.to_snapshot()
     info = engine.replay_info
     if info is None:  # pragma: no cover (replay always sets it)
@@ -799,6 +963,7 @@ def run_replay(matches: list[open_engine.Match], as_of: date) -> ReplayRun:
     return ReplayRun(
         provenance=replay_provenance(info),
         summaries=tuple(summaries),
+        updates=tuple(match_update_values(update) for update in replayed.updates),
         snapshot=snapshot,
         **vars(labels),
     )

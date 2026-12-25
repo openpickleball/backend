@@ -74,10 +74,17 @@ The other one's Account must still be active. Anyone else needs both
 players' ``stats_visibility`` to allow it. Both operations give every
 refusal the same 404 as an unknown or malformed code.
 
+A player's results against what their rating predicted
+(``get_player_performance``, issue #55, ADR 0162) are for the player only:
+the code is looked up among the signed-in Account's own Player, so any
+other code gets the 404 of an unknown one, before the range is checked. It
+takes no ``view_as``. ``apps.ratings.performance`` says which matches are
+left out.
+
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
-Each of these five reads, like the profile and the match history, takes
+Each of the first five reads, like the profile and the match history, takes
 ``view_as=signed_in``: with the caller's own Player's code, it answers as
 it answers another signed-in Account that played none of the matches,
 through the same code (``apps.players.preview``, #440).
@@ -157,6 +164,7 @@ from ninja.params.functions import Query as QueryParam
 
 from apps.matches.api import request_account
 from apps.matches.models import MatchStatus, RatingFormat
+from apps.matches.played_range import ActivityRangeRefused, activity_range
 from apps.matches.schemas import player_out
 from apps.matches.submission_format import PlatformPlayerId
 from apps.partners.auth import PartnerAuth, partner_application
@@ -183,6 +191,7 @@ from apps.ratings.partner_reads import (
     partner_ratings,
 )
 from apps.ratings.percentiles import SHOWN_PERCENTILE, with_shown_percentile
+from apps.ratings.performance import player_performance
 from apps.ratings.predictions import (
     PredictionNotFound,
     PredictionRefused,
@@ -203,7 +212,9 @@ from apps.ratings.schemas import (
     PartnerRatingHistoryItemOut,
     PartnerRatingsLookupIn,
     PartnerRatingsOut,
+    PerformanceQuery,
     PlayerPartnerStatsOut,
+    PlayerPerformanceOut,
     PlayerRatingLookupOut,
     PlayerRatingsOut,
     PlayerStatsOut,
@@ -216,6 +227,7 @@ from apps.ratings.schemas import (
     lookup_rating_out,
     partner_ratings_count_problem,
     partner_record_out,
+    player_performance_out,
     ranking_out,
     rating_out,
 )
@@ -624,6 +636,54 @@ def get_player_head_to_head(
         player.public_code,
         player_out(opponent, viewer),
         head_to_head(player, opponent),
+    )
+
+
+@router.get(
+    "/{code}/stats/performance",
+    response={200: PlayerPerformanceOut, 404: ErrorResponse},
+    operation_id="get_player_performance",
+)
+@decorate_view(never_cache)
+def get_player_performance(
+    request: HttpRequest, code: PlayerCode, query: Query[PerformanceQuery]
+) -> PlayerPerformanceOut:
+    """How you did against what your rating predicted, match by match.
+
+    For each of your matches that count toward ratings, in singles or in
+    doubles: the share of the points the rating engine expected your team
+    to win, and the share it rated your team on. The average is the plain
+    mean of the differences, once at least 5 matches can be compared.
+
+    The expected share comes from the ratings before the match, as the
+    newest recalculation has them. A recalculation rates every match
+    again, so a value for a past match can change. Every rating is a
+    demonstration rating while the engine is a demonstration package.
+
+    You see your own only. Any other player's code gets 404, as for an
+    unknown code. A match with a player whose account is inactive is not
+    listed, only counted.
+
+    Leave out both dates for the last year. A range is at most 366 days,
+    both ends included. A longer one, or an end before its start, gets
+    422. Not stored by clients: the answer is sent with Cache-Control:
+    no-store.
+    """
+    account = request_account(request)
+    # Only the Account's own Player is ever looked up, so another player's
+    # code cannot be told from an unknown one.
+    player = get_by_public_code(Player.objects.filter(account=account), code)
+    try:
+        asked = activity_range(query.start_date, query.end_date)
+    except ActivityRangeRefused as refused:
+        raise _refused(
+            ("query", refused.field), refused.code, refused.message
+        ) from None
+    return player_performance_out(
+        player.public_code,
+        query.format,
+        asked,
+        player_performance(player, account, query.format, asked.start, asked.end),
     )
 
 

@@ -32,6 +32,7 @@ from apps.ratings.engine_adapter import (
 )
 from apps.ratings.models import (
     EngineSnapshot,
+    MatchUpdate,
     RatingChangeKind,
     RatingHistory,
     RatingReplay,
@@ -108,6 +109,16 @@ def _stored_paths() -> dict[int, Any]:
     return dict(RatingState.objects.values_list("pk", "reliability_path"))
 
 
+def _match_updates() -> list[dict[str, Any]]:
+    """What is stored for each match, without the row id and the replay."""
+    return [
+        dict(row)
+        for row in MatchUpdate.objects.order_by("match_id", "rating_format").values(
+            "match_id", "rating_format", "expected_a", "actual_a", "players"
+        )
+    ]
+
+
 def _rows() -> list[dict[str, Any]]:
     """Every stored rating without its path, ``updated_at`` included."""
     return [
@@ -165,6 +176,8 @@ def test_a_live_update_changes_only_its_own_players_paths() -> None:
     assert moved == set(
         RatingState.objects.filter(player__in=playing).values_list("pk", flat=True)
     )
+    # The same update adds its own match's row, with no replay (ADR 0162).
+    assert MatchUpdate.objects.get(replay=None).match_id == match.pk
 
 
 # Not a rating value
@@ -260,6 +273,7 @@ def test_a_recompute_fills_a_rating_stored_before_the_path(
     recompute_ratings(as_of=AS_OF)
     paths, rows = _stored_paths(), _rows()
     history, events = RatingHistory.objects.count(), AuditEvent.objects.count()
+    updates = _match_updates()
     for state in RatingState.objects.all():
         state.reliability_path = None
         state.save(update_fields=["reliability_path"])
@@ -277,6 +291,11 @@ def test_a_recompute_fills_a_rating_stored_before_the_path(
     assert AuditEvent.objects.count() == events
     assert RatingReplay.objects.count() == 2
     assert signals == []
+    # Every replay replaces the match updates, with the same values here.
+    assert _match_updates() == updates
+    assert set(MatchUpdate.objects.values_list("replay", flat=True)) == {
+        RatingReplay.objects.latest("pk").pk
+    }
 
 
 # What the model accepts

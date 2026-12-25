@@ -16,15 +16,14 @@ its own Player is ever read.
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
 
 from apps.matches.models import Match, MatchFormat, MatchParticipant, Team
-from apps.matches.services import latest_played_on
-from apps.ratings.stats import Outcome, games_won, outcome
+from apps.ratings.stats import ORDER_OF_PLAY, Outcome, games_won, outcome
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -32,62 +31,12 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import _User
     from django.db.models import QuerySet
 
-# The longest range in one request, both ends included: any calendar year.
-ACTIVITY_MAX_DAYS = 366
-_LONGEST = timedelta(days=ACTIVITY_MAX_DAYS - 1)
-
-
-@dataclass(frozen=True, slots=True)
-class ActivityRange:
-    """The dates an activity calendar covers, both included."""
-
-    start: date
-    end: date
-
-
-class ActivityRangeRefused(Exception):
-    """A range OPEN does not answer. ``message`` names no submitted value."""
-
-    def __init__(self, field: str, code: str, message: str) -> None:
-        super().__init__(message)
-        self.field = field
-        self.code = code
-        self.message = message
-
 
 class DayCount(TypedDict):
     """One day played, and how many counted matches it has."""
 
     played_on: date
     matches_played: int
-
-
-def activity_range(start: date | None, end: date | None) -> ActivityRange:
-    """The range to answer for the dates asked, either of which may be None.
-
-    The default end is the latest date OPEN accepts for a match now, so a
-    match just recorded in a time zone ahead of UTC is in it. The default
-    start makes the range as long as it may be. Raises
-    ``ActivityRangeRefused`` for a range that is backwards or too long.
-    """
-    if end is None:
-        end = latest_played_on()
-    if start is None:
-        # No date is earlier than date.min.
-        start = end - min(_LONGEST, end - date.min)
-    if end < start:
-        raise ActivityRangeRefused(
-            "end_date",
-            "end_before_start",
-            "The end date cannot be before the start date.",
-        )
-    if end - start > _LONGEST:
-        raise ActivityRangeRefused(
-            "start_date",
-            "range_too_long",
-            f"Ask for at most a year ({ACTIVITY_MAX_DAYS} days) at a time.",
-        )
-    return ActivityRange(start=start, end=end)
 
 
 def matches_per_day(account: "_User", start: date, end: date) -> "Iterable[DayCount]":
@@ -387,15 +336,7 @@ def own_matches(account: "_User", which: Q) -> list[OwnMatch]:
             b_last=Count("match__games", filter=_numbered_game_won(Team.B, last)),
             **games_won(),
         )
-        # The ledger's order of play, as the engine's ``ledger_order``:
-        # date, untimed before timed then the instant played (stored in
-        # UTC), sequence, then the OPEN Code (the engine's match id).
-        .order_by(
-            "match__played_on",
-            F("match__played_at").asc(nulls_first=True),
-            "match__sequence",
-            "match__public_code",
-        )
+        .order_by(*ORDER_OF_PLAY)
     )
     matches: list[OwnMatch] = []
     for row in rows:

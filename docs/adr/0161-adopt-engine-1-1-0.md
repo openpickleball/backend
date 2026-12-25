@@ -1,6 +1,6 @@
 # 0161. Adopt engine 1.1.0 and end the launch choice on reliability
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
 This answers the engine part of issue #418. It replaces [ADR 0099](0099-self-reported-matches-count-toward-reliability-at-launch.md), whose temporary period ends with this release. It also changes the version that [ADR 0095](0095-install-the-engine-from-pypi.md) pins.

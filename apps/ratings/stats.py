@@ -40,6 +40,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, cast
 
 from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery, Sum, Value
+from django.db.models.expressions import OrderBy
 
 from apps.matches.models import (
     Match,
@@ -59,6 +60,16 @@ if TYPE_CHECKING:
 # men's, women's) name the players' gender divisions, so only the
 # player's own Account gets them.
 SHARED_KEYS: tuple[RatingFormat, ...] = (RatingFormat.SINGLES, RatingFormat.DOUBLES)
+
+# The ledger's order of play for Match Participant rows, as the engine's
+# ``ledger_order``: date, untimed before timed then the instant played
+# (stored in UTC), sequence, then the OPEN Code (the engine's match id).
+ORDER_OF_PLAY: tuple[str | OrderBy, ...] = (
+    "match__played_on",
+    F("match__played_at").asc(nulls_first=True),
+    "match__sequence",
+    "match__public_code",
+)
 
 
 @dataclass(frozen=True, slots=True)
