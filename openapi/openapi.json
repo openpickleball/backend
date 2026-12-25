@@ -4989,6 +4989,56 @@
         "title": "MatchOut",
         "type": "object"
       },
+      "MatchPerformanceOut": {
+        "description": "One of your matches, with the expected and the actual share of points.\n\nEvery value is from your own team's side. They come from the rating\nengine, which is a demonstration package.",
+        "properties": {
+          "actual_share": {
+            "description": "The share of the match's points the engine rated your team on, 0 to 1.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Actual Share",
+            "type": "number"
+          },
+          "code": {
+            "description": "The match's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "difference": {
+            "description": "actual_share minus expected_share. Above 0, your team did better than the ratings predicted.",
+            "title": "Difference",
+            "type": "number"
+          },
+          "expected_share": {
+            "description": "The share of the match's points the engine expected your team to win, 0 to 1, from the ratings each player had just before the match. Those are the ratings as the newest recalculation has them, so this can change for a past match. A player new to OPEN counts with the starting rating.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Expected Share",
+            "type": "number"
+          },
+          "played_on": {
+            "description": "The date played, as recorded.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "provisional": {
+            "description": "True when the values come from the update made when the match was confirmed, not yet from a replay of the ledger. They can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "played_on",
+          "expected_share",
+          "actual_share",
+          "difference",
+          "provisional"
+        ],
+        "title": "MatchPerformanceOut",
+        "type": "object"
+      },
       "MatchPredictionOut": {
         "description": "The chance that your team wins the match, from the current ratings.",
         "properties": {
@@ -8366,6 +8416,46 @@
         "title": "PartnerRecordOut",
         "type": "object"
       },
+      "PerformanceQuery": {
+        "description": "The match format, and the dates played, both included.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day played. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+            "title": "End Date"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "singles or doubles. Doubles covers every doubles match: mixed, men's, and women's included, compared in overall doubles."
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day played. Left out, the range is the 366 days up to end_date.",
+            "title": "Start Date"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "PerformanceQuery",
+        "type": "object"
+      },
       "PictureReportIn": {
         "additionalProperties": false,
         "description": "A report of a player's profile picture to OPEN Moderators.\n\n``reason`` is one of the listed reasons. There is no free text.",
@@ -8931,6 +9021,96 @@
           "partners"
         ],
         "title": "PlayerPartnerStatsOut",
+        "type": "object"
+      },
+      "PlayerPerformanceOut": {
+        "description": "Your results against what your rating predicted, in one format.\n\nEvery value rests on demonstration ratings while the engine is a\ndemonstration package.",
+        "properties": {
+          "average_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the listed differences. Null under the minimum.",
+            "title": "Average Difference"
+          },
+          "code": {
+            "description": "Your OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "end_date": {
+            "description": "The last day covered.",
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "The match format asked for."
+          },
+          "matches": {
+            "description": "Your matches that count toward ratings and can be compared, oldest first, in the order they were played.",
+            "items": {
+              "$ref": "#/components/schemas/MatchPerformanceOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "matches_compared": {
+            "description": "How many matches are listed.",
+            "minimum": 0,
+            "title": "Matches Compared",
+            "type": "integer"
+          },
+          "matches_left_out": {
+            "description": "Matches in the range that count toward ratings and are not listed: the comparison is not worked out yet, the engine did not count the match, or a player in it has an inactive account. It does not say which.",
+            "minimum": 0,
+            "title": "Matches Left Out",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many compared matches it takes for an average.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes: 0 once it is met.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "start_date": {
+            "description": "The first day covered.",
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "format",
+          "start_date",
+          "end_date",
+          "matches",
+          "matches_compared",
+          "matches_left_out",
+          "minimum",
+          "needed",
+          "average_difference",
+          "demonstration"
+        ],
+        "title": "PlayerPerformanceOut",
         "type": "object"
       },
       "PlayerPictureOut": {
@@ -29442,6 +29622,169 @@
         ]
       }
     },
+    "/api/v1/players/{code}/stats/performance": {
+      "get": {
+        "description": "How you did against what your rating predicted, match by match.\n\nFor each of your matches that count toward ratings, in singles or in\ndoubles: the share of the points the rating engine expected your team\nto win, and the share it rated your team on. The average is the plain\nmean of the differences, once at least 5 matches can be compared.\n\nThe expected share comes from the ratings before the match, as the\nnewest recalculation has them. A recalculation rates every match\nagain, so a value for a past match can change. Every rating is a\ndemonstration rating while the engine is a demonstration package.\n\nYou see your own only. Any other player's code gets 404, as for an\nunknown code. A match with a player whose account is inactive is not\nlisted, only counted.\n\nLeave out both dates for the last year. A range is at most 366 days,\nboth ends included. A longer one, or an end before its start, gets\n422. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "operationId": "get_player_performance",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "singles or doubles. Doubles covers every doubles match: mixed, men's, and women's included, compared in overall doubles.",
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "description": "singles or doubles. Doubles covers every doubles match: mixed, men's, and women's included, compared in overall doubles.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "MatchFormat",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The first day played. Left out, the range is the 366 days up to end_date.",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first day played. Left out, the range is the 366 days up to end_date.",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "The last day played. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last day played. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerPerformanceOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Player Performance",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
     "/api/v1/push/config": {
       "get": {
         "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, `match_voided`,\n  `match_void_disputed`, or `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
@@ -29990,7 +30333,7 @@
       "name": "health"
     },
     {
-      "description": "A player's ratings, rating history, stats, and records, and the signed-in player's match prediction, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "A player's ratings, rating history, stats, and records, and the signed-in player's match prediction and results against what their rating predicted, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "ratings"
     },
     {
