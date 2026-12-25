@@ -26,7 +26,7 @@ On 2026-11-30 the maintainer decided on #55 to store these as "an append-only pe
 
 ### This departs from the decision of 2026-11-30
 
-Kept: a row for each match, the replay's provenance, and both writers. Changed: the rows are replaced, not append-only. The Insights plan approved later says the same ("At 100 times the volume" in [the proposal](../insights/03-proposal.md)), and so do the engine's own documents ("replace all of a ledger's stored updates after each replay"). The reasons:
+Kept: a row for each match, the replay's provenance, and both writers. Changed: the rows are replaced, not append-only. The Insights plan approved later still names the append-only row, but warns that keeping every replay's rows "would not scale" and suggests keeping only the latest replay's values ("At 100 times the volume" in [the proposal](../insights/03-proposal.md)). The engine's own documents say to "replace all of a ledger's stored updates after each replay". The reasons:
 
 - **Size.** A replay of 25,000 matches gives about 37,000 rows. Append-only would add all of them at every replay: at least weekly, and after every void, late match, and correction. A year of weekly replays alone is about 2 million rows for the same 25,000 matches.
 - **Hard rule 3 is about the match ledger.** These rows are not the ledger. They are worked out from it, like `RatingState` and `EngineSnapshot`. No match, rating history row, or replay row is changed or deleted. Rating history stays the record of what OPEN showed over time.
