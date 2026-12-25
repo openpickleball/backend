@@ -119,7 +119,12 @@ def _is_optional_count(value: object) -> bool:
 
 
 def _is_finite_number(value: object) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)  # type: ignore[arg-type]
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)  # type: ignore[arg-type]
+    except OverflowError:  # an int too large for a float
+        return False
 
 
 def _is_iso_date(value: object) -> bool:
@@ -370,7 +375,8 @@ def _value_constraints(prefix: str) -> list[models.BaseConstraint]:
 class _RatingValues(_LinkMessagesModel):
     """The values of a player's rating in one format, as the engine gave them.
 
-    The fields are ``engine_adapter.RatingSummary``'s, plus the engine and
+    The fields are ``engine_adapter.RatingSummary``'s, except the reliability
+    path, which only ``RatingState`` has (ADR 0163), plus the engine and
     spec versions that produced them (hard rule 4). Each subclass adds its
     own ``player`` link.
     """
@@ -515,7 +521,8 @@ class RatingState(_RatingValues):
     ``reliability`` (issue #567, ADR 0163), written in the same save as the
     rating it explains. It is guidance, not a rating value, so
     ``RatingHistory`` does not have it. Empty for a rating stored before it,
-    until the next full replay.
+    until the rating is next updated: by a live update in its format, or by
+    a full replay.
     """
 
     player = models.ForeignKey(

@@ -3223,7 +3223,7 @@
         "type": "object"
       },
       "ExportRatingOut": {
-        "description": "A current rating, with its reliability and ``demonstration: true``,\nplus the stored detail and versions. The player's own data, so\n``matches_played`` and ``last_played`` are given in every format.",
+        "description": "A current rating, with its reliability and ``demonstration: true``,\nplus the stored detail and versions. The player's own data, so\n``matches_played``, ``last_played``, and ``reliability_path`` are given\nin every format (the path is null until the rating has one).",
         "properties": {
           "calculated_as_of": {
             "anyOf": [
@@ -10739,7 +10739,7 @@
         "type": "string"
       },
       "ReliabilityPathOut": {
-        "description": "What would raise a rating's reliability, as the engine estimates it.\n\nThe counts are estimates, not promises: they assume that every match is\nlike assumed_match, and real matches differ. A null count means the\nengine finds no number of matches that gets there that way. All three\ncounts are 0 for an established rating. The target is the engine's\nthreshold for an established rating.",
+        "description": "What would raise a rating's reliability, as the engine estimates it.\n\nThe counts are estimates, not promises: they assume that every match is\nlike assumed_match, and real matches differ. A null count means that it\nwould take more than 1,000 such matches, or that the target cannot be\nreached that way. All three\ncounts are 0 for an established rating. The target is the engine's\nthreshold for an established rating.",
         "properties": {
           "assumed_match": {
             "$ref": "#/components/schemas/AssumedMatchOut",
@@ -10764,7 +10764,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many more matches would reach the target if every other player in each match is someone new. An estimate, not a promise: it assumes that every match is like assumed_match, that each one counts, and that nothing else changes. Real matches can weigh more or less, so the real number can differ. Null when the engine finds no number of matches that gets there this way. 0 when the rating is already there.",
+            "description": "How many more matches would reach the target if every other player in each match is someone new. An estimate, not a promise: it assumes that every match is like assumed_match, that each one counts, and that nothing else changes. Real matches can weigh more or less, so the real number can differ. Null when it would take more than 1,000 such matches, or when the target cannot be reached this way. 0 when the rating is already there.",
             "title": "Matches Needed New Contacts"
           },
           "matches_needed_same_contacts": {
@@ -10776,7 +10776,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many more matches would reach the target if the player keeps playing with and against the same people. An estimate, not a promise: it assumes that every match is like assumed_match, that each one counts, and that nothing else changes. Real matches can weigh more or less, so the real number can differ. Null when the engine finds no number of matches that gets there this way. 0 when the rating is already there.",
+            "description": "How many more matches would reach the target if the player keeps playing with and against the same people. An estimate, not a promise: it assumes that every match is like assumed_match, that each one counts, and that nothing else changes. Real matches can weigh more or less, so the real number can differ. Null when it would take more than 1,000 such matches, or when the target cannot be reached this way. 0 when the rating is already there.",
             "title": "Matches Needed Same Contacts"
           },
           "target": {

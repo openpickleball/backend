@@ -328,6 +328,7 @@ def test_a_valid_path_is_accepted(path: Any) -> None:
         _without("assumed_match"),
         _with(contacts_for_full_variety=7131),
         _with(target=float("nan")),
+        _with(target=10**400),
         _with(target=True),
         _with(target="7131"),
         _with(target=None),

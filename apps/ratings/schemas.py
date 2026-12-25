@@ -226,8 +226,8 @@ _ESTIMATE = (
     "Real matches can weigh more or less, so the real number can differ."
 )
 _NULL_COUNT = (
-    "Null when the engine finds no number of matches that gets there this "
-    "way. 0 when the rating is already there."
+    "Null when it would take more than 1,000 such matches, or when the target "
+    "cannot be reached this way. 0 when the rating is already there."
 )
 
 
@@ -257,8 +257,9 @@ class ReliabilityPathOut(Schema):
     """What would raise a rating's reliability, as the engine estimates it.
 
     The counts are estimates, not promises: they assume that every match is
-    like assumed_match, and real matches differ. A null count means the
-    engine finds no number of matches that gets there that way. All three
+    like assumed_match, and real matches differ. A null count means that it
+    would take more than 1,000 such matches, or that the target cannot be
+    reached that way. All three
     counts are 0 for an established rating. The target is the engine's
     threshold for an established rating.
     """

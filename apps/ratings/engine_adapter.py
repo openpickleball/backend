@@ -406,8 +406,8 @@ class ReliabilityPath:
 
     The fields are ``open_engine.ReliabilityPath``'s that the backend
     stores (issue #567, ADR 0163). The counts are the engine's estimates,
-    never computed or adjusted here (hard rule 2); None is a count the
-    engine cannot give. ``contacts_for_full_variety`` is not stored, so it
+    never computed or adjusted here (hard rule 2); None is a count over the
+    engine's limit of 1,000 matches, or a target it cannot reach. ``contacts_for_full_variety`` is not stored, so it
     is left out.
     """
 
@@ -430,7 +430,8 @@ class RatingSummary:
     fields (``initial_*``) are left out because OPEN takes no external
     rating (hard rule 5, ADR 0150). ``account_linked`` and ``connectivity``
     are not stored, so they are left out too. ``reliability_path`` is what
-    would raise ``reliability``, measured at the same reference date.
+    would raise ``reliability``, measured at the same reference date, without
+    the engine's ``contacts_for_full_variety``.
     """
 
     player_id: str

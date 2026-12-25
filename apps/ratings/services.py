@@ -8,9 +8,10 @@ rule 8).
 The values stored are the engine's (``engine_adapter.RatingSummary``):
 nothing here computes or rounds a rating (hard rule 2). Every change
 records one ``rating.change`` Audit Event in the same transaction, with no
-actor (the system). Applying the values already stored, or a live update
-a Match already made, changes nothing, so a repeated live update task is
-harmless. A redelivered replay change is not caught that way: ordering
+actor (the system). Applying the values already stored changes no rating
+(at most it saves a reliability path that differs, ADR 0163), and a live
+update a Match already made changes nothing, so a repeated live update task
+is harmless. A redelivered replay change is not caught that way: ordering
 replay changes against live updates, a redelivered replay task included,
 is the replay caller's job, ``replay_ratings()``.
 
@@ -253,10 +254,11 @@ def apply_rating(
 
     Creates or changes the ``RatingState``, appends one ``RatingHistory``
     row, and records one ``rating.change`` Audit Event, in one transaction,
-    and returns the history row. It writes nothing and returns None when
-    every value equals the stored state, and for a live update when this
-    Match already updated this player in this format (a redelivery, even
-    after a version change). A redelivered replay change after a newer live
+    and returns the history row. It returns None when every value equals the
+    stored state, and then writes nothing but a reliability path that
+    differs (below). It writes nothing and returns None for a live update
+    when this Match already updated this player in this format (a
+    redelivery, even after a version change). A redelivered replay change after a newer live
     update is not caught here: it writes another history row and replaces
     the live update's values. Ordering replay changes against live updates,
     a redelivered replay task included, is the replay caller's job (#47).
@@ -264,7 +266,7 @@ def apply_rating(
     The summary's reliability path (#567, ADR 0163) is stored on the
     ``RatingState`` in the same save as the values, never in the history
     row or the Audit Event. When every value equals the stored state and
-    only the path differs (a rating stored before the path), it saves the
+    only the path differs (as for a rating stored before the path), it saves the
     path alone, clears the player's cached answers, and still returns None:
     ``updated_at`` does not move and ``rating_changed`` is not sent.
 

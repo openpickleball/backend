@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-25
 
-This answers issue #567. It adds a field to the ratings of [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0086](0086-partner-rating-reads.md), and [ADR 0146](0146-match-prediction.md), and to the data export of [ADR 0051](0051-player-data-export.md).
+This answers issue #567. It adds a field to the ratings of [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0086](0086-partner-rating-reads.md), and [ADR 0146](0146-match-prediction.md), and to the data export of [ADR 0051](0051-player-data-export.md). It amends [ADR 0025](0025-rating-state-history-and-replay-provenance.md): applying the values already stored can now save a path.
 
 ## Context
 
@@ -16,7 +16,7 @@ The engine needs its whole state for this, not only the stored rating.
 ## Decision
 
 - **Stored with the rating it explains.** `RatingState.reliability_path` holds the engine's answer. The replay and the live update write it in the same save as the rating, from the same engine state and the same reference date as `reliability`. So a stored path never disagrees with the rating beside it. A live update changes only its own players' ratings, so it refreshes only their paths. The other players' paths still match their stored reliability.
-- **The engine's own values.** The adapter turns the engine's answer into plain data. The backend computes and adjusts nothing (hard rule 2). It never passes a target, so the target is always the engine's threshold for an established rating. A count the engine cannot give stays null. An established player has 0 for all three counts.
+- **The engine's own values.** The adapter turns the engine's answer into plain data. The backend computes and adjusts nothing (hard rule 2). It never passes a target, so the target is always the engine's threshold for an established rating. The engine counts up to 1,000 matches. A count is null when it would take more, or when the target cannot be reached that way. An established player has 0 for all three counts.
 - **What it holds.** The target, the three counts, whether the player's connections to other players hold the reliability down, and the assumed match. `contacts_for_full_variety` is neither stored nor served: nobody asked for it, and OPEN stores no more than it needs.
 - **Every current rating carries it, except in rankings.** `reliability_path` is on the rating lookup, player search, the match prediction, the partner rating reads, and the data export. It has the `engine_version` stored on the same row, never the installed one, so after an engine upgrade an old path still names the engine that made it. The descriptions say that the counts are estimates, what they assume, and what null and 0 mean.
 - **Rankings do not carry it.** After a live update, the assumed match has the date of the player's last match, and decision 7 of [ADR 0074](0074-player-rankings.md) keeps that date out of a ranking entry. A ranking also lists only established ratings, where all three counts are 0, so the path would say nothing there. The rating lookup has it.
@@ -25,8 +25,8 @@ The engine needs its whole state for this, not only the stored rating.
 
 ## Consequences
 
-- **After the deploy, run `recompute_ratings` once.** A rating stored before this release has a null path until the next full replay. The recompute fills every path at once. Without it, the weekly scheduled replay does. The migration queues no replay. A dry run still counts a rating as unchanged when only its path would change, so its counts do not say how many paths are missing.
-- **After going back to an older release and forward again, run the recompute.** The older code writes ratings and does not touch the path. A path can then be older than its rating until the next full replay.
+- **After the deploy, run `recompute_ratings` once.** Run it only when every process of the old release has stopped: an old worker can still change a rating and leave its path behind. A rating stored before this release has a null path until the rating is next updated, by the player's next counted match in that format or by a full replay. The recompute fills every path at once. Without it, the weekly scheduled replay does. The migration queues no replay. A dry run still counts a rating as unchanged when only its path would change, so its counts do not say how many paths are missing.
+- **After going back to an older release and forward again, run the recompute, again only when every process of the older release has stopped.** The older code writes ratings and does not touch the path. A path can then be older than its rating until the rating is next updated.
 - Reading a path costs no extra query and never loads the engine.
 - A replay does a little more work. On a development computer, with 5,000 players, 25,000 made-up matches, and 10,000 ratings, the replay took 3.4 seconds, all the summaries 1.3 seconds, and all the paths 0.25 seconds.
 - **#703 must supply the path where it supplies the summary.** It plans to rate a match from only its players' state. A path is then one more thing that state has to answer. No other part of the backend needs to change.

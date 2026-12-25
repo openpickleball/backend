@@ -239,10 +239,13 @@ goes out only where a value it shows changed.
 
 The release that adds the reliability path changes no engine version, but run
 the recompute once after it is deployed too: it fills the path of every rating
-at once. Otherwise the weekly scheduled replay does. The dry run counts a
+at once. Otherwise each path waits for the rating's next update, by a match or
+by the weekly scheduled replay. Run it only when every process of the old
+release has stopped, because an old worker can still change a rating and leave
+its path as it was. The dry run counts a
 rating as unchanged when only its path would change. After going back to a
-release without the path and forward again, run the recompute as well, because
-the older code changes ratings and leaves their paths as they were.
+release without the path and forward again, run the recompute as well, in the
+same way.
 
 Running the recompute again is safe. If you go back to the old release, the
 same gap opens the other way, so run these steps on it too. Going back from
