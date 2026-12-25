@@ -154,6 +154,8 @@ SECRETS = {
     # A Spaces key limited to the pictures bucket (ADR 0107).
     "PROFILE_PICTURES_ACCESS_KEY_ID",
     "PROFILE_PICTURES_SECRET_ACCESS_KEY",
+    # The Google OAuth client's secret (#177, ADR 0151).
+    "GOOGLE_SECRET",
 }
 BINDINGS = {
     "REDIS_URL": "${valkey.DATABASE_URL}",
@@ -177,6 +179,11 @@ LITERALS = {
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
     # The alert for a stopped status page check timer (#544, ADR 0112).
     "STATUS_CHECKS_ALERT_ENABLED": "true",
+    # Sign in with Google (#177, ADR 0151). The client id is public.
+    "GOOGLE_LOGIN_ENABLED": "true",
+    "GOOGLE_CLIENT_ID": (
+        "910879873028-tco204basfarsn8fhssc7csejuage3jk.apps.googleusercontent.com"
+    ),
 }
 FRONTEND_URL = "https://app.openpb.org"
 API_HOST = "api.openpb.org"
@@ -466,6 +473,8 @@ def _bound_env(envs: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
     # Made up: the real Spaces key is set in the console (ADR 0107).
     values["PROFILE_PICTURES_ACCESS_KEY_ID"] = "made-up-spaces-key-id"
     values["PROFILE_PICTURES_SECRET_ACCESS_KEY"] = "made-up-spaces-secret"
+    # Made up: the real secret is set in the console (#177).
+    values["GOOGLE_SECRET"] = "made-up-google-secret"
     return values
 
 

@@ -9,7 +9,6 @@ providers. Made-up credentials only.
 """
 
 import json
-from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -66,12 +65,6 @@ def test_socialaccount_is_installed_after_the_account_app() -> None:
     apps = production.INSTALLED_APPS
 
     assert apps.index("allauth.socialaccount") == (apps.index("allauth.account") + 1)
-
-
-def test_the_production_spec_does_not_turn_google_on() -> None:
-    spec = Path(settings.BASE_DIR, ".do", "production.yaml").read_text()
-
-    assert not [name for name in GOOGLE_VARS if name in spec]
 
 
 PRINT_PROVIDERS = """
