@@ -25,6 +25,7 @@ from apps.ratings.tests.builders import PLAYED_ON, saved_match
 
 SINGLES = open_engine.RatingFormat.SINGLES
 DOUBLES = open_engine.RatingFormat.DOUBLES
+MIXED_DOUBLES = open_engine.RatingFormat.MIXED_DOUBLES
 LEAGUE = open_engine.MatchType.LEAGUE
 SELF_REPORTED = open_engine.MatchType.SELF_REPORTED
 
@@ -147,7 +148,7 @@ def test_a_small_engine_overstates_a_settled_players_change() -> None:
     wrong = small.record(match).deltas["PA"]
     right = _simulate(settled.to_snapshot(), match).deltas["PA"]
 
-    assert abs(wrong) > 2 * abs(right) > 0
+    assert wrong / right == pytest.approx(5, rel=0.05)
 
 
 def test_a_player_cannot_be_added_with_their_true_rating_deviation() -> None:
@@ -236,7 +237,7 @@ def test_repeated_self_reported_matches_shrink_then_stop_counting() -> None:
 @pytest.mark.parametrize(
     "category",
     [
-        open_engine.RatingFormat.MIXED_DOUBLES,
+        MIXED_DOUBLES,
         open_engine.RatingFormat.DOUBLES_MEN,
         open_engine.RatingFormat.DOUBLES_WOMEN,
     ],
@@ -256,6 +257,53 @@ def test_the_overall_doubles_change_needs_no_category(
     assert in_category.parent is not None
     assert in_category.parent.deltas == plain.deltas
     assert in_category.deltas != plain.deltas
+
+
+def test_earlier_self_reported_matches_count_only_in_their_own_category() -> None:
+    """Why a simulation takes the category of the earlier matches.
+
+    Engine 1.0.0 counts self-reported repeats separately for each rating
+    format. When the earlier ones were mixed doubles, a plain doubles
+    simulation misses them: it neither shrinks the change nor sees the limit.
+    A later engine that counts all doubles together fails this test on
+    purpose, and ADR 0160 must then be read again.
+    """
+
+    def self_reported(
+        match_id: str, rating_format: open_engine.RatingFormat
+    ) -> open_engine.Match:
+        return _match(
+            match_id,
+            FAVORITES,
+            UNDERDOGS,
+            (11, 9),
+            match_type=SELF_REPORTED,
+            rating_format=rating_format,
+        )
+
+    engine = _settled_engine()
+    engine.record(self_reported("mixed-0", MIXED_DOUBLES))
+    for earlier in range(1, CONFIG.self_reported_max_repeats):
+        snapshot = engine.to_snapshot()
+        mixed = _simulate(snapshot, self_reported("simulation", MIXED_DOUBLES))
+        plain = _simulate(snapshot, self_reported("simulation", DOUBLES))
+        real = engine.record(self_reported(f"mixed-{earlier}", MIXED_DOUBLES))
+
+        assert mixed.parent is not None
+        assert real.parent is not None
+        assert mixed.parent.deltas == real.parent.deltas
+        # Each earlier match halves the real change, and plain doubles sees none.
+        assert plain.deltas["PA"] / real.parent.deltas["PA"] == pytest.approx(
+            2**earlier, rel=0.05
+        )
+
+    snapshot = engine.to_snapshot()
+    mixed = _simulate(snapshot, self_reported("simulation", MIXED_DOUBLES))
+    plain = _simulate(snapshot, self_reported("simulation", DOUBLES))
+    assert not mixed.counted
+    assert mixed.reason is open_engine.RejectionReason.SELF_REPORTED_REPEAT_LIMIT
+    assert plain.counted
+    assert plain.deltas["PA"] < 0
 
 
 def _stored_rows() -> list[list[dict[str, Any]]]:
