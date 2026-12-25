@@ -177,13 +177,15 @@ Create a separate test app, so the production secret is on no developer's machin
 
 ### Turn Facebook on in production
 
-Follow [Turn it on in production](#turn-it-on-in-production), with these changes:
-
-- The variables are the three `FACEBOOK_` ones, and `FACEBOOK_SECRET` is the encrypted secret.
-- The test that keeps Facebook out of the file is `test_the_production_spec_does_not_turn_facebook_on` in `apps/accounts/tests/test_social_facebook.py`.
-- The list of providers at `/_allauth/browser/v1/config` names `facebook`.
-- Try the sign-up and the sign-in with a Facebook account that has no role on the app. A sign-in that completes also shows that Meta still serves the Graph API version.
-- Try a sign-in on a phone with the Facebook app installed. The link may open in that app, and the sign-in must still end in the PWA.
+1. In the live app spec, add the three variables at app level, scope `RUN_TIME`, with `FACEBOOK_SECRET` as an encrypted secret. Apply them in one change, or set both credentials first and `FACEBOOK_LOGIN_ENABLED=true` last.
+2. Bring `.do/production.yaml` in line in a pull request: the flag and the App ID with their values, and `FACEBOOK_SECRET` declared as a secret with no value. In the same pull request, change:
+   - The Production column of the three rows in the README's table.
+   - The two lists of secrets set in the console: the comment at the top of `.do/production.yaml`, and the README paragraph that starts "The spec holds no secret values".
+   - `config/tests/test_app_spec.py`: the flag and the App ID in `LITERALS`, `FACEBOOK_SECRET` in `SECRETS`, and a made-up `FACEBOOK_SECRET` in `_bound_env`.
+   - The test that keeps Facebook out of the file: remove `test_the_production_spec_does_not_turn_facebook_on` from `apps/accounts/tests/test_social_facebook.py`.
+3. Check `https://app.openpb.org/_allauth/browser/v1/config`: the list of providers names `facebook`.
+4. Try a sign-up, a sign-in, and a cancelled sign-in, with a Facebook account that has no role on the app. A sign-in that completes also shows that Meta still serves the Graph API version.
+5. Try a sign-in on a phone with the Facebook app installed. The link may open in that app, and the sign-in must still end in the PWA.
 
 ### Turn Facebook off
 
@@ -191,8 +193,8 @@ Set `FACEBOOK_LOGIN_ENABLED` to `false`. The credentials can stay. Everything in
 
 ### Change the App Secret or the app
 
-- A new App Secret for the same app: set `FACEBOOK_SECRET` and deploy, then check that a sign-in works. Connected accounts keep working.
-- A new Meta app (a new App ID): connected Facebook accounts stop matching. Facebook gives each app its own id for a person, so the new app gets another id than the one OPEN stored. Players sign in another way, then connect Facebook again. Someone with no password sets one through the emailed reset first. Do not replace the app unless there is no other way.
+- A new App Secret for the same app: set `FACEBOOK_SECRET` and deploy, then check that a sign-in works. Connected accounts keep working. Facebook sign-ins can fail with `error=unknown` between the reset at Meta and the deploy.
+- A new Meta app (a new App ID): connected Facebook accounts stop matching. Facebook gives each app its own id for a person, so the new app gets another id than the one OPEN stored. A sign-up or sign-in that waits ends, as with Google. Players sign in another way, then connect Facebook again. Someone with no password sets one through the emailed reset first. Do not replace the app unless there is no other way.
 
 ### Check the Graph API version every year
 
