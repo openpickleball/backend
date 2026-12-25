@@ -260,7 +260,8 @@ paths (#567, ADR 0163) needs one replay, even when production already ran its
 engine version. The same replay fills both. Until one runs:
 
 - The table of match updates is empty. Every answer that reads it, such as
-  `GET /api/v1/players/{code}/stats/performance` and
+  `GET /api/v1/players/{code}/stats/performance`, `versus_expected` in
+  `GET /api/v1/players/{code}/stats/partners`, and
   `GET /api/v1/me/insights/highlights`, only counts a player's matches as left
   out, apart from those a live update has rated since.
 - A rating's `reliability_path` is null, until a match updates that rating.

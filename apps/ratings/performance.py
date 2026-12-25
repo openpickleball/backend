@@ -10,7 +10,8 @@ and the plain mean of the differences (the maintainer's decision on #55).
 The matches come from ``own_stored_matches()`` (``apps.ratings.own_matches``),
 which picks the overall ``doubles`` row whatever a match's category, and
 only counts a match that has nothing to compare or a player whose ratings
-are hidden from the viewer.
+are hidden from the viewer. ``apps.ratings.records`` builds the same
+``Performance`` for the matches a player played with each partner (#732).
 """
 
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from django.db.models import Q
 
 from apps.matches.models import MatchFormat
 from apps.players.models import Player
-from apps.ratings.own_matches import own_stored_matches
+from apps.ratings.own_matches import StoredMatch, own_stored_matches
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -64,6 +65,22 @@ class Performance:
             return None
         return sum(match.difference for match in self.matches) / len(self.matches)
 
+    @property
+    def provisional(self) -> bool:
+        """Whether any compared match is not yet from a replay."""
+        return any(match.provisional for match in self.matches)
+
+
+def match_performance(match: StoredMatch) -> MatchPerformance:
+    """What ``match`` compares, without the other values stored for it."""
+    return MatchPerformance(
+        code=match.code,
+        played_on=match.played_on,
+        expected_share=match.expected_share,
+        actual_share=match.actual_share,
+        provisional=match.provisional,
+    )
+
 
 def player_performance(
     player: Player,
@@ -82,15 +99,6 @@ def player_performance(
         player, viewer, match_format, Q(match__played_on__range=(start, end))
     )
     return Performance(
-        matches=[
-            MatchPerformance(
-                code=match.code,
-                played_on=match.played_on,
-                expected_share=match.expected_share,
-                actual_share=match.actual_share,
-                provisional=match.provisional,
-            )
-            for match in stored.matches
-        ],
+        matches=[match_performance(match) for match in stored.matches],
         left_out=stored.left_out,
     )

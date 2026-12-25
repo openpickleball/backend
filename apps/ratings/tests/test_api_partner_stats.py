@@ -10,8 +10,9 @@ the same 404 as an unknown or malformed code.
 Only counted doubles matches count, with no split by rating format. A
 partner whose Account is inactive has no code, and every such partner is
 merged into one item, last: "Deleted player" when every one of their
-Accounts was deleted, else "Inactive player" (ADR 0139). Made-up data
-only.
+Accounts was deleted, else "Inactive player" (ADR 0139). Only the player's
+own answer has ``versus_expected`` (issue #732,
+``test_partner_versus_expected.py``). Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -106,6 +107,23 @@ def item(partner: Player, played: int, wins: int, losses: int) -> dict[str, Any]
     }
 
 
+def own_item(partner: Player, played: int, wins: int, losses: int) -> dict[str, Any]:
+    """The player's own item, with no stored match values to compare
+    (``test_partner_versus_expected.py`` has the rest)."""
+    return {
+        **item(partner, played, wins, losses),
+        "versus_expected": {
+            "matches_compared": 0,
+            "matches_left_out": played,
+            "minimum": 5,
+            "needed": 5,
+            "average_difference": None,
+            "provisional": False,
+            "demonstration": True,
+        },
+    }
+
+
 @pytest.fixture
 def player() -> Player:
     return PlayerFactory.create()
@@ -140,7 +158,7 @@ def test_the_player_sees_their_own_with_stats_private(
     assert response.status_code == 200
     assert response.json() == {
         "code": player.public_code,
-        "partners": [item(partner, 1, 1, 0)],
+        "partners": [own_item(partner, 1, 1, 0)],
     }
 
 
@@ -149,11 +167,13 @@ def test_another_account_sees_them_with_stats_signed_in(
 ) -> None:
     doubles(player, partner)
 
-    own = partners(signed_in(player.account), player.public_code).json()
     other = partners(signed_in(UserFactory.create()), player.public_code)
 
     assert other.status_code == 200
-    assert other.json() == own
+    assert other.json() == {
+        "code": player.public_code,
+        "partners": [item(partner, 1, 1, 0)],
+    }
 
 
 def test_private_stats_hide_them_with_the_same_404(
@@ -218,7 +238,7 @@ def test_wins_losses_and_a_tie_from_either_team(
 
     body = partners(signed_in(player.account), player.public_code).json()
 
-    assert body["partners"] == [item(partner, 5, 2, 1)]
+    assert body["partners"] == [own_item(partner, 5, 2, 1)]
 
 
 @pytest.mark.parametrize(
@@ -263,7 +283,7 @@ def test_singles_and_opponents_are_not_partners(
 
     body = partners(signed_in(player.account), player.public_code).json()
 
-    assert body["partners"] == [item(partner, 1, 1, 0)]
+    assert body["partners"] == [own_item(partner, 1, 1, 0)]
 
 
 @pytest.mark.parametrize("viewer_is_player", [True, False])
@@ -278,7 +298,8 @@ def test_every_rating_format_folds_into_one_record(
 
     response = partners(signed_in(viewer), player.public_code)
 
-    assert response.json()["partners"] == [item(partner, 4, 4, 0)]
+    expected = own_item if viewer_is_player else item
+    assert response.json()["partners"] == [expected(partner, 4, 4, 0)]
     text = response.content.decode()
     for rating_format in RatingFormat:
         assert rating_format.value not in text
@@ -305,11 +326,11 @@ def test_partners_are_ordered_by_matches_then_wins_then_code(
     body = partners(signed_in(player.account), player.public_code).json()
 
     assert body["partners"] == [
-        item(most, 3, 1, 2),
-        item(more_wins, 2, 2, 0),
-        item(fewer_wins, 2, 1, 1),
-        item(tie_low, 1, 1, 0),
-        item(tie_high, 1, 1, 0),
+        own_item(most, 3, 1, 2),
+        own_item(more_wins, 2, 2, 0),
+        own_item(fewer_wins, 2, 1, 1),
+        own_item(tie_low, 1, 1, 0),
+        own_item(tie_high, 1, 1, 0),
     ]
 
 

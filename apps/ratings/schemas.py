@@ -59,7 +59,9 @@ each rating mean with the mean reliability of the same players, labeled
 records and head-to-head record (issue #56): plain counts of counted
 matches, with no rating and no rating format. A player whose Account is
 inactive shows as ``ParticipantOut`` with no code, as in a match (ADR
-0015, ADR 0139).
+0015, ADR 0139). Only the player's own partner list has
+``PartnershipVersusExpectedOut`` (issue #732): how their team did with each
+partner against what the engine expected, never about the partner.
 
 ``PlayerPerformanceOut`` is the signed-in player's results against what
 their rating predicted (issue #55, ADR 0162): shares of points from the
@@ -998,6 +1000,43 @@ class RecordOut(Schema):
     losses: int = Field(description=_RECORD_LOSSES)
 
 
+class PartnershipVersusExpectedOut(Schema):
+    """Your results with one partner against what the rating engine expected.
+
+    These are your team's results in matches you played together. It does
+    not rate you or your partner. Every value rests on demonstration ratings
+    while the engine is a demonstration package.
+    """
+
+    matches_compared: int = Field(
+        ge=0,
+        description="How many of your counted doubles matches together can be compared.",
+    )
+    matches_left_out: int = Field(
+        ge=0,
+        description="Your other counted doubles matches together: the "
+        "comparison is not worked out yet, the engine did not count the "
+        "match, or a player in it has an inactive account. It does not say "
+        "which. With matches_compared it adds up to matches_played.",
+    )
+    minimum: int = Field(
+        description="How many compared matches it takes for an average."
+    )
+    needed: int = Field(ge=0, description="How many more it takes: 0 once it is met.")
+    average_difference: float | None = Field(
+        description="The plain mean, over the matches compared, of the share of "
+        "the points the engine rated your team on minus the share it expected "
+        "your team to win. Above 0, your team did better than the ratings "
+        "predicted. Null under the minimum."
+    )
+    provisional: bool = Field(
+        description="True when any match compared has values from the update "
+        "made when it was confirmed, not yet from a replay of the ledger. They "
+        "can change at the next replay."
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
 class PartnerRecordOut(Schema):
     """The player's record with one partner, in counted doubles matches.
 
@@ -1015,6 +1054,15 @@ class PartnerRecordOut(Schema):
     matches_played: int = Field(description=_RECORD_MATCHES)
     wins: int = Field(description=_RECORD_WINS)
     losses: int = Field(description=_RECORD_LOSSES)
+    versus_expected: PartnershipVersusExpectedOut | None = Field(
+        default=None,
+        description=(
+            "Your team's results with this partner against what the rating "
+            "engine expected. Only in your own list: left out of anyone "
+            "else's, and of a preview with view_as. Null on the item with a "
+            "null code."
+        ),
+    )
 
 
 class PlayerPartnerStatsOut(Schema):
@@ -1053,12 +1101,38 @@ def record_out(found: RecordCounts) -> RecordOut:
     )
 
 
-def partner_record_out(found: PartnerRecord) -> PartnerRecordOut:
-    return PartnerRecordOut(
+def partner_record_out(
+    found: PartnerRecord, *, versus_expected: bool
+) -> PartnerRecordOut:
+    """``found`` as the API sends it.
+
+    ``versus_expected`` is only for the player's own answer. Without it the
+    field stays unset, so an answer sent with ``exclude_unset`` has no key.
+    """
+    item = PartnerRecordOut(
         partner=ParticipantOut(code=found.code, display_name=found.display_name),
         matches_played=found.record.matches_played,
         wins=found.record.wins,
         losses=found.record.losses,
+    )
+    if versus_expected:
+        item.versus_expected = _partnership_out(found.versus_expected)
+    return item
+
+
+def _partnership_out(
+    found: Performance | None,
+) -> PartnershipVersusExpectedOut | None:
+    if found is None:
+        return None
+    return PartnershipVersusExpectedOut(
+        matches_compared=len(found.matches),
+        matches_left_out=found.left_out,
+        minimum=PERFORMANCE_MINIMUM,
+        needed=found.needed,
+        average_difference=found.average_difference,
+        provisional=found.provisional,
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 
