@@ -13,10 +13,10 @@ from config import logging as open_logging
 from config import sentry as open_sentry
 
 SECRETS = {
-    "client_secret": "0123456789abcdef0123456789abcdef",
+    "client_secret": "made-up-app-secret",
     "code": "AQDmade_up-code.7Zq#_=_",
     "access_token": "EAAmadeUpToken7Zq0ZD",
-    "appsecret_proof": "fedcba9876543210" * 4,
+    "appsecret_proof": "made-up-proof",
 }
 GRAPH = "graph.facebook.com"
 TOKEN_PATH = "/v26.0/oauth/access_token?" + urlencode(
