@@ -10,7 +10,7 @@
 
 [ADR 0061](0061-pwa-and-subdomain-layout.md) sets the client and domain choices this record left open: a PWA at `app.openpb.org` is the MVP's only first-party client, using the browser client same-origin, and native apps (Expo) come later on the app client. Where this record names an Expo app, read it as a later native app. This record's decisions stand.
 
-Social login is installed for the PWA (issue #176, [ADR 0151](0151-social-login-shared-setup.md)), with every provider off by default (Google is the first, #177). This record's "No social login" no longer holds; ADR 0151 has the rules for signup, linking, and reauthentication.
+Social login is installed for the PWA (issue #176, [ADR 0151](0151-social-login-shared-setup.md)), with every provider off by default (Google, #177, and Facebook, #178). This record's "No social login" no longer holds; ADR 0151 has the rules for signup, linking, and reauthentication.
 
 ## Context
 

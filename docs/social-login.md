@@ -1,6 +1,6 @@
 # Social login
 
-Players can sign in to the PWA with a provider account they already have. Google is the only provider so far (#177). This page tells a maintainer how to set it up, turn it on, and turn it off. The rules a provider login follows are in [ADR 0151](adr/0151-social-login-shared-setup.md).
+Players can sign in to the PWA with a provider account they already have. The providers are Google (#177) and Facebook (#178), each with its own switch. This page tells a maintainer how to set them up, turn them on, and turn them off. The sections before [Facebook](#facebook) are written for Google, and that one says what is the same and what differs. The rules a provider login follows are in [ADR 0151](adr/0151-social-login-shared-setup.md).
 
 Google is off by default, in every environment. Turn it on in production only after both of these:
 
@@ -104,3 +104,110 @@ Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 - The PWA gets `error=reauthentication_required`: a connect needs a recent reauthentication. The player reauthenticates, then connects again.
 - The PWA gets `error=connected_other`: another Account already has that Google account.
 - The app does not start and names a `GOOGLE_` variable: one credential is missing, or the flag is on without both.
+
+## Facebook
+
+Facebook is off by default, in every environment, and does not depend on Google. Turn it on in production only after all of these:
+
+- The published Privacy Policy names Facebook.
+- The PWA release with the Facebook button is out.
+- Meta lets people with no role on the app sign in (see [Going live](#going-live)).
+
+### Facebook settings
+
+| Variable | Value |
+| --- | --- |
+| `FACEBOOK_LOGIN_ENABLED` | `true` turns Facebook on. Empty or `false` leaves it off. |
+| `FACEBOOK_CLIENT_ID` | The Meta app's App ID. |
+| `FACEBOOK_SECRET` | The Meta app's App Secret. Never commit it. |
+
+Settings refuse a half-set Facebook as they do a half-set Google.
+
+### What OPEN asks Facebook for
+
+- The permissions `email` and `public_profile` only. With them, OPEN requests two fields: the account's id and its address. It requests no name and no picture.
+- The Graph API version v26.0, on every URL. allauth's own default has expired.
+- A proof made with the App Secret (`appsecret_proof`) goes with the profile request.
+- No PKCE. Facebook's token request is a GET, and allauth leaves the PKCE verifier out of a GET.
+
+These are fixed in `config/settings.py` (`FACEBOOK_PROVIDER_OPTIONS`). OPEN keeps no Facebook token.
+
+The App Secret, the code, and the token travel in the query of OPEN's requests to Facebook, because the Graph API takes them there. OPEN's logs and Sentry replace them with `[Filtered]`.
+
+### Facebook addresses
+
+The rules in [Email addresses](#email-addresses) hold: a Facebook address never signs in to an existing Account. Two things differ:
+
+- OPEN never counts a Facebook address as verified, because Facebook does not say that it is. Every new player who signs up with Facebook gets OPEN's verification email, and has a player record only after using its link.
+- Facebook may send no address: the account has none, or the player declined to share it. The player then types one in the signup form, and verifies it the same way.
+
+### Set up the Meta app
+
+Meta changes its dashboard often, so menu names may differ.
+
+1. Create the app at [Meta for Developers](https://developers.facebook.com/apps), from an account an OPEN maintainer controls. Choose the use case for Facebook Login (authenticate and request data from users).
+2. App settings, Basic:
+   - Name `OPEN`, the contact email, and the app domain `openpb.org`.
+   - Privacy policy `https://openpb.org/privacy/`, and the terms link as published there.
+   - Data Deletion: choose the instructions URL and give `https://openpb.org/privacy/#deleting-your-account`. Meta accepts an instructions URL or a callback. One is enough, so OPEN has no callback.
+3. App settings, Advanced: turn on Require App Secret.
+4. Facebook Login settings:
+   - On: Client OAuth login, Web OAuth login, Enforce HTTPS, and Use Strict Mode for redirect URIs.
+   - Off: Embedded Browser OAuth Login, and Login with the JavaScript SDK.
+   - Valid OAuth Redirect URIs, exactly this one: `https://app.openpb.org/_allauth/accounts/facebook/login/callback/`
+5. Permissions: only `email` and `public_profile`.
+6. Copy the App ID and the App Secret from App settings, Basic.
+
+Strict mode compares the redirect URI exactly, and the trailing slash counts. As with Google, the URI is `FRONTEND_URL` followed by the callback path.
+
+### Going live
+
+Meta says `email` and `public_profile` need no App Review. Both still start at Standard Access, which works only for people with a role on the app. Everyone else needs both of these:
+
+- Advanced Access to the two permissions.
+- The app live (published).
+
+Meta's page on access levels says that Advanced Access requires Business Verification. OPEN has no legal entity, so this may stop the public launch. Check what the dashboard asks for these two permissions before promising a date.
+
+Once an app has Advanced Access, Meta asks for a Data Use Checkup every year. Missing it can end the access.
+
+### Local development with Facebook
+
+Create a separate test app, so the production secret is on no developer's machine. Meta's pages do not say how strict mode treats `localhost`: see what the test app's dashboard accepts. Then follow [Local development](#local-development) with the three `FACEBOOK_` variables. Someone with a role on the test app can sign in while it is not live.
+
+### Turn Facebook on in production
+
+Follow [Turn it on in production](#turn-it-on-in-production), with these changes:
+
+- The variables are the three `FACEBOOK_` ones, and `FACEBOOK_SECRET` is the encrypted secret.
+- The test that keeps Facebook out of the file is `test_the_production_spec_does_not_turn_facebook_on` in `apps/accounts/tests/test_social_facebook.py`.
+- The list of providers at `/_allauth/browser/v1/config` names `facebook`.
+- Try the sign-up and the sign-in with a Facebook account that has no role on the app. A sign-in that completes also shows that Meta still serves the Graph API version.
+- Try a sign-in on a phone with the Facebook app installed. The link may open in that app, and the sign-in must still end in the PWA.
+
+### Turn Facebook off
+
+Set `FACEBOOK_LOGIN_ENABLED` to `false`. The credentials can stay. Everything in [Turn it off](#turn-it-off) holds for Facebook too.
+
+### Change the App Secret or the app
+
+- A new App Secret for the same app: set `FACEBOOK_SECRET` and deploy, then check that a sign-in works. Connected accounts keep working.
+- A new Meta app (a new App ID): connected Facebook accounts stop matching. Facebook gives each app its own id for a person, so the new app gets another id than the one OPEN stored. Players sign in another way, then connect Facebook again. Someone with no password sets one through the emailed reset first. Do not replace the app unless there is no other way.
+
+### Check the Graph API version every year
+
+A Graph API version lasts about two years. v26.0 came out on 2026-07-29, and Meta gave no end date for it on 2026-12-25.
+
+1. Look it up in [Meta's list of versions](https://developers.facebook.com/docs/graph-api/changelog/versions/).
+2. To move to a newer one, change `VERSION` in `FACEBOOK_PROVIDER_OPTIONS`, and the tests that name it.
+3. Try a sign-in with the new version before the release.
+
+### Troubleshooting Facebook
+
+The `error` values in [Troubleshooting](#troubleshooting) mean the same with Facebook. Also:
+
+- Facebook refuses the redirect URI: it is not in Valid OAuth Redirect URIs exactly. Compare the scheme, host, path, and trailing slash.
+- Only people with a role on the app can sign in: the app is not live, or the two permissions have only Standard Access.
+- The PWA gets `error=unknown` for every player: the App Secret is wrong, or Meta ended the app's access or the Graph API version.
+- A connected player gets the signup form: the Meta app was replaced, or the player used another Facebook account.
+- The app does not start and names a `FACEBOOK_` variable: one credential is missing, or the flag is on without both.
