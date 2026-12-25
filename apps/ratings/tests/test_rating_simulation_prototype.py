@@ -1,9 +1,9 @@
-"""The proof for ADR 0160: what engine 1.0.0 can say about a made-up score (#736).
+"""The proof for ADR 0160: what engine 1.1.0 can say about a made-up score (#736).
 
-A prototype only: nothing in the app calls it, and the feature is not built.
-These tests observe the installed engine through its public API and compute no
-rating math. A failure after an engine upgrade means ADR 0160 must be read
-again. Made-up players and matches only.
+A prototype only: the record is accepted, but the feature is not built and
+nothing in the app calls this. These tests observe the installed engine through
+its public API and compute no rating math. A failure after an engine upgrade
+means ADR 0160 must be read again. Made-up players and matches only.
 """
 
 import json
@@ -259,14 +259,12 @@ def test_the_overall_doubles_change_needs_no_category(
     assert in_category.deltas != plain.deltas
 
 
-def test_earlier_self_reported_matches_count_only_in_their_own_category() -> None:
-    """Why a simulation takes the category of the earlier matches.
+def test_earlier_self_reported_matches_count_in_every_doubles_category() -> None:
+    """Why a simulation needs no category, even for self-reported matches.
 
-    Engine 1.0.0 counts self-reported repeats separately for each rating
-    format. When the earlier ones were mixed doubles, a plain doubles
-    simulation misses them: it neither shrinks the change nor sees the limit.
-    A later engine that counts all doubles together fails this test on
-    purpose, and ADR 0160 must then be read again.
+    The engine counts self-reported repeats between the same two teams across
+    all doubles formats together. So a plain doubles simulation sees earlier
+    mixed doubles matches: its change shrinks, then stops, like the real one.
     """
 
     def self_reported(
@@ -282,28 +280,43 @@ def test_earlier_self_reported_matches_count_only_in_their_own_category() -> Non
         )
 
     engine = _settled_engine()
-    engine.record(self_reported("mixed-0", MIXED_DOUBLES))
+    first = engine.record(self_reported("mixed-0", MIXED_DOUBLES))
+    assert first.parent is not None
+    sizes = [abs(first.parent.deltas["PA"])]
     for earlier in range(1, CONFIG.self_reported_max_repeats):
-        snapshot = engine.to_snapshot()
-        mixed = _simulate(snapshot, self_reported("simulation", MIXED_DOUBLES))
-        plain = _simulate(snapshot, self_reported("simulation", DOUBLES))
+        plain = _simulate(engine.to_snapshot(), self_reported("simulation", DOUBLES))
         real = engine.record(self_reported(f"mixed-{earlier}", MIXED_DOUBLES))
 
-        assert mixed.parent is not None
         assert real.parent is not None
-        assert mixed.parent.deltas == real.parent.deltas
-        # Each earlier match halves the real change, and plain doubles sees none.
-        assert plain.deltas["PA"] / real.parent.deltas["PA"] == pytest.approx(
-            2**earlier, rel=0.05
-        )
+        assert plain.deltas == real.parent.deltas
+        sizes.append(abs(plain.deltas["PA"]))
 
-    snapshot = engine.to_snapshot()
-    mixed = _simulate(snapshot, self_reported("simulation", MIXED_DOUBLES))
-    plain = _simulate(snapshot, self_reported("simulation", DOUBLES))
-    assert not mixed.counted
-    assert mixed.reason is open_engine.RejectionReason.SELF_REPORTED_REPEAT_LIMIT
-    assert plain.counted
-    assert plain.deltas["PA"] < 0
+    assert all(later < earlier for earlier, later in pairwise(sizes))
+    assert sizes[-1] > 0
+
+    plain = _simulate(engine.to_snapshot(), self_reported("simulation", DOUBLES))
+    real = engine.record(self_reported("mixed-last", MIXED_DOUBLES))
+    for refused in (plain, real):
+        assert not refused.counted
+        assert refused.reason is open_engine.RejectionReason.SELF_REPORTED_REPEAT_LIMIT
+        assert refused.deltas == {}
+
+
+def test_a_snapshot_from_another_engine_version_is_refused() -> None:
+    """Why a simulation has no answer right after an engine upgrade.
+
+    The stored snapshot names the engine that made it, and another version
+    refuses it. Until the first full replay on the new engine stores a new
+    snapshot, there is nothing to simulate from.
+    """
+    snapshot = _settled_engine().to_snapshot()
+    untouched = dict(snapshot)
+    other_version = {**snapshot, "engine_version": "1.0.0"}
+    assert untouched["engine_version"] == open_engine.__version__ != "1.0.0"
+
+    open_engine.RatingEngine.from_snapshot(untouched, CONFIG)
+    with pytest.raises(open_engine.SnapshotError, match="engine_version"):
+        open_engine.RatingEngine.from_snapshot(other_version, CONFIG)
 
 
 def _stored_rows() -> list[list[dict[str, Any]]]:
