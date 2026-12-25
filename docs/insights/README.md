@@ -290,11 +290,11 @@ The lists above name the main tests and the places we know no test checks. Run t
 
 ## How the engine works
 
-The backend shows what the engine stored and never works out a rating. These pages are for the engine version OPEN pins, 1.0.0:
+The backend shows what the engine stored and never works out a rating. These pages are for the engine version OPEN pins, 1.1.0:
 
-- [What a rating means](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#what-a-rating-means)
-- [Reliability](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#reliability)
-- [Win probability](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#win-probability)
-- [Evaluation and calibration](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#evaluation-and-calibration)
-- [Established](https://github.com/openpickleball/engine/blob/v1.0.0/docs/behavior.md#established) and [provisional](https://github.com/openpickleball/engine/blob/v1.0.0/docs/behavior.md#provisional-and-authoritative-ratings) ratings
-- [Parameter sets and their versions](https://github.com/openpickleball/engine/blob/v1.0.0/docs/parameters.md)
+- [What a rating means](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#what-a-rating-means)
+- [Reliability](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#reliability)
+- [Win probability](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#win-probability)
+- [Evaluation and calibration](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#evaluation-and-calibration)
+- [Established](https://github.com/openpickleball/engine/blob/v1.1.0/docs/behavior.md#established) and [provisional](https://github.com/openpickleball/engine/blob/v1.1.0/docs/behavior.md#provisional-and-authoritative-ratings) ratings
+- [Parameter sets and their versions](https://github.com/openpickleball/engine/blob/v1.1.0/docs/parameters.md)

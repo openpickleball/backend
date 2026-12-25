@@ -645,7 +645,9 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
     Writes nothing for a Match that does not exist (``missing``), that no
     longer counts (``not_counted``), that the stored snapshot already holds
     (``unchanged``: a redelivery, or a Match a replay counted; checked
-    before the checks below), or that the engine does not count
+    before the checks below; until the first replay after an engine release
+    the old snapshot does not load, so this is ``replay_needed``), or that
+    the engine does not count
     (``rejected``; the snapshot is not saved, so its id stays free, and a
     ``LiveUpdateRefusal`` records the refusal for the public rating status).
 
