@@ -203,8 +203,9 @@ until a full replay runs (ADR 0161). Until then:
 - When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
   0146). When it is off, they answer 404 as always.
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
-  release's too, so a player's results against what their rating predicted
-  match the ratings beside them.
+  release's too, and so is every answer that reads them, such as a player's
+  results against what their rating predicted and their highlights. They match
+  the ratings beside them.
 - A match that is confirmed changes no rating by itself. It asks for a full
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
   and moves every rating to the new engine in one transaction. The match list
@@ -258,9 +259,10 @@ The first release that stores match updates (#55, ADR 0162) and reliability
 paths (#567, ADR 0163) needs one replay, even when production already ran its
 engine version. The same replay fills both. Until one runs:
 
-- The table of match updates is empty, and
-  `GET /api/v1/players/{code}/stats/performance` only counts a player's
-  matches.
+- The table of match updates is empty. Every answer that reads it, such as
+  `GET /api/v1/players/{code}/stats/performance` and
+  `GET /api/v1/me/insights/highlights`, only counts a player's matches as left
+  out, apart from those a live update has rated since.
 - A rating's `reliability_path` is null, until a match updates that rating.
 
 Any full replay fills them: the one an engine upgrade in the same release

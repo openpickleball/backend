@@ -23,7 +23,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
-Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. Only `get_my_frequent_opponents` names other players. The two under `/api/v1/insights/`, `get_prediction_results` and `get_community_insights`, give everyone the same answer.
+Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. Only `get_my_frequent_opponents` and `get_my_highlights` name other players. The two under `/api/v1/insights/`, `get_prediction_results` and `get_community_insights`, give everyone the same answer.
 
 ## Words used everywhere
 

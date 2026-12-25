@@ -30,6 +30,7 @@ from django.db.models import Exists, F, FilteredRelation, Q
 
 from apps.matches.models import Match, MatchFormat, MatchParticipant, Team
 from apps.players.models import Player
+from apps.ratings.engine_adapter import PlayerMatchValues
 from apps.ratings.stats import (
     ORDER_OF_PLAY,
     Outcome,
@@ -221,8 +222,8 @@ def with_team_ratings(matches: Sequence[StoredMatch]) -> list[RatedMatch]:
 
 
 def _team_rating(match: StoredMatch, team: list[MatchPlayer]) -> TeamRating:
-    values = [match.players[player.code] for player in team]
+    values = [PlayerMatchValues(**match.players[player.code]) for player in team]
     return TeamRating(
-        rating=fmean(value["rating_before"] for value in values),
-        reliability=fmean(value["reliability_after"] for value in values),
+        rating=fmean(value.rating_before for value in values),
+        reliability=fmean(value.reliability_after for value in values),
     )
