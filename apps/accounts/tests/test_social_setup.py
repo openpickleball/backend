@@ -4,8 +4,8 @@ is never served.
 Every provider is off by default. These tests read the production settings
 module itself (``config.settings``), or start it in a subprocess with a
 fixed environment, and use allauth's ``dummy`` provider, which only the
-test settings install. Google (#177) is the first real provider. Made-up
-credentials only.
+test settings install. Google (#177) and Facebook (#178) are the real
+providers. Made-up credentials only.
 """
 
 import json
@@ -31,6 +31,35 @@ MADE_UP_GOOGLE = {
     "GOOGLE_SECRET": "made-up-secret",
 }
 GOOGLE_ON = {**MADE_UP_GOOGLE, "GOOGLE_LOGIN_ENABLED": "true"}
+GOOGLE_CONFIGURED = {
+    "google": {
+        "SCOPE": ["openid", "email"],
+        "AUTH_PARAMS": {"access_type": "online"},
+        "OAUTH_PKCE_ENABLED": True,
+        "APPS": [
+            {"client_id": "made-up-client-id", "secret": "made-up-secret", "key": ""}
+        ],
+    }
+}
+FACEBOOK_APP = "allauth.socialaccount.providers.facebook"
+FACEBOOK_VARS = ("FACEBOOK_LOGIN_ENABLED", "FACEBOOK_CLIENT_ID", "FACEBOOK_SECRET")
+MADE_UP_FACEBOOK = {
+    "FACEBOOK_CLIENT_ID": "made-up-app-id",
+    "FACEBOOK_SECRET": "made-up-app-secret",
+}
+FACEBOOK_ON = {**MADE_UP_FACEBOOK, "FACEBOOK_LOGIN_ENABLED": "true"}
+FACEBOOK_CONFIGURED = {
+    "facebook": {
+        "METHOD": "oauth2",
+        "VERSION": "v26.0",
+        "SCOPE": ["email", "public_profile"],
+        "FIELDS": ["id", "email"],
+        "OAUTH_PKCE_ENABLED": False,
+        "APPS": [
+            {"client_id": "made-up-app-id", "secret": "made-up-app-secret", "key": ""}
+        ],
+    }
+}
 
 
 def test_socialaccount_is_installed_after_the_account_app() -> None:
@@ -67,11 +96,15 @@ in_both_modes = pytest.mark.parametrize(
 
 
 @in_both_modes
-@pytest.mark.parametrize("google", [{}, MADE_UP_GOOGLE], ids=["empty", "flag-off"])
+@pytest.mark.parametrize(
+    "credentials",
+    [{}, MADE_UP_GOOGLE, MADE_UP_FACEBOOK, {**MADE_UP_GOOGLE, **MADE_UP_FACEBOOK}],
+    ids=["empty", "google-flag-off", "facebook-flag-off", "both-flags-off"],
+)
 def test_settings_start_with_no_provider(
-    base: dict[str, str], google: dict[str, str]
+    base: dict[str, str], credentials: dict[str, str]
 ) -> None:
-    result = _run(["-c", PRINT_PROVIDERS], {**base, **google})
+    result = _run(["-c", PRINT_PROVIDERS], {**base, **credentials})
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
@@ -83,61 +116,79 @@ def test_settings_start_with_no_provider(
 
 
 @in_both_modes
-def test_google_is_on_with_its_flag_and_both_credentials(base: dict[str, str]) -> None:
-    result = _run(["-c", PRINT_PROVIDERS], {**base, **GOOGLE_ON})
+@pytest.mark.parametrize(
+    ("turned_on", "apps", "configured"),
+    [
+        (GOOGLE_ON, [GOOGLE_APP], GOOGLE_CONFIGURED),
+        (FACEBOOK_ON, [FACEBOOK_APP], FACEBOOK_CONFIGURED),
+        (
+            {**GOOGLE_ON, **FACEBOOK_ON},
+            [GOOGLE_APP, FACEBOOK_APP],
+            {**GOOGLE_CONFIGURED, **FACEBOOK_CONFIGURED},
+        ),
+    ],
+    ids=["google", "facebook", "both"],
+)
+def test_a_provider_is_on_with_its_own_flag_and_both_credentials(
+    base: dict[str, str],
+    turned_on: dict[str, str],
+    apps: list[str],
+    configured: dict[str, object],
+) -> None:
+    result = _run(["-c", PRINT_PROVIDERS], {**base, **turned_on})
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
-        "apps": [GOOGLE_APP],
-        "after": GOOGLE_APP,
-        "providers": ["google"],
-        "configured": {
-            "google": {
-                "SCOPE": ["openid", "email"],
-                "AUTH_PARAMS": {"access_type": "online"},
-                "OAUTH_PKCE_ENABLED": True,
-                "APPS": [
-                    {
-                        "client_id": "made-up-client-id",
-                        "secret": "made-up-secret",
-                        "key": "",
-                    }
-                ],
-            }
-        },
+        "apps": apps,
+        "after": apps[0],
+        "providers": list(configured),
+        "configured": configured,
     }
 
 
-@pytest.mark.parametrize("missing", GOOGLE_VARS[1:])
-def test_half_set_google_stops_startup_without_echoing_a_value(missing: str) -> None:
-    result = _run(["manage.py", "check"], {**PRODUCTION_LIKE, **GOOGLE_ON, missing: ""})
+@pytest.mark.parametrize(
+    ("turned_on", "missing"),
+    [
+        *[(GOOGLE_ON, name) for name in GOOGLE_VARS[1:]],
+        *[(FACEBOOK_ON, name) for name in FACEBOOK_VARS[1:]],
+    ],
+)
+def test_a_half_set_provider_stops_the_app_without_echoing_a_value(
+    turned_on: dict[str, str], missing: str
+) -> None:
+    result = _run(["manage.py", "check"], {**PRODUCTION_LIKE, **turned_on, missing: ""})
 
     assert result.returncode != 0
     assert "ImproperlyConfigured" in result.stderr
     assert missing in result.stderr
-    assert "made-up-client-id" not in result.stderr
-    assert "made-up-secret" not in result.stderr
+    assert "made-up" not in result.stderr
 
 
-def test_google_turned_on_without_credentials_stops_startup() -> None:
-    result = _run(
-        ["manage.py", "check"], {**PRODUCTION_LIKE, "GOOGLE_LOGIN_ENABLED": "true"}
-    )
+@pytest.mark.parametrize("names", [GOOGLE_VARS, FACEBOOK_VARS], ids=lambda n: n[0])
+def test_a_provider_turned_on_without_credentials_stops_startup(
+    names: tuple[str, ...],
+) -> None:
+    result = _run(["manage.py", "check"], {**PRODUCTION_LIKE, names[0]: "true"})
 
     assert result.returncode != 0
-    for name in GOOGLE_VARS:
+    for name in names:
         assert name in result.stderr
 
 
-def test_the_tests_install_the_dummy_and_google_providers() -> None:
+def test_the_tests_install_the_dummy_google_and_facebook_providers() -> None:
     assert DUMMY_APP in settings.INSTALLED_APPS
     assert GOOGLE_APP in settings.INSTALLED_APPS
+    assert FACEBOOK_APP in settings.INSTALLED_APPS
     assert DUMMY_APP not in production.INSTALLED_APPS
-    # Google has no credentials here, so it is not listed.
+    # Google and Facebook have no credentials here, so neither is listed.
     assert settings.SOCIALACCOUNT_PROVIDERS == {"dummy": {}}
 
 
-@pytest.mark.parametrize("already", [[], [GOOGLE_APP]], ids=["off", "on"])
+@pytest.mark.parametrize(
+    "already",
+    [[], [GOOGLE_APP], [FACEBOOK_APP], [GOOGLE_APP, FACEBOOK_APP]],
+    ids=["off", "google", "facebook", "both"],
+)
 def test_the_tests_install_each_provider_once(already: list[str]) -> None:
     apps = ["allauth.socialaccount", *already, "allauth.mfa"]
 
@@ -145,22 +196,24 @@ def test_the_tests_install_each_provider_once(already: list[str]) -> None:
         "allauth.socialaccount",
         DUMMY_APP,
         GOOGLE_APP,
+        FACEBOOK_APP,
         "allauth.mfa",
     ]
 
 
-def test_a_developers_env_never_configures_google_in_the_tests() -> None:
+def test_a_developers_env_never_configures_a_provider_in_the_tests() -> None:
     script = (
         "import os; os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings_test'\n"
         "import json; from django.conf import settings\n"
         "print(json.dumps([settings.SOCIALACCOUNT_PROVIDERS,"
-        f" settings.INSTALLED_APPS.count({GOOGLE_APP!r})]))"
+        f" settings.INSTALLED_APPS.count({GOOGLE_APP!r}),"
+        f" settings.INSTALLED_APPS.count({FACEBOOK_APP!r})]))"
     )
 
-    result = _run(["-c", script], {**LOCAL_DEBUG, **GOOGLE_ON})
+    result = _run(["-c", script], {**LOCAL_DEBUG, **GOOGLE_ON, **FACEBOOK_ON})
 
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [{"dummy": {}}, 1]
+    assert json.loads(result.stdout) == [{"dummy": {}}, 1, 1]
 
 
 @pytest.mark.parametrize(
@@ -186,6 +239,7 @@ def test_no_provider_trusts_an_email_by_setting() -> None:
     configured = [
         *settings.SOCIALACCOUNT_PROVIDERS.values(),
         production.GOOGLE_PROVIDER_OPTIONS,
+        production.FACEBOOK_PROVIDER_OPTIONS,
     ]
     for config in configured:
         assert "VERIFIED_EMAIL" not in config

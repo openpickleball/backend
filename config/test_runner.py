@@ -7,8 +7,9 @@ admin at admin/, encrypts personal data fields with a key generated
 when this module is imported, signs web push with a VAPID key generated
 the same way, points the breached password check at
 a local port nothing listens on, and installs allauth's dummy social
-login provider and Google's app with no credentials, so the tests need
-no cache server, broker, collectstatic step, stored key, or network.
+login provider and Google's and Facebook's apps with no credentials, so
+the tests need no cache server, broker, collectstatic step, stored key,
+or network.
 """
 
 import base64
@@ -47,19 +48,20 @@ _UNREACHABLE_BREACH_API_URL = "http://127.0.0.1:9/range/"
 # install it, and it needs no credentials (it uses no SocialApp).
 # Production settings never list it, and a test checks that.
 DUMMY_PROVIDER_APP = "allauth.socialaccount.providers.dummy"
-# Google's app (#177) is off by default, and an app cannot be installed for
-# one test, so the tests install it for all. With no credentials it is not
-# listed and starts no login; apps/accounts/tests/google.py adds made-up
-# ones. Installed once, and with none, even when a developer's .env turns
-# Google on. A half-set .env still stops the tests: config.settings, imported
-# above, refuses it.
+# Google's app (#177) and Facebook's (#178) are off by default, and an app
+# cannot be installed for one test, so the tests install both for all. With
+# no credentials neither is listed or starts a login; google.py and
+# facebook.py in apps/accounts/tests add made-up ones. Each is installed
+# once, and with none, even when a developer's .env turns it on. A half-set
+# .env still stops the tests: config.settings, imported above, refuses it.
 GOOGLE_PROVIDER_APP = "allauth.socialaccount.providers.google"
+FACEBOOK_PROVIDER_APP = "allauth.socialaccount.providers.facebook"
 
 
 def _with_test_providers(apps: list[str]) -> list[str]:
-    """``apps`` with the dummy provider and Google right after
+    """``apps`` with the dummy provider, Google, and Facebook right after
     allauth.socialaccount, each once."""
-    providers = [DUMMY_PROVIDER_APP, GOOGLE_PROVIDER_APP]
+    providers = [DUMMY_PROVIDER_APP, GOOGLE_PROVIDER_APP, FACEBOOK_PROVIDER_APP]
     others = [app for app in apps if app not in providers]
     after = others.index("allauth.socialaccount") + 1
     return [*others[:after], *providers, *others[after:]]
