@@ -6,8 +6,8 @@ for as long as the provider took, the callback held the session row it had
 saved. Another request that needed that row and the Account could wait on
 the callback while the callback waited on it, and the database ended one of
 them with an error. These tests run the other request while Google's
-stand-in answers: it must end before the callback goes on. Made-up data
-only.
+stand-in answers. It must end without waiting for the callback, or, when it
+already holds the Account, the callback waits for it. Made-up data only.
 """
 
 import threading
