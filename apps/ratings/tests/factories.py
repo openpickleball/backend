@@ -12,7 +12,12 @@ from typing import Any
 
 from apps.matches.models import RatingFormat
 from apps.players.models import Player
-from apps.ratings.engine_adapter import RatingSummary, ReplayProvenance
+from apps.ratings.engine_adapter import (
+    AssumedMatch,
+    RatingSummary,
+    ReliabilityPath,
+    ReplayProvenance,
+)
 from apps.ratings.models import (
     RatingChangeKind,
     RatingHistory,
@@ -23,6 +28,27 @@ from apps.ratings.models import (
 MADE_UP_ENGINE_VERSION = "9.9.9"
 MADE_UP_SPEC_VERSION = "spec-test"
 MADE_UP_FINGERPRINT = "0123456789abcdef"
+
+
+def reliability_path(**overrides: Any) -> ReliabilityPath:
+    """A valid ``ReliabilityPath`` for a rating that is not established."""
+    values: dict[str, Any] = {
+        "target": 60.0,
+        "verified_matches_needed": 1,
+        "matches_needed_new_contacts": 4,
+        "matches_needed_same_contacts": 9,
+        "connectivity_capped": False,
+        "assumed_match": AssumedMatch(
+            match_type="league",
+            best_of=3,
+            games_played=3,
+            game_target=11,
+            effective_weight=1.116,
+            played_on=date(2026, 3, 1),
+        ),
+    }
+    values.update(overrides)
+    return ReliabilityPath(**values)
 
 
 def rating_summary(player: Player, **overrides: Any) -> RatingSummary:
@@ -41,6 +67,7 @@ def rating_summary(player: Player, **overrides: Any) -> RatingSummary:
         "config_version": "1.0.0",
         "params_version": "v1",
         "parameter_fingerprint": MADE_UP_FINGERPRINT,
+        "reliability_path": reliability_path(),
     }
     values.update(overrides)
     return RatingSummary(**values)
