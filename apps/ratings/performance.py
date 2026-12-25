@@ -7,24 +7,21 @@ match, and the share it rated the team on. Both are the engine's own, as
 other team's side of a share (1 minus team A's), the difference of the two,
 and the plain mean of the differences (the maintainer's decision on #55).
 
-A doubles match uses its overall ``doubles`` row, whatever its category, so
-no answer names a category (ADR 0024). A match is not listed, and only
-counted, when it has no row in the format (no update has reached it, or the
-engine did not count it), or when another player's ratings are hidden from
-the viewer (``others_with_hidden_ratings``): the two shares, with the
-public engine config, would let the viewer work out a rating they may not
-look up.
+The matches come from ``own_stored_matches()`` (``apps.ratings.own_matches``),
+which picks the overall ``doubles`` row whatever a match's category, and
+only counts a match that has nothing to compare or a player whose ratings
+are hidden from the viewer.
 """
 
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
-from django.db.models import Exists, F, FilteredRelation, Q
+from django.db.models import Q
 
-from apps.matches.models import Match, MatchFormat, MatchParticipant, Team
+from apps.matches.models import MatchFormat
 from apps.players.models import Player
-from apps.ratings.stats import ORDER_OF_PLAY, others_with_hidden_ratings
+from apps.ratings.own_matches import own_stored_matches
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -81,50 +78,19 @@ def player_performance(
     The caller has already checked that ``viewer`` may see the player's
     performance. One query, however many matches.
     """
-    rows = (
-        MatchParticipant.objects.filter(
-            player=player,
-            match__in=Match.objects.counted(),
-            match__format=match_format,
-            match__played_on__range=(start, end),
-        )
-        .annotate(
-            # ``singles`` and ``doubles`` name the same rating formats, so
-            # this is never a category row. A left join: no row gives NULLs.
-            update_row=FilteredRelation(
-                "match__rating_updates",
-                condition=Q(match__rating_updates__rating_format=match_format.value),
-            ),
-            expected_a=F("update_row__expected_a"),
-            actual_a=F("update_row__actual_a"),
-            update_replay=F("update_row__replay"),
-            hidden=Exists(others_with_hidden_ratings(player, viewer)),
-        )
-        .order_by(*ORDER_OF_PLAY)
-        .values_list(
-            "team",
-            "match__public_code",
-            "match__played_on",
-            "expected_a",
-            "actual_a",
-            "update_replay",
-            "hidden",
-        )
+    stored = own_stored_matches(
+        player, viewer, match_format, Q(match__played_on__range=(start, end))
     )
-    matches: list[MatchPerformance] = []
-    left_out = 0
-    for team, code, played_on, expected_a, actual_a, replay, hidden in rows:
-        if hidden or expected_a is None or actual_a is None:
-            left_out += 1
-            continue
-        on_a = team == Team.A
-        matches.append(
+    return Performance(
+        matches=[
             MatchPerformance(
-                code=code,
-                played_on=played_on,
-                expected_share=expected_a if on_a else 1 - expected_a,
-                actual_share=actual_a if on_a else 1 - actual_a,
-                provisional=replay is None,
+                code=match.code,
+                played_on=match.played_on,
+                expected_share=match.expected_share,
+                actual_share=match.actual_share,
+                provisional=match.provisional,
             )
-        )
-    return Performance(matches=matches, left_out=left_out)
+            for match in stored.matches
+        ],
+        left_out=stored.left_out,
+    )

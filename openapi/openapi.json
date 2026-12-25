@@ -258,6 +258,49 @@
         "title": "BestOf",
         "type": "integer"
       },
+      "BestWinsOut": {
+        "description": "Your wins against the highest rated teams.",
+        "properties": {
+          "matches": {
+            "description": "At most 5 wins, highest opponent_rating first, then newest first. Empty until the part is ready.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightMatchOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts wins: empty (none), sparse under the minimum (matches is empty), or ready."
+          },
+          "wins_count": {
+            "description": "Every match compared that you won.",
+            "minimum": 0,
+            "title": "Wins Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "wins_count",
+          "matches"
+        ],
+        "title": "BestWinsOut",
+        "type": "object"
+      },
       "BulkCheckPassedOut": {
         "description": "One match a bulk check found no reason to refuse: the partner's\nidentifier. A pass is advisory: the submission's own answer counts.",
         "properties": {
@@ -4146,6 +4189,142 @@
           "doubles"
         ],
         "title": "HeadToHeadOut",
+        "type": "object"
+      },
+      "HighlightMatchOut": {
+        "description": "One of your matches, with the other team's rating at the time.\n\nThe chance and the ratings are the rating engine's, as the newest\nrecalculation has them, so they can change for a past match.",
+        "properties": {
+          "code": {
+            "description": "The match's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "opponent_rating": {
+            "description": "The other team's demonstration rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "title": "Opponent Rating",
+            "type": "number"
+          },
+          "opponent_reliability": {
+            "description": "The reliability of that rating as of just after the match, from 0 to 100: in doubles, the plain mean of the two players'. The one before the match is not stored. Always show it with the rating.",
+            "title": "Opponent Reliability",
+            "type": "number"
+          },
+          "opponents": {
+            "description": "Who you played against: one player in singles, two in doubles.",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Opponents",
+            "type": "array"
+          },
+          "played_on": {
+            "description": "The date played, as recorded.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "provisional": {
+            "description": "True when the values come from the update made when the match was confirmed, not yet from a replay of the ledger. They can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MatchResult",
+            "description": "win when your team won more games, loss when it won fewer, neither when both won as many, or the match has no game."
+          },
+          "win_chance": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your team's chance to win just before the match, as a fraction from 0 to 1. Null when the engine gave none.",
+            "title": "Win Chance"
+          }
+        },
+        "required": [
+          "code",
+          "played_on",
+          "result",
+          "win_chance",
+          "opponents",
+          "opponent_rating",
+          "opponent_reliability",
+          "provisional"
+        ],
+        "title": "HighlightMatchOut",
+        "type": "object"
+      },
+      "HighlightsOut": {
+        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nEvery chance and rating is a demonstration value while the rating engine\nis a demonstration package.",
+        "properties": {
+          "best_wins": {
+            "$ref": "#/components/schemas/BestWinsOut"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every chance and rating is a demonstration value while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "The match format asked for."
+          },
+          "matches_compared": {
+            "description": "Your matches that the parts below are about.",
+            "minimum": 0,
+            "title": "Matches Compared",
+            "type": "integer"
+          },
+          "matches_left_out": {
+            "description": "Matches that count toward ratings and are in no part below: their values are not worked out yet, the engine did not count the match, or a player in it has an inactive account. It does not say which.",
+            "minimum": 0,
+            "title": "Matches Left Out",
+            "type": "integer"
+          },
+          "rating_gaps": {
+            "description": "Your results by rating gap: always the same five groups, from much_lower to much_higher.",
+            "items": {
+              "$ref": "#/components/schemas/RatingGapOut"
+            },
+            "title": "Rating Gaps",
+            "type": "array"
+          },
+          "upsets": {
+            "$ref": "#/components/schemas/UpsetsOut",
+            "description": "Upsets, for you and against you."
+          }
+        },
+        "required": [
+          "format",
+          "matches_compared",
+          "matches_left_out",
+          "upsets",
+          "best_wins",
+          "rating_gaps",
+          "demonstration"
+        ],
+        "title": "HighlightsOut",
+        "type": "object"
+      },
+      "HighlightsQuery": {
+        "description": "The match format to look at.",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "singles or doubles. Doubles covers every doubles match, whatever its kind."
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "HighlightsQuery",
         "type": "object"
       },
       "HoldOut": {
@@ -10485,6 +10664,114 @@
         "title": "RatingFormat",
         "type": "string"
       },
+      "RatingGapOut": {
+        "description": "Your results against teams rated about this much above or below yours.\n\nThe gap is the other team's rating minus your team's, both just before\nthe match. In doubles a team's rating is the plain mean of its players'.",
+        "properties": {
+          "gap_from": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The low end of the gap. Included in higher and much_higher, and not in lower and even. Null for much_lower, which has none.",
+            "title": "Gap From"
+          },
+          "gap_to": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The high end of the gap. Included in much_lower and lower, and not in even and higher. Null for much_higher, which has none.",
+            "title": "Gap To"
+          },
+          "lost": {
+            "description": "Those your team lost.",
+            "minimum": 0,
+            "title": "Lost",
+            "type": "integer"
+          },
+          "matches_count": {
+            "description": "Your matches in the group, those that neither team won included.",
+            "minimum": 0,
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "name": {
+            "description": "How the other team was rated next to yours.",
+            "enum": [
+              "much_lower",
+              "lower",
+              "even",
+              "higher",
+              "much_higher"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "provisional": {
+            "description": "True when a match in the group has provisional values, so the group can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "won out of won and lost, as a fraction from 0 to 1. Null under 5 matches, and when none was won or lost.",
+            "title": "Share"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts matches in the group: empty with nothing to show, sparse under the minimum (show the plain counts only), or ready at the minimum or above."
+          },
+          "won": {
+            "description": "Those your team won.",
+            "minimum": 0,
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "gap_from",
+          "gap_to",
+          "state",
+          "minimum",
+          "needed",
+          "matches_count",
+          "won",
+          "lost",
+          "share",
+          "provisional"
+        ],
+        "title": "RatingGapOut",
+        "type": "object"
+      },
       "RatingHistoryItemOut": {
         "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update names its match and\nthe change it made; a replay or removed row names neither. The OPEN\nstandard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "properties": {
@@ -12040,6 +12327,72 @@
           "needed"
         ],
         "title": "UpcomingMilestoneOut",
+        "type": "object"
+      },
+      "UpsetsOut": {
+        "description": "Matches won by the team with the lower chance, for you and against you.",
+        "properties": {
+          "lost": {
+            "description": "The newest 10 matches of lost_count, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightMatchOut"
+            },
+            "title": "Lost",
+            "type": "array"
+          },
+          "lost_count": {
+            "description": "Matches your team lost to one with a chance under 40%.",
+            "minimum": 0,
+            "title": "Lost Count",
+            "type": "integer"
+          },
+          "matches_left_out": {
+            "description": "Matches that count toward ratings and were not looked at for upsets: those in the outer matches_left_out, and those the engine gave no chance for.",
+            "minimum": 0,
+            "title": "Matches Left Out",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Counts upsets for and against you: empty (none) or ready."
+          },
+          "won": {
+            "description": "The newest 10 matches of won_count, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightMatchOut"
+            },
+            "title": "Won",
+            "type": "array"
+          },
+          "won_count": {
+            "description": "Matches your team won with a chance under 40%. Exactly 40% is not an upset.",
+            "minimum": 0,
+            "title": "Won Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "minimum",
+          "needed",
+          "won_count",
+          "lost_count",
+          "matches_left_out",
+          "won",
+          "lost"
+        ],
+        "title": "UpsetsOut",
         "type": "object"
       },
       "VarietyOut": {
@@ -16965,6 +17318,102 @@
           }
         ],
         "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/highlights": {
+      "get": {
+        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each.\n\nEvery chance and rating is the one the rating engine worked out from the\nratings just before the match. Every recalculation works them out again,\nso they can change for a past match. A value marked provisional has not\nbeen through one yet. These are demonstration ratings, so label them,\nand show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "operationId": "get_my_highlights",
+        "parameters": [
+          {
+            "description": "singles or doubles. Doubles covers every doubles match, whatever its kind.",
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "description": "singles or doubles. Doubles covers every doubles match, whatever its kind.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "MatchFormat",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HighlightsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Highlights",
         "tags": [
           "insights"
         ]
@@ -30482,7 +30931,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

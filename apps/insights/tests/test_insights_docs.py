@@ -10,6 +10,7 @@ from django.conf import settings
 
 from apps.insights import (
     disclosure,
+    highlights,
     milestones,
     opponents,
     personal,
@@ -40,6 +41,9 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
         "get_my_event_recap": (recap, "EVENT_RECAP_MINIMUM"),
         "get_my_milestones": (milestones, "MILESTONES_MINIMUM"),
         "get_my_frequent_opponents": (opponents, "FREQUENT_OPPONENTS_MINIMUM"),
+        "upsets": (highlights, "UPSETS_MINIMUM"),
+        "best_wins": (highlights, "BEST_WINS_MINIMUM"),
+        "rating_gaps": (highlights, "RATING_GAP_MINIMUM"),
     },
     "Community charts": {
         "rating_spread": (disclosure, "MINIMUM_SPREAD"),
@@ -64,6 +68,8 @@ OTHER_LIMITS: dict[str, ModuleType] = {
     "CLOSE_GAME_MARGIN": personal,
     "ACTIVITY_MAX_DAYS": played_range,
     "FREQUENT_OPPONENTS_LIMIT": opponents,
+    "UPSETS_LIMIT": highlights,
+    "BEST_WINS_LIMIT": highlights,
     "SMALL_GROUP_MATCHES": published_predictions,
     "PERCENTILE_MINIMUM_POPULATION": percentiles,
 }
@@ -139,6 +145,7 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         recap,
         milestones,
         opponents,
+        highlights,
         disclosure,
         published_predictions,
         percentiles,

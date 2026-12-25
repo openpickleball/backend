@@ -32,9 +32,14 @@ opponent is named.
 
 The frequent opponents (``get_my_frequent_opponents``, #783) give the
 player's record against each opponent they met most, with the opponent's
-OPEN Code and display name. It is the only personal insight that names
-other players. Those whose Account is inactive are merged into one item
-with no code.
+OPEN Code and display name. Those whose Account is inactive are merged
+into one item with no code.
+
+The highlights (``get_my_highlights``, #731) give the player's upsets, best
+wins, and results by rating gap in one format, from the chances and ratings
+the engine stored for each match. A match with a player whose Account is
+inactive is only counted as left out. The frequent opponents and the
+highlights are the only personal insights that name other players.
 
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
@@ -56,6 +61,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.insights import published_predictions
 from apps.insights.community import community_insights
+from apps.insights.highlights import highlights
 from apps.insights.milestones import milestones
 from apps.insights.opponents import frequent_opponents
 from apps.insights.personal import (
@@ -70,6 +76,8 @@ from apps.insights.schemas import (
     CommunityInsightsOut,
     EventRecapOut,
     FrequentOpponentsOut,
+    HighlightsOut,
+    HighlightsQuery,
     InsightsSummaryOut,
     MilestonesOut,
     MonthRecapOut,
@@ -81,6 +89,7 @@ from apps.insights.schemas import (
     SummaryQuery,
     event_recap_out,
     frequent_opponents_out,
+    highlights_out,
     month_recap_out,
     season_recap_out,
 )
@@ -336,6 +345,45 @@ def get_my_frequent_opponents(request: HttpRequest) -> FrequentOpponentsOut:
     clients: the answer is sent with Cache-Control: no-store.
     """
     return frequent_opponents_out(frequent_opponents(request_account(request)))
+
+
+@me_router.get(
+    "/insights/highlights",
+    response=HighlightsOut,
+    operation_id="get_my_highlights",
+)
+@decorate_view(never_cache)
+def get_my_highlights(
+    request: HttpRequest, query: Query[HighlightsQuery]
+) -> HighlightsOut:
+    """Your upsets, best wins, and results by rating gap, in one format.
+
+    Covers all your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. The answer does not say
+    which kind of doubles a match was.
+
+    An upset is a match won by a team with under a 40 percent chance, for
+    you (won) or against you (lost). Best wins are your wins against the
+    highest rated teams. rating_gaps sorts your matches into five fixed
+    groups by the other team's rating minus yours, with your wins and losses
+    in each.
+
+    Every chance and rating is the one the rating engine worked out from the
+    ratings just before the match. Every recalculation works them out again,
+    so they can change for a past match. A value marked provisional has not
+    been through one yet. These are demonstration ratings, so label them,
+    and show opponent_reliability with opponent_rating.
+
+    matches_left_out counts the matches that are in no part: one whose
+    values are not worked out yet, one the engine did not count, or one with
+    a player whose Account is inactive. It never says which. Before the first
+    recalculation, every match can be in it.
+
+    It covers your own matches only, and every part is empty when you have
+    no player yet. Not stored by clients: the answer is sent with
+    Cache-Control: no-store.
+    """
+    return highlights_out(highlights(request_account(request), query.format))
 
 
 @router.get(

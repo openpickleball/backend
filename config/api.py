@@ -93,8 +93,9 @@ their insights summary (#725) at /api/v1/me/insights/summary, their
 season recap (#737) at /api/v1/me/insights/recap, their month and event
 recaps (#782) at /api/v1/me/insights/recap/month and
 /api/v1/me/insights/recap/events/{code}, their milestones (#785) at
-/api/v1/me/insights/milestones, and the opponents they met most (#783) at
-/api/v1/me/insights/opponents.
+/api/v1/me/insights/milestones, the opponents they met most (#783) at
+/api/v1/me/insights/opponents, and their upsets, best wins, and results by
+rating gap (#731) at /api/v1/me/insights/highlights.
 How the engine's published predictions turned out
 (`apps.insights.api.router`, #724), the same for everyone signed in, is
 at /api/v1/insights/predictions, and the weekly and monthly community
