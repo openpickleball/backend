@@ -162,7 +162,8 @@ _RELIABILITY_PATH_CHECKS: Mapping[str, Callable[[object], bool]] = {
 def _valid_reliability_path(value: object) -> None:
     """The stored reliability path: exactly its keys, with plain values."""
     if not _fits(value, _RELIABILITY_PATH_CHECKS):
-        raise ValidationError(_RELIABILITY_PATH, code="invalid")
+        # Not "invalid": JSONField replaces the message of that code with its own.
+        raise ValidationError(_RELIABILITY_PATH, code="invalid_path")
 
 
 _RELIABILITY_VALIDATORS: list[Callable[[Any], None]] = [
