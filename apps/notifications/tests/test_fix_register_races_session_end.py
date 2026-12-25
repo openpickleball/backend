@@ -29,6 +29,7 @@ from apps.accounts import sessions as account_sessions
 from apps.accounts.models import User
 from apps.accounts.receivers import forget_session_on_logout
 from apps.accounts.sessions import end_sessions_by_player, forget_session
+from apps.accounts.social_adapter import lock_account
 from apps.accounts.tests.factories import UserFactory
 from apps.notifications import subscriptions
 from apps.notifications.models import PushSubscription
@@ -63,6 +64,8 @@ def _end_from_list(account: User, key: str) -> None:
     request.session = other
     request.user = account
     with context.request_context(request), transaction.atomic():
+        # First, as the session list's view does (#833).
+        lock_account(account.pk)
         end_sessions_by_player(
             request, account, list(UserSession.objects.filter(session_key=key))
         )

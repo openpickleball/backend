@@ -34,7 +34,11 @@ codes row ``FOR UPDATE`` when it checks a code, and a regeneration locks
 the Account row again (already held). So one Account's MFA changes run in
 turn, always Account row first: a second removal reads the authenticators
 again under the lock and records nothing, and a recovery code login
-cannot deadlock with a regeneration.
+cannot deadlock with a regeneration. The lock stays ``FOR UPDATE``, because
+accepting an invite waits on it through ``hold_active_account`` before it
+reads the sender's methods. So a path that deletes session rows and then
+needs the Account, as an Audit Event about it does at commit, takes the
+Account first (#833).
 
 Sessions. For an Account that has MFA, the management views (TOTP add
 and remove, recovery codes view and regenerate, every passkey change)

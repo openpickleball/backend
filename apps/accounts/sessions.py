@@ -219,7 +219,10 @@ def end_sessions_by_player(
     One ``session.end`` Audit Event per session, actor and target the
     Account, ``after`` only whether it was the current session: never
     its IP address, user agent, or key. Call it inside the change's
-    ``transaction.atomic()``. Ending the current session logs it out.
+    ``transaction.atomic()``, with the Account's row locked first
+    (``apps.accounts.social_adapter.lock_account``): a request that holds
+    the Account may be about to delete the same sessions (#833). Ending the
+    current session logs it out.
     The push subscriptions those sessions registered are deleted too
     (ADR 0075).
     """
