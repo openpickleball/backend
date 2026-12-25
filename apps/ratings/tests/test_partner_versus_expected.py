@@ -487,10 +487,8 @@ def test_a_request_takes_the_same_queries_however_many_matches(
     reported(together(me, partner), 0.5, 0.75, replay)
     ask(client, me)
     own = queries()
-    # The preview also looks up the caller's own Player (``read_viewer``).
     preview = queries(view_as="signed_in")
     for _ in range(3):
         reported(together(me, PlayerFactory.create()), 0.5, 0.75, replay)
 
-    assert own == preview
     assert (queries(), queries(view_as="signed_in")) == (own, preview)

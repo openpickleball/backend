@@ -42,7 +42,7 @@ comparison takes one more. Who may see them is the caller's rule:
 ``apps.insights.opponents`` for ``opponent_records()``.
 """
 
-from collections import defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -56,7 +56,7 @@ from apps.matches.schemas import (
 )
 from apps.players.models import Player
 from apps.ratings.own_matches import own_stored_matches
-from apps.ratings.performance import Performance, match_performance
+from apps.ratings.performance import MatchPerformance, Performance, match_performance
 from apps.ratings.stats import Outcome, games_won, outcome
 
 if TYPE_CHECKING:
@@ -173,8 +173,9 @@ def partner_records(
         .order_by()
     )
     shown: dict[str, tuple[str, RecordCounts]] = {}
-    # The matches played with each partner shown, by the partner's code.
-    together: dict[str, set[str]] = defaultdict(set)
+    # The partner shown in each match, by the match's code: a doubles match
+    # has one.
+    partner_in: dict[str, str] = {}
     hidden = RecordCounts()
     hidden_names: set[str] = set()
     for row in rows:
@@ -190,9 +191,9 @@ def partner_records(
         code = row["player__public_code"]
         name, counts = shown.get(code, (row["player__display_name"], RecordCounts()))
         shown[code] = (name, counts.plus(result))
-        together[code].add(row["match__public_code"])
+        partner_in[row["match__public_code"]] = code
 
-    compared = _versus_expected(player, viewer, together) if versus_expected else {}
+    compared = _versus_expected(player, viewer, partner_in) if versus_expected else {}
     found = [
         PartnerRecord(
             code=code,
@@ -219,25 +220,25 @@ def partner_records(
 
 
 def _versus_expected(
-    player: Player, viewer: "_User", together: dict[str, set[str]]
+    player: Player, viewer: "_User", partner_in: dict[str, str]
 ) -> dict[str, Performance]:
-    """The comparison for each partner in ``together``, which gives the codes
-    of the matches ``player`` played with them.
+    """The comparison for each partner in ``partner_in``, which gives the
+    partner's code by the code of each match ``player`` played with them.
 
-    A match is left out when it is in ``together`` and has nothing to
+    A match is left out when it is in ``partner_in`` and has nothing to
     compare, so the two counts add up to the partner's matches played even
     when a match starts or stops counting between the two queries.
     """
-    stored = own_stored_matches(player, viewer, MatchFormat.DOUBLES)
-    found: dict[str, Performance] = {}
-    for partner, codes in together.items():
-        matches = [
-            match_performance(match) for match in stored.matches if match.code in codes
-        ]
-        found[partner] = Performance(
-            matches=matches, left_out=len(codes) - len(matches)
-        )
-    return found
+    played = Counter(partner_in.values())
+    matches: dict[str, list[MatchPerformance]] = {code: [] for code in played}
+    for match in own_stored_matches(player, viewer, MatchFormat.DOUBLES).matches:
+        partner = partner_in.get(match.code)
+        if partner is not None:
+            matches[partner].append(match_performance(match))
+    return {
+        code: Performance(matches=found, left_out=played[code] - len(found))
+        for code, found in matches.items()
+    }
 
 
 def head_to_head(player: Player, opponent: Player) -> HeadToHead:
