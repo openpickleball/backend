@@ -1,6 +1,6 @@
 # 0162. Store what the engine reports for each match
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Amends: [ADR 0051](0051-player-data-export.md) (the match updates are left out of the export) and [ADR 0048](0048-account-deletion.md) (a deletion leaves them)
 
