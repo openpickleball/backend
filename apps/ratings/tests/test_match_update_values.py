@@ -8,16 +8,12 @@ exactly. Made-up data only.
 """
 
 import json
-from datetime import date, timedelta
+from datetime import date
 
 import open_engine
 import pytest
 
-from apps.clubs.tests.factories import verified_organizer
-from apps.events.models import EventKind
-from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match, MatchFormat, RatingFormat, Team
-from apps.players.models import GenderDivision
+from apps.matches.models import MatchFormat, Team
 from apps.ratings.engine_adapter import (
     MatchUpdateValues,
     PlayerMatchValues,
@@ -27,59 +23,11 @@ from apps.ratings.engine_adapter import (
     record_live,
     run_replay,
 )
-from apps.ratings.tests.builders import MIXED, saved_match
+from apps.ratings.tests.builders import MENS_SINGLES, saved_match, varied_ledger
 
 pytestmark = pytest.mark.django_db
 
-START = date(2026, 3, 1)
 AS_OF = date(2026, 4, 30)
-MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
-
-
-def _ledger() -> list[Match]:
-    """Six matches in order of play: new players, first matches in a doubles
-    category with and without an overall doubles rating, a singles rematch,
-    and two self-reported ones."""
-    event = EventFactory.create(
-        kind=EventKind.TOURNAMENT, organizer=verified_organizer()
-    )
-    mixed, four = saved_match(event=event, divisions=MIXED, played_on=START)
-    man_a, woman_a = four[Team.A]
-    woman_b, man_b = four[Team.B]
-    open_doubles, _ = saved_match(
-        event=event,
-        players=four,
-        rating_format=RatingFormat.DOUBLES,
-        played_on=START + timedelta(days=1),
-        games=((3, 11), (11, 9), (2, 11)),
-    )
-    singles, two = saved_match(
-        event=event,
-        match_format=MatchFormat.SINGLES,
-        divisions=MENS_SINGLES,
-        played_on=START + timedelta(days=2),
-    )
-    newcomer, other = two[Team.A][0], two[Team.B][0]
-    # Two players with an overall doubles rating, two with none.
-    mens, _ = saved_match(
-        event=event,
-        players={Team.A: [newcomer, other], Team.B: [man_a, man_b]},
-        played_on=START + timedelta(days=9),
-    )
-    assert mens.rating_format == RatingFormat.DOUBLES_MEN
-    rematch, _ = saved_match(
-        match_format=MatchFormat.SINGLES,
-        players={Team.A: [other], Team.B: [newcomer]},
-        confirm=[(Team.A, 0), (Team.B, 0)],
-        played_on=START + timedelta(days=20),
-    )
-    again, _ = saved_match(
-        players={Team.A: [woman_a, man_a], Team.B: [man_b, woman_b]},
-        confirm=[(Team.A, 0), (Team.B, 0)],
-        played_on=START + timedelta(days=21),
-        games=((11, 0), (11, 0)),
-    )
-    return [mixed, open_doubles, singles, mens, rematch, again]
 
 
 def _by_code(
@@ -92,7 +40,7 @@ def _by_code(
 
 
 def test_a_replay_run_holds_every_update_the_engine_reports() -> None:
-    _ledger()
+    varied_ledger()
     matches = counted_engine_matches()
 
     run = run_replay(matches, AS_OF)
@@ -124,7 +72,7 @@ def test_a_replay_run_holds_every_update_the_engine_reports() -> None:
 
 
 def test_reporting_the_updates_changes_no_replayed_rating() -> None:
-    _ledger()
+    varied_ledger()
     matches = counted_engine_matches()
 
     run = run_replay(matches, AS_OF)
@@ -141,7 +89,7 @@ def test_reporting_the_updates_changes_no_replayed_rating() -> None:
 
 
 def test_matches_recorded_live_report_what_a_replay_reports() -> None:
-    ledger = _ledger()
+    ledger = varied_ledger()
     replayed = _by_code(run_replay(counted_engine_matches(), AS_OF).updates)
     snapshot: dict[str, object] | None = None
 
@@ -159,7 +107,7 @@ def test_a_live_match_after_a_replay_reports_what_the_next_replay_reports(
 ) -> None:
     # The replay's date is after every match, so each live match is dated
     # before it.
-    ledger = _ledger()
+    ledger = varied_ledger()
     matches = {match.match_id: match for match in counted_engine_matches()}
     everything = _by_code(run_replay(list(matches.values()), AS_OF).updates)
     first = run_replay(
@@ -174,7 +122,7 @@ def test_a_live_match_after_a_replay_reports_what_the_next_replay_reports(
 
 
 def test_a_match_already_recorded_or_refused_reports_nothing() -> None:
-    match = _ledger()[0]
+    match = varied_ledger()[0]
     recorded = record_live(None, match)
     refused, _ = saved_match(
         match_format=MatchFormat.SINGLES,
@@ -194,6 +142,6 @@ def test_a_chance_the_engine_cannot_give_is_none_live_too(
 
     monkeypatch.setattr(open_engine.RatingEngine, "predict_win_probability", cannot)
 
-    update = record_live(None, _ledger()[2])
+    update = record_live(None, varied_ledger()[2])
 
     assert [values.win_probability_a for values in update.updates] == [None]
