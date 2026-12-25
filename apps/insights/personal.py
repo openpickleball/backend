@@ -204,7 +204,7 @@ class InsightsSummary:
     variety: Variety
 
 
-def _share(won: int, lost: int, shown: Shown) -> float | None:
+def won_share(won: int, lost: int, shown: Shown) -> float | None:
     """The won fraction, only for a part that is ready and has a total."""
     if not shown.ready or not won + lost:
         return None
@@ -405,7 +405,7 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             needed=close.needed,
             won=close_won,
             lost=close_lost,
-            share=_share(close_won, close_lost, close),
+            share=won_share(close_won, close_lost, close),
         ),
         comebacks=Comebacks(
             state=comebacks.state,
@@ -413,7 +413,7 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             needed=comebacks.needed,
             won=comebacks_won,
             matches_count=len(behind),
-            share=_share(comebacks_won, len(behind) - comebacks_won, comebacks),
+            share=won_share(comebacks_won, len(behind) - comebacks_won, comebacks),
         ),
         deciding_games=DecidingGames(
             state=deciding.state,
@@ -421,7 +421,7 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             needed=deciding.needed,
             won=deciding_won,
             lost=deciding_lost,
-            share=_share(deciding_won, deciding_lost, deciding),
+            share=won_share(deciding_won, deciding_lost, deciding),
         ),
         points=Points(
             state=points.state,
@@ -429,7 +429,7 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             needed=points.needed,
             won=points_won,
             lost=points_lost,
-            share=_share(points_won, points_lost, points),
+            share=won_share(points_won, points_lost, points),
         ),
         streaks=Streaks(
             state=streaks.state,

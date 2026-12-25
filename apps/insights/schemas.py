@@ -7,6 +7,13 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.insights.disclosure import SizeRange
+from apps.insights.highlights import (
+    BEST_WINS_LIMIT,
+    RATING_GAP_MINIMUM,
+    UPSET_CHANCE,
+    UPSETS_LIMIT,
+    Highlights,
+)
 from apps.insights.milestones import MilestoneKind
 from apps.insights.opponents import (
     FREQUENT_OPPONENTS_LIMIT,
@@ -23,7 +30,9 @@ from apps.insights.recap import EventRecap, MonthRecap, SeasonRecap
 from apps.matches.models import MatchFormat, OfficialRatingFormat
 from apps.matches.played_range import ACTIVITY_MAX_DAYS
 from apps.matches.schemas import ParticipantOut
+from apps.ratings.own_matches import RatedMatch
 from apps.ratings.schemas import (
+    DEMONSTRATION_RATINGS,
     MonthRatingOut,
     RecordOut,
     YearRatingOut,
@@ -514,6 +523,216 @@ def frequent_opponents_out(found: FrequentOpponents) -> FrequentOpponentsOut:
             )
             for item in found.opponents
         ],
+    )
+
+
+class HighlightsQuery(Schema):
+    """The match format to look at."""
+
+    format: MatchFormat = Field(
+        description="singles or doubles. Doubles covers every doubles match, "
+        "whatever its kind."
+    )
+
+
+class HighlightMatchOut(Schema):
+    """One of your matches, with the other team's rating at the time.
+
+    The chance and the ratings are the rating engine's, as the newest
+    recalculation has them, so they can change for a past match.
+    """
+
+    code: str = Field(description="The match's OPEN Code.")
+    played_on: date = Field(description="The date played, as recorded.")
+    result: MatchResult = Field(
+        description="win when your team won more games, loss when it won fewer, "
+        "neither when both won as many, or the match has no game."
+    )
+    win_chance: float | None = Field(
+        ge=0,
+        le=1,
+        description="Your team's chance to win just before the match, as a "
+        "fraction from 0 to 1. Null when the engine gave none.",
+    )
+    opponents: list[ParticipantOut] = Field(
+        description="Who you played against: one player in singles, two in doubles."
+    )
+    opponent_rating: float = Field(
+        description="The other team's demonstration rating just before the match: "
+        "in doubles, the plain mean of the two players' ratings."
+    )
+    opponent_reliability: float = Field(
+        description="The reliability of that rating as of just after the match, "
+        "from 0 to 100: in doubles, the plain mean of the two players'. The one "
+        "before the match is not stored. Always show it with the rating."
+    )
+    provisional: bool = Field(
+        description="True when the values come from the update made when the "
+        "match was confirmed, not yet from a replay of the ledger. They can "
+        "change at the next replay."
+    )
+
+
+class UpsetsOut(Schema):
+    """Matches won by the team with the lower chance, for you and against you."""
+
+    state: ShownState = Field(
+        description="Counts upsets for and against you: empty (none) or ready."
+    )
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won_count: int = Field(
+        ge=0,
+        description="Matches your team won with a chance under "
+        f"{UPSET_CHANCE:.0%}. Exactly {UPSET_CHANCE:.0%} is not an upset.",
+    )
+    lost_count: int = Field(
+        ge=0,
+        description="Matches your team lost to one with a chance under "
+        f"{UPSET_CHANCE:.0%}.",
+    )
+    matches_left_out: int = Field(
+        ge=0,
+        description="Matches that count toward ratings and were not looked at "
+        "for upsets: those in the outer matches_left_out, and those the engine "
+        "gave no chance for.",
+    )
+    won: list[HighlightMatchOut] = Field(
+        description=f"The newest {UPSETS_LIMIT} matches of won_count, newest first."
+    )
+    lost: list[HighlightMatchOut] = Field(
+        description=f"The newest {UPSETS_LIMIT} matches of lost_count, newest first."
+    )
+
+
+class BestWinsOut(Schema):
+    """Your wins against the highest rated teams."""
+
+    state: ShownState = Field(
+        description="Counts wins: empty (none), sparse under the minimum (matches "
+        "is empty), or ready."
+    )
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    wins_count: int = Field(ge=0, description="Every match compared that you won.")
+    matches: list[HighlightMatchOut] = Field(
+        description=f"At most {BEST_WINS_LIMIT} wins, highest opponent_rating "
+        "first, then newest first. Empty until the part is ready."
+    )
+
+
+class RatingGapOut(Schema):
+    """Your results against teams rated about this much above or below yours.
+
+    The gap is the other team's rating minus your team's, both just before
+    the match. In doubles a team's rating is the plain mean of its players'.
+    """
+
+    name: Literal["much_lower", "lower", "even", "higher", "much_higher"] = Field(
+        description="How the other team was rated next to yours."
+    )
+    gap_from: float | None = Field(
+        description="The low end of the gap. Included in higher and much_higher, "
+        "and not in lower and even. Null for much_lower, which has none."
+    )
+    gap_to: float | None = Field(
+        description="The high end of the gap. Included in much_lower and lower, "
+        "and not in even and higher. Null for much_higher, which has none."
+    )
+    state: ShownState = Field(description=f"Counts matches in the group: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    matches_count: int = Field(
+        ge=0,
+        description="Your matches in the group, those that neither team won included.",
+    )
+    won: int = Field(ge=0, description="Those your team won.")
+    lost: int = Field(ge=0, description="Those your team lost.")
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="won out of won and lost, as a fraction from 0 to 1. Null "
+        f"under {RATING_GAP_MINIMUM} matches, and when none was won or lost.",
+    )
+    provisional: bool = Field(
+        description="True when a match in the group has provisional values, so the "
+        "group can change at the next replay."
+    )
+
+
+class HighlightsOut(Schema):
+    """Your upsets, best wins, and results by rating gap, in one format.
+
+    Every chance and rating is a demonstration value while the rating engine
+    is a demonstration package.
+    """
+
+    format: MatchFormat = Field(description="The match format asked for.")
+    matches_compared: int = Field(
+        ge=0, description="Your matches that the parts below are about."
+    )
+    matches_left_out: int = Field(
+        ge=0,
+        description="Matches that count toward ratings and are in no part below: "
+        "their values are not worked out yet, the engine did not count the "
+        "match, or a player in it has an inactive account. It does not say which.",
+    )
+    upsets: UpsetsOut = Field(description="Upsets, for you and against you.")
+    best_wins: BestWinsOut = Field(
+        description="Your wins against the highest rated teams."
+    )
+    rating_gaps: list[RatingGapOut] = Field(
+        description="Your results by rating gap: always the same five groups, from "
+        "much_lower to much_higher."
+    )
+    demonstration: Literal[True] = Field(
+        description="Always true: every chance and rating is a demonstration value "
+        "while the rating engine is a demonstration package."
+    )
+
+
+def _highlight_match_out(match: RatedMatch) -> HighlightMatchOut:
+    stored = match.stored
+    return HighlightMatchOut(
+        code=stored.code,
+        played_on=stored.played_on,
+        result=MatchResult(stored.result.value),
+        win_chance=stored.win_chance,
+        opponents=[
+            ParticipantOut(code=player.code, display_name=player.display_name)
+            for player in match.opponents
+        ],
+        opponent_rating=match.opposing_team.rating,
+        opponent_reliability=match.opposing_team.reliability,
+        provisional=stored.provisional,
+    )
+
+
+def highlights_out(found: Highlights) -> HighlightsOut:
+    upsets, best_wins = found.upsets, found.best_wins
+    return HighlightsOut(
+        format=found.format,
+        matches_compared=found.matches_compared,
+        matches_left_out=found.matches_left_out,
+        upsets=UpsetsOut(
+            state=upsets.state,
+            minimum=upsets.minimum,
+            needed=upsets.needed,
+            won_count=upsets.won_count,
+            lost_count=upsets.lost_count,
+            matches_left_out=upsets.matches_left_out,
+            won=[_highlight_match_out(match) for match in upsets.won],
+            lost=[_highlight_match_out(match) for match in upsets.lost],
+        ),
+        best_wins=BestWinsOut(
+            state=best_wins.state,
+            minimum=best_wins.minimum,
+            needed=best_wins.needed,
+            wins_count=best_wins.wins_count,
+            matches=[_highlight_match_out(match) for match in best_wins.matches],
+        ),
+        rating_gaps=[RatingGapOut.from_orm(group) for group in found.rating_gaps],
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 

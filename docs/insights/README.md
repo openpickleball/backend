@@ -4,7 +4,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -19,6 +19,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_event_recap` | `GET /api/v1/me/insights/recap/events/{code}` | Your matches of one event |
 | `get_my_milestones` | `GET /api/v1/me/insights/milestones` | The milestones you reached, and the next ones |
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
+| `get_my_highlights` | `GET /api/v1/me/insights/highlights` | Your upsets, best wins, and results by rating gap in one format |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
@@ -32,7 +33,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings, and the highlights show the chances and ratings the engine stored for each match. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -47,6 +48,9 @@ These are plain counts of stored results and scores, worked out on request and n
 | `get_my_event_recap` | 2 matches in the event | See "Event recap" below |
 | `get_my_milestones` | 1 match | See "Milestones" below |
 | `get_my_frequent_opponents` | 3 matches against one opponent | See "Frequent opponents" below |
+| `upsets` | 1 upset, for or against you | Matches won by a team with under a 40 percent chance. See "Highlights" below |
+| `best_wins` | 3 wins | Your wins against the highest rated teams. See "Highlights" below |
+| `rating_gaps` | 5 matches in the group | Your wins and losses by how the other team was rated next to yours. See "Highlights" below |
 
 Each part has a `state`:
 
@@ -54,7 +58,7 @@ Each part has a `state`:
 - `sparse`: it has something, but less than its `minimum`. Show the plain counts only.
 - `ready`: it has the minimum or more.
 
-`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there, except in `get_my_frequent_opponents`: its list is empty until it is ready, so there is no count to show. `share`, in close games, comebacks, deciding games, and points, is the part you won, from 0 to 1. For comebacks, it is `won` out of `matches_count`. It is null unless the part is ready. For points, it is also null when no point was played.
+`needed` is how many more it takes to be ready, and 0 once it is. The counts are always there, except in `get_my_frequent_opponents`: its list is empty until it is ready, so there is no count to show. `share`, in close games, comebacks, deciding games, points, and rating gap groups, is the part you won, from 0 to 1. For comebacks, it is `won` out of `matches_count`. It is null unless the part is ready. For points, it is also null when no point was played, and for a rating gap group when no match in it was won or lost.
 
 ### Activity
 
@@ -120,7 +124,7 @@ The steps are in `MILESTONE_STEPS`, in `apps/insights/milestones.py`. Opponents 
 
 ### Frequent opponents
 
-`get_my_frequent_opponents` lists the opponents you met most, with your matches, wins, and losses against each: overall, in singles, and in doubles. It takes no parameter. This is the only personal insight that names other players.
+`get_my_frequent_opponents` lists the opponents you met most, with your matches, wins, and losses against each: overall, in singles, and in doubles. It takes no parameter. Only this and `get_my_highlights` name other players.
 
 - **The numbers** are the ones `get_player_head_to_head` gives for the two of you. Both count by the same rules, in `apps/ratings/records.py`. A match you played as partners is not a meeting.
 - **Doubles** holds every doubles match. The answer never says which kind, because mixed, men's, or women's doubles would tell a player's gender division.
@@ -140,6 +144,36 @@ An opponent whose Account is inactive or deleted is hidden: no name and no code 
 - `last_met_on` is null, because a date would point at one match.
 - The item is always last and does not take one of the 10 places, so its place says nothing.
 - While the item is not listed, its matches do not count toward `needed`: no new match can name a player while their Account is inactive.
+
+### Highlights
+
+`get_my_highlights` takes a `format` and covers all your counted matches in it, with no dates. It shows what the engine stored for each match (`ratings.MatchUpdate`, [ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)). The backend works out no chance and no rating. It only takes 1 minus a chance for the other team, the plain mean of two partners' ratings, which is what the engine itself compares, the difference between two teams, and the share of matches won.
+
+- **Upsets.** A match won by a team with under a 40 percent chance. `won` holds those your team won, and `lost` those it lost. Exactly 40 percent is not an upset, and neither is a match with the result `neither`. The newest 10 each way are listed. The counts hold them all.
+- **Best wins.** Your 5 wins against the teams with the highest rating just before the match. For equal ratings, the newest comes first. The list is empty until you have 3 wins.
+- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. All five are always in the answer.
+- **`win_chance`** is your own team's, from 0 to 1. The engine gives none for a few matches. Such a match is not looked at for upsets, and `matches_left_out` inside `upsets` counts it. The other two parts still use it.
+- **`opponent_rating`** always comes with `opponent_reliability`. The reliability is from just after the match, because the one before it is not stored.
+- **Values can change.** Every replay rates every match again. A value from a live update is marked `provisional` until the next replay, and so is a rating gap group that holds one.
+- **Before the first replay** there are no stored values. Every part is empty, and `matches_left_out` counts every match.
+- **Doubles** uses the overall doubles values for every doubles match. The answer never says which kind of doubles it was, because that would tell a player's gender division.
+- **Names.** `opponents` holds the display name and OPEN Code of the players on the other team, as your match list does. A partner is not named.
+
+The groups:
+
+| Group | The other team's rating minus yours |
+| --- | --- |
+| `much_lower` | -0.3 or lower |
+| `lower` | Above -0.3, up to and including -0.1 |
+| `even` | Above -0.1 and under 0.1 |
+| `higher` | From 0.1, under 0.3 |
+| `much_higher` | 0.3 or more |
+
+The steps are small because a small gap already matters. With the engine settings OPEN uses, in a side-out game to 11, a team rated 0.1 lower wins about 39 percent of the time, one rated 0.3 lower about 20 percent, and one rated 0.5 lower about 6 percent. So `even` is close to a coin toss, and a win in `higher` is about where upsets begin. With wider steps, most matches would fall into one group. The groups are the same for both teams: your `higher` match is in `lower` for the other team. They only sort matches, and no chance is worked out from them.
+
+**Hidden players.** A match with a partner or an opponent whose Account is inactive or deleted is in no list, count, or group. The stored values would let you work out a rating you may not look up. `matches_left_out` counts it together with the matches that have no stored values, and never says which is which.
+
+The rows are read in `apps/ratings/own_matches.py`, which applies the rules about hidden players and doubles for `get_player_performance` too. Build on it, never on `MatchUpdate` itself, when an insight needs the stored values of a player's own matches.
 
 ## Prediction results
 
@@ -235,6 +269,8 @@ Other limits, by the name of the constant in the code.
 | `CLOSE_GAME_MARGIN` | 2 | Points a close game is won by, at most |
 | `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request, and in one `get_player_performance` request |
 | `FREQUENT_OPPONENTS_LIMIT` | 10 | Opponents listed by name, the merged hidden ones apart |
+| `UPSETS_LIMIT` | 10 | Upsets listed each way, for and against you |
+| `BEST_WINS_LIMIT` | 5 | Best wins listed |
 | `SMALL_GROUP_MATCHES` | 20 | A prediction group with fewer is marked `small` |
 | `PERCENTILE_MINIMUM_POPULATION` | 20 | Players in a format before it has percentiles |
 
@@ -249,10 +285,10 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 ## Add a personal insight
 
-1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py`, `milestones.py`, and `opponents.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
+1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py`, `milestones.py`, `opponents.py`, and `highlights.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. For the chances and ratings the engine stored, start from `own_stored_matches()` in `apps/ratings/own_matches.py`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
 2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
 3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
-4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player. Do not name anyone else unless the insight is about them. If it is, follow [Hidden opponents](#hidden-opponents): show only a display name and an OPEN Code, and merge every player whose Account is inactive into one item that says nothing about any one of them.
+4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player. Do not name anyone else unless the insight is about them. If it is, follow [Hidden opponents](#hidden-opponents): show only a display name and an OPEN Code, and merge every player whose Account is inactive into one item that says nothing about any one of them. An insight that shows a stored chance or rating leaves the whole match out instead, as [Highlights](#highlights) does.
 5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. Then run the whole suite: see [When a test fails](#when-a-test-fails).
 6. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
 7. **Update the docs**: this page, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Personal Insights in `CONTEXT.md`, and the `insights` tag in `config/api_docs.py`. A new operation also goes in "Operations" above, and in the docstrings of `apps/insights/api.py` and `config/api.py`. In `docs/privacy/personal-data-inventory.md`, update the row of every field the insight reads, such as those of `matches.Match`: it says where the value is shown, and no test notices when it is out of date. Say in the pull request whether the Privacy Policy already covers it.

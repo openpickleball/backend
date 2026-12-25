@@ -1,6 +1,6 @@
 """The opponents a player meets most, by name (#783).
 
-The only personal insight that names other players. The records are
+Only this and the highlights (#731) name other players. The records are
 ``apps.ratings.records.opponent_records()``, which counts as the
 head-to-head operation does and applies the rule for hidden players
 (ADR 0078, ADR 0139). The player was in every match counted, so no privacy

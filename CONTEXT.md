@@ -306,7 +306,7 @@ The provenance stored with every Replay: as-of date, config version, config fing
 A rating change applied when a Match arrives, between Replays. Live Updates are provisional and labeled with how many have occurred since the last Replay. Engine: `RatingEngine.record`, `RatingState.live_updates_since_replay`, `PlayerSummary.live_updates_since_recalculation`. Backend: `live_updates_since_recalculation` and the `provisional` property on `ratings.RatingState`; the `apps.ratings.tasks.update_ratings_for_match` task applies one when a Match is confirmed (ADR 0027). A Match played before a player's last match is late: it is not applied live and waits for a Replay.
 
 **Match Update**:
-What the engine reported for one Match in one Rating Format: the share of the points it expected team A to win, the share it rated team A on, team A's chance to win, and each Player's Rating before and after. A category doubles Match usually has two, its own and overall doubles. OPEN keeps them for the current Ledger only: every Replay replaces them all, and a Live Update adds those of its Match, provisional until the next Replay. They are worked out from the Ledger and are not part of it. A signed-in player sees their own results against what their Rating predicted from them. Engine: `MatchUpdate`, `replay_with_updates`. Backend: `ratings.MatchUpdate`, `apps.ratings.performance` (ADR 0162).
+What the engine reported for one Match in one Rating Format: the share of the points it expected team A to win, the share it rated team A on, team A's chance to win, and each Player's Rating before and after. A category doubles Match usually has two, its own and overall doubles. OPEN keeps them for the current Ledger only: every Replay replaces them all, and a Live Update adds those of its Match, provisional until the next Replay. They are worked out from the Ledger and are not part of it. A signed-in player sees their own results against what their Rating predicted, their Upsets, their best wins, and their results by Rating Gap from them. Engine: `MatchUpdate`, `replay_with_updates`. Backend: `ratings.MatchUpdate`, `apps.ratings.own_matches` (ADR 0162).
 _Avoid_: rating change (one Player's `delta`), Rating History (what OPEN showed over time).
 
 **Engine Snapshot**:
@@ -330,7 +330,7 @@ A Player's record in each Rating Format, from the Matches that count: matches, w
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Personal Insights**:
-What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), comebacks (best of 3 or 5 Matches won after losing game 1), deciding games (the last game of a best of 3 or 5, level before it), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726, #784), a Season Recap (#737), a Month Recap or an Event Recap (#782), their Milestones (#785), and their Frequent Opponents (#783). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap or a Month Recap shows. Each part shows plain counts until it reaches its minimum, except Frequent Opponents, which lists nobody until then. Backend: `apps/insights/personal.py`.
+What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), comebacks (best of 3 or 5 Matches won after losing game 1), deciding games (the last game of a best of 3 or 5, level before it), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726, #784), a Season Recap (#737), a Month Recap or an Event Recap (#782), their Milestones (#785), their Frequent Opponents (#783), and their Upsets, best wins, and results by Rating Gap (#731). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap or a Month Recap shows and the Match Updates behind Upsets, best wins, and Rating Gaps. Each part shows plain counts until it reaches its minimum, except Frequent Opponents, which lists nobody until then. Backend: `apps/insights`.
 _Avoid_: clutch (close games measure results, not nerve), analytics.
 
 **Season Recap**:
@@ -352,6 +352,14 @@ _Avoid_: badge, achievement, level, points (nothing is awarded or ranked).
 **Frequent Opponent**:
 A player a signed-in player met on the other team in at least 3 of their own counted Matches, singles and doubles together, among the 10 they met most. Shown to that player only, with the same head-to-head record the stats give and the date they last met, and ordered by matches, never by wins. Opponents whose Account is inactive or deleted are merged into one item with no name of their own (ADR 0078, ADR 0139, #783). Backend: `apps/insights/opponents.py`.
 _Avoid_: rival, nemesis, toughest opponent (nothing is judged or ranked).
+
+**Upset**:
+A counted Match won by the team that had under a 40 percent chance to win, by the chance in its Match Update. Exactly 40 percent is not one. A signed-in player sees those their own team won and lost (#731). Backend: `apps/insights/highlights.py`.
+_Avoid_: surprise, lucky win (the engine says how likely it was, not why it happened).
+
+**Rating Gap**:
+The other team's Rating minus the player's own team's, both just before a counted Match, from its Match Update. A doubles team's Rating is the plain mean of its two players'. It sorts a signed-in player's own Matches into five fixed groups, from much lower to much higher (#731). Backend: `apps/insights/highlights.py`.
+_Avoid_: win chance (the engine gives that, and it is not worked out from the gap).
 
 **Frozen**:
 The engine's label for a player in a Match dated on or before an external rating they started from. OPEN takes no external rating, so no player is Frozen (ADR 0150). Engine: `MatchResult.frozen`.
