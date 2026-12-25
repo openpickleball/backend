@@ -158,7 +158,8 @@ def lock_accounts(pks: Iterable[int]) -> None:
     callback that holds the Account waits for that row (#177). The MFA views
     and a password reset (``remove_passkeys_after_reset``) do take ``FOR
     UPDATE`` before they end sessions, so ending a session from the session
-    list takes this lock first too (#833).
+    list, and setting a password in the admin, take this lock first too
+    (#833).
     """
     list(
         get_user_model()
