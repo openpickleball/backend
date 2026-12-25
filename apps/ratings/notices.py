@@ -111,9 +111,10 @@ def _from_own_matches(
 
     A replay also moves ratings because time passed or other players'
     matches changed, and then the number of matches stays the same. A
-    replay under other rules moves everyone's, so it never counts. A live
-    update is not held to that: the first one after an engine release
-    always names a new version.
+    replay under other rules moves everyone's, so it never counts. That
+    includes the first replay after an engine release, so a match first
+    rated by it makes no email (ADR 0161). A live update is not held to
+    that: it always comes from the player's own match.
 
     An accepted limit: one replay that drops one of the player's matches
     and counts another, as after a corrected score, leaves the number the

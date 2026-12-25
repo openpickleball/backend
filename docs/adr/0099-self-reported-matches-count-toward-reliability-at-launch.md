@@ -1,6 +1,6 @@
 # 0099. Self-reported matches count toward reliability at launch, for now
 
-- Status: Proposed
+- Status: Superseded by [ADR 0161](0161-adopt-engine-1-1-0.md) (engine 1.1.0 is adopted, so the temporary period is over)
 - Date: 2026-12-05
 
 This answers issue #418 (the maintainer's decision of 2026-12-05). It amends [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (how the match type sets weight and "established") and [ADR 0095](0095-install-the-engine-from-pypi.md) (the engine pin).
