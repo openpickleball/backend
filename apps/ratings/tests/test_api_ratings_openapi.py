@@ -301,6 +301,37 @@ def test_a_partner_and_an_opponent_are_participants(document: dict[str, Any]) ->
     assert opponent["$ref"] == participant
 
 
+def test_results_with_a_partner_say_who_gets_them_and_rate_nobody(
+    document: dict[str, Any],
+) -> None:
+    """Issue #732: only the player's own list has it, and it is about the
+    team, never about the partner."""
+    record = _schema(document, "PartnerRecordOut")
+    field = record["properties"]["versus_expected"]
+    schema = _schema(document, "PartnershipVersusExpectedOut")
+    operation = _flat(document["paths"][PARTNERS]["get"]["description"])
+
+    assert "versus_expected" not in record["required"]
+    assert "Only in your own list" in _flat(field["description"])
+    assert "`versus_expected`" in operation
+    assert set(schema["properties"]) == {
+        "matches_compared",
+        "matches_left_out",
+        "minimum",
+        "needed",
+        "average_difference",
+        "provisional",
+        "demonstration",
+    }
+    assert set(schema["required"]) == set(schema["properties"])
+    assert schema["properties"]["demonstration"]["const"] is True
+    for text in (operation, _flat(schema["description"])):
+        assert "your team's results in matches you played together" in text
+        assert "does not rate" in text
+    for name, found in schema["properties"].items():
+        assert found.get("description"), name
+
+
 def _rating_schemas(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Every component that serves a rating: one with rating and reliability."""
     return {
