@@ -8,7 +8,7 @@ dependencies = [
     "certifi>=2026.10.23",
     "cryptography>=50.0.2",
     "django>=5.2,<5.3",
-    "django-allauth[headless,headless-spec,mfa]>=65.22,<66",
+    "django-allauth[headless,headless-spec,mfa,socialaccount]>=65.22,<66",
     "django-anymail[resend]>=15.2",
     "django-celery-beat>=2.9.0",
     "django-cors-headers>=4.9.0",
@@ -16,11 +16,14 @@ dependencies = [
     "django-environ>=0.14.0",
     "django-ninja>=1.8.0",
     "django-oauth-toolkit>=3.4.1",
+    "django-storages[s3]>=1.14.6",
     "django-stubs-ext>=6.1.2",
     "dnspython>=2.9.2",
     "fido2>=2.2,<3",
     "gunicorn>=27.0.1",
-    "openpickleball-engine @ git+https://github.com/openpickleball/engine@v1.0.0",
+    "http-ece>=1.2.1",
+    "openpickleball-engine==1.1.0",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.8",
     "redis>=8.1.0",
     "sentry-sdk>=3.0.1,<4",
@@ -47,6 +50,11 @@ dev = [
     "types-jsonschema>=4.26.0.20261006",
     "types-pyyaml>=6.0.12.20261111",
 ]
+# Fuzzing only (CONTRIBUTING.md, "Fuzzing"). `uv sync` leaves it out.
+# Atheris has wheels for Linux on x86_64 and no source build.
+fuzz = [
+    "atheris>=3.1.0 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
 
 [tool.ruff]
 target-version = "py313"
@@ -56,31 +64,19 @@ target-version = "py313"
 extend-exclude = ["**/migrations/**", "*.md"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "DJ", "SIM", "PT", "RUF"]
+# S: the security rules (#492). A finding that is not a problem is marked on
+# its line with the reason, "# noqa: S608 - why"
+# (config/tests/test_noqa_reasons.py).
+select = ["E", "W", "F", "I", "B", "UP", "DJ", "S", "SIM", "PT", "RUF"]
 # The formatter owns line length; the remaining hits are long strings.
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # The email normalization tests use look-alike characters on purpose.
-"**/tests/**" = ["RUF001"]
-# These tests predate the pytest-style rules and still use unittest
-# assertions. Remove each entry as its file is converted (issue #146).
-"apps/accounts/tests/test_admin.py" = ["PT"]
-"apps/accounts/tests/test_ascii_policy.py" = ["PT"]
-"apps/accounts/tests/test_createsuperuser.py" = ["PT"]
-"apps/accounts/tests/test_models.py" = ["PT"]
-"apps/accounts/tests/test_review_fixes.py" = ["PT"]
-"apps/accounts/tests/test_review_fixes_2.py" = ["PT"]
-"apps/accounts/tests/test_review_fixes_3.py" = ["PT"]
-"apps/accounts/tests/test_review_fixes_4.py" = ["PT"]
-"config/tests/test_cache.py" = ["PT"]
-"config/tests/test_celery_review_fixes.py" = ["PT"]
-"config/tests/test_database_url.py" = ["PT"]
-"config/tests/test_email_backend.py" = ["PT"]
-"config/tests/test_parallel_spawn.py" = ["PT"]
-"config/tests/test_settings.py" = ["PT"]
-"config/tests/test_settings_env_file.py" = ["PT"]
-"config/tests/test_settings_review_fixes.py" = ["PT"]
+# Security rules off in tests only: pytest asserts (S101), made-up passwords
+# and tokens (S105, S106), and fixed commands such as git, which ruff
+# reports whatever their arguments are (S603, S607).
+"**/tests/**" = ["RUF001", "S101", "S105", "S106", "S603", "S607"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -90,6 +86,14 @@ plugins = ["mypy_django_plugin.main"]
 mypy_path = "typings"
 # Skip ignored directories such as .venv and .claude/worktrees.
 exclude_gitignore = true
+
+[[tool.mypy.overrides]]
+# This applied migration reads the dropped legal_name column through its
+# historical model, which the plugin types as the current Player: the
+# column went in ADR 0070 and the property in ADR 0119. Applied
+# migrations are never edited.
+module = ["apps.players.migrations.0012_fill_player_names"]
+disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
 # django-environ ships no type information.
@@ -108,6 +112,11 @@ ignore_missing_imports = true
 # validator, scopes backend, and views apps.partners subclasses; its
 # other modules are untyped.
 module = ["oauth2_provider", "oauth2_provider.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# In the fuzz group, which is not installed by default.
+module = ["atheris"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -130,6 +139,8 @@ module = [
     "apps.accounts.headless_views",
     "apps.accounts.mfa_views",
     "apps.accounts.session_views",
+    "apps.accounts.social_adapter",
+    "apps.accounts.social_views",
     "apps.accounts.token_strategy",
     "config.auth",
 ]
@@ -184,6 +195,8 @@ addopts = ["--cov", "--cov-report=term-missing"]
 filterwarnings = ["ignore:No directory at:UserWarning"]
 markers = [
     "hold_on_commit: keep on_commit callbacks a test client request registers, instead of running them when the request returns (apps/accounts/tests)",
+    "digest_waits: leave match notices waiting for the digest task, instead of sending the digest right after each notice (root conftest.py, #37)",
+    "match_age_limit: keep the real 30-day limit on a new match's date played, which other tests run without (root conftest.py, #594)",
 ]
 
 [tool.coverage.run]

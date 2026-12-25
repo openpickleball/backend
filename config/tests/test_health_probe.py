@@ -71,22 +71,19 @@ def test_ready_with_an_empty_host_gets_200(deployed: None) -> None:
     response = Client().get(READY_URL, HTTP_HOST="")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "checks": {"database": "ok", "cache": "ok"},
-    }
+    assert response.json() == {"status": "ok"}
     assert "no-store" in response["Cache-Control"]
 
 
 def test_live_with_no_host_header_gets_200(deployed: None) -> None:
     # The client falls back to SERVER_NAME, which no allowed host matches.
-    response = Client(SERVER_NAME="0.0.0.0").get(LIVE_URL)
+    response = Client(SERVER_NAME="0.0.0.0").get(LIVE_URL)  # noqa: S104 - a host name, nothing binds it
 
     assert response.status_code == 200
 
 
 @pytest.mark.django_db
-def test_ready_with_a_bad_host_reports_the_database_down(
+def test_ready_with_a_bad_host_answers_503_when_the_database_is_down(
     deployed: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail() -> None:
@@ -96,7 +93,7 @@ def test_ready_with_a_bad_host_reports_the_database_down(
     response = Client().get(READY_URL, HTTP_HOST=INSTANCE_HOST)
 
     assert response.status_code == 503
-    assert response.json()["checks"]["database"] == "fail"
+    assert response.json() == {"status": "unavailable"}
 
 
 def test_live_over_plain_http_with_an_allowed_host_is_answered(deployed: None) -> None:

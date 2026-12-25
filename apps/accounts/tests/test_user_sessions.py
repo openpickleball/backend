@@ -79,7 +79,7 @@ def test_the_user_session_admin_is_not_registered() -> None:
         ("203.0.113.10", "203.0.113.10"),
         ("::ffff:203.0.113.11", "203.0.113.11"),
         ("2001:db8:aa:bb:1:2:3:4", "2001:db8:aa:bb::"),
-        ("not an address", "0.0.0.0"),
+        ("not an address", "0.0.0.0"),  # noqa: S104 - a stored placeholder, nothing binds it
     ],
 )
 def test_a_login_stores_opens_client_ip(base: str, ip: str, stored: str) -> None:

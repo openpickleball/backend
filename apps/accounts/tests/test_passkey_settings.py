@@ -5,7 +5,9 @@ environment sets another, never the request's host. A bad value stops
 startup, naming the variable and never echoing the value.
 ``WEBAUTHN_ALLOWED_ORIGINS`` defaults to the PWA's origin
 (``FRONTEND_URL``) only. The system check ``accounts.W001`` warns when an
-allowed origin is not under the relying party ID. Settings cases run in
+allowed origin is not under the relying party ID. ``ADMIN_WEBAUTHN_ORIGIN``
+(#466, ADR 0158) is one optional exact origin, empty by default, read and
+checked the same way. Settings cases run in
 a fresh process, as in ``config/tests/test_settings.py``.
 """
 
@@ -30,6 +32,7 @@ from config.tests.test_settings import (
 
 RP_ID = "WEBAUTHN_RP_ID"
 ORIGINS = "WEBAUTHN_ALLOWED_ORIGINS"
+ADMIN_ORIGIN = "ADMIN_WEBAUTHN_ORIGIN"
 
 # A made-up host that must never appear in any output.
 MARKER = "rp-marker-z8q"
@@ -41,6 +44,19 @@ from django.conf import settings
 django.setup()
 print(json.dumps([settings.WEBAUTHN_RP_ID, settings.WEBAUTHN_ALLOWED_ORIGINS]))
 """
+
+PRINT_ADMIN_ORIGIN = """
+import django
+from django.conf import settings
+django.setup()
+print(repr(settings.ADMIN_WEBAUTHN_ORIGIN))
+"""
+
+
+def _admin_origin(values: dict[str, str]) -> str:
+    result = _run(["-c", PRINT_ADMIN_ORIGIN], values)
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
 
 
 def _webauthn(values: dict[str, str]) -> list[Any]:
@@ -195,6 +211,7 @@ def test_the_check_accepts_origins_under_the_rp_id(
 ) -> None:
     settings.WEBAUTHN_RP_ID = rp_id
     settings.WEBAUTHN_ALLOWED_ORIGINS = origins
+    settings.ADMIN_WEBAUTHN_ORIGIN = ""
 
     assert check_webauthn_origins(None) == []
 
@@ -212,6 +229,7 @@ def test_the_check_warns_on_an_origin_outside_the_rp_id(
 ) -> None:
     settings.WEBAUTHN_RP_ID = "example.org"
     settings.WEBAUTHN_ALLOWED_ORIGINS = ["https://app.example.org", origin]
+    settings.ADMIN_WEBAUTHN_ORIGIN = ""
 
     [warning] = check_webauthn_origins(None)
 
@@ -219,3 +237,72 @@ def test_the_check_warns_on_an_origin_outside_the_rp_id(
     assert origin not in warning.msg
     assert RP_ID in warning.msg
     assert ORIGINS in warning.msg
+    assert ADMIN_ORIGIN not in warning.msg
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_the_admin_origin_is_empty_by_default(value: str) -> None:
+    assert _admin_origin({**PRODUCTION_LIKE, ADMIN_ORIGIN: value}) == "''"
+
+
+def test_the_admin_origin_is_read_from_the_environment() -> None:
+    values = {**PRODUCTION_LIKE, ADMIN_ORIGIN: "https://api.example.org"}
+
+    assert _admin_origin(values) == "'https://api.example.org'"
+
+
+def test_debug_on_allows_an_http_localhost_admin_origin() -> None:
+    values = {**LOCAL_DEBUG, ADMIN_ORIGIN: "http://localhost:8000"}
+
+    assert _admin_origin(values) == "'http://localhost:8000'"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"https://{MARKER}.example.org/",
+        f"https://{MARKER}.example.org/path",
+        f"{MARKER}.example.org",
+        f"https://{MARKER}.example.org:443",
+        f"https://{MARKER}.example.org, https://app.example.org",
+        f"https://*.{MARKER}.example.org",
+    ],
+)
+def test_a_bad_admin_origin_stops_startup_without_echoing_it(value: str) -> None:
+    result = _check({**PRODUCTION_LIKE, ADMIN_ORIGIN: value})
+
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert ADMIN_ORIGIN in result.stderr
+    assert MARKER not in result.stdout + result.stderr
+
+
+def test_the_admin_origin_must_be_https_with_debug_off() -> None:
+    result = _check({**PRODUCTION_LIKE, ADMIN_ORIGIN: f"http://{MARKER}.example.org"})
+
+    assert result.returncode != 0
+    assert f"{ADMIN_ORIGIN} must use https" in result.stderr
+    assert "logo" not in result.stderr
+    assert MARKER not in result.stdout + result.stderr
+
+
+def test_the_check_names_the_admin_origin_outside_the_rp_id(settings: Any) -> None:
+    settings.WEBAUTHN_RP_ID = "example.org"
+    settings.WEBAUTHN_ALLOWED_ORIGINS = ["https://app.example.org"]
+    settings.ADMIN_WEBAUTHN_ORIGIN = "https://api.example.net"
+
+    [warning] = check_webauthn_origins(None)
+
+    assert warning.id == "accounts.W001"
+    assert ADMIN_ORIGIN in warning.msg
+    assert RP_ID in warning.msg
+    assert ORIGINS not in warning.msg
+    assert "example.net" not in f"{warning.msg} {warning.hint}"
+
+
+def test_the_check_accepts_an_admin_origin_under_the_rp_id(settings: Any) -> None:
+    settings.WEBAUTHN_RP_ID = "example.org"
+    settings.WEBAUTHN_ALLOWED_ORIGINS = ["https://app.example.org"]
+    settings.ADMIN_WEBAUTHN_ORIGIN = "https://api.example.org"
+
+    assert check_webauthn_origins(None) == []

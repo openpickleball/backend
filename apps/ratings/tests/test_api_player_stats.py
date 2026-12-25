@@ -414,6 +414,8 @@ def test_no_rating_to_average_gives_null(
 
 
 def test_a_rating_the_viewer_may_not_see_is_left_out(player: Player) -> None:
+    # A minor's current rating is shown to every signed-in Account (ADR
+    # 0097); one whose Account is inactive is not.
     minor = PlayerFactory.create(minor=True)
     make_state(minor, rating_format=RatingFormat.DOUBLES, rating=2.5)
     inactive = PlayerFactory.create()
@@ -428,7 +430,7 @@ def test_a_rating_the_viewer_may_not_see_is_left_out(player: Player) -> None:
 
     for viewer in (player.account, UserFactory.create()):
         found = stats(signed_in(viewer), player.public_code).json()["stats"]
-        assert found["doubles"]["average_partner_rating"] is None
+        assert found["doubles"]["average_partner_rating"] == pytest.approx(2.5)
         assert found["doubles"]["average_opponent_rating"] == pytest.approx(3.75)
 
 

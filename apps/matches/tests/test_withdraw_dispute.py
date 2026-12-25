@@ -8,6 +8,7 @@ confirmed, else pending. Made-up data only.
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.audit.models import AuditAction, AuditEvent
@@ -44,7 +45,9 @@ pytestmark = pytest.mark.django_db
 def _events(match: Match, action: AuditAction) -> list[AuditEvent]:
     return list(
         AuditEvent.objects.filter(
-            action=action, target_object_id=str(match.pk)
+            action=action,
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id=str(match.pk),
         ).order_by("pk")
     )
 

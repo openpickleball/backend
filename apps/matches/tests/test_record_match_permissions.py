@@ -4,8 +4,9 @@ A refused submitter gets ``MatchPermissionDenied`` and nothing is written,
 before any validation detail, duplicate lookup, lock, or write. So a
 refused submitter never learns whether a match exists. Only a verified
 Organizer is trusted (ADR 0021): a Club Role gives nothing, a match with
-a Club needs an Event and the Club's grant to its Organizer. Made-up data
-only.
+a Club needs an Event and the Club's grant to its Organizer, except an
+application's direct match under the Club's grant to it (#556,
+``test_direct_club_matches``). Made-up data only.
 """
 
 from collections.abc import Callable
@@ -150,7 +151,9 @@ REFUSED: dict[str, Refused] = {
         _granted(s.unverified_event.organizer),
         {"event": s.unverified_event},
     ),
-    # AC 1 and 3: no one submits a match with a Club and no Event.
+    # AC 1 and 3: no one here submits a match with a Club and no
+    # Event. Only an application with direct authority and the Club's grant
+    # does (#556).
     "account_without_club_role": lambda s: (_account(), {"club": s.club}),
     "club_admin_club_only": lambda s: (_club_admin(s.club), {"club": s.club}),
     "club_admin_event_and_club": lambda s: (
@@ -331,7 +334,7 @@ def test_refusal_comes_before_any_lookup_or_lock(
     def fail(*args: object, **kwargs: object) -> None:
         raise AssertionError("reached past the permission check")
 
-    for name in ("validate_match", "_advisory_lock", "_exact_match", "_clean_all"):
+    for name in ("validate_match", "_advisory_lock", "plan_repeat", "_clean_all"):
         monkeypatch.setattr(services, name, fail)
 
     with pytest.raises(MatchPermissionDenied):

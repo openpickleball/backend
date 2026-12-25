@@ -28,6 +28,7 @@ never a player's name or an email. Nothing changes until it is confirmed.
 </ul>
 <p>Reason: {{ reason }}</p>
 <p>Each match is voided with its own audit event. A match whose correction chain includes your own player is left as it is.</p>
+<p>The void runs in the background once you confirm. Its progress and result show under "Bulk void runs" on the selected match's page.</p>
 <form method="post">{% csrf_token %}
 <input type="hidden" name="action" value="{{ action }}">
 <input type="hidden" name="_selected_action" value="{{ selected }}">

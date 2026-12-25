@@ -49,7 +49,8 @@ from apps.players.tests.factories import PlayerFactory
 # allauth's account emails are sent when each request returns (ADR 0016).
 pytestmark = [
     pytest.mark.django_db,
-    pytest.mark.usefixtures("commit_after_each_request"),
+    # Sign-up as before #476: these tests drive the session hold.
+    pytest.mark.usefixtures("commit_after_each_request", "session_hold_only"),
 ]
 
 ME_PLAYER = "/api/v1/me/player"
@@ -60,11 +61,6 @@ DIVISION = {"gender_division": "mens"}
 FORBIDDEN = {
     "code": "forbidden",
     "message": "Verify your email address before creating your player.",
-    "errors": [],
-}
-CONFLICT = {
-    "code": "conflict",
-    "message": "This account already has a player.",
     "errors": [],
 }
 
@@ -187,7 +183,8 @@ def test_the_held_details_win_over_the_body(base: str) -> None:
     body = response.json()
     assert (body["birth_year"], body["birth_month"]) == HELD
     assert body["gender_division"] == SIGNUP_GENDER_DIVISION
-    assert body["display_name"] == body["legal_name"] == SIGNUP_FULL_NAME
+    assert body["display_name"] == SIGNUP_FULL_NAME
+    assert "legal_name" not in body
     assert (body["city"], body["region"]) == (
         SIGNUP_LOCATION["city"],
         SIGNUP_LOCATION["region"],
@@ -274,7 +271,7 @@ def test_with_no_hold_missing_details_get_422_on_each_field() -> None:
     assert fields(response) == {
         "body.birth_year": ("missing", "Enter your birth year."),
         "body.birth_month": ("missing", "Enter your birth month."),
-        "body.gender_division": ("missing", "Choose a gender division."),
+        "body.gender_division": ("missing", "Choose a gender."),
     }
     assert not Player.objects.exists()
 
@@ -295,7 +292,7 @@ def test_with_no_hold_a_missing_gender_division_gets_422(division: object) -> No
 
     assert response.status_code == 422
     assert fields(response) == {
-        "body.gender_division": ("missing", "Choose a gender division."),
+        "body.gender_division": ("missing", "Choose a gender."),
     }
     assert not Player.objects.exists()
 
@@ -315,7 +312,7 @@ def test_with_no_hold_an_empty_gender_division_gets_422() -> None:
     )
 
     assert response.status_code == 422
-    assert fields(response)["body.gender_division"][1] == "Choose a gender division."
+    assert fields(response)["body.gender_division"][1] == "Choose a gender."
     assert not Player.objects.exists()
 
 
@@ -376,7 +373,7 @@ def test_a_player_aged_13_to_17_starts_with_every_setting_private() -> None:
     assert privacy.pop("name_format") == "first_last_initial"
     assert set(privacy.values()) == {Visibility.PRIVATE}
     assert body["display_name"] == "Robin Q."
-    assert body["legal_name"] == "Robin Quill"
+    assert (body["first_name"], body["last_name"]) == ("Robin", "Quill")
     assert body["name_format_locked"] is True
 
 
@@ -398,18 +395,21 @@ def test_create_takes_the_optional_profile_fields() -> None:
 
     assert response.status_code == 201
     body = response.json()
-    assert body["legal_name"] == body["display_name"] == "Robin Quill"
+    assert body["display_name"] == "Robin Quill"
     assert (body["first_name"], body["last_name"]) == ("Robin", "Quill")
     assert body["gender_division"] == "womens"
     assert (body["city"], body["region"]) == ("Springfield", "Ohio")
     assert body["name_format_locked"] is False
     assert body["privacy"] == {
         "city_region_visibility": "signed_in",
-        "match_history_visibility": "signed_in",
-        "rating_history_visibility": "signed_in",
         "stats_visibility": "signed_in",
         "home_club_visibility": "signed_in",
-        "rating_visibility": "signed_in",
+        "gender_division_visibility": "signed_in",
+        "age_group_visibility": "signed_in",
+        "search_visibility": "signed_in",
+        "ranking_visibility": "signed_in",
+        "area_ranking_visibility": "signed_in",
+        "picture_visibility": "signed_in",
         "name_format": "full",
     }
 
@@ -452,6 +452,7 @@ def test_a_non_string_name_gets_422_without_the_value(field: str) -> None:
 
 @pytest.mark.parametrize("field", ["display_name", "legal_name"])
 def test_the_body_takes_no_display_or_legal_name(field: str) -> None:
+    # ``legal_name`` is an unknown key since ADR 0119, still a 422.
     client = signed_in(verified_account())
 
     response = post(
@@ -495,7 +496,7 @@ def test_an_unknown_key_gets_422() -> None:
 # POST: one Player per Account, verified address only
 
 
-def test_a_second_create_gets_409_and_creates_nothing() -> None:
+def test_a_second_create_returns_the_player_and_creates_nothing() -> None:
     account = verified_account()
     client = signed_in(account)
     data = {
@@ -509,12 +510,13 @@ def test_a_second_create_gets_409_and_creates_nothing() -> None:
 
     response = post(client, {**data, "first_name": "Another"})
 
-    assert response.status_code == 409
-    assert response.json() == CONFLICT
+    # The existing Player, unchanged (#476, ADR 0094).
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Quill"
     assert Player.objects.get().display_name == "Robin Quill"
 
 
-def test_a_second_create_gets_409_even_with_no_age() -> None:
+def test_a_second_create_returns_the_player_even_with_no_age() -> None:
     client = signed_in(verified_account())
     post(
         client,
@@ -529,11 +531,11 @@ def test_a_second_create_gets_409_even_with_no_age() -> None:
 
     response = post(client, {"first_name": "Robin", "last_name": "Quill"})
 
-    assert response.status_code == 409
-    assert response.json() == CONFLICT
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Quill"
 
 
-def test_a_create_that_loses_a_race_gets_409(
+def test_a_create_that_loses_a_race_returns_the_player(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Two concurrent creates both pass the first check; create_player's
@@ -553,8 +555,8 @@ def test_a_create_that_loses_a_race_gets_409(
         },
     )
 
-    assert response.status_code == 409
-    assert response.json() == CONFLICT
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Quill"
     assert Player.objects.get().display_name == "Robin Quill"
 
 
@@ -688,7 +690,6 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
     assert response.json() == {
         "code": mine.public_code,
         "display_name": "Robin Quill",
-        "legal_name": "Robin Quill",
         "first_name": "Robin",
         "last_name": "Quill",
         "birth_year": 1985,
@@ -697,16 +698,24 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
         "city": "Springfield",
         "region": "Ohio",
         "home_club": None,
+        "recorded_match_emails": True,
+        "rating_change_emails": True,
         "privacy": {
             "city_region_visibility": "signed_in",
-            "match_history_visibility": "signed_in",
-            "rating_history_visibility": "signed_in",
             "stats_visibility": "signed_in",
             "home_club_visibility": "signed_in",
-            "rating_visibility": "signed_in",
+            "gender_division_visibility": "signed_in",
+            "age_group_visibility": "signed_in",
+            "search_visibility": "signed_in",
+            "ranking_visibility": "signed_in",
+            "area_ranking_visibility": "signed_in",
+            "picture_visibility": "signed_in",
             "name_format": "full",
         },
         "name_format_locked": False,
+        # Pictures are off in tests (#169).
+        "picture": None,
+        "picture_upload_allowed": False,
     }
 
 
@@ -742,7 +751,7 @@ def test_patch_changes_only_the_profile_fields_sent(mine: Player) -> None:
     assert body["display_name"] == "Robin Quill"
     assert body["city"] == "Shelbyville"
     assert body["region"] == "Ohio"
-    assert body["legal_name"] == "Robin Quill"
+    assert "legal_name" not in body
     mine.refresh_from_db()
     assert (mine.display_name, mine.city, mine.region) == (
         "Robin Quill",
@@ -857,7 +866,13 @@ def test_a_too_long_city_gets_422_without_the_value(mine: Player) -> None:
 
 @pytest.mark.parametrize(
     "data",
-    [{"account": 1}, {"code": "P-AAAA-AAAA"}, {"privacy": {"made_up_setting": "x"}}],
+    [
+        {"account": 1},
+        {"code": "P-AAAA-AAAA"},
+        {"privacy": {"made_up_setting": "x"}},
+        # ADR 0149 removed it.
+        {"privacy": {"public_card": False}},
+    ],
 )
 def test_an_unknown_key_gets_422_and_changes_nothing(
     mine: Player, data: dict[str, Any]

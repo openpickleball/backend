@@ -20,7 +20,8 @@ from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organize
 from apps.events.tests.factories import EventFactory
 from apps.matches import services
 from apps.matches.models import Match, MatchFormat, MatchStatus, Team
-from apps.matches.services import MatchDraft, _lineup_lock_key, record_match
+from apps.matches.repeats import Claim, RepeatPlan, plan_repeat
+from apps.matches.services import _lineup_lock_key, record_match
 from apps.matches.tests.factories import DoublesMatchFactory, raw_update
 from apps.matches.workflow import edit_match
 from apps.players.models import Player
@@ -49,18 +50,18 @@ def held_advisory_keys() -> set[int]:
 def test_a_duplicate_voided_before_its_lock_is_not_cited(
     pending: Match, players: list[Player], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real = services.exact_duplicate
+    real = plan_repeat
     raced: list[int] = []
 
-    def racing(draft: MatchDraft) -> Match | None:
-        found = real(draft)
-        if found is not None and not raced:
+    def racing(claim: Claim) -> RepeatPlan:
+        plan = real(claim)
+        if plan.exact and not raced:
             # Another transaction voids it before this one's row lock.
-            raced.append(found.pk)
-            raw_update(found, status=MatchStatus.VOIDED)
-        return found
+            raced.append(plan.exact[0].pk)
+            raw_update(plan.exact[0], status=MatchStatus.VOIDED)
+        return plan
 
-    monkeypatch.setattr(services, "exact_duplicate", racing)
+    monkeypatch.setattr(services, "plan_repeat", racing)
     event = EventFactory.create(organizer=verified_organizer())
     account: User = UserFactory.create()
     OrganizerMemberFactory.create(organizer=event.organizer, account=account)

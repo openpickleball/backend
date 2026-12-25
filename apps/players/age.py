@@ -19,6 +19,10 @@ from django.utils import timezone
 MINIMUM_AGE = 13
 ADULT_AGE = 18
 
+# The one age group (issue #563, ADR 0132): 50 or older, no upper limit.
+FIFTY_PLUS_AGE = 50
+FIFTY_PLUS = "50+"
+
 # The earliest time zone in use (Baker Island, UTC-12).
 _EARLIEST_OFFSET = timedelta(hours=-12)
 
@@ -57,3 +61,27 @@ def is_minor(birth_year: int, birth_month: int, on: date | None = None) -> bool:
     """Whether the player is 13 to 17 on ``on`` (the age limit date)."""
     years = age_on(birth_year, birth_month, on or age_limit_date())
     return MINIMUM_AGE <= years < ADULT_AGE
+
+
+def is_adult(birth_year: int, birth_month: int, on: date | None = None) -> bool:
+    """Whether the player is 18 or older on ``on`` (the age limit date)."""
+    return age_on(birth_year, birth_month, on or age_limit_date()) >= ADULT_AGE
+
+
+def shown_age(birth_year: int, birth_month: int, on: date | None = None) -> int | None:
+    """The age in whole years OPEN's app may show on ``on`` (the age limit
+    date), or None under 18, for every viewer (issue #563, ADR 0132).
+
+    For a player's profile only. An age changes once a year, so a viewer
+    who looks often learns the birth month and year: never put it in
+    search, a ranking, or any other list.
+    """
+    years = age_on(birth_year, birth_month, on or age_limit_date())
+    return years if years >= ADULT_AGE else None
+
+
+def age_group(birth_year: int, birth_month: int, on: date | None = None) -> str | None:
+    """``50+`` when the player is 50 or older on ``on`` (the age limit
+    date), else None. It is the only age group (issue #563, ADR 0132)."""
+    years = age_on(birth_year, birth_month, on or age_limit_date())
+    return FIFTY_PLUS if years >= FIFTY_PLUS_AGE else None

@@ -1,12 +1,12 @@
-"""Review fix (issue #359): no match code next to an opponent's hidden history.
+"""Review fix (issue #359): the match code and the opponent's history.
 
-An adult's current ratings are always shown, but the adult can hide
-their rating history. A live update's delta and values, the match's
-scores, and the public engine config let a viewer solve for the
-opponent's rating at the match date, which is part of that history. So
-another Account sees a singles code only while the opponent's rating
-history is shown to it too. The opponent sees the code of their own
-match, and the player sees every code. Made-up data only.
+A live update's delta and values, the match's scores, and the public
+engine config let a viewer solve for the opponent's rating at the match
+date, which is part of the opponent's rating history. Since ADR 0097
+every signed-in Account sees every rating history while the player's
+Account is active, so the deprecated ``rating_history_visibility``
+column hides no code. The opponent sees the code of their own match,
+and the player sees every code. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -18,8 +18,7 @@ from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import Match, MatchFormat, RatingFormat, Team
-from apps.players.models import Player, Visibility
-from apps.players.services import update_privacy
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingChangeKind
 from apps.ratings.tests.builders import saved_match
@@ -46,12 +45,10 @@ def code_seen(account: Any, player: Player) -> str | None:
 
 @pytest.fixture
 def opponent() -> Player:
-    """An adult whose rating history is private."""
+    """An adult whose deprecated rating history column is private."""
     hidden = PlayerFactory.create()
-    update_privacy(
-        player=hidden,
-        actor=hidden.account,
-        changes={"rating_history_visibility": Visibility.PRIVATE},
+    PlayerPrivacy.objects.filter(player=hidden).update(
+        rating_history_visibility=Visibility.PRIVATE
     )
     return hidden
 
@@ -78,8 +75,8 @@ def match(player: Player, opponent: Player) -> Match:
     return played
 
 
-def test_another_account_gets_no_code(player: Player, match: Match) -> None:
-    assert code_seen(UserFactory.create(), player) is None
+def test_another_account_sees_the_code(player: Player, match: Match) -> None:
+    assert code_seen(UserFactory.create(), player) == match.public_code
 
 
 def test_the_opponent_sees_the_code_of_their_own_match(

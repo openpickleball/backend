@@ -2,6 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-11-29
+- Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: the owner took these recommendations. ADR 0107 records the design as built, behind `PROFILE_PICTURES_ENABLED`, which is off, with the limits and report reasons it sets. This record stays Proposed as the options paper.)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: players aged 13 to 17 are no longer left out of partner sharing; their privacy defaults and the picture upload refusal before 18 do not change)
 
 This record is a draft for the project owner. It lays out the options and recommends one for each decision. Nothing here is decided until the owner settles the open questions at the end and the record is accepted. When it is accepted, it amends ADR 0009.
 
@@ -40,7 +42,7 @@ Recommendation: move the build to v0.2, and accept this record now so the PWA ca
 Where it appears, once visible:
 
 - **The player's profile (`get_player`) and their own `/me/player`.** Needed.
-- **Player search results and match views.** Helpful for telling players apart, but search returns only the OPEN Code and display name by design (ADR 0018) to limit scraping, and a match view names up to four players at once.
+- **Player search results and match views.** Helpful for telling players apart, but search returned only the OPEN Code and display name by design (ADR 0018) to limit scraping (since #383 it also carries the city and region and singles and doubles ratings, each behind its own setting), and a match view names up to four players at once.
 
 Recommendation: a new `picture_visibility` privacy setting, audited like the others. `create_player()` sets it `signed_in` for an adult (they choose whether to upload) and `private` for a player aged 13 to 17, as it does every setting in `PlayerPrivacy.SETTINGS` today. Its model default is `private`, like `rating_visibility`, so a row made outside `create_player()` fails closed. A migration sets it for existing Players by the same rule. The picture appears on the profile and `/me/player` only. Search and match views stay as they are, and a later ADR can widen them. A hidden picture and no picture look the same to the viewer (null, and a 404 from the picture route), as city and region and home club do today.
 

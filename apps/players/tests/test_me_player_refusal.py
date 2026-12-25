@@ -289,7 +289,7 @@ def test_other_age_errors_do_not_flag(base: str, body: dict[str, object]) -> Non
     assert created.status_code == 201, created.json()
 
 
-# Order: 403 and 409 come before the flag
+# Order: 403 and the existing Player's 200 come before the flag
 
 
 def _flagged(client: Client) -> None:
@@ -312,7 +312,7 @@ def test_a_flagged_unverified_account_gets_403() -> None:
     assert response.status_code == 403
 
 
-def test_a_flagged_account_with_a_player_gets_409() -> None:
+def test_a_flagged_account_with_a_player_gets_the_player() -> None:
     account = verified_account()
     PlayerFactory.create(account=account)
     client = Client()
@@ -321,4 +321,4 @@ def test_a_flagged_account_with_a_player_gets_409() -> None:
 
     response = client.post(ME_PLAYER, ADULT_BODY, content_type="application/json")
 
-    assert response.status_code == 409
+    assert response.status_code == 200

@@ -1,0 +1,171 @@
+"""The JSON bodies of webhook events, version 2 (#85, ADR 0135).
+
+Every event is one envelope: ``id``, ``type``, ``version``,
+``created_at``, and ``data``, whose shape depends on ``type``.
+``docs/partners/webhooks.md`` documents them for partners: change the two
+together. Adding a field keeps ``PAYLOAD_VERSION``; removing one,
+renaming one, or changing what one means needs a new version. Version 2
+removed ``imported_reliability`` (#746, ADR 0150). A Webhook
+Test Event (#88, ADR 0138) also has ``test``, always true. No other event
+has it.
+
+A body holds OPEN Codes, the stored rating values, and the partner's own
+``external_id``, never a name, a platform player ID, a score, a reason, or
+who acted. A rating is never without its reliability, the old one
+included, and its values are the stored ones, never computed (hard rule
+2), through ``rating_out``, so an event and the rating reads agree.
+"""
+
+import json
+from datetime import datetime
+from typing import Any, Final, Literal
+from uuid import UUID
+
+from django.core.serializers.json import DjangoJSONEncoder
+from pydantic import BaseModel
+
+from apps.matches.models import OFFICIAL_RATING_FORMATS, Match
+from apps.ratings.models import RatingHistory, RatingState
+from apps.ratings.reliability import ReliabilityLevel
+from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
+from apps.webhooks.models import WebhookEventType
+
+PAYLOAD_VERSION: Final = 2
+
+# The stored values a rating event shows. ``reliability_level`` follows
+# from two of them.
+_SHOWN_VALUES: Final = (
+    "rating",
+    "reliability",
+    "provisional",
+    "established",
+    "spec_version",
+)
+
+
+class RatingUpdatedData(BaseModel):
+    """``rating.updated``: a player's rating in one format changed.
+
+    The field names are those of the partner rating reads. ``old_rating``
+    and ``old_reliability`` are null for a first rating. When a replay
+    removes the rating, the five value fields from ``rating`` to
+    ``established`` are null and the old pair is set. ``match`` is the
+    match behind the change, only when the application may read it.
+    """
+
+    player: str
+    rating_format: str
+    old_rating: float | None
+    old_reliability: float | None
+    rating: float | None
+    reliability: float | None
+    reliability_level: ReliabilityLevel | None
+    provisional: bool | None
+    established: bool | None
+    official: bool
+    demonstration: Literal[True]
+    spec_version: str
+    updated_at: datetime
+    match: str | None
+
+
+class MatchData(BaseModel):
+    """``match.confirmed`` and ``match.deleted``: the match and its status."""
+
+    match: str
+    external_id: str
+    status: str
+
+
+class MatchUpdatedData(MatchData):
+    """``match.updated``: the corrected match, now voided, and the match
+    that replaces it."""
+
+    correction: str | None
+    correction_status: str | None
+
+
+def rating_shown_changed(
+    previous: RatingState | None, state: RatingState | None
+) -> bool:
+    """True when a value a rating event shows differs between the rating
+    before and after a change. A replay moves ``calculated_as_of`` on every
+    rating, and most of those change nothing an application sees."""
+    if previous is None or state is None:
+        return previous is not state
+    return any(
+        getattr(previous, name) != getattr(state, name) for name in _SHOWN_VALUES
+    )
+
+
+def rating_updated_data(
+    history: RatingHistory,
+    previous: RatingState | None,
+    state: RatingState | None,
+    *,
+    match: str | None,
+) -> RatingUpdatedData:
+    """The data of one rating change. ``previous`` is the rating before it
+    (None for a first one) and ``state`` the stored rating after it (None
+    when a replay removed it). Runs no query for a loaded player."""
+    shown = None if state is None else rating_out(state, own=False)
+    return RatingUpdatedData(
+        player=history.player.public_code,
+        rating_format=history.rating_format,
+        old_rating=None if previous is None else previous.rating,
+        old_reliability=None if previous is None else previous.reliability,
+        rating=None if shown is None else shown.rating,
+        reliability=None if shown is None else shown.reliability,
+        reliability_level=None if shown is None else shown.reliability_level,
+        provisional=None if shown is None else shown.provisional,
+        established=None if shown is None else shown.established,
+        official=history.rating_format in OFFICIAL_RATING_FORMATS,
+        demonstration=DEMONSTRATION_RATINGS,
+        spec_version=history.spec_version,
+        updated_at=history.created_at if shown is None else shown.updated_at,
+        match=match,
+    )
+
+
+def match_data(match: Match) -> MatchData:
+    """The data of a match that was confirmed or voided."""
+    return MatchData(
+        match=match.public_code, external_id=match.external_id, status=match.status
+    )
+
+
+def match_updated_data(match: Match, correction: Match) -> MatchUpdatedData:
+    """The data of a corrected match. The correction is named only when the
+    same application is its submitter, as in the partner match reads."""
+    named = (
+        correction.submitted_by_application_id is not None
+        and correction.submitted_by_application_id == match.submitted_by_application_id
+    )
+    return MatchUpdatedData(
+        **match_data(match).model_dump(),
+        correction=correction.public_code if named else None,
+        correction_status=correction.status if named else None,
+    )
+
+
+def event_payload(
+    event_id: UUID,
+    event_type: WebhookEventType,
+    created_at: datetime,
+    data: BaseModel,
+    *,
+    test: bool = False,
+) -> dict[str, Any]:
+    """The whole body as plain JSON values, with the API's time format.
+    ``test`` adds ``"test": true``."""
+    body: dict[str, Any] = {
+        "id": event_id,
+        "type": event_type.value,
+        "version": PAYLOAD_VERSION,
+        "created_at": created_at,
+        "data": data.model_dump(),
+    }
+    if test:
+        body["test"] = True
+    plain: dict[str, Any] = json.loads(json.dumps(body, cls=DjangoJSONEncoder))
+    return plain

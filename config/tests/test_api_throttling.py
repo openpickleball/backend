@@ -31,15 +31,18 @@ from ninja import Schema
 from ninja.operation import Operation
 from openapi_spec_validator import validate
 
+from apps.accounts.tests.agreements import UNHELD_OPERATIONS
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.api import OrganizerInviteThrottle, OrganizerReportThrottle
 from apps.clubs.club_api import ClubInviteThrottle
 from apps.exports.api import DataExportThrottle
 from apps.partners.auth import PartnerAuth
+from apps.partners.linking_api import browser_auth
 from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
+from apps.ratings.api import RankingThrottle
 from config.api import OpenNinjaAPI, api
-from config.auth import account_auth
+from config.auth import account_auth, account_auth_unheld
 from config.throttling import (
     AccountThrottle,
     ClientIPThrottle,
@@ -54,7 +57,13 @@ LIVE = "/api/v1/health/live"
 ERROR_REF = "#/components/schemas/ErrorResponse"
 HEALTH_OPERATIONS = {"health_live", "health_ready"}
 # Operations anyone may call without sign-in, throttled per client IP.
-PUBLIC_OPERATIONS = {"status_ratings"}
+PUBLIC_OPERATIONS = {
+    "status_ratings",
+    "status_email",
+    "status_webhooks",
+    "get_network_status",
+    "list_listed_organizers",
+}
 # Signed-in operations with their own throttle instead of the Account one.
 OWN_THROTTLE_OPERATIONS = {
     "search_players",
@@ -62,6 +71,16 @@ OWN_THROTTLE_OPERATIONS = {
     "request_data_export",
     "invite_organizer_member",
     "invite_club_admin",
+    "list_rankings",
+    "upload_my_player_picture",
+    "report_player_picture",
+}
+# Signed in by the browser session only (Log in with OPEN consent, #75):
+# the app client's session token must not answer a link request.
+BROWSER_ONLY_OPERATIONS = {
+    "get_link_request",
+    "approve_link_request",
+    "deny_link_request",
 }
 THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
 
@@ -116,7 +135,14 @@ def test_every_signed_in_operation_shares_the_account_throttle() -> None:
             or _is_partner(operation)
         ):
             continue
-        assert operation.auth_callbacks == account_auth, operation_id
+        expected: list[object]
+        if operation_id in BROWSER_ONLY_OPERATIONS:
+            expected = list(browser_auth)
+        elif operation_id in UNHELD_OPERATIONS:
+            expected = list(account_auth_unheld)
+        else:
+            expected = list(account_auth)
+        assert operation.auth_callbacks == expected, operation_id
         assert operation.throttle_objects == [account_throttle], operation_id
         assert operation.throttle_objects[0] is account_throttle, operation_id
 
@@ -194,6 +220,14 @@ def test_search_has_only_its_own_throttle() -> None:
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)
 
 
+def test_rankings_have_only_their_own_throttle() -> None:
+    operation = _by_id()["list_rankings"]
+
+    assert len(operation.throttle_objects) == 1
+    assert isinstance(operation.throttle_objects[0], RankingThrottle)
+    assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+
+
 def test_organizer_report_has_only_its_own_throttle() -> None:
     operation = _by_id()["report_organizer"]
 
@@ -224,7 +258,7 @@ def test_club_invite_has_only_its_own_throttle() -> None:
 def test_data_export_request_has_only_its_own_throttle() -> None:
     operation = _by_id()["request_data_export"]
 
-    assert operation.auth_callbacks == account_auth
+    assert operation.auth_callbacks == account_auth_unheld
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], DataExportThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)

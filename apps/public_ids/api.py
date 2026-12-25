@@ -26,6 +26,9 @@ record exists, only whether a code is well formed, which anyone can compute
 from the published check algorithm.
 
 Use ``PublicCodePath`` for path parameters only, not body or response fields.
+The one exception is the match prediction's ``team`` and ``opponents``
+query lists (ADR 0146): a malformed code there gets the same 404 first,
+before any other input's 422.
 """
 
 from dataclasses import dataclass

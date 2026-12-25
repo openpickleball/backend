@@ -34,7 +34,7 @@ from apps.exports.services import ExportNotFound, download_export, request_expor
 from apps.matches.api import request_account
 from config.api_errors import ErrorResponse
 from config.auth import (
-    account_auth,
+    account_auth_unheld,
     recently_reauthenticated,
     require_recent_reauthentication,
 )
@@ -46,7 +46,11 @@ from config.throttling import (
     account_throttle,
 )
 
-me_router = Router(tags=["data export"], auth=account_auth, throttle=account_throttle)
+# Players can always export their data, so the export works while the
+# Account must accept a new agreement version (ADR 0082).
+me_router = Router(
+    tags=["data export"], auth=account_auth_unheld, throttle=account_throttle
+)
 
 
 class DataExportThrottle(FixedWindowThrottle):

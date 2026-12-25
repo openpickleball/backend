@@ -34,7 +34,7 @@ ADULT_BIRTH = {"birth_year": 1990, "birth_month": 6}
 SIGNUP_GENDER_DIVISION = "womens"
 SIGNUP_NAMES = {"first_name": "Robin", "last_name": "Quillfeather"}
 SIGNUP_LOCATION = {"city": "Lakeview", "region": "Oregon"}
-# The legal name and starting display name SIGNUP_NAMES give.
+# The full name and starting display name SIGNUP_NAMES give.
 SIGNUP_FULL_NAME = "Robin Quillfeather"
 SIGNUP_DETAILS = {
     **ADULT_BIRTH,
@@ -84,6 +84,18 @@ def login(
         f"{base}/auth/login",
         {"email": email, "password": password},
         **headers,
+    )
+
+
+def reauthenticate(
+    client: Client,
+    base: str,
+    password: str = PASSWORD,
+    **headers: str,
+) -> Any:
+    """Reauthenticate with the password, as an email change needs (#427)."""
+    return post(
+        client, f"{base}/auth/reauthenticate", {"password": password}, **headers
     )
 
 
@@ -207,6 +219,12 @@ class HeadlessSession:
 
     def reauthenticate(self, password: str = PASSWORD) -> Any:
         return self.post("auth/reauthenticate", {"password": password})
+
+    def mfa_reauthenticate(self, code: str) -> Any:
+        """Reauthenticate with a TOTP or recovery code, the two-factor step
+        a change to an Account's MFA or login email needs once it has MFA
+        (#464, ADR 0105)."""
+        return self.post("auth/2fa/reauthenticate", {"code": code})
 
     def logout(self) -> Any:
         response = self.delete("auth/session")

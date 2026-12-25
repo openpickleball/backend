@@ -406,9 +406,23 @@ def test_secret_examples_are_placeholders() -> None:
             )
 
 
+def _runtime_envs(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """App-level envs and those of services, workers, and jobs.
+
+    The migrate job alone sets DIRECT_DATABASE_URL (#103, ADR 0087).
+    """
+    envs = list(spec["envs"])
+    for kind in ("services", "workers", "jobs"):
+        for component in spec.get(kind, []):
+            envs.extend(component.get("envs", []))
+    keys = [env["key"] for env in envs]
+    assert len(keys) == len(set(keys)), keys
+    return {env["key"]: env for env in envs}
+
+
 def test_production_spec_agrees_with_the_table() -> None:
     rows = table_rows()
-    spec_envs = {env["key"]: env for env in _spec()["envs"]}
+    spec_envs = _runtime_envs(_spec())
     for key, env in spec_envs.items():
         assert key in rows, f"{key} is in .do/production.yaml but not the table"
         row = rows[key]

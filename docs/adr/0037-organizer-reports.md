@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-25
+- Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: the moderators' review also counts players' disputes of the Organizer's own voids: opened, withdrawn, upheld, reversed, and expired)
 
 ## Context
 

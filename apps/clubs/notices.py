@@ -5,17 +5,21 @@ Organizer is trusted, tells that Organizer's or Club's other admins by
 email, so a takeover of one admin's Account is seen by the rest:
 
 - Organizer Members added, removed, or given another role, Club admins
-  added or removed, Club Organizer Grants made or removed (to the Club's
-  admins), and Organizer Application Grants made or removed (to the
-  Organizer's admins). ``apps.audit.access`` calls each row's
-  ``access_notice`` after it records the add, change, or removal, so the
-  admin, the self-service services, and Account deletion all send them.
+  added or removed, Club Organizer Grants and Club Application Grants
+  (#556) made or removed (to the Club's admins), and Organizer
+  Application Grants made or removed (to the Organizer's admins).
+  ``apps.audit.access`` calls each row's ``access_notice`` after it
+  records the add, change, or removal, so the admin, the self-service
+  services, and Account deletion all send them.
   A change of nothing but a New Member Hold sends none, and
   ``record_cascaded_removals`` sends none (the parent row is going).
 - An Organizer verified or unverified (``apps.clubs.services``).
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
+- A Partner Application registered with the Organizer as its owner, by
+  one of its admins (``apps.partners.registration``, #430): to the other
+  admins, with the Organizer's OPEN Code only.
 
 Recipients are every active admin of the Organizer (members with role
 admin) or the Club (admin Club Roles) when the change commits, except
@@ -67,6 +71,9 @@ class NoticeKind(StrEnum):
     CLUB_GRANT_REMOVED = "club_grant_removed"
     APPLICATION_GRANT_ADDED = "application_grant_added"
     APPLICATION_GRANT_REMOVED = "application_grant_removed"
+    CLUB_APPLICATION_GRANT_ADDED = "club_application_grant_added"
+    CLUB_APPLICATION_GRANT_REMOVED = "club_application_grant_removed"
+    APPLICATION_REGISTERED = "application_registered"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
     MFA_REMOVED = "mfa_removed"
@@ -95,6 +102,18 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
     ),
     NoticeKind.APPLICATION_GRANT_REMOVED: (
         "A partner application no longer has permission to act for organizer {code}."
+    ),
+    NoticeKind.CLUB_APPLICATION_GRANT_ADDED: (
+        "Club {code} now allows a partner application to name it on matches "
+        "the application submits directly."
+    ),
+    NoticeKind.CLUB_APPLICATION_GRANT_REMOVED: (
+        "Club {code} no longer allows a partner application to name it on "
+        "matches the application submits directly."
+    ),
+    NoticeKind.APPLICATION_REGISTERED: (
+        "An admin registered a partner application owned by organizer {code}. "
+        "It gets no access until an OPEN moderator approves it."
     ),
     NoticeKind.ORGANIZER_VERIFIED: (
         "Organizer {code} was verified by an OPEN moderator. Matches its "

@@ -1,7 +1,8 @@
 """Each Match stores its match type when it is recorded (#163, ADR 0035).
 
 The type is the Event's kind, read from the database, ``rec_verified`` for
-a Club with no Event, and ``self_reported`` for neither. It never changes
+a Club with no Event, and ``self_reported`` for neither, or, for a direct
+match (no Event, an application submitter, ADR 0128), the app's label. It never changes
 afterward, so a later change of the Event's kind moves only new matches,
 and a correction keeps the type of the match it corrects.
 Made-up data only.
@@ -26,6 +27,7 @@ from apps.clubs.tests.factories import (
 from apps.events.models import Event, EventKind
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import (
+    DirectMatchType,
     Match,
     MatchFormat,
     MatchImmutable,
@@ -163,6 +165,7 @@ def test_a_correction_keeps_the_type_of_the_match_it_corrects(
         (False, True, MatchType.SELF_REPORTED),
         (False, False, MatchType.REC_VERIFIED),
         (False, False, MatchType.LEAGUE),
+        (False, False, MatchType.TOURNAMENT),
     ],
 )
 def test_the_database_refuses_a_type_that_does_not_fit(
@@ -185,6 +188,20 @@ def test_the_database_refuses_a_type_that_does_not_fit(
         pytest.raises(IntegrityError, match="matches_match_match_type_fits_source"),
     ):
         Match.objects.create(**values)
+
+
+@pytest.mark.parametrize("match_type", DirectMatchType.values)
+@pytest.mark.parametrize("with_club", [False, True])
+def test_a_direct_match_stores_the_apps_label(match_type: str, with_club: bool) -> None:
+    # ADR 0128, #555: no Event, an application submitter, any Club.
+    match: Match = MatchFactory.create(
+        direct=True,
+        match_type=match_type,
+        club=ClubFactory.create() if with_club else None,
+    )
+
+    assert _stored_type(match) == match_type
+    match.full_clean(exclude=["public_code"])
 
 
 def test_clean_reports_a_type_that_does_not_fit_without_the_value() -> None:

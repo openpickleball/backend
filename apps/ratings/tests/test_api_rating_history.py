@@ -1,18 +1,18 @@
 """A player's rating history at /api/v1/players/{code}/rating-history (issue #53).
 
 Sign-in is required. The player's own Account always sees it. Another
-Account sees it only while the player's ``rating_history_visibility`` is
-``signed_in`` and the player's Account is active
-(``PlayerPrivacy.visible_to``), as with match history. A viewer it is
-hidden from gets the same 404 as an unknown or malformed code. Pages are
+Account sees it while the player's Account is active, with no setting,
+players aged 13 to 17 included (``PlayerPrivacy.shown_to_signed_in``,
+ADR 0097), as with match history. A player whose Account is inactive gets
+the same 404 as an unknown or malformed code. Pages are
 limit and offset, newest first, every rating format, with each item's
 reliability and the demonstration label, and never a replay id or row id.
 
 A live update names the Match behind it (``match``) and the stored change
 (``delta``); a replay or removed row has neither (issue #359). The player
-always sees the match code. Another Account sees it only when it may see
-the player's match history and the Match is confirmed now, as
-``list_player_matches`` shows it; otherwise ``match`` is null. Made-up
+always sees the match code. Another Account sees it only when the Match
+is confirmed now, as ``list_player_matches`` shows it; otherwise
+``match`` is null. Made-up
 data only.
 """
 
@@ -29,13 +29,18 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.tests.factories import UserFactory
-from apps.matches.models import Match, MatchStatus, RatingFormat
+from apps.matches.models import (
+    OFFICIAL_RATING_FORMATS,
+    Match,
+    MatchStatus,
+    RatingFormat,
+)
 from apps.matches.tests.factories import MatchFactory, raw_update
-from apps.players.models import Player, Visibility
-from apps.players.services import update_privacy
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.models import RatingChangeKind, RatingHistory
+from apps.ratings.reliability import reliability_level
 from apps.ratings.tests.factories import make_history, make_replay
 
 pytestmark = pytest.mark.django_db
@@ -48,11 +53,12 @@ ITEM_KEYS = {
     "kind",
     "rating",
     "reliability",
-    "imported_reliability",
+    "reliability_level",
     "provisional",
     "established",
     "spec_version",
     "demonstration",
+    "official",
     "recorded_at",
     "match",
     "delta",
@@ -89,11 +95,14 @@ def item_json(row: RatingHistory, *, match: str | None = None) -> dict[str, Any]
         "kind": row.kind,
         "rating": row.rating,
         "reliability": row.reliability,
-        "imported_reliability": row.imported_reliability,
+        "reliability_level": reliability_level(
+            row.reliability, established=row.established
+        ),
         "provisional": row.provisional,
         "established": row.established,
         "spec_version": row.spec_version,
         "demonstration": True,
+        "official": row.rating_format in OFFICIAL_RATING_FORMATS,
         "recorded_at": encoded(row.created_at),
         "match": match,
         "delta": row.delta,
@@ -105,10 +114,11 @@ def own_json(row: RatingHistory) -> dict[str, Any]:
     return item_json(row, match=None if row.match is None else row.match.public_code)
 
 
-def set_visibility(
+def set_deprecated(
     player: Player, level: str, setting: str = "rating_history_visibility"
 ) -> None:
-    update_privacy(player=player, actor=player.account, changes={setting: level})
+    """Store a deprecated column (ADR 0097): nothing first-party reads it."""
+    PlayerPrivacy.objects.filter(player=player).update(**{setting: level})
 
 
 def deactivate(player: Player) -> None:
@@ -138,7 +148,6 @@ def rows(player: Player) -> list[RatingHistory]:
         rating_format=RatingFormat.SINGLES,
         rating=4.123456789,
         reliability=72.25,
-        imported_reliability=55.5,
         established=True,
         calculated_as_of=date(2026, 3, 31),
         created_at=START + timedelta(days=1),
@@ -175,10 +184,10 @@ def test_the_player_sees_every_change_newest_first(
     }
 
 
-def test_the_player_sees_it_even_when_private(
+def test_the_player_sees_it_whatever_the_deprecated_column(
     player: Player, rows: list[RatingHistory]
 ) -> None:
-    set_visibility(player, Visibility.PRIVATE)
+    set_deprecated(player, Visibility.PRIVATE)
 
     response = history(signed_in(player.account), player.public_code)
 
@@ -186,10 +195,10 @@ def test_the_player_sees_it_even_when_private(
     assert response.json()["count"] == 3
 
 
-def test_another_account_sees_it_at_signed_in(
+def test_another_account_sees_it_whatever_the_deprecated_column(
     player: Player, rows: list[RatingHistory]
 ) -> None:
-    set_visibility(player, Visibility.SIGNED_IN)
+    set_deprecated(player, Visibility.PRIVATE)
 
     response = history(signed_in(UserFactory.create()), player.public_code)
 
@@ -201,21 +210,13 @@ def test_hidden_unknown_and_malformed_codes_get_the_same_404(
     player: Player, rows: list[RatingHistory]
 ) -> None:
     viewer = signed_in(UserFactory.create())
-    private = PlayerFactory.create()
-    make_history(private)
-    set_visibility(private, Visibility.PRIVATE)
     inactive = PlayerFactory.create()
     make_history(inactive)
-    set_visibility(inactive, Visibility.SIGNED_IN)
     deactivate(inactive)
-    minor = PlayerFactory.create(minor=True)
-    make_history(minor)
 
     unknown = history(viewer, generate(CodeType.PLAYER))
     answers = [
-        history(viewer, private.public_code),
         history(viewer, inactive.public_code),
-        history(viewer, minor.public_code),
         history(viewer, "not-a-code"),
         history(viewer, generate(CodeType.MATCH)),
     ]
@@ -237,10 +238,9 @@ def test_a_minor_sees_their_own_history() -> None:
     assert response.json()["items"] == [item_json(row)]
 
 
-def test_a_minor_who_opens_it_is_seen_by_another_account() -> None:
+def test_a_minors_history_is_seen_by_another_account() -> None:
     minor = PlayerFactory.create(minor=True)
     row = make_history(minor)
-    set_visibility(minor, Visibility.SIGNED_IN)
 
     response = history(signed_in(UserFactory.create()), minor.public_code)
 
@@ -281,9 +281,24 @@ def test_values_are_returned_as_stored(
     singles = next(item for item in items if item["rating_format"] == "singles")
     assert singles["rating"] == 4.123456789
     assert singles["reliability"] == 72.25
-    assert singles["imported_reliability"] == 55.5
+    assert singles["reliability_level"] == "reliable"
     assert singles["established"] is True
     assert singles["provisional"] is False
+
+
+def test_each_item_carries_the_level_for_its_own_row(player: Player) -> None:
+    # Never reliable while not established, however high the reliability.
+    make_history(player, reliability=60.0, established=False, created_at=START)
+    make_history(
+        player,
+        reliability=29.999,
+        established=False,
+        created_at=START + timedelta(days=1),
+    )
+
+    items = history(signed_in(player.account), player.public_code).json()["items"]
+
+    assert [item["reliability_level"] for item in items] == ["new", "building"]
 
 
 def test_another_players_history_is_not_included(
@@ -375,10 +390,10 @@ def test_largest_offset_returns_an_empty_page(player: Player) -> None:
 
 def test_a_bad_limit_gets_the_same_422_for_a_hidden_and_an_unknown_code() -> None:
     viewer = signed_in(UserFactory.create())
-    private = PlayerFactory.create()
-    set_visibility(private, Visibility.PRIVATE)
+    inactive = PlayerFactory.create()
+    deactivate(inactive)
 
-    hidden = history(viewer, private.public_code, limit=0)
+    hidden = history(viewer, inactive.public_code, limit=0)
     unknown = history(viewer, generate(CodeType.PLAYER), limit=0)
 
     assert hidden.status_code == 422
@@ -461,21 +476,18 @@ def test_another_account_gets_no_code_for_a_match_not_confirmed_now(
     assert own["items"] == [item_json(row, match=match.public_code)]
 
 
-def test_another_account_gets_no_code_while_match_history_is_private(
+def test_the_deprecated_match_history_column_hides_no_code(
     player: Player,
 ) -> None:
     match = confirmed_match()
     row = make_history(
         player, kind=RatingChangeKind.LIVE_UPDATE, match=match, delta=0.25
     )
-    set_visibility(player, Visibility.PRIVATE, "match_history_visibility")
+    set_deprecated(player, Visibility.PRIVATE, "match_history_visibility")
 
     other = history(signed_in(UserFactory.create()), player.public_code).json()
-    own = history(signed_in(player.account), player.public_code).json()
 
-    assert other["items"] == [item_json(row, match=None)]
-    assert match.public_code not in json.dumps(other)
-    assert own["items"] == [item_json(row, match=match.public_code)]
+    assert other["items"] == [item_json(row, match=match.public_code)]
 
 
 def test_a_page_takes_the_same_queries_however_many_matches_it_names(

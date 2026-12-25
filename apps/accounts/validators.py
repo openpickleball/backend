@@ -5,10 +5,10 @@ is what clean() and the manager store. Every check (ASCII-only, length,
 format) runs on that value.
 """
 
-import unicodedata
-
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+
+from config.unicode_text import nfkc
 
 ASCII_EMAIL_MESSAGE: str = "Email addresses may contain only ASCII characters."
 # The single source of the limit: User.email uses it as max_length too.
@@ -22,9 +22,12 @@ def normalize_email_address(email: str | None) -> str:
     """NFKC-normalize, strip surrounding whitespace, and lowercase.
 
     NFKC matches what AbstractBaseUser.clean() applies on the form path,
-    so the manager and forms store the same value.
+    so the manager and forms store the same value. Text too long to be an
+    address is not normalized (``nfkc``), and ``normalized_email_errors``
+    refuses it. The first strip keeps surrounding whitespace from counting
+    toward that limit; the second removes any that NFKC made.
     """
-    email = unicodedata.normalize("NFKC", email or "").strip()
+    email = nfkc((email or "").strip()).strip()
     # Lowercase one character at a time. str.lower() on the whole string
     # applies the context-sensitive final-sigma rule (capital sigma at a
     # word end becomes U+03C2), which Postgres LOWER() does not, so the
@@ -103,8 +106,8 @@ def validate_normalized_email(value: str) -> None:
 
 # A password Python cannot encode as UTF-8 (JSON allows a lone surrogate)
 # cannot be hashed. Fixed text: never the submitted value.
-PASSWORD_NOT_TEXT_MESSAGE = "Use only letters, numbers, spaces, and symbols."
-PASSWORD_NOT_TEXT_CODE = "password_invalid_characters"
+PASSWORD_NOT_TEXT_MESSAGE = "Use only letters, numbers, spaces, and symbols."  # noqa: S105 - an error message
+PASSWORD_NOT_TEXT_CODE = "password_invalid_characters"  # noqa: S105 - an error code
 
 
 def is_encodable_password(password: object) -> bool:

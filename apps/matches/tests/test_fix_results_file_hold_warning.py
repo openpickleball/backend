@@ -2,9 +2,9 @@
 finding E).
 
 When a run finishes, every recorded row whose match is confirmed but held
-from counting gets the warning, so both rows of a held pair get it, and
-a row whose hold was lifted (the other match voided by the Organizer's
-member) does not. Made-up data only.
+from counting gets the warning, so every row another sender's match
+holds gets it, and a row whose hold was lifted (that match voided) does
+not. Made-up data only.
 """
 
 import csv
@@ -24,6 +24,7 @@ from apps.matches.csv_format import COLUMNS
 from apps.matches.models import GameTarget, Match, ResultsFile
 from apps.matches.results_files import create_results_file, process_results_file
 from apps.matches.tests.factories import void_for_test
+from apps.matches.tests.results_file_builders import another_senders_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -40,16 +41,19 @@ def _warnings(row: dict[str, Any]) -> list[str]:
     return [warning["code"] for warning in row["warnings"]]
 
 
-def _pair_file() -> tuple[ResultsFile, User]:
-    """Two rows, same players and date, other scores: a held pair.
+def _pair_file() -> tuple[ResultsFile, User, Match]:
+    """Two rows, same players and date, other scores, and another sender's
+    match with other scores still, which holds both.
 
-    Returns the file and the member of the Event's Organizer who uploaded it.
+    Returns the file, the member of the Event's Organizer who uploaded it,
+    and the other sender's match.
     """
     event: Event = EventFactory.create(organizer=verified_organizer())
     member: User = UserFactory.create()
     OrganizerMemberFactory.create(organizer=event.organizer, account=member)
     a: Player = PlayerFactory.create()
     b: Player = PlayerFactory.create()
+    other = another_senders_match(a, b)
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(COLUMNS)
@@ -67,13 +71,12 @@ def _pair_file() -> tuple[ResultsFile, User]:
         content=out.getvalue().encode(),
         game_target=GameTarget.ELEVEN,
         location="",
-        players_13_or_older=True,
     )
-    return results_file, member
+    return results_file, member, other
 
 
-def test_both_rows_of_a_held_pair_get_the_warning() -> None:
-    results_file, _member = _pair_file()
+def test_both_held_rows_get_the_warning() -> None:
+    results_file, _member, _other = _pair_file()
 
     process_results_file(results_file.pk)
 
@@ -84,18 +87,18 @@ def test_both_rows_of_a_held_pair_get_the_warning() -> None:
 
 
 def test_a_row_whose_hold_was_lifted_gets_no_warning() -> None:
-    results_file, member = _pair_file()
+    results_file, member, other = _pair_file()
     real_record_match = results_files.record_match
     recorded: list[Match] = []
 
-    def record_then_void_first(**values: Any) -> Any:
+    def record_then_void_the_other(**values: Any) -> Any:
         result = real_record_match(**values)
         recorded.append(result.match)
         if len(recorded) == 2:
-            void_for_test(recorded[0], actor=member)
+            void_for_test(other, actor=member)
         return result
 
-    with mock.patch.object(results_files, "record_match", record_then_void_first):
+    with mock.patch.object(results_files, "record_match", record_then_void_the_other):
         process_results_file(results_file.pk)
 
     first, second = ResultsFile.objects.get(pk=results_file.pk).report

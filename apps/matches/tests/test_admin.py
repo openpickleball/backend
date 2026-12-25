@@ -272,7 +272,7 @@ def test_no_names_or_emails_anywhere(moderator_client: Client) -> None:
     dispute_match(later, actor=players[1].account)
     secret = [
         minor.display_name,
-        minor.legal_name,
+        f"{minor.first_name} {minor.last_name}",
         *(p.display_name for p in adults),
         *(p.account.email for p in players),
     ]

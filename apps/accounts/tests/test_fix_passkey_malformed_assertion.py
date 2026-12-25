@@ -74,7 +74,7 @@ def test_the_mfa_stage_refuses_a_malformed_assertion(
     passkey = new_passkey()
     adder = HeadlessSession(BROWSER)
     adder.mfa_login(account.email, totp_code(enrollment.secret))
-    adder.reauthenticate()
+    adder.mfa_reauthenticate(totp_code(enrollment.secret, 1))
     options = adder.get("account/authenticators/webauthn?passwordless").json()
     credential = passkey.register(options["data"]["creation_options"])
     assert (

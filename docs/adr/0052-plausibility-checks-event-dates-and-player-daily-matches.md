@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-26
+- Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a match played more than 30 days before OPEN received it is refused too, also inside its Event's dates)
 
 ## Context
 

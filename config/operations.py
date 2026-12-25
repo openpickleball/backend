@@ -11,8 +11,13 @@ gets the check's name and the exception class only, never its text
 (driver and broker errors name hosts and ports), as ``config/health.py``
 does. Database checks run each in their own transaction with a
 ``SET LOCAL statement_timeout``, so a slow query fails only its check.
-The broker calls use short socket timeouts and no connection retries,
-and the worker inspection waits at most ``INSPECT_TIMEOUT_SECONDS``.
+The broker calls use short socket timeouts and no kombu connection
+retries. The broker transport (``config/valkey_transport.py``) retries a
+reset once, at once, on the commands on the channel's sync pool: the queue
+lengths, and the inspection's broadcast publish and the setup and cleanup
+of its reply queue. The channel's opening PING and the reply reads are
+never retried, and no timeout is. The worker inspection waits at most
+``INSPECT_TIMEOUT_SECONDS``.
 The worker heartbeat (#66) is read from the cache, where the
 ``config.heartbeat`` task stores it every 5 minutes.
 """
@@ -27,13 +32,15 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Count, Max, Min, Q, QuerySet
 from django.utils import timezone
 from kombu import Connection
 
+from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
 from apps.matches.models import Match, RatingFormat
+from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
 from config.celery import HEARTBEAT_CACHE_KEY
@@ -91,6 +98,12 @@ class ReplayRow:
 @dataclass(frozen=True)
 class ModerationSection:
     disputed_or_held: Check[int]
+    # Moderator Questions and Re-reviews (#394), counts only.
+    open_questions: Check[int]
+    overdue_questions: Check[int]
+    open_rereviews: Check[int]
+    # App reviews (#560), a count only.
+    open_app_reviews: Check[int]
 
 
 @dataclass(frozen=True)
@@ -231,6 +244,38 @@ def _disputed_or_held_count() -> int:
     return disputed_or_held(Match.objects.all()).count()
 
 
+def _open_questions() -> QuerySet[OrganizerVerificationQuestion]:
+    return OrganizerVerificationQuestion.objects.filter(
+        answered_at__isnull=True, request__closed_at__isnull=True
+    )
+
+
+def _open_question_count() -> int:
+    """Unanswered Moderator Questions on open verification requests."""
+    return _open_questions().count()
+
+
+def _overdue_question_count() -> int:
+    """Open questions past ``ORGANIZER_VERIFICATION_REQUEST_DAYS``: the
+    daily task closes their requests on its next run."""
+    days: int = settings.ORGANIZER_VERIFICATION_REQUEST_DAYS
+    return (
+        _open_questions()
+        .filter(asked_at__lte=timezone.now() - timedelta(days=days))
+        .count()
+    )
+
+
+def _open_rereview_count() -> int:
+    """Verified Organizers waiting in the re-review queue."""
+    return OrganizerRereview.objects.filter(closed_at__isnull=True).count()
+
+
+def _open_app_review_count() -> int:
+    """Partner Applications waiting in the app review queue."""
+    return ApplicationReview.objects.filter(closed_at__isnull=True).count()
+
+
 # Background work
 
 
@@ -263,7 +308,12 @@ def _queue_names() -> tuple[str, ...]:
 
 def _broker_connection() -> Connection:
     """A broker connection that gives up fast: short socket timeouts and no
-    connection retries. The settings' transport options still apply."""
+    kombu connection retries. The settings' transport and its options still
+    apply: the transport retries a reset once, at once, on the commands on
+    the channel's sync pool: the queue lengths, and the inspection's
+    broadcast publish and the setup and cleanup of its reply queue. The
+    channel's opening PING and the reply reads are never retried, and no
+    timeout is."""
     conn: Connection = celery_app.connection_for_read(
         connect_timeout=BROKER_TIMEOUT_SECONDS,
         transport_options={
@@ -309,7 +359,8 @@ def _consuming_queues() -> frozenset[str]:
     """The queues at least one worker consumes; empty when no worker replies.
 
     The inspection broadcasts Celery's ``active_queues`` control message
-    and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no data.
+    and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no
+    application data: it only creates and deletes its reply queue's binding.
 
     It publishes and reads only on the bounded connection. Celery's
     ``inspect(connection=...)`` reads replies there but publishes through
@@ -385,6 +436,14 @@ def build_report() -> OperationsReport:
         moderation=ModerationSection(
             disputed_or_held=_run(
                 "disputed_or_held", _db_check(_disputed_or_held_count)
+            ),
+            open_questions=_run("open_questions", _db_check(_open_question_count)),
+            overdue_questions=_run(
+                "overdue_questions", _db_check(_overdue_question_count)
+            ),
+            open_rereviews=_run("open_rereviews", _db_check(_open_rereview_count)),
+            open_app_reviews=_run(
+                "open_app_reviews", _db_check(_open_app_review_count)
             ),
         ),
         queues=_queue_rows(),

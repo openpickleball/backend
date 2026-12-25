@@ -25,12 +25,14 @@ from apps.matches.models import (
     MatchType,
     RatingFormat,
     ResultsFileStatus,
+    VoidDisputeOutcome,
 )
 from apps.matches.schemas import MatchOut
+from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
 from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
 
-FORMAT_VERSION: Final = "1"
+FORMAT_VERSION: Final = "7"
 EXPORT_FILENAME: Final = "open-data-export.json"
 
 
@@ -79,6 +81,18 @@ class ExportEmailAddressOut(Schema):
     primary: bool
 
 
+class ExportConnectedProviderOut(Schema):
+    """One provider account connected to the Account (#176, ADR 0151).
+
+    ``uid`` is the provider's id for the player. OPEN keeps nothing else
+    from the provider.
+    """
+
+    provider: str
+    uid: str
+    connected_at: datetime
+
+
 class ExportSessionOut(Schema):
     """One signed-in session, as the session list records it."""
 
@@ -108,6 +122,20 @@ class ExportAgreementOut(Schema):
     accepted_at: datetime
 
 
+class ExportSignupHoldOut(Schema):
+    """The details given at signup, kept until the Player exists (#476,
+    ADR 0094)."""
+
+    first_name: str
+    last_name: str
+    birth_year: int
+    birth_month: int
+    gender_division: str
+    city: str
+    region: str
+    created_at: datetime
+
+
 class ExportConfirmationOut(Schema):
     """One confirm, dispute, or withdrawal the Player made on a match."""
 
@@ -121,6 +149,17 @@ class ExportVouchOut(Schema):
 
     match: str = Field(description="The match's OPEN Code.")
     created_at: datetime
+
+
+class ExportVoidDisputeOut(Schema):
+    """One dispute the Player made of an organizer's void of their match."""
+
+    match: str = Field(description="The voided match's OPEN Code.")
+    created_at: datetime
+    closed_at: datetime | None = Field(description="Null while it is open.")
+    outcome: VoidDisputeOutcome | None = Field(
+        description="How it ended; null while it is open."
+    )
 
 
 class ExportSubmittedMatchOut(Schema):
@@ -138,6 +177,8 @@ class ExportResultsFileOut(Schema):
     error_code: str = Field(description="Why processing failed; empty if not.")
     location: str
     game_target: int
+    win_by: int
+    score_cap: int | None
     created_at: datetime
     processed_at: datetime | None
 
@@ -172,6 +213,24 @@ class ExportOrganizerReportOut(Schema):
     closed_at: datetime | None
 
 
+class ExportProfilePictureOut(Schema):
+    """The player's own profile picture (#169, ADR 0107): its 512 pixel
+    square, as stored, base64 encoded."""
+
+    content_type: Literal["image/webp"]
+    size: Literal[512] = Field(description="Its width and height in pixels.")
+    data: str = Field(description="The image bytes, base64 encoded.")
+
+
+class ExportPictureReportOut(Schema):
+    """A Picture Report the Account filed (#169, ADR 0107)."""
+
+    player: str = Field(description="The reported Player's OPEN Code.")
+    reason: PictureReportReason
+    created_at: datetime
+    closed_at: datetime | None
+
+
 class VerificationRequestStatus(StrEnum):
     """Whether a verification request is still open."""
 
@@ -195,7 +254,6 @@ class ExportVerificationRequestOut(Schema):
     clubs: list[str] = Field(description="The named Clubs' OPEN Codes.")
     note: str
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
     status: VerificationRequestStatus
     created_at: datetime
@@ -204,7 +262,7 @@ class ExportVerificationRequestOut(Schema):
 
 class ExportPartnerApplicationOut(Schema):
     """A Partner Application the Account owns, never its secret or who
-    approved it."""
+    reviewed it (#29)."""
 
     client_id: str
     name: str
@@ -212,22 +270,61 @@ class ExportPartnerApplicationOut(Schema):
     redirect_uris: str
     post_logout_redirect_uris: str
     allowed_origins: str
+    card_origins: str = Field(
+        description="The sites that may show its rating cards, space separated."
+    )
     client_type: str
     authorization_grant_type: str
     skip_authorization: bool
     algorithm: str
     is_sandbox: bool
+    purpose: str
+    security_contact_email: str
+    requested_scope_set: str = Field(
+        description="The Scope Set the application asked for, or empty."
+    )
+    scope_set: str = Field(
+        description="The Scope Set it holds while approved, or empty."
+    )
+    sharing_rules_accepted_at: datetime | None
+    production_requested_at: datetime | None = Field(
+        description="When the owner asked for production access, while that "
+        "request is open, or null."
+    )
     approved_at: datetime | None
+    suspended_at: datetime | None
+    revoked_at: datetime | None
     created: datetime
     updated: datetime
+
+
+class ExportPlatformPlayerLinkOut(Schema):
+    """A Partner Application's own player ID for the Account's Player
+    (#82): confirmed or not, and who made it, as an Organizer's OPEN Code.
+    Never the Account that confirmed it."""
+
+    application: str = Field(description="The application's client_id.")
+    platform_player_id: str
+    source: str
+    organizer: str | None = Field(
+        description="The OPEN Code of the Organizer that made the link."
+    )
+    confirmed_at: datetime | None
+    created_at: datetime
+    superseded_at: datetime | None = Field(
+        description=(
+            "When the player's own link for the same platform player ID"
+            " replaced this Organizer's link (#75); it then no longer counts."
+        )
+    )
 
 
 class OAuthRecordKind(StrEnum):
     """Which kind of OAuth record an entry describes."""
 
-    ACCESS_TOKEN = "access_token"
-    REFRESH_TOKEN = "refresh_token"
-    ID_TOKEN = "id_token"
+    ACCESS_TOKEN = "access_token"  # noqa: S105 - a record kind, not a token
+    REFRESH_TOKEN = "refresh_token"  # noqa: S105 - a record kind, not a token
+    ID_TOKEN = "id_token"  # noqa: S105 - a record kind, not a token
     GRANT = "grant"
     DEVICE_GRANT = "device_grant"
 
@@ -244,6 +341,33 @@ class ExportOAuthRecordOut(Schema):
     created: datetime | None
     expires: datetime | None
     revoked: datetime | None = Field(description="When a refresh token was revoked.")
+
+
+class ExportLinkConsentOut(Schema):
+    """The player's remembered consent to one Partner Application (#76,
+    ADR 0116): the scopes it may get without the consent page again."""
+
+    application: str = Field(description="The application's client_id.")
+    scope: str = Field(description="The allowed scopes, sorted, space separated.")
+    first_granted_at: datetime = Field(
+        description="When the player first allowed it since its current approval."
+    )
+    granted_at: datetime = Field(description="When the player last allowed it.")
+
+
+class ExportLinkedAppOut(Schema):
+    """An app the player linked through Log in with OPEN (#77, ADR 0117),
+    as the connected apps page lists it."""
+
+    application: str = Field(description="The application's client_id.")
+    name: str = Field(description="The application's name.")
+    scope: str = Field(
+        description="The scopes it holds, sorted, space separated; empty for none."
+    )
+    linked_at: datetime = Field(description="When the player linked it.")
+    last_used_at: datetime | None = Field(
+        description="When it last got a token for the player; null for never."
+    )
 
 
 class ExportMatchOut(MatchOut):
@@ -286,7 +410,8 @@ class _RatingDetail(Schema):
 class ExportRatingOut(RatingOut, _RatingDetail):
     """A current rating, with its reliability and ``demonstration: true``,
     plus the stored detail and versions. The player's own data, so
-    ``matches_played`` and ``last_played`` are given in every format."""
+    ``matches_played``, ``last_played``, and ``reliability_path`` are given
+    in every format (the path is null until the rating has one)."""
 
     matches_played: int
     last_played: date | None
@@ -299,6 +424,26 @@ class ExportRatingHistoryItemOut(RatingHistoryItemOut, _RatingDetail):
 
     match: str | None = Field(description="The causing match's OPEN Code.")
     delta: float | None = Field(description="The change a live update made.")
+
+
+class ExportNotificationOut(Schema):
+    """One in-app notification (ADR 0075)."""
+
+    kind: str
+    match: str | None = Field(
+        description="The Match's OPEN Code, or null for a data export notice."
+    )
+    created_at: datetime
+    read_at: datetime | None
+
+
+class ExportPushSubscriptionOut(Schema):
+    """One device's push subscription (ADR 0075): only its push service's
+    host and its times, never the endpoint or the keys."""
+
+    service_host: str
+    created_at: datetime
+    last_used_at: datetime
 
 
 class AuditActor(StrEnum):
@@ -338,17 +483,30 @@ class DataExportOut(Schema):
     its reliability and ``demonstration: true``.
     """
 
-    format_version: Literal["1"]
+    format_version: Literal["7"]
     generated_at: datetime
     account: ExportAccountOut
     email_addresses: list[ExportEmailAddressOut]
     sessions: list[ExportSessionOut]
     mfa_methods: list[ExportMFAMethodOut]
+    connected_providers: list[ExportConnectedProviderOut]
     agreements: list[ExportAgreementOut]
     profile: MyPlayerOut | None
+    profile_picture: ExportProfilePictureOut | None = Field(
+        description=(
+            "The player's own profile picture, while they have one; null otherwise."
+        )
+    )
+    signup_hold: ExportSignupHoldOut | None = Field(
+        description=(
+            "The details given at signup while the Account has no Player "
+            "made from them yet; null otherwise."
+        )
+    )
     matches: list[ExportMatchOut]
     confirmations: list[ExportConfirmationOut]
     vouches: list[ExportVouchOut]
+    void_disputes: list[ExportVoidDisputeOut]
     submitted_matches: list[ExportSubmittedMatchOut]
     submission_batches: list[ExportSubmissionBatchOut]
     ratings: dict[RatingFormat, ExportRatingOut]
@@ -356,7 +514,13 @@ class DataExportOut(Schema):
     organizer_memberships: list[OrganizerMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
+    picture_reports: list[ExportPictureReportOut]
     organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]
+    platform_player_links: list[ExportPlatformPlayerLinkOut]
     oauth: list[ExportOAuthRecordOut]
+    link_consents: list[ExportLinkConsentOut]
+    linked_apps: list[ExportLinkedAppOut]
+    notifications: list[ExportNotificationOut]
+    push_subscriptions: list[ExportPushSubscriptionOut]
     audit_events: list[ExportAuditEventOut]

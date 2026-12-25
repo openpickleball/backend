@@ -1,8 +1,9 @@
-"""The request body limit of the CSV results upload (#71).
+"""The request body limit of the CSV results upload (#71) and its preview
+(#760).
 
 Django parses a multipart body, and spools its files to disk, before the
-view runs. So ``ResultsFileBodyLimitMiddleware``, for a POST to the
-upload route only, refuses a declared ``Content-Length`` over
+view runs. So ``ResultsFileBodyLimitMiddleware``, for a POST to one of
+these two routes only, refuses a declared ``Content-Length`` over
 ``MAX_REQUEST_BYTES`` (the file limit plus a fixed allowance for the
 multipart framing and the form fields) with the 413 ``ErrorResponse``
 before any byte of the body is read, signed in or not. Otherwise it puts
@@ -31,7 +32,9 @@ from apps.matches.results_files import FILE_TOO_LARGE, MAX_FILE_BYTES
 MULTIPART_ALLOWANCE: Final = 65_536
 MAX_REQUEST_BYTES: Final = MAX_FILE_BYTES + MULTIPART_ALLOWANCE
 
-UPLOAD_PATH: Final = re.compile(r"/api/v1/organizer/events/[^/]+/results-files/?")
+UPLOAD_PATH: Final = re.compile(
+    r"/api/v1/organizer/events/[^/]+/results-files(?:/preview)?/?"
+)
 TOO_LARGE_STATUS: Final = 413
 
 
@@ -60,7 +63,7 @@ class ResultsFileUploadHandler(FileUploadHandler):
 
 
 class ResultsFileBodyLimitMiddleware:
-    """Limits the body of a POST to the CSV results upload route."""
+    """Limits the body of a POST to the CSV results upload or its preview."""
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
         self.get_response = get_response

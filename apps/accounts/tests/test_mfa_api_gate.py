@@ -60,7 +60,10 @@ def _moderator() -> "_User":
 
 def _production_owner() -> "_User":
     account = _verified()
-    PartnerApplicationFactory.create(user=account, is_sandbox=False)
+    application = PartnerApplicationFactory.create(user=account)
+    # Out of the sandbox the only way the model allows: on an existing row.
+    application.is_sandbox = False
+    application.save(update_fields=["is_sandbox"])
     return account
 
 
@@ -187,7 +190,13 @@ def test_every_signed_in_operation_documents_the_403() -> None:
     for operation in operations:
         forbidden = operation["responses"]["403"]
         assert forbidden["content"]["application/json"]["schema"] == ERROR_REF
-        assert "mfa_required" in forbidden["description"]
+        # A partner operation that takes no Account (ADR 0067, #32)
+        # describes its insufficient_scope 403 instead.
+        partner_only = all(
+            set(requirement) == {"PartnerAuth"} for requirement in operation["security"]
+        )
+        expected = "insufficient_scope" if partner_only else "mfa_required"
+        assert expected in forbidden["description"]
 
 
 def test_an_operations_own_403_description_is_kept() -> None:

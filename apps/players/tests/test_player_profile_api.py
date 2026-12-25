@@ -1,7 +1,7 @@
 """A player's profile at /api/v1/players/{code} (issue #124).
 
-Any signed-in Account sees a player's OPEN Code and display name, the
-same details player search shows (ADR 0018). City and region show only
+Any signed-in Account sees a player's OPEN Code and display name, as
+player search shows them (ADR 0018). City and region show only
 when the player's ``city_region_visibility`` lets the viewer
 (``PlayerPrivacy.visible_to``). An unknown code, a malformed code, and a
 player whose Account is inactive all get the same 404 (ADR 0008, ADR
@@ -9,11 +9,13 @@ player whose Account is inactive all get the same 404 (ADR 0008, ADR
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from django.core.cache import cache
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.players.models import Player, Visibility
@@ -24,6 +26,13 @@ from apps.public_ids.codes import CodeType, generate
 pytestmark = pytest.mark.django_db
 
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
+# A fixed date, so the age below never changes with the calendar.
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(timezone, "now", lambda: NOW)
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +55,14 @@ def profile(client: Client, code: str) -> Any:
 
 @pytest.fixture
 def player() -> Player:
+    # Born March 1980: 46 on the fixed date, so in no age group (#563).
     return PlayerFactory.create(
-        display_name="Robin Q.", city="Springfield", region="Ohio"
+        display_name="Robin Q.",
+        city="Springfield",
+        region="Ohio",
+        birth_year=1980,
+        birth_month=3,
+        gender_division="womens",
     )
 
 
@@ -56,7 +71,7 @@ def viewer() -> Client:
     return signed_in(UserFactory.create())
 
 
-def test_another_account_sees_code_name_city_and_region(
+def test_another_account_sees_code_name_city_region_age_and_division(
     player: Player, viewer: Client
 ) -> None:
     response = profile(viewer, player.public_code)
@@ -68,6 +83,11 @@ def test_another_account_sees_code_name_city_and_region(
         "city": "Springfield",
         "region": "Ohio",
         "home_club": None,
+        "age": 46,
+        "age_group": None,
+        "gender_division": "womens",
+        # Pictures are off in tests (#169).
+        "picture": None,
     }
 
 
@@ -115,7 +135,19 @@ def test_the_profile_never_shows_other_personal_fields(
 ) -> None:
     body = profile(viewer, player.public_code).json()
 
-    assert set(body) == {"code", "display_name", "city", "region", "home_club"}
+    # The age (issue #563), age group, and gender division (issue #404), never
+    # the first or last name or the birth year or month.
+    assert set(body) == {
+        "code",
+        "display_name",
+        "city",
+        "region",
+        "home_club",
+        "age",
+        "age_group",
+        "gender_division",
+        "picture",
+    }
 
 
 def test_a_lowercase_code_finds_the_player(player: Player, viewer: Client) -> None:
@@ -155,9 +187,9 @@ def test_player_search_is_not_shadowed_by_the_profile(
     response = viewer.get("/api/v1/players/search", {"q": "Robin"})
 
     assert response.status_code == 200
-    assert response.json()["items"] == [
-        {"code": player.public_code, "display_name": "Robin Q."}
-    ]
+    assert [
+        (item["code"], item["display_name"]) for item in response.json()["items"]
+    ] == [(player.public_code, "Robin Q.")]
 
 
 def test_the_match_history_still_answers(player: Player) -> None:

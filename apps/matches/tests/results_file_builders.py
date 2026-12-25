@@ -6,6 +6,7 @@ Made-up data only.
 import csv
 import io
 from collections.abc import Sequence
+from datetime import date
 
 from django.contrib.auth.models import Permission
 
@@ -15,8 +16,16 @@ from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organize
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches.csv_format import COLUMNS
-from apps.matches.models import GameTarget, ResultsFile
+from apps.matches.models import (
+    GameTarget,
+    Match,
+    MatchFormat,
+    MatchType,
+    ResultsFile,
+)
 from apps.matches.results_files import create_results_file
+from apps.matches.services import record_match
+from apps.matches.tests.factories import direct_application
 from apps.players.models import Player
 
 
@@ -58,5 +67,20 @@ def upload(member: User, event: Event, rows: Sequence[list[str]]) -> ResultsFile
         content=out.getvalue().encode(),
         game_target=GameTarget.ELEVEN,
         location="",
-        players_13_or_older=True,
     )
+
+
+def another_senders_match(a: Player, b: Player, loser: int = 3) -> Match:
+    """A direct match of an application with ``row``'s players and date and
+    other scores. It holds each row it may repeat, since nobody said they
+    are two matches."""
+    return record_match(
+        format=MatchFormat.SINGLES,
+        team_a=[a],
+        team_b=[b],
+        games=((11, loser),),
+        played_on=date(2026, 6, 1),
+        submitted_by_application=direct_application(trial=False),
+        external_id="made-up-other-sender",
+        match_type=MatchType.TOURNAMENT,
+    ).match

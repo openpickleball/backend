@@ -158,7 +158,7 @@ class OrganizerVerificationRequestFactory(
     DjangoModelFactory[OrganizerVerificationRequest]
 ):
     """An open verification request on the structured form (#372), with
-    one made-up event link and all three attestations, naming no Club.
+    one made-up event link and both attestations, naming no Club.
     ``verification_request`` also names a Club that granted the
     Organizer, so the request meets basic evidence."""
 
@@ -173,7 +173,6 @@ class OrganizerVerificationRequestFactory(
     submission_method = SubmissionMethod.CSV
     note = "Made-up weekly ladder at a community center."
     attests_honest_results = True
-    attests_no_players_under_13 = True
     attests_void_and_unverify = True
 
 
@@ -210,7 +209,6 @@ def request_form_body(**changes: Any) -> dict[str, Any]:
         "matches_per_month": 60,
         "submission_method": "csv",
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
     body.update(changes)
@@ -228,7 +226,6 @@ def request_form(**changes: Any) -> Any:
         "matches_per_month": 60,
         "submission_method": SubmissionMethod.CSV,
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
     fields.update(changes)
@@ -289,8 +286,15 @@ def verify(
         )
     )
     qualify_for_verify(organizer, evidence_level=evidence_level)
+    # The verifier names the open request, as after a withdrawal they must.
+    reviewed = OrganizerVerificationRequest.objects.filter(
+        organizer=organizer, closed_at__isnull=True
+    ).first()
     verified = verify_organizer(
-        organizer, actor=verifier, evidence_level=evidence_level
+        organizer,
+        actor=verifier,
+        evidence_level=evidence_level,
+        reviewed_request=None if reviewed is None else reviewed.pk,
     )
     if not trial:
         end_trial_for_test(verified)

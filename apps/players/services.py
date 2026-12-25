@@ -3,9 +3,9 @@
 Only the player changes their own Player (ADR 0009). The birth year and
 month and the gender division are set once, when the Player is created:
 ``update_profile`` refuses them (ADR 0023). So are the first and last
-name, and the display name is built from them (the legal name is derived
-from them, ADR 0070): the player changes only ``name_format``, through ``update_privacy``, which rebuilds the
-display name (issue #354, ADR 0062). ``update_profile`` and
+name, and the display name is built from them: the player changes only
+``name_format``, through ``update_privacy``, which rebuilds the display
+name (issue #354, ADR 0062). ``update_profile`` and
 ``update_privacy`` refuse any other actor before writing anything. Each
 change records one Audit Event in the same transaction. A profile change
 records only the changed field names, never a value, because these are
@@ -26,6 +26,7 @@ from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club
 from apps.players.age import is_minor
 from apps.players.models import (
+    DEPRECATED_PRIVACY_SETTINGS,
     NAME_REQUIRED_MESSAGES,
     SET_ONCE_CODE,
     SET_ONCE_FIELDS,
@@ -38,14 +39,14 @@ from apps.players.models import (
     normalize_input,
 )
 from apps.players.names import display_name_for
+from apps.ratings.cache import invalidate_on_commit, player_scope
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 # Every profile field. ``update_profile`` refuses the set-once ones among
 # them (``SET_ONCE_FIELDS``, which hold the display name too) before
-# anything else (ADR 0023, ADR 0062). The legal name is not a field: it is
-# derived from the first and last name (ADR 0070).
+# anything else (ADR 0023, ADR 0062).
 PROFILE_FIELDS: tuple[str, ...] = (
     "display_name",
     "birth_year",
@@ -54,6 +55,8 @@ PROFILE_FIELDS: tuple[str, ...] = (
     "city",
     "region",
     "home_club",
+    "recorded_match_emails",
+    "rating_change_emails",
 )
 # Fixed text, never the submitted value (CLAUDE.md, API).
 UNKNOWN_CLUB_MESSAGE = "Choose an existing club."
@@ -139,7 +142,7 @@ def _hold_club(club: Club) -> None:
     """
     table = connection.ops.quote_name(Club._meta.db_table)
     with connection.cursor() as cursor:
-        cursor.execute(f"SELECT id FROM {table} WHERE id = %s FOR KEY SHARE", [club.pk])
+        cursor.execute(f"SELECT id FROM {table} WHERE id = %s FOR KEY SHARE", [club.pk])  # noqa: S608 - table name from the model, value is a parameter
         found = cursor.fetchone() is not None
     if not found:
         raise ValidationError({"home_club": [ValidationError(UNKNOWN_CLUB_MESSAGE)]})
@@ -163,15 +166,20 @@ def create_player(
     player under 13 on the age limit date (``apps.players.age``), when
     the Account already has a Player, or when the stored Account is gone
     or inactive (read under its lock). ``first_name`` and ``last_name``
-    are required (issue #354, ADR 0062): the legal name is derived from
-    them ("First Last", ADR 0070), and the display name is built from them and the starting
-    ``name_format``. ``gender_division`` is required, ``mens`` or
+    are required (issue #354, ADR 0062): the display name is built from
+    them and the starting ``name_format``. ``gender_division`` is required, ``mens`` or
     ``womens`` (issue #215). None for an optional text field means empty.
     A player aged 13 to 17 starts with every privacy setting ``PRIVATE``
-    and ``name_format`` ``first_last_initial`` ("First L."); an older one
-    starts with every setting ``SIGNED_IN``, ``rating_visibility``
-    included (its model default is ``PRIVATE``), and ``name_format``
-    ``full`` ("First Last"). Turning 18 later changes no setting.
+    and ``name_format`` ``first_last_initial`` ("First L."), so out of
+    player search (issue #323) and every ranking; an older one starts with
+    every setting ``SIGNED_IN``, ``gender_division_visibility``,
+    ``age_group_visibility``, ``search_visibility``, and the two ranking
+    settings (#322) included (their model default is ``PRIVATE``), and
+    ``name_format`` ``full`` ("First Last"). The deprecated columns
+    (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) are written with the same
+    level as before, so the previous release behaves the same during a
+    deploy; nothing reads them since ADR 0123, and a later change may drop
+    them. Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
     none. Records no Audit Event: creating a Player changes no privacy
     setting.
@@ -205,13 +213,14 @@ def create_player(
         )
         player.full_clean()
         player.save()
+        written = (*PlayerPrivacy.SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
         if is_minor(player.birth_year, player.birth_month):
-            private = dict.fromkeys(PlayerPrivacy.SETTINGS, Visibility.PRIVATE)
+            private = dict.fromkeys(written, Visibility.PRIVATE)
             PlayerPrivacy.objects.create(
                 player=player, name_format=NameFormat.FIRST_LAST_INITIAL, **private
             )
         else:
-            shown = dict.fromkeys(PlayerPrivacy.SETTINGS, Visibility.SIGNED_IN)
+            shown = dict.fromkeys(written, Visibility.SIGNED_IN)
             PlayerPrivacy.objects.create(
                 player=player, name_format=NameFormat.FULL, **shown
             )
@@ -220,13 +229,34 @@ def create_player(
 
 _NOT_OWN_PLAYER = "Only the player can change their own Player."
 # Fixed text, never the submitted value (CLAUDE.md, API).
-RATINGS_ALWAYS_SHOWN_MESSAGE = (
-    "Current ratings are always shown to signed-in players and can't be hidden."
-)
-RATINGS_SHOWN_FROM_18_MESSAGE = (
-    "Current ratings can be shown to other players only from age 18."
-)
 FULL_NAME_FROM_18_MESSAGE = "Your full last name can be shown only from age 18."
+SEARCH_FROM_18_MESSAGE = "You can be found in player search only from age 18."
+CITY_REGION_FROM_18_MESSAGE = (
+    "Your city and region can be shown to other players only from age 18."
+)
+RANKINGS_FROM_18_MESSAGE = "You can appear in rankings only from age 18."
+GENDER_DIVISION_FROM_18_MESSAGE = (
+    "Your gender can be shown to other players only from age 18."
+)
+PICTURE_FROM_18_MESSAGE = (
+    "Your profile picture can be shown to other players only from age 18."
+)
+# The settings a player aged 13 to 17 cannot widen to ``SIGNED_IN``
+# (issue #323), each with its fixed refusal. ``ranking_visibility`` is the
+# main ranking switch, so its lock keeps every player aged 13 to 17 out of
+# every ranking (ADR 0097). ``gender_division_visibility`` also decides who
+# sees the player's doubles category stats, which name the division, so
+# OPEN shows neither to other players for a player aged 13 to 17. Another
+# player can still work the division out from a doubles match when another
+# player in it shows theirs (ADR 0156, accepted by the owner).
+_WIDEN_FROM_18_MESSAGES = {
+    "search_visibility": SEARCH_FROM_18_MESSAGE,
+    "city_region_visibility": CITY_REGION_FROM_18_MESSAGE,
+    "ranking_visibility": RANKINGS_FROM_18_MESSAGE,
+    "gender_division_visibility": GENDER_DIVISION_FROM_18_MESSAGE,
+    # A player aged 13 to 17 cannot upload a picture either (ADR 0107).
+    "picture_visibility": PICTURE_FROM_18_MESSAGE,
+}
 
 
 def _refuse_unless_owner(player: Player, actor: "_User | AnonymousUser | None") -> None:
@@ -310,6 +340,9 @@ def update_profile(
     saved or recorded when any of these is raised, or when no value
     changed. ``home_club`` takes a Club or None, which removes it (issue
     #157); a Club that is gone is a ``ValidationError`` with fixed text.
+    ``recorded_match_emails`` turns the recorded match email on or off
+    (issue #303), and ``rating_change_emails`` the rating change email
+    (issue #58), each at any age.
     The audit records ``home_club`` by name only, like every profile field.
     """
     _refuse_unless_owner(player, actor)
@@ -353,36 +386,6 @@ def update_profile(
     return player
 
 
-def _refuse_rating_visibility(player: Player, stored: str, value: object) -> None:
-    """Refuse a change to ``rating_visibility`` (#53).
-
-    The stored value is always accepted. Hiding current Ratings is refused
-    for everyone: an adult's are always shown (ADR 0002), and a minor's are
-    already private. Showing them is refused while the player is 13 to 17
-    on the age limit date. Fixed messages, never the value.
-    """
-    if value == stored:
-        return
-    if value == Visibility.PRIVATE:
-        raise ValidationError(
-            {
-                "rating_visibility": ValidationError(
-                    RATINGS_ALWAYS_SHOWN_MESSAGE, code="invalid"
-                )
-            }
-        )
-    if value == Visibility.SIGNED_IN and is_minor(
-        player.birth_year, player.birth_month
-    ):
-        raise ValidationError(
-            {
-                "rating_visibility": ValidationError(
-                    RATINGS_SHOWN_FROM_18_MESSAGE, code="invalid"
-                )
-            }
-        )
-
-
 def _refuse_name_format(player: Player, stored: str, value: object) -> None:
     """Refuse ``full`` while ``is_name_format_locked`` (issue #354).
 
@@ -396,12 +399,30 @@ def _refuse_name_format(player: Player, stored: str, value: object) -> None:
         )
 
 
+def _refuse_widening_before_18(
+    player: Player, name: str, stored: str, value: object
+) -> None:
+    """Refuse widening ``name`` to ``SIGNED_IN`` while the player is locked.
+
+    Locked is ``is_name_format_locked``: 13 to 17 on the age limit date,
+    judged at the time of the call, or no birth year and month, so it fails
+    closed (issue #323). The stored value is always accepted, and so is
+    ``PRIVATE``. Fixed message, never the value.
+    """
+    if value == stored or value != Visibility.SIGNED_IN:
+        return
+    if is_name_format_locked(player):
+        raise ValidationError(
+            {name: ValidationError(_WIDEN_FROM_18_MESSAGES[name], code="invalid")}
+        )
+
+
 def _rebuild_display_name(player: Player, name_format: str) -> None:
     """Rebuild and save the display name from the stored names.
 
     Call inside ``update_privacy``'s transaction, with the locked Player.
     A Player with no stored first or last name (stored before them, and
-    its legal name did not split, ADR 0062) keeps its display name.
+    its old legal name did not split, ADR 0062) keeps its display name.
     """
     first, last = player.first_name, player.last_name
     if not first or not last:
@@ -423,9 +444,14 @@ def update_privacy(
     """Apply ``changes`` to the player's privacy settings and return them.
 
     Raises like ``update_profile``, with keys checked against
-    ``PlayerPrivacy.FIELDS``. A change to ``rating_visibility`` follows
-    ``_refuse_rating_visibility``, and one to ``name_format`` follows
-    ``_refuse_name_format``, both checked before anything is written. A
+    ``PlayerPrivacy.FIELDS``, so a deprecated setting
+    (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) is a ``ValueError``. A
+    change to ``name_format`` follows ``_refuse_name_format``, and one to
+    any setting in ``_WIDEN_FROM_18_MESSAGES`` (``search_visibility``,
+    ``city_region_visibility``, ``ranking_visibility``,
+    ``gender_division_visibility``, and ``picture_visibility``, issue #323,
+    ADR 0097, ADR 0107) follows ``_refuse_widening_before_18``, all checked
+    before anything is written. A
     ``name_format`` change rebuilds the display name from the stored first
     and last name in the same transaction (issue #354, ADR 0062). The
     Audit Event targets the Player, so it is one of the events about that
@@ -438,12 +464,11 @@ def update_privacy(
         locked = _lock_own_player(player, actor)
         privacy = PlayerPrivacy.objects.select_for_update().get(player=locked)
         old = snapshot(privacy, PlayerPrivacy.FIELDS)
-        if "rating_visibility" in changes:
-            _refuse_rating_visibility(
-                locked, old["rating_visibility"], changes["rating_visibility"]
-            )
         if "name_format" in changes:
             _refuse_name_format(locked, old["name_format"], changes["name_format"])
+        for name in _WIDEN_FROM_18_MESSAGES:
+            if name in changes:
+                _refuse_widening_before_18(locked, name, old[name], changes[name])
         for name, value in changes.items():
             setattr(privacy, name, value)
         privacy.full_clean()
@@ -462,6 +487,8 @@ def update_privacy(
                 before={name: old[name] for name in changed},
                 after={name: new[name] for name in changed},
             )
+            # Cached reads about the player (ADR 0108), once this commits.
+            invalidate_on_commit(player_scope(locked.public_code))
     # Replace the caller's cached row, so player.privacy shows the change.
     player.privacy = privacy
     player.display_name = locked.display_name

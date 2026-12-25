@@ -1,6 +1,7 @@
 """Tests for the liveness and readiness health checks (issue #6)."""
 
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 from unittest import mock
@@ -10,6 +11,8 @@ from django.core.cache import cache, caches
 from django.db import OperationalError, connections
 from django.test import Client
 from pytest_django.fixtures import Settings
+
+from config import health
 
 LIVE_URL = "/api/v1/health/live"
 READY_URL = "/api/v1/health/ready"
@@ -66,10 +69,7 @@ def test_ready_ok(client: Client) -> None:
     response = client.get(READY_URL)
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "checks": {"database": "ok", "cache": "ok"},
-    }
+    assert response.json() == {"status": "ok"}
 
 
 @pytest.mark.django_db
@@ -77,10 +77,7 @@ def test_ready_503_when_database_down(client: Client, database_down: None) -> No
     response = client.get(READY_URL)
 
     assert response.status_code == 503
-    assert response.json() == {
-        "status": "unavailable",
-        "checks": {"database": "fail", "cache": "ok"},
-    }
+    assert response.json() == {"status": "unavailable"}
     body = response.content.decode()
     for secret in ("db.internal", "10.0.0.5", "OperationalError"):
         assert secret not in body
@@ -91,10 +88,7 @@ def test_ready_503_when_cache_down(client: Client, cache_down: Any) -> None:
     response = client.get(READY_URL)
 
     assert response.status_code == 503
-    assert response.json() == {
-        "status": "unavailable",
-        "checks": {"database": "ok", "cache": "fail"},
-    }
+    assert response.json() == {"status": "unavailable"}
     body = response.content.decode()
     for secret in ("cache.internal", "6379", "ConnectionError"):
         assert secret not in body
@@ -111,10 +105,7 @@ def test_ready_503_when_cache_stores_nothing(
     response = client.get(READY_URL)
 
     assert response.status_code == 503
-    assert response.json() == {
-        "status": "unavailable",
-        "checks": {"database": "ok", "cache": "fail"},
-    }
+    assert response.json() == {"status": "unavailable"}
 
 
 @pytest.mark.django_db
@@ -124,10 +115,7 @@ def test_ready_503_when_both_down(
     response = client.get(READY_URL)
 
     assert response.status_code == 503
-    assert response.json() == {
-        "status": "unavailable",
-        "checks": {"database": "fail", "cache": "fail"},
-    }
+    assert response.json() == {"status": "unavailable"}
 
 
 @pytest.mark.django_db
@@ -145,8 +133,7 @@ def test_responses_have_only_status_fields(client: Client) -> None:
     ready = client.get(READY_URL).json()
 
     assert set(live) == {"status"}
-    assert set(ready) == {"status", "checks"}
-    assert set(ready["checks"]) == {"database", "cache"}
+    assert set(ready) == {"status"}
 
 
 @pytest.mark.django_db
@@ -205,3 +192,120 @@ def test_failure_logged_without_detail(
     assert any("database" in m and "OperationalError" in m for m in messages)
     assert all("db.internal" not in m for m in messages)
     assert "db.internal" not in caplog.text
+
+
+@pytest.mark.django_db
+def test_cache_failure_logged_by_name(
+    client: Client, cache_down: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="config.health"):
+        client.get(READY_URL)
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("cache" in m and "ConnectionError" in m for m in messages)
+    assert "cache.internal" not in caplog.text
+
+
+@pytest.mark.django_db
+def test_both_failures_logged_when_both_down(
+    client: Client,
+    database_down: None,
+    cache_down: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="config.health"):
+        response = client.get(READY_URL)
+
+    assert response.json() == {"status": "unavailable"}
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("check database failed" in m for m in messages)
+    assert any("check cache failed" in m for m in messages)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("down", ["database_down", "cache_down"])
+def test_failed_response_names_no_dependency(
+    client: Client, down: str, request: pytest.FixtureRequest
+) -> None:
+    request.getfixturevalue(down)
+
+    response = client.get(READY_URL)
+
+    assert response.status_code == 503
+    body = response.content.decode()
+    assert response.json() == {"status": "unavailable"}
+    for word in ("checks", "database", "cache", "fail"):
+        assert word not in body
+
+
+def test_openapi_ready_schema_has_only_status(client: Client) -> None:
+    document = client.get("/api/v1/openapi.json").json()
+    schemas = document["components"]["schemas"]
+
+    assert set(schemas["ReadyOut"]["properties"]) == {"status"}
+    assert "ReadyChecks" not in schemas
+
+
+# The readiness database bound (issue #66, ADR 0088)
+
+# Answers 1 only while the check's statement timeout is in force.
+TIMEOUT_IS_SET_QUERY = (
+    "SELECT CASE WHEN current_setting('statement_timeout') = '2s' THEN 1 ELSE 0 END"
+)
+
+
+def _statement_timeout() -> str:
+    with connections["default"].cursor() as cursor:
+        cursor.execute("SHOW statement_timeout")
+        row = cursor.fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+@pytest.mark.django_db
+def test_ready_database_query_runs_under_the_statement_timeout(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(health, "_READY_QUERY", TIMEOUT_IS_SET_QUERY)
+
+    response = client.get(READY_URL)
+
+    assert health.READY_DATABASE_TIMEOUT_MS == 2000
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.django_db
+def test_ready_503_when_database_query_outlasts_the_bound(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(health, "READY_DATABASE_TIMEOUT_MS", 100)
+    monkeypatch.setattr(health, "_READY_QUERY", "SELECT 1 FROM pg_sleep(5)")
+
+    with caplog.at_level(logging.WARNING, logger="config.health"):
+        started = time.monotonic()
+        response = client.get(READY_URL)
+        elapsed = time.monotonic() - started
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "unavailable"}
+    assert elapsed < 3
+    assert "QueryCanceled" in caplog.text
+    assert "canceling statement" not in caplog.text
+    assert "QueryCanceled" not in response.content.decode()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_ready_statement_timeout_does_not_outlast_the_check(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(health, "_READY_QUERY", TIMEOUT_IS_SET_QUERY)
+    before = _statement_timeout()
+
+    response = client.get(READY_URL)
+
+    assert response.status_code == 200
+    assert before != "2s"
+    assert _statement_timeout() == before

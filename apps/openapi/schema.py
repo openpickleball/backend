@@ -6,6 +6,8 @@ from pathlib import Path
 from django.conf import settings
 from ninja.responses import NinjaJSONEncoder
 
+from config.api_docs import PUBLISHED_API_ORIGIN, api_servers
+
 
 def schema_path() -> Path:
     """The committed document, `openapi/openapi.json` under the repository root."""
@@ -22,6 +24,9 @@ def render_schema() -> str:
     from config.api import api
 
     document = api.get_openapi_schema()
+    # The committed document always names production's server, whatever
+    # BACKEND_URL the export runs with (#578).
+    document["servers"] = api_servers(PUBLISHED_API_ORIGIN)
     text = json.dumps(
         document,
         cls=NinjaJSONEncoder,

@@ -29,12 +29,15 @@ from apps.ratings.engine_adapter import (
 )
 from apps.ratings.models import (
     EngineSnapshot,
+    LiveUpdateRefusal,
     RatingChangeKind,
     RatingHistory,
+    RatingReplayRequest,
     RatingState,
 )
 from apps.ratings.services import (
     LiveUpdateOutcome,
+    RatingApplyError,
     schedule_replay,
     update_ratings_for_match,
 )
@@ -264,6 +267,58 @@ def test_a_match_held_by_a_possible_duplicate_flag_writes_nothing() -> None:
     _assert_nothing_written(0, 0, None)
 
 
+@pytest.mark.parametrize("applied_first", [0, 1])
+def test_a_match_held_during_the_update_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    applied_first: int,
+) -> None:
+    # A new hold does not wait for the update's locks, so a flag can commit
+    # after the update checked the Match, before or between its applies.
+    match, players = _singles()
+    other, _ = _singles(players=players, games=((11, 3),), best_of=1)
+    real_apply = services.apply_rating
+    applied = 0
+
+    def hold_then_apply(**kwargs: Any) -> RatingHistory | None:
+        nonlocal applied
+        if applied == applied_first:
+            MatchFlag.objects.create(
+                match=other, reason=FlagReason.POSSIBLE_DUPLICATE, duplicate_of=match
+            )
+        applied += 1
+        return real_apply(**kwargs)
+
+    monkeypatch.setattr(services, "apply_rating", hold_then_apply)
+
+    with caplog.at_level(logging.INFO, logger="apps.ratings"):
+        assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.NOT_COUNTED
+
+    assert applied == applied_first + 1
+    assert not RatingState.objects.exists()
+    assert not RatingHistory.objects.exists()
+    assert _rating_events() == 0
+    # The match's id is not reserved: the snapshot row is still empty.
+    assert not _stored_snapshot()
+    # An expected outcome: no error. The hold itself asks for the replay.
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert not RatingReplayRequest.objects.exists()
+
+
+def test_any_other_refused_apply_still_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    match, _ = _singles()
+
+    def refuse(**kwargs: Any) -> None:
+        raise RatingApplyError("Made-up refusal.")
+
+    monkeypatch.setattr(services, "apply_rating", refuse)
+
+    with pytest.raises(RatingApplyError, match="Made-up refusal"):
+        update_ratings_for_match(match.pk)
+
+
 def test_a_missing_match_writes_nothing() -> None:
     assert update_ratings_for_match(987654321) == LiveUpdateOutcome.MISSING
     _assert_nothing_written(0, 0, None)
@@ -283,6 +338,34 @@ def test_a_match_the_engine_rejects_saves_no_snapshot() -> None:
     assert _rating_events() == 0
     # The id is not reserved: the stored snapshot does not name it.
     assert not _stored_snapshot()
+
+
+def test_a_refused_match_is_recorded_once_on_its_snapshot_row() -> None:
+    # Self-reported and confirmed by one team only (ADR 0024).
+    match, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        divisions=MENS_SINGLES,
+        confirm=[(Team.A, 0)],
+    )
+
+    assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.REJECTED
+    # A redelivery writes no second row.
+    assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.REJECTED
+
+    refusal = LiveUpdateRefusal.objects.get()
+    assert refusal.match_id == match.pk
+    assert refusal.snapshot == EngineSnapshot.objects.get(
+        parameter_fingerprint=live_config().parameter_fingerprint
+    )
+    assert str(refusal) == f"Live update refusal {refusal.pk}"
+
+
+def test_a_counted_match_records_no_refusal() -> None:
+    match, _ = _singles()
+
+    assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.UPDATED
+
+    assert not LiveUpdateRefusal.objects.exists()
 
 
 def test_a_failure_rolls_back_ratings_and_snapshot(

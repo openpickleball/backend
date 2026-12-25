@@ -4,8 +4,8 @@ A live update's stored delta and values, the match's scores, and the
 public engine config let a viewer solve for the opponent's rating at
 match time. So another Account sees a singles code only when it may see
 every other player's current rating there: its own Player, or an active
-Account whose ratings are shown to signed-in players. The player still
-sees every code. Made-up data only.
+Account (every signed-in Account sees current ratings, ADR 0097). The
+player still sees every code. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -64,12 +64,13 @@ def deactivate(player: Player) -> None:
     account.save(update_fields=["is_active"])
 
 
-def test_no_code_when_the_opponents_rating_is_private() -> None:
+def test_the_code_shows_against_a_minor() -> None:
+    # A minor's current ratings are shown to signed-in Accounts (ADR 0097).
     player = PlayerFactory.create()
     minor = PlayerFactory.create(minor=True)
     match = beat(player, minor)
 
-    assert code_seen(UserFactory.create(), player) is None
+    assert code_seen(UserFactory.create(), player) == match.public_code
     assert code_seen(player.account, player) == match.public_code
 
 

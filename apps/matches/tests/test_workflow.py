@@ -2,7 +2,9 @@
 
 Resolving a dispute and editing are the Event's verified Organizer's (or
 the submitting application's); a moderator does neither (#273). No
-standalone service voids a single match (#327).
+service voids a single match without a rule of its own (#327): the one
+that does, ``void_match`` (#33), checks ``can_void_match`` and is tested
+in ``test_workflow_void.py``.
 
 Every transition writes exactly one Audit Event and sends its signal
 inside the transaction. A refused or failed action writes nothing and
@@ -14,11 +16,12 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.models import ClubRoleKind, MemberRole
+from apps.clubs.models import ClubRoleKind, MemberRole, Organizer
 from apps.clubs.tests.factories import (
     ClubFactory,
     ClubRoleFactory,
@@ -75,8 +78,9 @@ def _member(event: Event, role: str = MemberRole.MATCH_MANAGER) -> User:
 
 
 def _audits(match: Match, action: AuditAction | None = None) -> list[AuditEvent]:
-    events = AuditEvent.objects.filter(target_object_id=str(match.pk)).exclude(
-        action=AuditAction.ORGANIZER_VERIFY
+    events = AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     )
     if action is not None:
         events = events.filter(action=action)
@@ -353,8 +357,8 @@ def test_only_a_disputed_match_is_resolved(
         )
 
 
-# Voiding. No standalone service voids a single match (#327); these use the
-# test helper to check what ``_void`` does.
+# Voiding. ``void_match`` (#33) is tested in test_workflow_void.py; these
+# use the test helper to check what ``_void`` does.
 
 
 def test_voiding_a_pending_match_sends_no_change(
@@ -642,3 +646,24 @@ def test_an_edit_of_a_held_match_onto_another_day_releases_the_other(
     assert corrected.is_counted()
     assert signals.changed == [(second.pk, MatchChange.RELEASE, PLAYED_ON)]
     assert signals.confirmed == [corrected.pk]
+
+
+# The audit helper (#592).
+
+
+def test_audits_leaves_out_another_models_event_with_the_same_row_id(
+    pending: Match,
+) -> None:
+    # Another model's row can share the Match's row id: its event must not
+    # be read as the Match's. Inserted directly so the ids line up.
+    [other] = AuditEvent.objects.bulk_create(
+        [
+            AuditEvent(
+                action=AuditAction.ORGANIZER_CHANGE,
+                target_content_type=ContentType.objects.get_for_model(Organizer),
+                target_object_id=str(pending.pk),
+            )
+        ]
+    )
+
+    assert other not in _audits(pending)

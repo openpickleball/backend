@@ -88,7 +88,6 @@ def _path(event: Event) -> str:
 def _form() -> dict[str, Any]:
     return {
         "file": SimpleUploadedFile("results.csv", b"made-up", "text/csv"),
-        "players_13_or_older": "true",
     }
 
 

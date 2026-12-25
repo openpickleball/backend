@@ -49,6 +49,10 @@ def test_print_config_shows_the_file_settings() -> None:
     assert lines["wsgi_app"] == "config.wsgi:application"
     assert lines["bind"] == "['0.0.0.0:9000']"
     assert lines["workers"] == "3"
+    # A full bulk re-check's request line fits (#72, ADR 0091).
+    assert lines["limit_request_line"] == "8190"
+    assert lines["limit_request_fields"] == "100"
+    assert lines["limit_request_field_size"] == "8190"
 
 
 def test_zero_workers_fails_with_the_config_message() -> None:

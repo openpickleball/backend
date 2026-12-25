@@ -58,7 +58,6 @@ def results_file() -> ResultsFile:
         content=out.getvalue().encode(),
         game_target=GameTarget.ELEVEN,
         location="",
-        players_13_or_older=True,
     )
 
 

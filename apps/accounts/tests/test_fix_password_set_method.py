@@ -2,16 +2,17 @@
 
 allauth's change endpoint sets a first password for an Account with no
 usable one (no current password sent). Its ``password.change`` event
-records ``{"method": "set"}``. Made-up data only.
+records ``{"method": "set"}``. Setting a first password needs a recent
+reauthentication (#427). An Account with no usable password signed in
+with a passkey (so it has MFA and reauthenticates with it, here with a
+TOTP code) or through a provider (#176): without MFA, a provider signup
+has no way to reauthenticate and sets a password by reset instead. Made-up data only.
 """
 
-import time
-
 import pytest
-from allauth.account.authentication import AUTHENTICATION_METHODS_SESSION_KEY
 from allauth.account.models import EmailAddress
 
-from apps.accounts.tests.factories import UserFactory
+from apps.accounts.tests.factories import UserFactory, totp_code, totp_secret
 from apps.accounts.tests.headless import BROWSER, NEW_PASSWORD, HeadlessSession
 from apps.audit.models import AuditAction, AuditEvent
 
@@ -19,7 +20,7 @@ pytestmark = pytest.mark.django_db
 
 
 def test_setting_a_first_password_records_set() -> None:
-    account = UserFactory.create(email="set.password@example.org")
+    account = UserFactory.create(email="set.password@example.org", mfa=True)
     account.set_unusable_password()
     account.save()
     EmailAddress.objects.create(
@@ -27,12 +28,10 @@ def test_setting_a_first_password_records_set() -> None:
     )
     session = HeadlessSession(BROWSER)
     session.client.force_login(account)
-    store = session.client.session
-    # A recent authentication, so allauth asks for no reauthentication.
-    store[AUTHENTICATION_METHODS_SESSION_KEY] = [
-        {"method": "password", "at": time.time(), "email": account.email}
-    ]
-    store.save()
+    reauthenticated = session.post(
+        "auth/2fa/reauthenticate", {"code": totp_code(totp_secret(account))}
+    )
+    assert reauthenticated.status_code == 200, reauthenticated.content
 
     response = session.post("account/password/change", {"new_password": NEW_PASSWORD})
 

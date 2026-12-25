@@ -15,6 +15,10 @@ from apps.audit.models import AuditAction
         ("MATCH_EXPIRE", "match.expire"),
         ("MATCH_EDIT", "match.edit"),
         ("DISPUTE_OUTCOME", "dispute.outcome"),
+        ("MATCH_VOID_DISPUTE", "match.void_dispute"),
+        ("MATCH_VOID_DISPUTE_WITHDRAW", "match.void_dispute_withdraw"),
+        ("MATCH_VOID_DISPUTE_OUTCOME", "match.void_dispute_outcome"),
+        ("MATCH_VOID_DISPUTE_EXPIRE", "match.void_dispute_expire"),
     ],
 )
 def test_match_workflow_action_exists(member: str, value: str) -> None:

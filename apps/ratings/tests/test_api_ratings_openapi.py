@@ -1,13 +1,14 @@
-"""The rating operations in the OpenAPI document (issues #53, #359, #56, #174).
+"""The rating operations in the OpenAPI document (issues #53, #359, #56).
 
-The rating lookup, the peak ratings, the rating history, the stats, the
-partner records, and the head-to-head record have explicit
+The rating lookup, the rating history, the stats, the partner records,
+and the head-to-head record have explicit
 operation ids, need sign-in, and document their 200, 401, 403, 404, 422,
 and 429 answers. Every rating schema requires a
 non-null reliability next to the rating and a ``demonstration`` that is
 always true, and the descriptions say why. Made-up data only.
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -15,13 +16,25 @@ from django.test import Client
 
 LOOKUP = "/api/v1/players/{code}/ratings"
 HISTORY = "/api/v1/players/{code}/rating-history"
-PEAKS = "/api/v1/players/{code}/peak-ratings"
 STATS = "/api/v1/players/{code}/stats"
 PARTNERS = "/api/v1/players/{code}/stats/partners"
+PERFORMANCE = "/api/v1/players/{code}/stats/performance"
 HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
 RELIABILITY_NOTE = "requires any app that shows an OPEN rating to show its reliability"
+# ADR 0161: the engine's rule for a player with only self-reported matches.
+SELF_REPORTED_CAP = (
+    "a player with only self-reported matches stays below 60, however many "
+    "they play: 60 or more needs at least 3 matches from a tournament, a "
+    "league, or verified rec play in the same rating format."
+)
+# Stored values from before that rule stay until a replay, and in history.
+OLDER_VALUE = "A value stored before this rule started can show more."
+PARTNER_LOOKUP = "/api/v1/partner/ratings"
+PARTNER_LOOKUP_POST = "/api/v1/partner/ratings/lookup"
+PARTNER_PLAYER_RATINGS = "/api/v1/partner/players/{code}/ratings"
+PARTNER_PLAYER_HISTORY = "/api/v1/partner/players/{code}/rating-history"
 
 
 @pytest.fixture(scope="module")
@@ -43,19 +56,10 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-@pytest.mark.parametrize(
-    ("path", "operation_id", "schema"),
-    [
-        (LOOKUP, "get_player_ratings", "PlayerRatingsOut"),
-        (PEAKS, "get_player_peak_ratings", "PlayerPeakRatingsOut"),
-    ],
-)
-def test_the_lookup_is_documented_with_sign_in(
-    document: dict[str, Any], path: str, operation_id: str, schema: str
-) -> None:
-    operation = document["paths"][path]["get"]
+def test_the_lookup_is_documented_with_sign_in(document: dict[str, Any]) -> None:
+    operation = document["paths"][LOOKUP]["get"]
 
-    assert operation["operationId"] == operation_id
+    assert operation["operationId"] == "get_player_ratings"
     assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
     assert operation.get("security")
     assert operation["security"] == document["paths"][HISTORY]["get"]["security"]
@@ -64,7 +68,7 @@ def test_the_lookup_is_documented_with_sign_in(
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": f"#/components/schemas/{schema}"
+        "$ref": "#/components/schemas/PlayerRatingLookupOut"
     }
 
 
@@ -97,13 +101,17 @@ def test_the_history_documents_its_paging_bounds(document: dict[str, Any]) -> No
     }
 
 
-@pytest.mark.parametrize("name", ["RatingOut", "RatingHistoryItemOut", "PeakRatingOut"])
+@pytest.mark.parametrize(
+    "name", ["RatingOut", "LookupRatingOut", "RatingHistoryItemOut"]
+)
 def test_reliability_is_required_and_never_null(
     document: dict[str, Any], name: str
 ) -> None:
     schema = _schema(document, name)
 
-    assert {"rating", "reliability", "imported_reliability"} <= set(schema["required"])
+    assert {"rating", "reliability"} <= set(schema["required"])
+    # OPEN takes no external rating (hard rule 5, ADR 0150).
+    assert "imported_reliability" not in schema["properties"]
     assert schema["properties"]["reliability"]["type"] == "number"
     assert schema["properties"]["rating"]["type"] == "number"
     assert "anyOf" not in schema["properties"]["reliability"]
@@ -115,10 +123,10 @@ def test_reliability_is_required_and_never_null(
     "name",
     [
         "RatingOut",
+        "LookupRatingOut",
         "RatingHistoryItemOut",
         "PlayerRatingsOut",
-        "PeakRatingOut",
-        "PlayerPeakRatingsOut",
+        "PlayerRatingLookupOut",
     ],
 )
 def test_demonstration_is_required_and_always_true(
@@ -134,11 +142,17 @@ def test_demonstration_is_required_and_always_true(
 def test_the_ratings_object_is_keyed_by_rating_format(
     document: dict[str, Any],
 ) -> None:
-    ratings = _schema(document, "PlayerRatingsOut")["properties"]["ratings"]
+    for name, item in (
+        ("PlayerRatingsOut", "RatingOut"),
+        ("PlayerRatingLookupOut", "LookupRatingOut"),
+    ):
+        ratings = _schema(document, name)["properties"]["ratings"]
 
-    assert ratings["type"] == "object"
-    assert ratings["additionalProperties"] == {"$ref": "#/components/schemas/RatingOut"}
-    assert ratings["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
+        assert ratings["type"] == "object"
+        assert ratings["additionalProperties"] == {
+            "$ref": f"#/components/schemas/{item}"
+        }
+        assert ratings["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
     assert _schema(document, "RatingFormat")["enum"] == RATING_FORMATS
 
 
@@ -150,7 +164,7 @@ def test_history_kinds_are_documented(document: dict[str, Any]) -> None:
     ]
 
 
-@pytest.mark.parametrize("path", [LOOKUP, PEAKS, HISTORY, STATS])
+@pytest.mark.parametrize("path", [LOOKUP, HISTORY, STATS])
 def test_operation_descriptions_name_reliability_and_demonstration(
     document: dict[str, Any], path: str
 ) -> None:
@@ -163,7 +177,12 @@ def test_operation_descriptions_name_reliability_and_demonstration(
 def test_no_rating_schema_holds_an_id_a_delta_or_a_match(
     document: dict[str, Any],
 ) -> None:
-    for name in ("RatingOut", "PlayerRatingsOut"):
+    for name in (
+        "RatingOut",
+        "LookupRatingOut",
+        "PlayerRatingsOut",
+        "PlayerRatingLookupOut",
+    ):
         fields = set(_schema(document, name)["properties"])
         assert not fields & {"id", "delta", "match", "match_code", "replay"}, name
         assert not fields & {"display_name", "gender_division", "rd"}, name
@@ -227,6 +246,7 @@ def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) ->
     [
         (PARTNERS, "list_player_partner_stats", "PlayerPartnerStatsOut"),
         (HEAD_TO_HEAD, "get_player_head_to_head", "HeadToHeadOut"),
+        (PERFORMANCE, "get_player_performance", "PlayerPerformanceOut"),
     ],
 )
 def test_the_records_are_documented_with_sign_in(
@@ -252,8 +272,12 @@ def test_the_head_to_head_takes_two_player_codes(document: dict[str, Any]) -> No
         for parameter in document["paths"][HEAD_TO_HEAD]["get"]["parameters"]
     }
 
-    assert set(parameters) == {"code", "opponent_code"}
-    assert all(found["in"] == "path" for found in parameters.values())
+    # view_as is the preview's query option (#440).
+    assert set(parameters) == {"code", "opponent_code", "view_as"}
+    assert parameters["view_as"]["in"] == "query"
+    assert all(
+        found["in"] == "path" for name, found in parameters.items() if name != "view_as"
+    )
 
 
 @pytest.mark.parametrize(
@@ -277,22 +301,148 @@ def test_a_partner_and_an_opponent_are_participants(document: dict[str, Any]) ->
     assert opponent["$ref"] == participant
 
 
-def test_the_peaks_object_is_keyed_by_rating_format(document: dict[str, Any]) -> None:
-    peaks = _schema(document, "PlayerPeakRatingsOut")["properties"]["peaks"]
+def test_results_with_a_partner_say_who_gets_them_and_rate_nobody(
+    document: dict[str, Any],
+) -> None:
+    """Issue #732: only the player's own list has it, and it is about the
+    team, never about the partner."""
+    record = _schema(document, "PartnerRecordOut")
+    field = record["properties"]["versus_expected"]
+    schema = _schema(document, "PartnershipVersusExpectedOut")
+    operation = _flat(document["paths"][PARTNERS]["get"]["description"])
 
-    assert peaks["additionalProperties"] == {
-        "$ref": "#/components/schemas/FormatPeaksOut"
+    assert "versus_expected" not in record["required"]
+    assert "Only in your own list" in _flat(field["description"])
+    assert "`versus_expected`" in operation
+    assert set(schema["properties"]) == {
+        "matches_compared",
+        "matches_left_out",
+        "minimum",
+        "needed",
+        "average_difference",
+        "provisional",
+        "demonstration",
     }
-    assert peaks["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
+    assert set(schema["required"]) == set(schema["properties"])
+    assert schema["properties"]["demonstration"]["const"] is True
+    for text in (operation, _flat(schema["description"])):
+        assert "your team's results in matches you played together" in text
+        assert "does not rate" in text
+    for name, found in schema["properties"].items():
+        assert found.get("description"), name
+
+
+def _rating_schemas(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every component that serves a rating: one with rating and reliability."""
+    return {
+        name: schema
+        for name, schema in document["components"]["schemas"].items()
+        if {"rating", "reliability"} <= set(schema.get("properties", {}))
+    }
+
+
+def test_every_served_rating_carries_established(document: dict[str, Any]) -> None:
+    """Issue #418: ``established`` beside every rating, with what it means."""
+    schemas = _rating_schemas(document)
+
+    assert {"RatingOut", "RatingHistoryItemOut", "RankingEntryOut"} <= set(schemas)
+    for name, schema in schemas.items():
+        established = schema["properties"].get("established")
+        assert established is not None, name
+        assert "established" in schema["required"], name
+        assert established["type"] == "boolean", name
+        text = _flat(established["description"])
+        assert "not established labeled as provisional" in text, name
+        assert "self-reported matches" in text, name
+
+
+def test_reliability_says_self_reported_matches_count_less(
+    document: dict[str, Any],
+) -> None:
+    """Issue #418: wherever reliability is described, say how matches count."""
+    assert {"StoredRatingOut", "ExportRatingHistoryItemOut"} <= set(
+        _rating_schemas(document)
+    )
+    for name, schema in _rating_schemas(document).items():
+        text = _flat(schema["properties"]["reliability"]["description"])
+        assert "Confirmed self-reported matches count" in text, name
+        assert "but less than matches from an organized event" in text, name
+        assert "not established labeled as provisional" in text, name
+        assert SELF_REPORTED_CAP in text.lower(), name
+        assert OLDER_VALUE in text, name
+
+
+def test_reliability_level_says_what_60_needs(
+    document: dict[str, Any],
+) -> None:
+    """Issue #418, ADR 0161: the level describes reliability to players too."""
+    for name, schema in _rating_schemas(document).items():
+        text = _flat(schema["properties"]["reliability_level"]["description"])
+        assert SELF_REPORTED_CAP in text.lower(), name
+        assert OLDER_VALUE in text, name
 
 
 @pytest.mark.parametrize(
-    "name", ["PeakReplayOut", "PeakRatingOut", "FormatPeaksOut", "PlayerPeakRatingsOut"]
+    ("path", "method"),
+    [
+        (LOOKUP, "get"),
+        (HISTORY, "get"),
+        ("/api/v1/players/search", "get"),
+        (PARTNER_LOOKUP, "get"),
+        (PARTNER_LOOKUP_POST, "post"),
+        (PARTNER_PLAYER_RATINGS, "get"),
+        (PARTNER_PLAYER_HISTORY, "get"),
+    ],
 )
-def test_peak_schemas_hold_no_id_or_personal_field(
-    document: dict[str, Any], name: str
+def test_rating_operations_say_how_matches_count(
+    document: dict[str, Any], path: str, method: str
 ) -> None:
-    fields = set(_schema(document, name)["properties"])
+    description = _flat(document["paths"][path][method]["description"])
 
-    assert not fields & {"id", "replay_id", "player_id", "match", "delta"}
-    assert not fields & {"display_name", "gender_division", "rd"}
+    assert "not established is shown as provisional" in description
+    assert "Confirmed self-reported matches count, but less than" in description
+    assert SELF_REPORTED_CAP in description.lower()
+    assert OLDER_VALUE in description
+
+
+def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
+    """Only established ratings are ranked, so no provisional label here."""
+    description = _flat(document["paths"]["/api/v1/rankings"]["get"]["description"])
+
+    assert "Confirmed self-reported matches count, but less than" in description
+    assert SELF_REPORTED_CAP in description.lower()
+
+
+def test_nothing_says_the_rules_will_tighten_later(document: dict[str, Any]) -> None:
+    """ADR 0161 ended the launch choice of ADR 0099, so nothing warns of it."""
+    assert "tighten" not in json.dumps(document).lower()
+
+
+def test_the_performance_takes_singles_or_doubles_and_no_preview(
+    document: dict[str, Any],
+) -> None:
+    parameters = {
+        parameter["name"]: parameter
+        for parameter in document["paths"][PERFORMANCE]["get"]["parameters"]
+    }
+
+    assert set(parameters) == {"code", "format", "start_date", "end_date"}
+    assert parameters["format"]["required"] is True
+    assert _schema(document, "MatchFormat")["enum"] == ["singles", "doubles"]
+
+
+def test_the_performance_is_a_demonstration_and_says_values_can_change(
+    document: dict[str, Any],
+) -> None:
+    schema = _schema(document, "PlayerPerformanceOut")
+    match = _schema(document, "MatchPerformanceOut")
+    description = _flat(document["paths"][PERFORMANCE]["get"]["description"])
+
+    assert schema["properties"]["demonstration"]["const"] is True
+    assert set(schema["required"]) == set(schema["properties"])
+    assert set(match["required"]) == set(match["properties"])
+    assert "rating_format" not in match["properties"]
+    assert "demonstration rating" in description
+    assert "can change" in description
+    for name, found in {**schema["properties"], **match["properties"]}.items():
+        assert found.get("description"), name

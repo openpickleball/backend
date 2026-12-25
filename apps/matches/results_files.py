@@ -11,8 +11,23 @@ and records each good row with ``record_match()`` as the uploader, each
 call in its own transaction, so ``record_match()`` checks the
 uploader's permission, the batch, and duplicates on every row. Only the
 good rows are recorded: there is no all-or-nothing mode yet (ADR 0036).
+The upload applies the change window of
+``permissions.organizer_change_refusal`` (#566) through
+``change_window_closed`` (#585): it is refused more than
+``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date, checked
+at upload only, not again per row. It does not apply the trial rule.
+Organizers are vetted, so a member may upload matches they played in
+(the user's decision on #585), as in the single-match operations since
+#596.
+A row is refused when it was played more than ``MATCH_MAX_AGE_DAYS`` days
+before the UTC day the file was uploaded (``too_old``, #594, ADR 0133),
+not the day it is processed, so a retry never refuses a row that was in
+time.
 A batch row never confirms a pending match: an exact duplicate of one is
-reported as a duplicate (ADR 0036).
+reported as a duplicate (ADR 0036), except that a player's unconfirmed
+report steps aside for the row (#712, ADR 0148). Each row is recorded with
+its match number and every row of the file with its teams and date, which
+tell two matches from one sent twice (``apps.matches.repeats``).
 
 The report (``ResultsFile.report``) holds one result per match row: the
 row number, the sequence, the result (``recorded``, ``duplicate``, or
@@ -32,17 +47,18 @@ included), calls ``record_match()`` only when there is none, and stores
 the row's result in the file's report, keyed by sequence. So results
 survive a run that stops, and a rerun never records a row twice: a row
 whose match exists is reported as recorded, or as ``voided``, with the
-voided match's code, when it was voided (by a moderator or a
-correction).
+voided match's code, when it was voided (by the Event's Organizer, a
+moderator, or a correction).
 
-A moderator's bulk void of the batch (``void_submission_batch``) first
-fails a pending file as ``voided`` (``fail_for_void``) under the same
-file lock, keeping the row results stored so far, and only then voids
-the matches. A void of every match of the uploader
-(``void_submitter_matches``) does the same for each of the uploader's
-pending files first (``fail_for_submitter_void``). A run in flight either
-committed a row before that (the void sees its match) or sees the file
-failed at its next row and stops.
+A moderator's bulk void of the batch (``void_submission_batch``), and the
+void of the file by a member of its Event's Organizer
+(``workflow.start_results_file_void``, #761), first fails a pending file
+as ``voided`` (``fail_for_void``) under the same file lock, keeping the
+row results stored so far, and only then voids the matches. A void of
+every match of the uploader (``void_submitter_matches``) does the same for
+each of the uploader's pending files first (``fail_for_submitter_void``).
+A run in flight either committed a row before that (the void sees its
+match) or sees the file failed at its next row and stops.
 
 A failed file's stored row results describe the state when processing
 stopped. A bulk void fails the file and then voids the rows' matches, so
@@ -60,20 +76,30 @@ Processing is safe to run twice, even at once: runs take the file lock
 row by row, and the final report is stored only while the file is still
 pending.
 
+The preview (``preview_results_file``, #760, ADR 0155) answers with the
+report the upload would give now, and records nothing. It shares the
+upload's code: the option and access checks, the parser, the player
+lookups, the mapping of each outcome to a row result (``_row_result``), and
+the held-match warning (``_warn_held``). In place of ``record_match`` it
+runs the same model rules (``draft_match``) and the same duplicate decision
+(``check_file_row``) on each row, against what is stored and what the rows
+before it would add (``repeats.DayLedger``). It runs in a read-only
+transaction, takes no lock, and stores no file, so its answer may be stale
+by the time the file is uploaded.
+
 Nothing here reads payment status (CLAUDE.md, hard rule 7). Nothing is
 logged but row ids and error classes: the file holds names and IDs.
 """
 
 import logging
-import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta
+from datetime import UTC, date, timedelta
 from enum import StrEnum
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from kombu.exceptions import OperationalError
 
@@ -81,6 +107,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.events.models import Event
 from apps.matches.csv_format import (
+    MATCH_NUMBER_COLUMN,
     UNKNOWN_PLAYER_MESSAGE,
     CsvFileError,
     CsvIssue,
@@ -95,25 +122,48 @@ from apps.matches.models import (
     FlagReason,
     GameTarget,
     Match,
-    MatchFlag,
     MatchParticipant,
     MatchStatus,
     ResultsFile,
     ResultsFileStatus,
     SubmissionBatch,
+    WinBy,
 )
 from apps.matches.notices import schedule_batch_notices
-from apps.matches.permissions import MatchPermissionDenied, can_manage_events
+from apps.matches.permissions import (
+    MatchPermissionDenied,
+    MatchSubmission,
+    can_create_match,
+    can_manage_events,
+    change_window_closed,
+)
+from apps.matches.read_only import read_only
+from apps.matches.repeats import (
+    Claim,
+    DayLedger,
+    FileRow,
+    LineupDay,
+    RepeatHint,
+    restated_flags,
+)
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
+    KnownFacts,
     MatchValidationError,
+    check_file_row,
+    draft_match,
+    earliest_played_on,
+    event_counts_at_once,
+    match_fingerprint,
     share_lock_event,
 )
 from apps.matches.services import (
     record_match as record_match,  # Patched by tests.
 )
+from apps.matches.workflow import held_condition, settle_restated
 from apps.players.models import Player
+from config.unicode_text import nfkc
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -131,16 +181,33 @@ PENDING_EXPIRY: Final = timedelta(days=3)
 # a copy queued again; that is safe (see the module docstring).
 REQUEUE_AFTER: Final = timedelta(minutes=35)
 
-AGE_CONFIRMATION_REQUIRED: Final = (
-    "Confirm that every player in the file is 13 or older."
-)
 FILE_TOO_LARGE: Final = "The file is too large."
+# The change window's refusal (#566, #585). The API answers it with the
+# same text for the Organizer match operations and for the upload.
+WINDOW_MESSAGE: Final = (
+    "The Event ended more than 30 days ago, so its matches cannot change."
+)
 
-TOO_MANY_ROWS: Final = "too_many_rows"
 EXPIRED: Final = "expired"
 VOIDED: Final = "voided"
 
 VOIDED_MESSAGE: Final = "This row's match was voided."
+MATCH_NUMBER_USED: Final = "match_number_used"
+MATCH_NUMBER_USED_MESSAGE: Final = (
+    "This matchNumber belongs to another match of these teams on this date. "
+    "To change that match, correct it on OPEN. If this is another match, "
+    "give it a new number."
+)
+_DUPLICATE_HINTS: Final[dict[RepeatHint, str]] = {
+    RepeatHint.ADD_NUMBERS: (
+        "If these teams played more than one match with these scores, give "
+        "each its own matchNumber and upload the file again."
+    ),
+    RepeatHint.LIST_ALL: (
+        "If this is another match, upload a file that lists every match of "
+        "these teams with these scores, each with its own matchNumber."
+    ),
+}
 
 NAME_MISMATCH_MESSAGE: Final = "This name does not match the player's display name."
 POSSIBLE_DUPLICATE_MESSAGE: Final = (
@@ -150,6 +217,16 @@ POSSIBLE_DUPLICATE_MESSAGE: Final = (
 # What publishing a task raises when the broker cannot take it: kombu's
 # connection error, or a socket error (ConnectionError is one).
 _BROKER_ERRORS = (OperationalError, OSError)
+
+
+class ChangeWindowClosed(Exception):
+    """An upload for an Event that ended more than
+    ``ORGANIZER_CHANGE_WINDOW_DAYS`` days ago (UTC) (#585). Fixed text."""
+
+    message: ClassVar[str] = WINDOW_MESSAGE
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
 
 
 class ResultRow(StrEnum):
@@ -221,6 +298,51 @@ def _enqueue(results_file_id: int) -> None:
         )
 
 
+def _new_file(
+    *,
+    event: Event,
+    content: bytes,
+    game_target: int,
+    win_by: int,
+    score_cap: int | None,
+    location: str,
+) -> ResultsFile:
+    """The unsaved Results File of an upload or a preview, once its size and
+    its options pass. Raises ``ValueError``, ``MatchPermissionDenied`` for an
+    unsaved Event, and Django's ``ValidationError``, as
+    ``create_results_file`` says."""
+    if len(content) > MAX_FILE_BYTES:
+        raise ValueError(FILE_TOO_LARGE)
+    if event.pk is None:
+        raise MatchPermissionDenied
+    results_file = ResultsFile(
+        content=content,
+        game_target=game_target,
+        win_by=win_by,
+        score_cap=score_cap,
+        location=location,
+    )
+    results_file.full_clean(exclude=["public_code", "submission_batch"])
+    return results_file
+
+
+def _check_may_upload(account: "_User", event_id: int) -> str:
+    """The stored Event's OPEN Code, when ``account`` may upload a results
+    file for it now. Raises ``MatchPermissionDenied``, then
+    ``ChangeWindowClosed``."""
+    stored = (
+        Event.objects.filter(pk=event_id)
+        .values_list("organizer_id", "public_code")
+        .first()
+    )
+    if stored is None or not can_manage_events(account, stored[0]):
+        raise MatchPermissionDenied
+    if change_window_closed(event_id):
+        raise ChangeWindowClosed
+    code: str = stored[1]
+    return code
+
+
 def create_results_file(
     *,
     account: "_User",
@@ -228,44 +350,44 @@ def create_results_file(
     content: bytes,
     game_target: int,
     location: str,
-    players_13_or_older: bool,
+    win_by: int = WinBy.TWO,
+    score_cap: int | None = None,
 ) -> ResultsFile:
     """Store an uploaded results file for ``event`` and queue its processing.
 
-    Raises ``ValueError`` (fixed text) when ``players_13_or_older`` is not
-    True or the file is larger than ``MAX_FILE_BYTES``, Django's
-    ``ValidationError`` for a game target or location the model refuses,
+    Raises ``ValueError`` (fixed text) when the file is larger than
+    ``MAX_FILE_BYTES``, Django's ``ValidationError`` for a game target,
+    win-by, score cap, or location the model refuses,
     and ``MatchPermissionDenied`` when ``account`` may not manage the
     Event's Organizer's Events (``can_manage_events``), checked under the
     Event row's ``FOR KEY SHARE`` lock, so an Event delete or organizer
-    change waits for this upload (ADR 0035). Nothing is written in any of
-    these cases.
+    change waits for this upload (ADR 0035). Then, under the same lock,
+    ``ChangeWindowClosed`` when the Event ended more than
+    ``ORGANIZER_CHANGE_WINDOW_DAYS`` days ago in UTC
+    (``permissions.change_window_closed``, #585), during the Organizer's
+    trial too; only a member learns that, so the dates leak to no one
+    else. The trial rule of ``organizer_change_refusal`` does not apply:
+    an upload during the trial records trial matches (#371). Nothing is
+    written in any of these cases.
 
     In one transaction it creates the Submission Batch (submitter the
     Account, the Event, no Club), the Results File, and one
     ``results_file.create`` Audit Event, whose values are the Event's
-    OPEN Code, the game target, and the age confirmation, never the file
-    or the location. The task is queued after commit with the row id only.
+    OPEN Code, the game target, the win-by, and the score cap, never the
+    file or the location. The
+    task is queued after commit with the row id only.
     """
-    if players_13_or_older is not True:
-        raise ValueError(AGE_CONFIRMATION_REQUIRED)
-    if len(content) > MAX_FILE_BYTES:
-        raise ValueError(FILE_TOO_LARGE)
-    if event.pk is None:
-        raise MatchPermissionDenied
-    results_file = ResultsFile(
-        content=content, game_target=game_target, location=location
+    results_file = _new_file(
+        event=event,
+        content=content,
+        game_target=game_target,
+        win_by=win_by,
+        score_cap=score_cap,
+        location=location,
     )
-    results_file.full_clean(exclude=["public_code", "submission_batch"])
     with transaction.atomic():
         share_lock_event(event.pk)
-        stored = (
-            Event.objects.filter(pk=event.pk)
-            .values_list("organizer_id", "public_code")
-            .first()
-        )
-        if stored is None or not can_manage_events(account, stored[0]):
-            raise MatchPermissionDenied
+        event_code = _check_may_upload(account, event.pk)
         batch = SubmissionBatch.objects.create(
             submitted_by_user=account, event_id=event.pk
         )
@@ -277,9 +399,10 @@ def create_results_file(
             actor=account,
             before=None,
             after={
-                "event": stored[1],
+                "event": event_code,
                 "game_target": int(results_file.game_target),
-                "players_13_or_older": True,
+                "win_by": int(results_file.win_by),
+                "score_cap": results_file.score_cap,
             },
         )
         # Not robust: a robust callback would swallow any other error and
@@ -291,12 +414,31 @@ def create_results_file(
 # Process
 
 
+def _read_rows(
+    results_file: ResultsFile,
+) -> tuple[tuple[CsvMatch | CsvRowError, ...], str]:
+    """The file's match rows, or none and the code of what is wrong with the
+    file as a whole."""
+    try:
+        parsed = parse_results_csv(
+            bytes(results_file.content),
+            game_target=GameTarget(results_file.game_target),
+            win_by=WinBy(results_file.win_by),
+            score_cap=results_file.score_cap,
+            max_rows=MAX_ROWS,
+        )
+    except CsvFileError as error:
+        return (), error.code
+    return parsed.rows, ""
+
+
 def _name_key(name: str) -> str:
-    """A name compared without regard to case, width, or spacing."""
-    return " ".join(unicodedata.normalize("NFKC", name).split()).casefold()
+    """A name compared without regard to case, width, or spacing. A name too
+    long to be a display name is not normalized (``nfkc``)."""
+    return " ".join(nfkc(" ".join(name.split())).split()).casefold()
 
 
-def _players(rows: tuple[CsvMatch | CsvRowError, ...]) -> dict[str, Player]:
+def _players(rows: Sequence[CsvMatch | CsvRowError]) -> dict[str, Player]:
     """Every Player the rows name, by OPEN Code, in one query.
 
     A Player whose Account is inactive is left out, so it counts as
@@ -316,13 +458,21 @@ def _players(rows: tuple[CsvMatch | CsvRowError, ...]) -> dict[str, Player]:
     }
 
 
-def _recorded(row: CsvMatch, match: Match, warnings: list[ReportIssue]) -> RowResult:
+def _recorded(
+    row: CsvMatch, code: str | None, warnings: list[ReportIssue]
+) -> RowResult:
+    """``code`` is the recorded match's, or None in a preview."""
+    return RowResult(
+        row.row, row.sequence, ResultRow.RECORDED, match=code, warnings=warnings
+    )
+
+
+def _unparsed(row: CsvRowError) -> RowResult:
     return RowResult(
         row.row,
         row.sequence,
-        ResultRow.RECORDED,
-        match=match.public_code,
-        warnings=warnings,
+        ResultRow.FAILED,
+        issues=[_issue(issue) for issue in row.issues],
     )
 
 
@@ -330,46 +480,38 @@ def _mark_held(report: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Warn on every recorded row whose match is confirmed but held.
 
     Takes and returns stored row results (``RowResult.as_json()``). Read
-    when processing ends, from the open possible duplicate flags (as
-    ``counted()`` reads them, for a row in any status but voided), so both
+    when processing ends, by the hold rule ``counted()`` applies, so both
     matches of a held pair are warned about and a match whose hold was
     lifted (the other match voided, or the flag resolved) is not. Any
     earlier ``possible_duplicate`` warning is replaced, so it applies once.
     """
-    code = FlagReason.POSSIBLE_DUPLICATE.value
     codes = [
         stored["match"]
         for stored in report
         if stored.get("result") == ResultRow.RECORDED and stored.get("match")
     ]
-    # Held whatever its status: an open possible duplicate flag whose other
-    # match is not voided, on a match that is not voided. A pending trial
-    # row (#371) is held too, though it does not count yet either way.
-    open_flags = MatchFlag.objects.filter(
-        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-    )
+    # Held whatever its status, as the API's ``held`` (``held_condition``). A
+    # pending trial row (#371) is held too, though it does not count yet
+    # either way.
     held = set(
         Match.objects.filter(public_code__in=codes)
-        .exclude(status=MatchStatus.VOIDED)
-        .filter(
-            Exists(
-                open_flags.filter(match=OuterRef("pk")).exclude(
-                    duplicate_of__status=MatchStatus.VOIDED
-                )
-            )
-            | Exists(
-                open_flags.filter(duplicate_of=OuterRef("pk")).exclude(
-                    match__status=MatchStatus.VOIDED
-                )
-            )
-        )
+        .filter(held_condition())
         .values_list("public_code", flat=True)
     )
+    return _warn_held(report, lambda stored: stored.get("match") in held)
+
+
+def _warn_held(
+    report: list[dict[str, Any]], is_held: Callable[[dict[str, Any]], bool]
+) -> list[dict[str, Any]]:
+    """``report`` with a ``possible_duplicate`` warning, last, on every
+    recorded row that ``is_held``, and on no other row."""
+    code = FlagReason.POSSIBLE_DUPLICATE.value
     warning = asdict(ReportIssue([], code, POSSIBLE_DUPLICATE_MESSAGE))
     marked: list[dict[str, Any]] = []
     for stored in report:
         warnings = [w for w in stored.get("warnings", []) if w.get("code") != code]
-        if stored.get("result") == ResultRow.RECORDED and stored.get("match") in held:
+        if stored.get("result") == ResultRow.RECORDED and is_held(stored):
             warnings.append(warning)
         marked.append({**stored, "warnings": warnings})
     return marked
@@ -387,20 +529,71 @@ def _name_warnings(row: CsvMatch, display_names: dict[str, str]) -> list[ReportI
     ]
 
 
-def _record_row(
+def _duplicate_issue(error: DuplicateMatchError) -> ReportIssue:
+    """Why a row is a duplicate, and what to change when it is not one
+    (#712)."""
+    if error.hint == RepeatHint.NUMBER_USED:
+        return ReportIssue(
+            [MATCH_NUMBER_COLUMN], MATCH_NUMBER_USED, MATCH_NUMBER_USED_MESSAGE
+        )
+    message = error.message
+    if error.hint is not None:
+        message = f"{message} {_DUPLICATE_HINTS[error.hint]}"
+    return ReportIssue([], error.kind.value, message)
+
+
+def _day_key(row: CsvMatch, players: dict[str, Player]) -> LineupDay:
+    """The row's two teams, in either order, and its date."""
+    teams = (row.team_a, row.team_b)
+    return (
+        frozenset(
+            frozenset(players[member.code].pk for member in team) for team in teams
+        ),
+        row.played_on,
+    )
+
+
+def _file_rows(
+    rows: Sequence[CsvMatch | CsvRowError], players: dict[str, Player]
+) -> dict[LineupDay, list[FileRow]]:
+    """The file's matches by their teams and date, which say how often it
+    lists two teams on one day (#712). A row that failed to parse, or that
+    names an unknown player, lists nothing: no match comes of it."""
+    listed: dict[LineupDay, list[FileRow]] = {}
+    for row in rows:
+        if not isinstance(row, CsvMatch) or any(
+            member.code not in players for member in (*row.team_a, *row.team_b)
+        ):
+            continue
+        fingerprint = match_fingerprint(
+            [players[member.code].pk for member in row.team_a],
+            [players[member.code].pk for member in row.team_b],
+            row.played_on,
+            row.games,
+        )
+        listed.setdefault(_day_key(row, players), []).append(
+            FileRow(row.match_number, fingerprint)
+        )
+    return listed
+
+
+def _row_result(
     row: CsvMatch,
     players: dict[str, Player],
+    file_rows: Mapping[LineupDay, Sequence[FileRow]],
     *,
-    location: str,
-    batch: SubmissionBatch,
-    uploader: "_User | None",
-    event: Event | None,
+    record: Callable[..., str | None],
+    settle: Callable[[DuplicateMatchError], None],
 ) -> RowResult:
-    """Record one parsed row, or say why not. Call it under the file lock,
-    with no match of this batch at the row's sequence."""
-    unknown = [
-        player for player in (*row.team_a, *row.team_b) if player.code not in players
-    ]
+    """The result of one parsed row, for the upload and for the preview.
+
+    ``record`` takes the row's match as ``record_match``'s keyword
+    arguments, with ``file_rows``, the file's matches with its teams and
+    date (this row's included, #712). It returns the new match's OPEN Code
+    (None in a preview) or raises what ``record_match`` raises. ``settle``
+    then ends the holds a duplicate answers."""
+    members = (*row.team_a, *row.team_b)
+    unknown = [player for player in members if player.code not in players]
     if unknown:
         return RowResult(
             row.row,
@@ -412,7 +605,7 @@ def _record_row(
             ],
         )
     warnings = _name_warnings(
-        row, {code: player.display_name for code, player in players.items()}
+        row, {member.code: players[member.code].display_name for member in members}
     )
 
     def team(members: tuple[CsvPlayer, ...]) -> list[Player]:
@@ -424,7 +617,7 @@ def _record_row(
         )
 
     try:
-        recorded = record_match(
+        code = record(
             format=row.format,
             team_a=team(row.team_a),
             team_b=team(row.team_b),
@@ -433,20 +626,21 @@ def _record_row(
             best_of=row.best_of,
             game_target=row.game_target,
             scoring_type=row.scoring_type,
-            submitted_by_user=uploader,
-            event=event,
-            location=location,
+            win_by=row.win_by,
+            score_cap=row.score_cap,
             event_label=row.event_label,
             sequence=row.sequence,
-            submission_batch=batch,
+            match_number=row.match_number,
+            file_rows=file_rows.get(_day_key(row, players), ()),
         )
     except DuplicateMatchError as error:
+        settle(error)
         return RowResult(
             row.row,
             row.sequence,
             ResultRow.DUPLICATE,
             match=error.existing_code,
-            issues=[ReportIssue([], error.kind.value, error.message)],
+            issues=[_duplicate_issue(error)],
             warnings=warnings,
         )
     except MatchValidationError as error:
@@ -464,7 +658,43 @@ def _record_row(
         if str(error) != BATCH_REFUSED:
             raise
         return failed([ReportIssue([], "forbidden", MatchPermissionDenied.message)])
-    return _recorded(row, recorded.match, warnings)
+    return _recorded(row, code, warnings)
+
+
+def _record_row(
+    row: CsvMatch,
+    players: dict[str, Player],
+    *,
+    location: str,
+    batch: SubmissionBatch,
+    uploader: "_User | None",
+    event: Event | None,
+    received_on: date,
+    file_rows: Mapping[LineupDay, Sequence[FileRow]],
+) -> RowResult:
+    """Record one parsed row, or say why not. Call it under the file lock,
+    with no match of this batch at the row's sequence. ``received_on`` is
+    the UTC day the file was uploaded (#594). ``file_rows`` are the file's
+    matches by their teams and date, this row's included (#712).
+
+    A duplicate that answers a hold ends it here, in the transaction that
+    stores the row's result (``settle_restated``): ``record_match`` rolled
+    back its own savepoint, with the locks it took, and the file lock comes
+    before the lineup lock either way."""
+
+    def record(**match: Any) -> str:
+        recorded = record_match(
+            **match,
+            submitted_by_user=uploader,
+            event=event,
+            location=location,
+            submission_batch=batch,
+            received_on=received_on,
+        )
+        code: str = recorded.match.public_code
+        return code
+
+    return _row_result(row, players, file_rows, record=record, settle=settle_restated)
 
 
 def _finish(
@@ -520,8 +750,9 @@ def fail_for_void(batch_id: int) -> list[int]:
     """Fail the batch's Results File as ``voided``, if it is still pending.
 
     ``apps.matches.workflow.void_submission_batch`` calls it, in its own
-    transaction, before it reads or voids any match, so no run records a
-    row of the file afterward. The row results stored so far are kept as
+    transaction, and ``start_results_file_void`` (#761) in the one that
+    stores its run, before any match is read or voided, so no run records
+    a row of the file afterward. The row results stored so far are kept as
     they are: the void then voids their matches, so they still read
     ``recorded``, and the file's ``voided`` error tells the uploader.
 
@@ -591,7 +822,7 @@ def _existing_result(row: CsvMatch, match: Match) -> RowResult:
             issues=[ReportIssue([], VOIDED, VOIDED_MESSAGE)],
             warnings=warnings,
         )
-    return _recorded(row, match, warnings)
+    return _recorded(row, match.public_code, warnings)
 
 
 def _store(results_file: ResultsFile, result: RowResult) -> None:
@@ -615,6 +846,7 @@ def _process_row(
     *,
     batch: SubmissionBatch,
     location: str,
+    file_rows: Mapping[LineupDay, Sequence[FileRow]],
 ) -> RowResult | None:
     """Process one row under the file's lock and store its result.
 
@@ -631,12 +863,7 @@ def _process_row(
         if results_file is None or results_file.status != ResultsFileStatus.PENDING:
             return None
         if isinstance(row, CsvRowError):
-            result = RowResult(
-                row.row,
-                row.sequence,
-                ResultRow.FAILED,
-                issues=[_issue(issue) for issue in row.issues],
-            )
+            result = _unparsed(row)
         else:
             existing = (
                 Match.objects.filter(
@@ -655,6 +882,8 @@ def _process_row(
                     batch=batch,
                     uploader=batch.submitted_by_user,
                     event=batch.event,
+                    received_on=results_file.created_at.astimezone(UTC).date(),
+                    file_rows=file_rows,
                 )
         _store(results_file, result)
     return result
@@ -713,33 +942,161 @@ def process_results_file(results_file_id: int) -> None:
     if results_file is None or results_file.status != ResultsFileStatus.PENDING:
         return
     batch = results_file.submission_batch
-    try:
-        parsed = parse_results_csv(
-            bytes(results_file.content),
-            game_target=GameTarget(results_file.game_target),
-        )
-    except CsvFileError as error:
-        _finish(results_file_id, report=[], error_code=error.code)
+    rows, error_code = _read_rows(results_file)
+    if error_code:
+        _finish(results_file_id, report=[], error_code=error_code)
         return
-    if len(parsed.rows) > MAX_ROWS:
-        _finish(results_file_id, report=[], error_code=TOO_MANY_ROWS)
+    if rows and not _expect(results_file_id, batch, len(rows)):
         return
-    if parsed.rows and not _expect(results_file_id, batch, len(parsed.rows)):
-        return
-    players = _players(parsed.rows)
+    players = _players(rows)
+    file_rows = _file_rows(rows, players)
     report: list[RowResult] = []
-    for row in parsed.rows:
+    for row in rows:
         result = _process_row(
             results_file_id,
             row,
             players,
             batch=batch,
             location=results_file.location,
+            file_rows=file_rows,
         )
         if result is None:
             return
         report.append(result)
     _finish(results_file_id, report=report)
+
+
+# Preview
+
+
+@dataclass(frozen=True)
+class ResultsPreview:
+    """What an upload would report now: the error of a file that would fail
+    as a whole (else empty), and the row results, in the form of
+    ``ResultsFile.report``."""
+
+    error_code: str
+    report: list[dict[str, Any]]
+
+
+# The Submission Batch the rows of a previewed file share. A made-up row id:
+# no stored match has it.
+_PREVIEW_BATCH_ID: Final = -1
+
+
+def preview_results_file(
+    *,
+    account: "_User",
+    event: Event,
+    content: bytes,
+    game_target: int,
+    location: str,
+    win_by: int = WinBy.TWO,
+    score_cap: int | None = None,
+) -> ResultsPreview:
+    """The report ``create_results_file`` and its processing would give for
+    this file now, recording nothing (#760, ADR 0155).
+
+    Raises what ``create_results_file`` raises, in its order. A row that
+    would be recorded names no match, and a duplicate of a match that an
+    earlier row would add names no code, since those matches do not exist.
+    Everything else in the report is the same.
+
+    Everything it reads is read in one read-only transaction that is rolled
+    back (``read_only``), with no lock, so the answer is advisory: what is
+    stored can change before the upload.
+    """
+    results_file = _new_file(
+        event=event,
+        content=content,
+        game_target=game_target,
+        win_by=win_by,
+        score_cap=score_cap,
+        location=location,
+    )
+    with read_only():
+        _check_may_upload(account, event.pk)
+        rows, error_code = _read_rows(results_file)
+        report = _preview_rows(rows, account, event, results_file.location)
+    return ResultsPreview(error_code, report)
+
+
+def _preview_rows(
+    rows: Sequence[CsvMatch | CsvRowError],
+    account: "_User",
+    event: Event,
+    location: str,
+) -> list[dict[str, Any]]:
+    """Each row's result, in file order. What ``record_match`` reads again
+    for every row, and that is the same for all of them, is read once."""
+    if not rows:
+        return []
+    players = _players(rows)
+    file_rows = _file_rows(rows, players)
+    ledger = DayLedger.load(file_rows)
+    permitted = can_create_match(account, MatchSubmission(event, None, frozenset()))
+    counts_at_once = event_counts_at_once(event.pk)
+    # Nothing is locked, so the Event may be gone since the checks. Read
+    # after everything else that reads it.
+    stored = (
+        Event.objects.filter(pk=event.pk)
+        .values_list("start_date", "end_date", "kind")
+        .first()
+    )
+    if stored is None:
+        raise MatchPermissionDenied
+    start_date, end_date, kind = stored
+    known = KnownFacts(
+        event_dates=(start_date, end_date),
+        event_kind=kind,
+        divisions={player.pk: player.gender_division for player in players.values()},
+    )
+    earliest = earliest_played_on(timezone.now().astimezone(UTC).date())
+
+    def check(*, file_rows: Sequence[FileRow], **match: Any) -> None:
+        """What ``record_match`` would do with a row, in its order."""
+        if not permitted:
+            raise MatchPermissionDenied
+        draft = draft_match(
+            **match,
+            submitted_by_user=account,
+            event=event,
+            location=location,
+            earliest=earliest,
+            known=known,
+        )
+        new = draft.match
+        new.submission_batch_id = _PREVIEW_BATCH_ID
+        claim = Claim(
+            match=new,
+            keys_a=draft.keys_a,
+            keys_b=draft.keys_b,
+            acting=account.pk,
+            counts_at_once=counts_at_once,
+            file_rows=tuple(file_rows),
+            ledger=ledger,
+        )
+        plan = check_file_row(draft, claim)
+        new.repeat = plan.repeat
+        new.status = MatchStatus.CONFIRMED if counts_at_once else MatchStatus.PENDING
+        new.organizer_trial = not counts_at_once
+        ledger.add(claim, plan.holds)
+
+    def settle(error: DuplicateMatchError) -> None:
+        if error.restated is not None:
+            ledger.settle(error.restated, restated_flags(error.restated))
+
+    report = [
+        _unparsed(row)
+        if isinstance(row, CsvRowError)
+        else _row_result(row, players, file_rows, record=check, settle=settle)
+        for row in rows
+    ]
+    held = {match.sequence for match in ledger.held()}
+    return _warn_held(
+        [result.as_json() for result in report],
+        lambda stored: stored["sequence"] in held,
+    )
 
 
 def sweep_results_files() -> int:

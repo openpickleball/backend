@@ -1,8 +1,18 @@
 # 0031. Rating lookup, rating history, and a setting for current ratings
 
 - Status: Proposed
-- Amended by: [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (#359: a live update's history item names its match, for another Account only for a singles match, and carries its stored delta); issue #405, as recorded in ADR 0073 (each rating carries `matches_played` and `last_played`, for another Account only on `singles` and `doubles`); [ADR 0079](0079-peak-ratings.md) (#174: `rating_visibility` also covers the peak ratings)
+- Amended by: [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (#359: a live update's history item names its match, for another Account only for a singles match, and carries its stored delta); issue #405, as recorded in ADR 0073 (each rating carries `matches_played` and `last_played`, for another Account only on `singles` and `doubles`)
+- Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #383 (player search results also carry the current singles and doubles ratings, under `rating_visibility` and with the same labels)
+- Amended by: [ADR 0086](0086-partner-rating-reads.md) (#83: partner reads of current ratings and rating history, under `ratings:read`)
 - Date: 2026-11-24
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: current ratings and rating history are shown to every signed-in Account while the player's Account is active, minors included; `rating_visibility` and `rating_history_visibility` are retired)
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the rating lookup and the rating history shows a player their own ratings as another signed-in Account sees them)
+- Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`, true only for `singles` and `doubles`; the category values are category stats, not official OPEN ratings)
+- Amended by: [ADR 0108](0108-rating-lookup-cache.md) (#54: the lookup's answer is cached per player and viewer class, cleared after commit)
+- Amended by: [ADR 0140](0140-public-rating-card.md) (#96: one rating read needs no sign-in, the public rating card of an adult who turned it on)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the one rating read without an OPEN sign-in is now the card of a player who linked an app, aged 13 to 17 as well as an adult, on that app's registered sites, to whoever the app lets see it; no setting)
+- Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no rating carries `imported_reliability`)
+- Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each rating in the lookup carries `reliability_path`, null to another Account on a category stat)
 
 ## Context
 
@@ -12,7 +22,7 @@ ADR 0002 puts profiles behind sign-in and shows every active Player's display na
 
 Two versions of this change were rejected in review:
 
-- A public lookup for adults only leaked a minor's age. A signed-in Account can find a minor's OPEN Code through search (ADR 0018). Polling the lookup until 404 turned to 200 revealed the day the player turned 18, so their birth year and month.
+- A public lookup for adults only leaked a minor's age. A signed-in Account could find a minor's OPEN Code through search (ADR 0018; since its amendment for issue #323, players aged 13 to 17 are out of search by default). Polling the lookup until 404 turned to 200 revealed the day the player turned 18, so their birth year and month.
 - A signed-in lookup that showed every player, minors included, as ADR 0002 says. The project owner did not accept showing minors' current ratings.
 
 The project owner decided (comments on #53, 2026-11-24): both operations need sign-in, nothing about a player is public without sign-in, minors' current ratings stay hidden, and no answer may change on an 18th birthday.
@@ -42,7 +52,7 @@ The engine is pinned at `v1.0.0`. The project still labels every rating as a dem
 - The partner rating card (#96) and platforms that only display ratings cannot read ratings without sign-in. A public or partner read needs a new decision, and must not reveal an age.
 - Events and other players cannot see the current ratings of a player created as a minor until that player widens the setting at 18 or later. ADR 0002 rejected a setting that hides ratings because events need them; this exception covers only players created as minors.
 - A player aged 13 to 17 who sets rating history to "Signed-in players" shows every signed-in Account their history, newest rating included, while their current ratings stay hidden. The history follows the player's own choice, as match history does.
-- Responses are not cached yet (#54): every lookup reads the database.
+- Responses were not cached at first. ADR 0108 (#54) caches the lookup's answer per player and viewer class and clears it after each change commits.
 - The migration that adds the setting gives every existing privacy row the model default, "Only me", adults included, so such an adult stays hidden until they widen it themselves. Nothing has been deployed. A local database with Players made before this change should be reset (`docker compose down -v`) and migrated again.
 - A signed-in Account that finds a player through search and gets a 404 from the lookup learns that the player was created aged 13 to 17 (or that their Account was made inactive in between), since an adult cannot hide current ratings. It does not learn a birthday. Open for the project owner.
 - The IPv6 /64 bucket and the `do-connecting-ip` check (ADR 0030, #61) still gate any later public operation.

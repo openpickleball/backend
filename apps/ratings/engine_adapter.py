@@ -3,8 +3,8 @@
 This is the only application module that imports ``open_engine``, tests
 aside (a test checks it). The backend never computes a rating itself (hard
 rule 2): it converts its records to the engine's types, calls the engine,
-and converts the engine's results to plain data. The engine is pinned to a
-git tag in ``pyproject.toml`` and ``uv.lock`` (see ``docs/engine.md``).
+and converts the engine's results to plain data. The engine is pinned to
+one PyPI version in ``pyproject.toml`` and ``uv.lock`` (see ``docs/engine.md``).
 
 Converting a Match (``to_engine_match``):
 
@@ -19,10 +19,14 @@ Converting a Match (``to_engine_match``):
 - The match type is the one stored on the Match when it was recorded
   (``Match.match_type``, ADR 0035): the Event's kind at that moment,
   ``rec_verified`` for a Club with no Event, and self-reported for neither
-  (decision F1 in #1, ADR 0024). It is never the Event's current kind, so
-  a later change of the kind does not move a past match. Submitted input
+  (decision F1 in #1, ADR 0024). A direct match (no Event, sent by an
+  application with direct authority, ADR 0128, #555) keeps the label the
+  application sent: ``tournament``, ``league``, or ``rec_verified``. It is
+  never the Event's current kind, so a later change of the kind does not
+  move a past match. Apart from a direct match's label, submitted input
   never chooses it.
-- The game format is the scoring type and game target, win by 2, no cap
+- The game format is the stored scoring type, game target, win-by, and
+  score cap (#564)
   (``validate_match``'s rules). Games are ordered by game number.
 - ``played_at`` keeps its instant, in a ``datetime.timezone`` of the stored
   UTC offset.
@@ -33,6 +37,15 @@ Converting a Match (``to_engine_match``):
   matches. The backend's own status is confirmation state, and which
   matches count is ``Match.objects.counted()``, not this conversion.
 
+A match prediction (``predict_match_win``, #261, ADR 0146) builds an
+empty engine, adds only the players in the match with their stored
+ratings, and returns the engine's own win probability. It never loads the
+``EngineSnapshot``.
+
+A full replay (``run_replay``) also returns what the engine reported for
+each match that counted (``MatchUpdateValues``, #55), and a live update
+(``record_live``) returns the same values for its match.
+
 Every value goes through an explicit table. A value a table does not know
 raises ``EngineMappingError``, whose message names the field. A table
 takes only a ``str`` (or a ``str`` choice) for a text value and an
@@ -41,7 +54,7 @@ engine refuses subclasses, so every value passed is a plain ``str``,
 ``int``, ``date``, ``tuple``, or ``frozenset``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -61,6 +74,7 @@ from apps.matches.models import (
     RatingFormat,
     ScoringType,
     Team,
+    WinBy,
 )
 
 
@@ -90,6 +104,11 @@ _MATCH_TYPES: Mapping[str, open_engine.MatchType] = {
     str(MatchType.SELF_REPORTED.value): open_engine.MatchType.SELF_REPORTED,
 }
 
+# The other way, for the match a reliability path assumes.
+_MATCH_TYPE_VALUES: Mapping[open_engine.MatchType, str] = {
+    engine_value: value for value, engine_value in _MATCH_TYPES.items()
+}
+
 _SCORING_TYPES: Mapping[str, open_engine.ScoringType] = {
     str(ScoringType.SIDE_OUT.value): open_engine.ScoringType.SIDE_OUT,
     str(ScoringType.RALLY.value): open_engine.ScoringType.RALLY,
@@ -109,8 +128,10 @@ _BEST_OF: Mapping[int, int] = {
 
 _TEAMS: Mapping[str, Team] = {str(team.value): team for team in Team}
 
-# The game rules validate_match applies: win by 2, no cap.
-_WIN_BY = 2
+_WIN_BY: Mapping[int, int] = {
+    int(WinBy.ONE.value): 1,
+    int(WinBy.TWO.value): 2,
+}
 
 _CONFIRM = str(ConfirmationDecision.CONFIRM.value)
 
@@ -129,6 +150,21 @@ def _look_up_number(
     if isinstance(value, int) and not isinstance(value, bool) and value in table:
         return table[value]
     raise EngineMappingError(f"Match {code}: the {what} {value!r} has no engine value.")
+
+
+def _score_cap(value: object, target: object, code: str) -> int | None:
+    """The stored score cap as the engine's ``cap``: None, or a whole
+    number above the game target (#564)."""
+    if value is None:
+        return None
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and isinstance(target, int)
+        and value > target
+    ):
+        return int(value)
+    raise EngineMappingError(f"Match {code}: the score cap {value!r} is not valid.")
 
 
 def engine_version() -> str:
@@ -230,8 +266,8 @@ def to_engine_match(match: Match) -> open_engine.Match:
         points_to=_look_up_number(
             _GAME_TARGETS, match.game_target, "game target", code
         ),
-        win_by=_WIN_BY,
-        cap=None,
+        win_by=_look_up_number(_WIN_BY, match.win_by, "win-by", code),
+        cap=_score_cap(match.score_cap, match.game_target, code),
     )
     games = tuple(
         (int(game.team_a_score), int(game.team_b_score))
@@ -264,6 +300,18 @@ def to_engine_match(match: Match) -> open_engine.Match:
         sequence=int(match.sequence),
         confirmed_by=frozenset(confirmed_by),
         status=open_engine.MatchStatus.COMPLETED,
+    )
+
+
+def in_order_of_play(matches: Iterable[Match]) -> list[Match]:
+    """``matches`` in the order the engine plays them (``ledger_order``).
+
+    Each is converted by ``to_engine_match``, whose rules apply, so prefetch
+    its participants with their Players, games, and confirmations. It reads
+    only ``public_code`` of a Player.
+    """
+    return sorted(
+        matches, key=lambda match: open_engine.ledger_order(to_engine_match(match))
     )
 
 
@@ -340,17 +388,54 @@ class ReplayProvenance:
 
 
 @dataclass(frozen=True)
+class AssumedMatch:
+    """The match every count in a ``ReliabilityPath`` assumes, as plain data.
+
+    The fields are ``open_engine.AssumedMatch``'s, with the match type as
+    the backend's stored value and ``points_to`` under the backend's name,
+    ``game_target``. ``played_on`` is the reference date.
+    """
+
+    match_type: str
+    best_of: int
+    games_played: int
+    game_target: int
+    effective_weight: float
+    played_on: date
+
+
+@dataclass(frozen=True)
+class ReliabilityPath:
+    """What would raise a rating's reliability to the target, as plain data.
+
+    The fields are ``open_engine.ReliabilityPath``'s that the backend
+    stores (issue #567, ADR 0163). The counts are the engine's estimates,
+    never computed or adjusted here (hard rule 2); None is a count over the
+    engine's limit of 1,000 matches, or a target it cannot reach. ``contacts_for_full_variety`` is not stored, so it
+    is left out.
+    """
+
+    target: float
+    verified_matches_needed: int
+    matches_needed_new_contacts: int | None
+    matches_needed_same_contacts: int | None
+    connectivity_capped: bool
+    assumed_match: AssumedMatch
+
+
+@dataclass(frozen=True)
 class RatingSummary:
     """A player's rating in one format, as plain data (#45).
 
     The fields are ``open_engine.PlayerSummary``'s that the backend stores,
     with the rating format as its ``str`` value and every date a plain
     ``date``. The values are the engine's own, never rounded or computed
-    here (hard rule 2). ``reliability`` is OPEN-earned and
-    ``imported_reliability`` the carried external reliability, kept apart
-    (hard rule 5). The seed provenance fields (``initial_*``, #122),
-    ``account_linked``, and ``connectivity`` are not stored, so they are
-    left out.
+    here (hard rule 2). ``imported_reliability`` and the seed provenance
+    fields (``initial_*``) are left out because OPEN takes no external
+    rating (hard rule 5, ADR 0150). ``account_linked`` and ``connectivity``
+    are not stored, so they are left out too. ``reliability_path`` is what
+    would raise ``reliability``, measured at the same reference date, without
+    the engine's ``contacts_for_full_variety``.
     """
 
     player_id: str
@@ -358,7 +443,6 @@ class RatingSummary:
     rating: float
     rd: float
     reliability: float
-    imported_reliability: float | None
     established: bool
     matches_played: int
     last_played: date | None
@@ -367,6 +451,39 @@ class RatingSummary:
     config_version: str
     params_version: str | None
     parameter_fingerprint: str
+    reliability_path: ReliabilityPath | None
+
+
+@dataclass(frozen=True)
+class PlayerMatchValues:
+    """What one match did to one player in one rating format, as plain data.
+
+    The fields are ``open_engine.PlayerUpdate``'s. ``frozen`` is left out:
+    it is about an imported rating, which OPEN never takes (hard rule 5).
+    """
+
+    rating_before: float
+    rating_after: float
+    delta: float
+    reliability_after: float
+
+
+@dataclass(frozen=True)
+class MatchUpdateValues:
+    """What the engine reported for one match in one rating format (#55).
+
+    The fields are ``open_engine.MatchUpdate``'s, with the players keyed by
+    OPEN Code, team A's first. ``expected_a`` and ``actual_a`` are team A's
+    shares of the points. ``win_probability_a`` is None when the engine
+    cannot give one.
+    """
+
+    match_code: str
+    rating_format: str
+    expected_a: float
+    actual_a: float
+    win_probability_a: float | None
+    players: dict[str, PlayerMatchValues]
 
 
 def _plain_date(value: date) -> date:
@@ -401,19 +518,57 @@ def rating_update(result: open_engine.MatchResult) -> RatingUpdate:
     )
 
 
-def rating_summary(summary: open_engine.PlayerSummary) -> RatingSummary:
-    """Convert an engine ``PlayerSummary`` to a ``RatingSummary``."""
+def _plain_optional_int(value: int | None) -> int | None:
+    return None if value is None else int(value)
+
+
+def reliability_path(path: open_engine.ReliabilityPath) -> ReliabilityPath:
+    """Convert an engine ``ReliabilityPath`` to a ``ReliabilityPath``.
+
+    Raises ``EngineMappingError`` for a match type the backend does not know.
+    """
+    assumed = path.assumed_match
+    match_type = _MATCH_TYPE_VALUES.get(assumed.match_type)
+    if match_type is None:
+        raise EngineMappingError(
+            f"Reliability path: the match type {assumed.match_type!r} has no "
+            "backend value."
+        )
+    return ReliabilityPath(
+        target=float(path.target),
+        verified_matches_needed=int(path.verified_matches_needed),
+        matches_needed_new_contacts=_plain_optional_int(
+            path.matches_needed_new_contacts
+        ),
+        matches_needed_same_contacts=_plain_optional_int(
+            path.matches_needed_same_contacts
+        ),
+        connectivity_capped=bool(path.connectivity_capped),
+        assumed_match=AssumedMatch(
+            match_type=match_type,
+            best_of=int(assumed.best_of),
+            games_played=int(assumed.games_played),
+            game_target=int(assumed.points_to),
+            effective_weight=float(assumed.effective_weight),
+            played_on=_plain_date(assumed.played_on),
+        ),
+    )
+
+
+def rating_summary(
+    summary: open_engine.PlayerSummary, path: open_engine.ReliabilityPath
+) -> RatingSummary:
+    """Convert an engine ``PlayerSummary`` to a ``RatingSummary``.
+
+    ``path`` is the engine's reliability path for the same player, format,
+    and reference date.
+    """
     return RatingSummary(
         player_id=str(summary.player_id),
         rating_format=str(summary.rating_format.value),
         rating=float(summary.rating),
         rd=float(summary.rd),
         reliability=float(summary.reliability),
-        imported_reliability=(
-            None
-            if summary.imported_reliability is None
-            else float(summary.imported_reliability)
-        ),
         established=bool(summary.established),
         matches_played=int(summary.matches_played),
         last_played=_plain_optional_date(summary.last_played),
@@ -424,6 +579,25 @@ def rating_summary(summary: open_engine.PlayerSummary) -> RatingSummary:
             None if summary.params_version is None else str(summary.params_version)
         ),
         parameter_fingerprint=str(summary.parameter_fingerprint),
+        reliability_path=reliability_path(path),
+    )
+
+
+def _current_summary(
+    engine: open_engine.RatingEngine,
+    player_id: str,
+    rating_format: open_engine.RatingFormat,
+    as_of: date | None = None,
+) -> RatingSummary:
+    """The player's summary and reliability path, at one reference date.
+
+    Both engine calls take the same arguments, so the path always explains
+    the reliability beside it. It never passes a target: the path is to the
+    engine's own established threshold.
+    """
+    return rating_summary(
+        engine.player_summary(player_id, rating_format, as_of=as_of),
+        engine.reliability_path(player_id, rating_format, as_of=as_of),
     )
 
 
@@ -444,6 +618,30 @@ def replay_provenance(info: open_engine.ReplayInfo) -> ReplayProvenance:
             for rating_format, value in info.net_rating_created.items()
         },
         engine_version=engine_version(),
+    )
+
+
+def match_update_values(update: open_engine.MatchUpdate) -> MatchUpdateValues:
+    """Convert an engine ``MatchUpdate`` to a ``MatchUpdateValues``."""
+    return MatchUpdateValues(
+        match_code=str(update.match_id),
+        rating_format=str(update.rating_format.value),
+        expected_a=float(update.expected_a),
+        actual_a=float(update.actual_a),
+        win_probability_a=(
+            None
+            if update.win_probability_a is None
+            else float(update.win_probability_a)
+        ),
+        players={
+            str(player.player_id): PlayerMatchValues(
+                rating_before=float(player.rating_before),
+                rating_after=float(player.rating_after),
+                delta=float(player.delta),
+                reliability_after=float(player.reliability_after),
+            )
+            for player in (*update.team_a, *update.team_b)
+        },
     )
 
 
@@ -475,7 +673,9 @@ class LiveUpdate:
     player's last match. ``snapshot`` is the engine's ``to_snapshot()``
     after recording; save it only when the update counted and was not
     late. ``already_recorded`` is True when the snapshot had the Match
-    already (a redelivery): nothing was recorded.
+    already (a redelivery): nothing was recorded. ``updates`` holds what a
+    replay would report for the match (``MatchUpdateValues``), in the same
+    formats as ``summaries``: its own, then overall doubles.
     """
 
     counted: bool
@@ -483,6 +683,7 @@ class LiveUpdate:
     late: bool
     already_recorded: bool
     summaries: tuple[tuple[RatingSummary, float], ...]
+    updates: tuple[MatchUpdateValues, ...]
     snapshot: dict[str, object]
     parameter_fingerprint: str
     config_fingerprint: str
@@ -520,9 +721,98 @@ def _summaries(
             # replay and the player's last match), passed explicitly since
             # player_summary refuses no as_of before any replay.
             dates = [d for d in (engine.calculated_as_of, last_played) if d is not None]
-            summary = engine.player_summary(player_id, rating_format, as_of=max(dates))
-            found.append((rating_summary(summary), float(delta)))
+            summary = _current_summary(engine, player_id, rating_format, max(dates))
+            found.append((summary, float(delta)))
     found.sort(key=lambda item: (item[0].rating_format, item[0].player_id))
+    return tuple(found)
+
+
+@dataclass(frozen=True)
+class _Before:
+    """What the engine held for a live match before it was recorded."""
+
+    ratings: dict[str, float]
+    win_probability_a: float | None
+
+
+def _before(
+    engine: open_engine.RatingEngine, match: open_engine.Match
+) -> dict[open_engine.RatingFormat, _Before]:
+    """Each player's rating and team A's chance to win, before ``match``.
+
+    In the match's own format and its parent, the formats it can update.
+    A player the engine has no record of starts at the config's default
+    rating, as the engine starts them.
+    """
+    found: dict[open_engine.RatingFormat, _Before] = {}
+    for rating_format in (match.rating_format, match.rating_format.parent):
+        if rating_format is None:
+            continue
+        ratings: dict[str, float] = {}
+        for player_id in (*match.team_a, *match.team_b):
+            try:
+                summary = engine.player_summary(
+                    player_id, rating_format, as_of=match.played_on
+                )
+            except open_engine.UnknownPlayerError:
+                ratings[player_id] = float(engine.cfg.default_rating)
+            else:
+                ratings[player_id] = float(summary.rating)
+        try:
+            chance = float(
+                engine.predict_win_probability(
+                    match.team_a,
+                    match.team_b,
+                    rating_format,
+                    match.game_format,
+                    match.best_of,
+                )
+            )
+        except open_engine.EvaluationError:
+            chance = None
+        found[rating_format] = _Before(ratings=ratings, win_probability_a=chance)
+    return found
+
+
+def _live_match_updates(
+    engine: open_engine.RatingEngine,
+    match: open_engine.Match,
+    result: open_engine.MatchResult,
+    before: Mapping[open_engine.RatingFormat, _Before],
+) -> tuple[MatchUpdateValues, ...]:
+    """What ``replay_with_updates`` would report for ``match``, just recorded.
+
+    The engine reports updates only from a replay, so this reads the same
+    values through its public reads: ``before`` from before the match, and
+    each player's summary now, both at the date played. A test compares
+    them with a replay's.
+    """
+    found: list[MatchUpdateValues] = []
+    for update in (result, result.parent):
+        if update is None or not update.counted:
+            continue
+        held = before[update.rating_format]
+        players: dict[str, PlayerMatchValues] = {}
+        for player_id in (*match.team_a, *match.team_b):
+            after = engine.player_summary(
+                player_id, update.rating_format, as_of=match.played_on
+            )
+            players[str(player_id)] = PlayerMatchValues(
+                rating_before=held.ratings[player_id],
+                rating_after=float(after.rating),
+                delta=float(update.deltas[player_id]),
+                reliability_after=float(after.reliability),
+            )
+        found.append(
+            MatchUpdateValues(
+                match_code=str(match.match_id),
+                rating_format=str(update.rating_format.value),
+                expected_a=float(update.expected_a),
+                actual_a=float(update.actual_a),
+                win_probability_a=held.win_probability_a,
+                players=players,
+            )
+        )
     return tuple(found)
 
 
@@ -590,9 +880,11 @@ def record_live(snapshot: Mapping[str, object] | None, match: Match) -> LiveUpda
             late=False,
             already_recorded=True,
             summaries=(),
+            updates=(),
             snapshot=dict(snapshot) if snapshot is not None else engine.to_snapshot(),
             **vars(labels),
         )
+    before = _before(engine, engine_match)
     result = engine.record(engine_match)
     counted = bool(result.counted)
     late = bool(result.late) or (result.parent is not None and bool(result.parent.late))
@@ -602,6 +894,9 @@ def record_live(snapshot: Mapping[str, object] | None, match: Match) -> LiveUpda
         late=late,
         already_recorded=False,
         summaries=_summaries(engine, result) if counted else (),
+        updates=(
+            _live_match_updates(engine, engine_match, result, before) if counted else ()
+        ),
         snapshot=engine.to_snapshot(),
         **vars(labels),
     )
@@ -616,13 +911,17 @@ class ReplayRun:
 
     ``provenance`` is the replay's (hard rule 4). ``summaries`` holds a
     summary for every player and format the replayed engine holds a state
-    in, ordered by format, then player code. ``snapshot`` is the engine's
+    in, ordered by format, then player code. ``updates`` holds what the
+    engine reported for each match that counted, in the ledger's order of
+    play, a category match's own format before its overall doubles (#55).
+    ``snapshot`` is the engine's
     ``to_snapshot()`` taken right after the replay, so it can be resumed
     from. The labels are the loaded config's.
     """
 
     provenance: ReplayProvenance
     summaries: tuple[RatingSummary, ...]
+    updates: tuple[MatchUpdateValues, ...]
     snapshot: dict[str, object]
     parameter_fingerprint: str
     config_fingerprint: str
@@ -645,14 +944,17 @@ def run_replay(matches: list[open_engine.Match], as_of: date) -> ReplayRun:
     """
     cfg = load_config()
     labels = _live_config(cfg)
-    engine = open_engine.replay(matches, cfg=cfg, as_of=_plain_date(as_of))
+    replayed = open_engine.replay_with_updates(
+        matches, cfg=cfg, as_of=_plain_date(as_of)
+    )
+    engine = replayed.engine
     snapshot = engine.to_snapshot()
     info = engine.replay_info
     if info is None:  # pragma: no cover (replay always sets it)
         raise RuntimeError("The engine returned no replay provenance.")
     summaries = sorted(
         (
-            rating_summary(engine.player_summary(player_id, rating_format))
+            _current_summary(engine, player_id, rating_format)
             for player_id, player in engine.players.items()
             for rating_format in player.ratings
         ),
@@ -661,6 +963,70 @@ def run_replay(matches: list[open_engine.Match], as_of: date) -> ReplayRun:
     return ReplayRun(
         provenance=replay_provenance(info),
         summaries=tuple(summaries),
+        updates=tuple(match_update_values(update) for update in replayed.updates),
         snapshot=snapshot,
         **vars(labels),
+    )
+
+
+# Match predictions (#261, ADR 0146).
+
+_PREDICTION = "prediction"
+
+
+def _seeded_player(
+    code: str, rating: float, rating_format: open_engine.RatingFormat, rd: float
+) -> open_engine.Player:
+    """A provisional seed holding only ``rating``, as the engine's seed rules
+    allow: the new player rating deviation, every other field its default."""
+    return open_engine.Player(
+        id=str(code),
+        ratings={rating_format: open_engine.RatingState(rating=float(rating), rd=rd)},
+    )
+
+
+def predict_match_win(
+    rating_format: str,
+    team: Sequence[tuple[str, float]],
+    opponents: Sequence[tuple[str, float]],
+    *,
+    scoring_type: str,
+    game_target: int,
+    win_by: int,
+    best_of: int,
+) -> float:
+    """The engine's probability that ``team`` wins a match against ``opponents``.
+
+    Each side is ``(OPEN Code, stored rating)`` pairs. The engine is a new,
+    empty one holding only these players, each a provisional seed with the
+    stored rating: the engine's prediction reads only the ratings, so this
+    answers as an engine that replayed the ledger would for the same
+    ratings (a test checks it). The ``EngineSnapshot`` is never loaded.
+    Every value goes through the tables above, and one a table does not
+    know raises ``EngineMappingError``. The engine's own errors propagate.
+    """
+    engine_format = _look_up(
+        _RATING_FORMATS, rating_format, "rating format", _PREDICTION
+    )
+    game_format = open_engine.GameFormat(
+        scoring=_look_up(_SCORING_TYPES, scoring_type, "scoring type", _PREDICTION),
+        points_to=_look_up_number(
+            _GAME_TARGETS, game_target, "game target", _PREDICTION
+        ),
+        win_by=_look_up_number(_WIN_BY, win_by, "win by", _PREDICTION),
+    )
+    matches = _look_up_number(_BEST_OF, best_of, "best of", _PREDICTION)
+    cfg = load_config()
+    engine = open_engine.RatingEngine(cfg)
+    rd = float(cfg.new_player_rd)
+    for code, rating in (*team, *opponents):
+        engine.add_player(_seeded_player(code, rating, engine_format, rd))
+    return float(
+        engine.predict_win_probability(
+            tuple(str(code) for code, _ in team),
+            tuple(str(code) for code, _ in opponents),
+            engine_format,
+            game_format,
+            matches,
+        )
     )

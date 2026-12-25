@@ -9,15 +9,27 @@ Organizer made here stays unverified until a moderator verifies it.
   verified creates an unverified Organizer and becomes its only member,
   as admin. Past ``ORGANIZER_CREATE_LIMIT_PER_ACCOUNT`` admin
   memberships it is refused.
-- Every other function acts for an admin member: an active Account with
+- Every other function but ``accept_invite`` and ``list_club_grants``
+  acts for an admin member: an active Account with
   MFA (ADR 0043) whose membership of that Organizer is admin, read from
   the database. Anyone else gets ``NotFound``, the same as an unknown
   Organizer, so the answer never says who is a member.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
-  ``open_verification_request`` (to read the domain token and check
-  states, #373), and ``list_club_grants`` (the Clubs that granted it,
-  #230).
+  ``check_can_request`` (whether a request could be made, without locks,
+  #687),
+  ``update_verification_request`` (to answer a Moderator Question, #394),
+  ``withdraw_verification_request`` (to close the open request, #687),
+  ``open_verification_request`` (to read the open request's form, domain
+  token, and check states, #373, #470), and ``set_listing`` (the public
+  listing on openpb.org, #539).
+  Turning the listing on also needs a verified Organizer and an admin
+  aged 18 or older; any admin member turns it off.
+- ``list_club_grants`` (the Clubs that granted it, #230) is for a member,
+  either role, with MFA and no New Member Hold in force, verified or not
+  (``apps.matches.permissions.is_organizer_member``, #776). A match
+  manager needs it to name a Club on an Event. Anyone else gets the same
+  ``NotFound``.
 - ``accept_invite``: the invited Account, signed in with the invited
   login address, verified, and with a Player, joins with the invited
   role, while the invite's sender still has admin authority there
@@ -43,6 +55,11 @@ Organizer's name, an address, or a statement (ADR 0009).
 ``VerificationRequestForm``) and checks its event links and attestations
 again, so a caller other than the API cannot skip them.
 
+Re-reviews (#394): an admin added to a verified Organizer here (an
+accepted admin invite, or a promotion to admin) opens a re-review under
+the Organizer lock (``apps.clubs.rereviews.open_rereview``). It changes
+no authority.
+
 Lock order: the acting Account (``FOR KEY SHARE`` through
 ``hold_active_account``, ``FOR NO KEY UPDATE`` in ``create_organizer``),
 then, in ``request_verification``, the named Club rows (``FOR KEY
@@ -51,7 +68,12 @@ and before the Organizer, as a Club grant takes the Club before the
 Organizer), then the Organizer row (``FOR UPDATE``), then invite and
 membership rows, as Account deletion takes the Account, then the Organizers, then
 their rows (ADR 0048), and ``verify_organizer`` takes the Organizer
-before its requests. Two concurrent demotions both wait on the
+before its requests. ``update_verification_request`` (#394) takes the
+same order as ``request_verification``, then the open request row, then
+its open question row, each ``FOR UPDATE``. ``withdraw_verification_request``
+(#687) takes the Account, the Organizer, then the open request row. A
+Re-review row is inserted only under the Organizer lock
+(``accept_invite``, ``change_member_role``). Two concurrent demotions both wait on the
 Organizer lock, so the last admin count cannot pass twice.
 """
 
@@ -83,17 +105,21 @@ from apps.clubs.invites import (
 )
 from apps.clubs.models import (
     ADMIN_ACCOUNT_MESSAGE,
+    CheckState,
     Club,
     ClubOrganizerGrant,
     MemberRole,
     Organizer,
     OrganizerInvite,
     OrganizerMember,
+    OrganizerVerificationQuestion,
     OrganizerVerificationRequest,
+    RereviewTrigger,
     SubmissionMethod,
     admin_account_refused,
     not_held,
 )
+from apps.clubs.rereviews import open_rereview
 from apps.clubs.verification_checks import queue_checks
 from apps.clubs.verification_requests import (
     CLUBS_MAX,
@@ -103,12 +129,17 @@ from apps.clubs.verification_requests import (
     NOTE_ALLOWED,
     NOTE_MAX_LENGTH,
     PLATFORM_NAME_MAX_LENGTH,
+    RULE_WITHDRAWN,
+    close_locked_request,
     free_text_ok,
     https_link,
     new_domain_token,
 )
 from apps.emails.services import queue_email
+from apps.matches.permissions import is_organizer_member
+from apps.players.age import is_adult
 from apps.players.models import Player
+from config.conflicts import ConflictCode
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -132,12 +163,24 @@ VERIFIED_RENAME_MESSAGE: Final = (
     "A verified organizer cannot be renamed here. Ask a moderator to unverify it first."
 )
 REQUEST_OPEN_MESSAGE: Final = "This organizer already has an open verification request."
+NO_QUESTION_MESSAGE: Final = (
+    "The verification request can be updated only to answer a moderator's question."
+)
 ADMIN_ACCOUNT_CONFLICT_MESSAGE: Final = ADMIN_ACCOUNT_MESSAGE
 # The structured verification request (#372). Fixed text, never a value.
 FORM_LINKS_MESSAGE: Final = "Give 1 to 5 https event listing links."
 FORM_ATTESTATIONS_MESSAGE: Final = "Give every attestation."
 FORM_INVALID_MESSAGE: Final = "The verification request form is not valid."
 UNKNOWN_CLUB_MESSAGE: Final = "Choose an existing club."
+# The reason a withdrawal's Audit Event holds (#687).
+WITHDRAWN_REASON: Final = "An admin of the organizer withdrew the request."
+# The public listing (#539, ADR 0124).
+LISTING_UNVERIFIED_MESSAGE: Final = (
+    "Only a verified organizer can be listed on openpb.org."
+)
+LISTING_AGE_MESSAGE: Final = (
+    "Only an admin aged 18 or older can list the organizer on openpb.org."
+)
 
 
 class NotFound(LookupError):
@@ -148,7 +191,12 @@ class NotFound(LookupError):
 
 
 class Conflict(ValueError):
-    """The change would break a rule (the API's 409). Fixed text."""
+    """The change would break a rule (the API's 409). Fixed text, and a
+    stable ``code`` (ADR 0102)."""
+
+    def __init__(self, code: ConflictCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class InvalidRequestForm(ValueError):
@@ -179,7 +227,6 @@ class VerificationRequestForm:
     matches_per_month: int
     submission_method: str
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
     website: str = ""
     platform_name: str = ""
@@ -210,8 +257,8 @@ class MemberView:
 @dataclass(frozen=True)
 class OrganizerClubGrantView:
     """A Club that granted the Organizer a Club Organizer Grant (#230), as
-    the Organizer's admin members see it: the Club's public profile and
-    when it granted. Never a row id."""
+    the Organizer's members see it: the Club's public profile and when it
+    granted. Never a row id."""
 
     club: str
     name: str
@@ -244,7 +291,7 @@ def create_organizer(*, actor: "_User", name: str) -> Organizer:
             account_id=locked.pk, role=MemberRole.ADMIN
         ).count()
         if admin_count >= settings.ORGANIZER_CREATE_LIMIT_PER_ACCOUNT:
-            raise Conflict(CREATE_LIMIT_MESSAGE)
+            raise Conflict(ConflictCode.CREATE_LIMIT, CREATE_LIMIT_MESSAGE)
         organizer = Organizer(name=name)
         organizer.full_clean(exclude=["public_code"])
         organizer.save()
@@ -301,7 +348,7 @@ def rename_organizer(organizer_id: int, *, actor: "_User", name: str) -> bool:
     with transaction.atomic():
         organizer = _admin_organizer(organizer_id, actor)
         if organizer.is_verified:
-            raise Conflict(VERIFIED_RENAME_MESSAGE)
+            raise Conflict(ConflictCode.NAME_LOCKED, VERIFIED_RENAME_MESSAGE)
         old = organizer.name
         organizer.name = name
         organizer.full_clean(exclude=["public_code"])
@@ -315,6 +362,58 @@ def rename_organizer(organizer_id: int, *, actor: "_User", name: str) -> bool:
             after={"fields": ["name"]},
         )
     return True
+
+
+def set_listing(organizer_id: int, *, actor: "_User", listed: bool) -> bool:
+    """Turn the Organizer's public listing on or off; True when it changed.
+
+    For an admin member (``_admin_organizer``, ``NotFound`` otherwise).
+    Turning it on is checked every time, already on or not: the
+    Organizer must be verified (``Conflict`` ``listing_unverified``), and
+    the actor's Player, read from the database, must have a birth year and
+    month that make them 18 or older on the age limit date (``Conflict``
+    ``listing_age``; no Player, or a removed birth, is refused too). Any
+    admin member turns it off. An unchanged value records nothing; a
+    change records one ``organizer.change`` with the old and new value
+    (#539, ADR 0124).
+    """
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        if listed:
+            if not organizer.is_verified:
+                raise Conflict(
+                    ConflictCode.LISTING_UNVERIFIED, LISTING_UNVERIFIED_MESSAGE
+                )
+            if not _adult(actor):
+                raise Conflict(ConflictCode.LISTING_AGE, LISTING_AGE_MESSAGE)
+        old = organizer.listed
+        if old == listed:
+            return False
+        organizer.listed = listed
+        organizer.save(update_fields=["listed"])
+        record_event(
+            action=AuditAction.ORGANIZER_CHANGE,
+            target=organizer,
+            actor=actor,
+            before={"listed": old},
+            after={"listed": listed},
+        )
+    return True
+
+
+def _adult(actor: "_User") -> bool:
+    """Whether the actor's Player is 18 or older on the age limit date.
+
+    The birth fields are encrypted, so they are read in Python.
+    """
+    player = (
+        Player.objects.filter(account_id=actor.pk)
+        .only("birth_year", "birth_month")
+        .first()
+    )
+    if player is None or player.birth_year is None or player.birth_month is None:
+        return False
+    return is_adult(player.birth_year, player.birth_month)
 
 
 def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -> None:
@@ -346,7 +445,7 @@ def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -
                 organizer_id=organizer.pk, expires_at__gt=now
             ).count()
             if open_count >= settings.ORGANIZER_OPEN_INVITES_LIMIT:
-                raise Conflict(OPEN_INVITES_MESSAGE)
+                raise Conflict(ConflictCode.OPEN_INVITES_LIMIT, OPEN_INVITES_MESSAGE)
         if _member_address(organizer.pk, address):
             return
         if earlier is not None:
@@ -443,8 +542,12 @@ def accept_invite(key: str, *, actor: "_User") -> OrganizerMember:
                 # The verifier of a verified Organizer cannot join it.
                 raise NotFound from None
             invite.delete()
+            if membership.role == MemberRole.ADMIN and organizer.is_verified:
+                # A new admin of a verified Organizer goes back to the
+                # moderators (#394), under the Organizer lock.
+                open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
     if already_member:
-        raise Conflict(ALREADY_MEMBER_MESSAGE)
+        raise Conflict(ConflictCode.ALREADY_MEMBER, ALREADY_MEMBER_MESSAGE)
     return membership
 
 
@@ -563,18 +666,25 @@ def change_member_role(
             and role != MemberRole.ADMIN
             and not _keeps_an_admin(organizer, membership)
         ):
-            raise Conflict(LAST_ADMIN_MESSAGE)
+            raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
         if (
             role == MemberRole.ADMIN
             and membership.role != MemberRole.ADMIN
             and admin_account_refused(membership.account_id)
         ):
             # An admin needs an active Account with a verified address (#232).
-            raise Conflict(ADMIN_ACCOUNT_CONFLICT_MESSAGE)
+            raise Conflict(
+                ConflictCode.ADMIN_ACCOUNT_REFUSED, ADMIN_ACCOUNT_CONFLICT_MESSAGE
+            )
         if membership.role == MemberRole.ADMIN and role != MemberRole.ADMIN:
             _delete_sent_invites(organizer, membership.account_id)
+        promoted = role == MemberRole.ADMIN and membership.role != MemberRole.ADMIN
         membership.role = role
         save_access_row(membership, actor=actor)
+        if promoted and organizer.is_verified:
+            # A new admin of a verified Organizer goes back to the
+            # moderators (#394), under the Organizer lock.
+            open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
         changed = OrganizerMember.objects.select_related("account__player").get(
             pk=membership.pk
         )
@@ -594,7 +704,7 @@ def remove_member(organizer_id: int, player_code: str, *, actor: "_User") -> Non
         if membership.role == MemberRole.ADMIN and not _keeps_an_admin(
             organizer, membership
         ):
-            raise Conflict(LAST_ADMIN_MESSAGE)
+            raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
         _delete_sent_invites(organizer, membership.account_id)
         delete_access_row(membership, actor=actor)
 
@@ -607,9 +717,7 @@ def _check_form(form: VerificationRequestForm) -> None:
     ):
         raise InvalidRequestForm(FORM_LINKS_MESSAGE)
     if not (
-        form.attests_honest_results is True
-        and form.attests_no_players_under_13 is True
-        and form.attests_void_and_unverify is True
+        form.attests_honest_results is True and form.attests_void_and_unverify is True
     ):
         raise InvalidRequestForm(FORM_ATTESTATIONS_MESSAGE)
     counts_ok = all(
@@ -643,7 +751,7 @@ def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
     table = connection.ops.quote_name(Club._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT id FROM {table} WHERE public_code = ANY(%s) "
+            f"SELECT id FROM {table} WHERE public_code = ANY(%s) "  # noqa: S608 - table name from the model, the list is a parameter
             "ORDER BY id FOR KEY SHARE",
             [list(codes)],
         )
@@ -651,6 +759,33 @@ def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
     if len(ids) != len(codes):
         raise UnknownClub
     return ids
+
+
+def _check_requestable(organizer: Organizer) -> None:
+    """``Conflict`` when the Organizer is already verified or has an open
+    request. One rule for ``check_can_request`` and
+    ``request_verification``."""
+    if organizer.is_verified:
+        raise Conflict(ConflictCode.ALREADY_VERIFIED, ALREADY_VERIFIED_MESSAGE)
+    if OrganizerVerificationRequest.objects.filter(
+        organizer_id=organizer.pk, closed_at__isnull=True
+    ).exists():
+        raise Conflict(ConflictCode.REQUEST_OPEN, REQUEST_OPEN_MESSAGE)
+
+
+def check_can_request(organizer_id: int, *, actor: "_User") -> None:
+    """Whether ``actor`` could request verification now, read without
+    locks (#687): ``NotFound`` unless an admin member, then the
+    ``Conflict``s of ``request_verification``, which checks both again
+    under its locks. The API calls it before it counts the daily limit, so
+    a request refused here spends nothing. Two sent at the same moment can
+    both pass here; then both count and one gets the ``Conflict``."""
+    if actor.pk is None or not _is_admin(actor.pk, organizer_id):
+        raise NotFound
+    organizer = Organizer.objects.filter(pk=organizer_id).first()
+    if organizer is None:
+        raise NotFound
+    _check_requestable(organizer)
 
 
 def request_verification(
@@ -680,12 +815,7 @@ def request_verification(
             raise NotFound
         _hold_clubs(form.club_codes)
         organizer = _admin_organizer(organizer_id, actor)
-        if organizer.is_verified:
-            raise Conflict(ALREADY_VERIFIED_MESSAGE)
-        if OrganizerVerificationRequest.objects.filter(
-            organizer_id=organizer.pk, closed_at__isnull=True
-        ).exists():
-            raise Conflict(REQUEST_OPEN_MESSAGE)
+        _check_requestable(organizer)
         request = OrganizerVerificationRequest.objects.create(
             organizer=organizer,
             website=form.website,
@@ -696,7 +826,6 @@ def request_verification(
             platform_name=form.platform_name,
             note=form.note,
             attests_honest_results=True,
-            attests_no_players_under_13=True,
             attests_void_and_unverify=True,
             club_codes=list(form.club_codes),
             domain_token=new_domain_token(),
@@ -712,12 +841,190 @@ def request_verification(
     return request
 
 
+# The form fields whose change resets the check states (#394).
+_CHECKED_FIELDS: Final = frozenset({"website", "event_links"})
+# The check states the change event records when a reset changed them.
+_CHECK_STATES: Final = ("domain_check", "listing_check")
+_CHECK_RESET: Final[dict[str, object]] = {
+    "domain_check": CheckState.NOT_RUN,
+    "domain_checked_at": None,
+    "listing_check": CheckState.NOT_RUN,
+    "listings_checked_at": None,
+    "listing_results": [],
+}
+
+
+def _form_values(form: VerificationRequestForm) -> dict[str, object]:
+    return {
+        "website": form.website,
+        "event_links": list(form.event_links),
+        "events_per_month": form.events_per_month,
+        "matches_per_month": form.matches_per_month,
+        "submission_method": form.submission_method,
+        "platform_name": form.platform_name,
+        "club_codes": list(form.club_codes),
+        "note": form.note,
+    }
+
+
+def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
+    """The Club codes to store for an update's ``codes`` (#470).
+
+    The admins' form lists only Clubs that exist now, and a Club delete
+    keeps the stored codes for moderators, so a stored code whose Club is
+    gone keeps its stored place. The form's codes fill the other places
+    in order, and any left over follow. The form cannot name a removed
+    Club (``UnknownClub``), so no code appears twice. The unchanged form
+    stores the same list.
+
+    The list never holds more than ``CLUBS_MAX`` codes. The form's codes
+    always stay, and removed Clubs' codes keep their places only while
+    the total fits: the extra ones are dropped from the end of the stored
+    order.
+    """
+    old = (
+        [code for code in stored if isinstance(code, str)]
+        if isinstance(stored, list)
+        else []
+    )
+    existing = set(
+        Club.objects.filter(public_code__in=old).values_list("public_code", flat=True)
+    )
+    removed = [code for code in old if code not in existing]
+    dropped = set(removed[max(CLUBS_MAX - len(codes), 0) :])
+    fill = iter(codes)
+    kept: list[str] = []
+    for code in old:
+        if code in dropped:
+            continue
+        if code not in existing:
+            kept.append(code)
+        elif (code_now := next(fill, None)) is not None:
+            kept.append(code_now)
+    kept.extend(fill)
+    return kept
+
+
+def update_verification_request(
+    organizer_id: int, *, actor: "_User", form: VerificationRequestForm
+) -> OrganizerVerificationRequest:
+    """Answer the open request's Moderator Question by updating its form
+    (#394, ADR 0064 as amended), and return the request.
+
+    The same form and checks as ``request_verification``
+    (``InvalidRequestForm``, ``UnknownClub``), and the same admin rule
+    (``NotFound``, checked without locks first, then under the Organizer
+    lock), with the same lock order, then the open request and its open
+    question ``FOR UPDATE``. ``NotFound`` when no request is open,
+    ``Conflict`` when the Organizer is verified or the request has no open
+    question. Any accepted update answers the question, even one that
+    changes nothing. A changed website or event links resets the check
+    states (``domain_token`` stays), so a passed check never carries over
+    to a new website. A stored code of a Club deleted since keeps its place
+    (``_keep_removed_clubs``) while the list stays within ``CLUBS_MAX``,
+    so the admins' form sent back unchanged changes nothing. Records one ``organizer_verification_request.change``
+    with the changed field names only (and, when the reset changed them,
+    ``domain_check`` and ``listing_check`` before and after), and queues
+    the checks after commit.
+    """
+    _check_form(form)
+    if actor.pk is None or not _is_admin(actor.pk, organizer_id):
+        raise NotFound
+    with transaction.atomic():
+        if not hold_active_account(actor.pk):
+            raise NotFound
+        _hold_clubs(form.club_codes)
+        organizer = _admin_organizer(organizer_id, actor)
+        if organizer.is_verified:
+            raise Conflict(ConflictCode.ALREADY_VERIFIED, ALREADY_VERIFIED_MESSAGE)
+        request = (
+            OrganizerVerificationRequest.objects.select_for_update()
+            .filter(organizer_id=organizer.pk, closed_at__isnull=True)
+            .first()
+        )
+        if request is None:
+            raise NotFound
+        question = (
+            OrganizerVerificationQuestion.objects.select_for_update()
+            .filter(request_id=request.pk, answered_at__isnull=True)
+            .first()
+        )
+        if question is None:
+            raise Conflict(ConflictCode.NO_OPEN_QUESTION, NO_QUESTION_MESSAGE)
+        values = _form_values(form)
+        values["club_codes"] = _keep_removed_clubs(
+            request.club_codes, list(form.club_codes)
+        )
+        changed = sorted(
+            name for name, value in values.items() if getattr(request, name) != value
+        )
+        for name in changed:
+            setattr(request, name, values[name])
+        written = list(changed)
+        states_before = {name: getattr(request, name) for name in _CHECK_STATES}
+        if _CHECKED_FIELDS.intersection(changed):
+            # A passed check is about the old website or links.
+            for name, value in _CHECK_RESET.items():
+                setattr(request, name, value)
+            written += list(_CHECK_RESET)
+        if written:
+            request.save(update_fields=written)
+        question.answered_at = timezone.now()
+        question.save(update_fields=["answered_at"])
+        # Field names only, never a value (ADR 0009), plus the two check
+        # states when the update reset them.
+        after: dict[str, object] = {"fields": changed, "question": "answered"}
+        before: dict[str, object] | None = None
+        states_after = {name: getattr(request, name) for name in _CHECK_STATES}
+        if states_after != states_before:
+            before = {name: str(value) for name, value in states_before.items()}
+            after.update({name: str(value) for name, value in states_after.items()})
+        record_event(
+            action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHANGE,
+            target=request,
+            actor=actor,
+            before=before,
+            after=after,
+        )
+        transaction.on_commit(partial(queue_checks, request.pk))
+    return request
+
+
+def withdraw_verification_request(organizer_id: int, *, actor: "_User") -> None:
+    """Withdraw the Organizer's open verification request (#687, ADR 0064
+    as amended): close it and keep the row.
+
+    For any admin member, not only the one who sent it
+    (``_admin_organizer``). ``NotFound`` for anyone else and when no
+    request is open, recording nothing. A verify closes the open request
+    in its own transaction, so a verified Organizer has none. Records one
+    ``organizer_verification_request.close`` with rule ``withdrawn`` and a
+    fixed reason. An open Moderator Question stays as it is, as with every
+    other close. Changes nothing about verification.
+    """
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        # Read again after any wait for the row, so a moderator's close
+        # that committed first leaves none.
+        locked = (
+            OrganizerVerificationRequest.objects.select_for_update()
+            .filter(organizer_id=organizer.pk, closed_at__isnull=True)
+            .first()
+        )
+        if locked is None:
+            raise NotFound
+        close_locked_request(
+            locked, actor=actor, reason=WITHDRAWN_REASON, rule=RULE_WITHDRAWN
+        )
+
+
 def open_verification_request(
     organizer_id: int, *, actor: "_User"
 ) -> OrganizerVerificationRequest:
     """The Organizer's open verification request, for an admin member
-    (``_admin_organizer``), to read its domain token and check states
-    (#373). ``NotFound`` for anyone else and when no request is open."""
+    (``_admin_organizer``), to read its form, domain token, and check
+    states (#373, #470). ``NotFound`` for anyone else and when no request
+    is open."""
     with transaction.atomic():
         organizer = _admin_organizer(organizer_id, actor)
         request = OrganizerVerificationRequest.objects.filter(
@@ -732,22 +1039,23 @@ def list_club_grants(
     organizer_id: int, *, actor: "_User"
 ) -> list[OrganizerClubGrantView]:
     """The Clubs that granted the Organizer a Club Organizer Grant (#230),
-    by Club OPEN Code. For an admin member (``_admin_organizer``)."""
-    with transaction.atomic():
-        organizer = _admin_organizer(organizer_id, actor)
-        grants = (
-            ClubOrganizerGrant.objects.filter(organizer_id=organizer.pk)
-            .select_related("club")
-            .order_by("club__public_code")
+    by Club OPEN Code. For a member, either role (``is_organizer_member``,
+    #776); ``NotFound`` for anyone else. A read that decides nothing, so it
+    takes no lock."""
+    if not is_organizer_member(actor, organizer_id):
+        raise NotFound
+    grants = (
+        ClubOrganizerGrant.objects.filter(organizer_id=organizer_id)
+        .select_related("club")
+        .order_by("club__public_code")
+    )
+    return [
+        OrganizerClubGrantView(
+            club=grant.club.public_code,
+            name=grant.club.name,
+            city=grant.club.city,
+            region=grant.club.region,
+            created_at=grant.created_at,
         )
-        views = [
-            OrganizerClubGrantView(
-                club=grant.club.public_code,
-                name=grant.club.name,
-                city=grant.club.city,
-                region=grant.club.region,
-                created_at=grant.created_at,
-            )
-            for grant in grants
-        ]
-    return views
+        for grant in grants
+    ]

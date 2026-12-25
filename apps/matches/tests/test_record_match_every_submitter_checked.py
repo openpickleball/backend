@@ -66,7 +66,7 @@ def test_unpermitted_account_with_unsaved_application_is_refused(
         raise AssertionError("reached past the permission check")
 
     monkeypatch.setattr(services, "_advisory_lock", fail)
-    monkeypatch.setattr(services, "_exact_match", fail)
+    monkeypatch.setattr(services, "plan_repeat", fail)
 
     with pytest.raises(MatchPermissionDenied):
         _record(

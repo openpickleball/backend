@@ -22,6 +22,7 @@ from apps.matches import notices
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
+from apps.matches.tests.repeat_builders import confirm_by_both
 from apps.matches.workflow import edit_match, vouch_for_match
 from apps.players.models import Player
 
@@ -112,7 +113,8 @@ def test_a_near_duplicate_of_two_unheld_matches_notifies_all_three(
     assert _per_account_and_code([confirmed, second, third]) == _every(
         players, [confirmed, second, third]
     )
-    assert len(mail.outbox) == 12
+    # One digest per player lists the three held matches (#37).
+    assert len(mail.outbox) == 4
 
 
 def test_a_flag_resolved_before_the_callback_sends_nothing(
@@ -146,7 +148,7 @@ def test_a_member_who_plays_gets_no_hold_notice_for_the_event_match(
     assert earlier.status == MatchStatus.CONFIRMED
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _submit(players, ((11, 2), (11, 3)))
+        newer = confirm_by_both(_submit(players, ((11, 2), (11, 3))), players)
 
     counts = _per_account_and_code([earlier, newer])
     assert counts[(players[2].account.email, str(earlier.public_code))] == 0

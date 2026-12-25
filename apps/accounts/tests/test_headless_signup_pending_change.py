@@ -30,6 +30,7 @@ from apps.accounts.tests.headless import (
     link_in_last_mail,
     login,
     post,
+    reauthenticate,
     signup,
     verify_from_last_mail,
 )
@@ -54,6 +55,7 @@ def _pending_change_key() -> str:
     verify_from_last_mail(Client(), APP)
     token = login(Client(), APP, A_EMAIL).json()["meta"]["session_token"]
     mail.outbox.clear()
+    assert reauthenticate(Client(), APP, **app_headers(token)).status_code == 200
     post(Client(), f"{APP}/account/email", {"email": X_EMAIL}, **app_headers(token))
     assert [message.to for message in mail.outbox] == [[X_EMAIL]]
     key = key_from_link(link_in_last_mail(VERIFY_PREFIX), VERIFY_PREFIX)

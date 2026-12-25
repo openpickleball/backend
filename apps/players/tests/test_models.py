@@ -10,7 +10,12 @@ from django.db.models import ProtectedError
 from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
-from apps.players.models import GenderDivision, Player, PlayerPrivacy
+from apps.players.models import (
+    DEPRECATED_PRIVACY_SETTINGS,
+    GenderDivision,
+    Player,
+    PlayerPrivacy,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -64,21 +69,39 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
         "city",
         "region",
         "home_club",
+        "picture_key",
+        "picture_version",
+        "picture_upload_blocked",
+        "recorded_match_emails",
+        "rating_change_emails",
     }
 
 
-def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
+def test_privacy_fields_are_the_settings_and_name_format() -> None:
     names = {field.name for field in PlayerPrivacy._meta.concrete_fields}
 
-    assert names == {"player", *PlayerPrivacy.SETTINGS, "name_format"}
-    assert (*PlayerPrivacy.SETTINGS, "name_format") == PlayerPrivacy.FIELDS
+    # The deprecated columns stay until a later migration drops them
+    # (ADR 0097, ADR 0103), outside SETTINGS and FIELDS.
+    assert names == {
+        "player",
+        *PlayerPrivacy.SETTINGS,
+        *DEPRECATED_PRIVACY_SETTINGS,
+        "name_format",
+    }
+    assert (
+        *PlayerPrivacy.SETTINGS,
+        "name_format",
+    ) == PlayerPrivacy.FIELDS
     assert PlayerPrivacy.SETTINGS == (
         "city_region_visibility",
-        "match_history_visibility",
-        "rating_history_visibility",
         "stats_visibility",
         "home_club_visibility",
-        "rating_visibility",
+        "gender_division_visibility",
+        "age_group_visibility",
+        "search_visibility",
+        "ranking_visibility",
+        "area_ranking_visibility",
+        "picture_visibility",
     )
 
 
@@ -166,9 +189,7 @@ def test_a_missing_gender_division_is_refused(value: object) -> None:
     with pytest.raises(ValidationError) as caught:
         player.full_clean()
 
-    assert caught.value.message_dict == {
-        "gender_division": ["Choose a gender division."]
-    }
+    assert caught.value.message_dict == {"gender_division": ["Choose a gender."]}
 
 
 def test_the_database_still_allows_an_empty_gender_division() -> None:
@@ -201,7 +222,6 @@ def test_full_clean_strips_text_fields() -> None:
 
     assert player.display_name == "Made-up Player"
     assert (player.first_name, player.last_name) == ("Made-up", "Legal")
-    assert player.legal_name == "Made-up Legal"
     assert player.city == "Madeupville"
     assert player.region == "Made-up Region"
 

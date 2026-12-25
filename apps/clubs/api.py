@@ -26,17 +26,17 @@ through ``apps.clubs.self_service``:
 - ``POST /organizer/organizers`` (``create_organizer``): an Account whose
   login address is verified (403 otherwise) creates an unverified
   Organizer and is its only admin; 409 past the per-Account limit.
-- The operations with an Organizer code in the path act for an admin
-  member: rename, invites, the member list, a member's role and removal,
-  and the verification request. An Account without MFA gets 403
-  ``mfa_required`` before any database lookup, the same for every
-  well-formed code (ADR 0043); a malformed code is already a 404 when
+- The operations with an Organizer code in the path, except the Club
+  grant list below, act for an admin member: rename, invites, the member
+  list, a member's role and removal, and the verification request. An
+  Account without MFA gets 403 ``mfa_required`` before any database
+  lookup, the same for every well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
-  and removal, and the verification request need a recent two-factor
-  step (``require_step_up``, #232, ADR 0057): an older one gets 403
-  ``reauthentication_required``, still before any lookup. A non-member, a match manager, and
-  an unknown or malformed code (or member Player code) all get the same
-  404.
+  and removal, and the verification request (made, updated, or withdrawn)
+  need a recent two-factor step (``require_step_up``, #232, ADR 0057):
+  an older one gets 403 ``reauthentication_required``, still before any
+  lookup. A non-member, a match manager, and an unknown or malformed code
+  (or member Player code) all get the same 404.
 - ``POST /organizer/invites/accept`` (``accept_organizer_invite``): the
   invited Account joins; every refusal is one 404.
 
@@ -45,20 +45,55 @@ replaces the router's Account throttle, since each invite sends an email.
 
 ``GET /organizer/organizers/{code}/club-grants``
 (``list_organizer_club_grants``, #230) lists the Clubs that allow the
-Organizer to name them, for an admin member with MFA, by the same rules.
+Organizer to name them, for a member with MFA, admin or match manager
+(#776). The MFA 403 comes first, as above; then a non-member, a member
+with a New Member Hold in force, and an unknown or malformed code all get
+the same 404.
 Club self-service itself is in ``apps.clubs.club_api``.
 
-The automated evidence checks (#373, ADR 0064), by the same rules and
-with no step-up (they change nothing about who may act):
+The automated evidence checks (#373, ADR 0064), by the admin rules above
+and with no step-up (they change nothing about who may act):
 ``GET /organizer/organizers/{code}/verification-request``
-(``get_organizer_verification_request``) reads the open request's domain
-token, the fixed publishing instructions, and the check states, never the
-form or the per-link results; ``POST .../verification-request/checks``
+(``get_organizer_verification_request``) reads the open request's form
+(#470), whether it names a website and the host the domain check uses,
+the domain token, the fixed publishing instructions, and the check
+states, never the per-link results or anything only a moderator sees;
+``POST .../verification-request/checks``
 (``check_organizer_verification_request``) queues the checks again. It
 keeps the router's Account throttle and counts
 ``OrganizerVerificationCheckThrottle``, per Organizer per hour, itself
 after the admin check, so a refused caller spends nothing. An Organizer
-with no open request is the same 404 as a non-member.
+with no open request is the same 404 as a non-member. The answer also
+holds a moderator's open question (#394), its note and dates.
+
+``PATCH /organizer/organizers/{code}/verification-request``
+(``update_organizer_verification_request``, #394) answers a moderator's
+question by sending the whole form again: MFA, then the step-up, then an
+unknown Club's 422, then the admin check (one 404), then
+``OrganizerVerificationCheckThrottle`` (shared with the checks
+operation), and 409 when no question is open. A new website or new event
+links reset the check states, and the checks run again after commit.
+
+``DELETE /organizer/organizers/{code}/verification-request``
+(``withdraw_organizer_verification_request``, #687) closes the open
+request for any admin member, by the same order (MFA, the step-up, then
+the lookup), and 404 when none is open. Since a new request can follow at
+once, ``request_organizer_verification`` counts
+``OrganizerVerificationRequestThrottle``, per Organizer per day, itself,
+after the unknown Club's 422, the admin check, and the 409s, so a request
+refused there spends nothing.
+
+The public listing on openpb.org (#539, ADR 0124):
+``PUT /organizer/organizers/{code}/listing`` (``set_organizer_listing``)
+turns it on or off for an admin member, by the same rules and order (MFA,
+then the lookup, no step-up: it changes no one's authority). Turning it
+on also needs a verified Organizer (409 ``listing_unverified``) and an
+admin aged 18 or older (409 ``listing_age``). ``GET /organizers/listing``
+(``list_listed_organizers``, on ``router``) is public: no sign-in, only
+the per client IP throttle, ``Cache-Control: public, max-age=300``
+(``private`` when middleware adds a cookie, ``config.cookie_cache``), and
+each listed, verified Organizer's OPEN Code and name only, by name.
+Browsers on openpb.org read it cross-origin (``apps.clubs.cors``).
 """
 
 import math
@@ -69,7 +104,8 @@ from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
-from django.http import Http404, HttpRequest
+from django.http import Http404, HttpRequest, HttpResponse
+from django.utils.cache import patch_cache_control
 from ninja import Router, Status
 from ninja.errors import HttpError, Throttled
 from ninja.errors import ValidationError as NinjaValidationError
@@ -84,14 +120,18 @@ from apps.clubs.models import (
     OrganizerMember,
     OrganizerReportReason,
     OrganizerVerificationRequest,
+    SubmissionMethod,
+    listed_organizers,
 )
 from apps.clubs.reports import ReportExists, ReportRefused, report_organizer
 from apps.clubs.schemas import (
+    ListedOrganizerOut,
     OrganizerClubGrantOut,
     OrganizerCreateIn,
     OrganizerInviteAcceptIn,
     OrganizerInviteIn,
     OrganizerInviteSentOut,
+    OrganizerListingIn,
     OrganizerMemberOut,
     OrganizerMemberRoleIn,
     OrganizerMembershipOut,
@@ -100,6 +140,8 @@ from apps.clubs.schemas import (
     OrganizerTrialOut,
     OrganizerUpdateIn,
     OrganizerVerificationChecksOut,
+    OrganizerVerificationFormOut,
+    OrganizerVerificationQuestionOut,
     OrganizerVerificationRequestIn,
     OrganizerVerificationRequestOut,
 )
@@ -109,13 +151,17 @@ from apps.clubs.verification_checks import (
     expected_value,
     queue_checks,
 )
+from apps.clubs.verification_questions import answer_by
+from apps.clubs.website_host import stored_website_host
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import MFARequired, account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
+    ClientIPThrottle,
     FixedWindowThrottle,
     Windows,
     account_bucket,
@@ -132,6 +178,8 @@ organizer_router = Router(
 
 OrganizerCode = Annotated[str, PublicCodePath(CodeType.ORGANIZER)]
 HOUR = 60 * 60
+# The public listing's shared cache time (#539, ADR 0124).
+LISTING_CACHE_SECONDS = 300
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 
 # Fixed text, never a submitted value.
@@ -171,6 +219,7 @@ class OrganizerReportThrottle(FixedWindowThrottle):
     "/{code}/reports",
     response={201: OrganizerReportOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="report_organizer",
+    openapi_extra=conflict_responses(ConflictCode.REPORT_OPEN),
     throttle=OrganizerReportThrottle("organizer_report"),
 )
 def report_organizer_operation(
@@ -193,7 +242,7 @@ def report_organizer_operation(
     except ReportRefused:
         raise Http404 from None
     except ReportExists:
-        raise HttpError(409, EXISTS_MESSAGE) from None
+        raise Conflict(ConflictCode.REPORT_OPEN, EXISTS_MESSAGE) from None
     return Status(
         201,
         OrganizerReportOut(
@@ -202,6 +251,34 @@ def report_organizer_operation(
             created_at=report.created_at,
         ),
     )
+
+
+@router.get(
+    "/listing",
+    response={200: list[ListedOrganizerOut]},
+    auth=None,
+    throttle=ClientIPThrottle("list_listed_organizers"),
+    operation_id="list_listed_organizers",
+    url_name="list_listed_organizers",
+)
+def list_listed_organizers(
+    request: HttpRequest, response: HttpResponse
+) -> list[ListedOrganizerOut]:
+    """The Organizers listed on openpb.org.
+
+    Public: no sign-in. For the openpb.org site, which reads it from the
+    browser. Only Organizers an admin aged 18 or older listed, and only
+    while they are verified. Each is its OPEN Code and name, nothing
+    else, ordered by name (case ignored), then OPEN Code: no order by
+    match volume, evidence, or anything else. Cached for five minutes.
+    """
+    # On the 200 only (the temporal response): a 429 or an error answer
+    # must never be cached publicly.
+    patch_cache_control(response, public=True, max_age=LISTING_CACHE_SECONDS)
+    return [
+        ListedOrganizerOut(organizer=organizer.public_code, name=organizer.name)
+        for organizer in listed_organizers().only("public_code", "name")
+    ]
 
 
 @organizer_router.get(
@@ -241,6 +318,7 @@ def _memberships(
             "organizer__verified_at",
             "organizer__trial_ended_at",
             "organizer__trial_days",
+            "organizer__listed",
         )
         .annotate(
             verification_requested=Exists(
@@ -260,6 +338,7 @@ def _memberships(
             role=MemberRole(membership.role),
             in_trial=membership.organizer.in_trial,
             trial=OrganizerTrialOut.for_organizer(membership.organizer),
+            listed=membership.organizer.listed,
         )
         for membership in rows
     ]
@@ -301,6 +380,7 @@ def _organizer_id(code: str) -> int:
         409: ErrorResponse,
     },
     operation_id="create_organizer",
+    openapi_extra=conflict_responses(ConflictCode.CREATE_LIMIT),
 )
 def create_organizer_operation(
     request: HttpRequest, payload: OrganizerCreateIn
@@ -320,7 +400,7 @@ def create_organizer_operation(
     except self_service.AddressNotVerified as error:
         raise HttpError(403, str(error)) from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except self_service.NotFound:
         raise Http404 from None
     except DjangoValidationError as error:
@@ -337,6 +417,7 @@ def create_organizer_operation(
         409: ErrorResponse,
     },
     operation_id="update_organizer",
+    openapi_extra=conflict_responses(ConflictCode.NAME_LOCKED),
 )
 def update_organizer(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerUpdateIn
@@ -354,9 +435,45 @@ def update_organizer(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
+    return _membership(account, organizer_id)
+
+
+@organizer_router.put(
+    "/organizers/{code}/listing",
+    response={
+        200: OrganizerMembershipOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="set_organizer_listing",
+    openapi_extra=conflict_responses(
+        ConflictCode.LISTING_UNVERIFIED, ConflictCode.LISTING_AGE
+    ),
+)
+def set_organizer_listing(
+    request: HttpRequest, code: OrganizerCode, payload: OrganizerListingIn
+) -> OrganizerMembershipOut:
+    """List the Organizer on openpb.org, or take it off. For an admin
+    member with MFA.
+
+    Listing shows the Organizer's name and OPEN Code to anyone, on the
+    public listing, while it is verified. Anyone else, and an unknown
+    code, gets the same 404. Turning it on needs a verified Organizer
+    (409 ``listing_unverified``) and an admin aged 18 or older (409
+    ``listing_age``), checked every time. Any admin member turns it off.
+    """
+    account = _mfa_admin(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.set_listing(organizer_id, actor=account, listed=payload.listed)
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return _membership(account, organizer_id)
 
 
@@ -369,6 +486,7 @@ def update_organizer(
         409: ErrorResponse,
     },
     operation_id="invite_organizer_member",
+    openapi_extra=conflict_responses(ConflictCode.OPEN_INVITES_LIMIT),
     throttle=OrganizerInviteThrottle("organizer_invite"),
 )
 def invite_organizer_member(
@@ -401,7 +519,7 @@ def invite_organizer_member(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(202, OrganizerInviteSentOut(message=INVITE_SENT_MESSAGE))
 
 
@@ -409,6 +527,7 @@ def invite_organizer_member(
     "/invites/accept",
     response={200: OrganizerMembershipOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="accept_organizer_invite",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_MEMBER),
 )
 def accept_organizer_invite(
     request: HttpRequest, payload: OrganizerInviteAcceptIn
@@ -427,7 +546,7 @@ def accept_organizer_invite(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _membership(account, membership.organizer_id)
 
 
@@ -471,6 +590,9 @@ def _member_out(member: self_service.MemberView) -> OrganizerMemberOut:
         409: ErrorResponse,
     },
     operation_id="change_organizer_member_role",
+    openapi_extra=conflict_responses(
+        ConflictCode.LAST_ADMIN, ConflictCode.ADMIN_ACCOUNT_REFUSED
+    ),
 )
 def change_organizer_member_role(
     request: HttpRequest,
@@ -500,7 +622,7 @@ def change_organizer_member_role(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _member_out(changed)
 
 
@@ -508,6 +630,7 @@ def change_organizer_member_role(
     "/organizers/{code}/members/{player}",
     response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="remove_organizer_member",
+    openapi_extra=conflict_responses(ConflictCode.LAST_ADMIN),
 )
 def remove_organizer_member(
     request: HttpRequest, code: OrganizerCode, player: PlayerCode
@@ -532,7 +655,7 @@ def remove_organizer_member(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(204, None)
 
 
@@ -543,8 +666,12 @@ def remove_organizer_member(
         403: ErrorResponse,
         404: ErrorResponse,
         409: ErrorResponse,
+        429: ErrorResponse,
     },
     operation_id="request_organizer_verification",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED, ConflictCode.REQUEST_OPEN
+    ),
 )
 def request_organizer_verification(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
@@ -552,14 +679,17 @@ def request_organizer_verification(
     """Ask OPEN moderators to verify the Organizer. For an admin member
     with MFA.
 
-    The structured form (#372) is shown to moderators, and to the
-    submitting admin in their own data export; nothing of it is repeated
-    in the answer. It needs at least one public event listing
-    and all three attestations. A named Club that does not exist gets 422
+    The structured form (#372) is shown to moderators, to the
+    Organizer's admins while the request is open
+    (`get_organizer_verification_request`), and to the submitting admin
+    in their own data export; nothing of it is repeated in this answer.
+    It needs at least one public event listing
+    and both attestations. A named Club that does not exist gets 422
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
     names. 409 when the Organizer is already verified or already has an
-    open request.
+    open request. Limited per Organizer to a few requests a day, shared by
+    its admins; past that the answer is 429 with a Retry-After header.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
@@ -572,6 +702,19 @@ def request_organizer_verification(
     if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
         _unknown_club()
     organizer_id = _organizer_id(code)
+    try:
+        self_service.check_can_request(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    # Counted only now, so a request refused above spends nothing. One that
+    # loses a race after this (a request sent at the same moment, a Club
+    # deleted since) has counted.
+    throttle = OrganizerVerificationRequestThrottle(organizer_id)
+    if not throttle.allow_request(request):
+        wait = throttle.wait()
+        raise Throttled(wait=None if wait is None else math.ceil(wait))
     form = self_service.VerificationRequestForm(
         website=payload.website or "",
         event_links=tuple(payload.event_links),
@@ -582,7 +725,6 @@ def request_organizer_verification(
         club_codes=tuple(payload.clubs),
         note=payload.note,
         attests_honest_results=payload.attests_honest_results,
-        attests_no_players_under_13=payload.attests_no_players_under_13,
         attests_void_and_unverify=payload.attests_void_and_unverify,
     )
     try:
@@ -604,11 +746,40 @@ def request_organizer_verification(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(
         201,
         OrganizerVerificationRequestOut(organizer=code, created_at=made.created_at),
     )
+
+
+class OrganizerVerificationRequestThrottle(FixedWindowThrottle):
+    """New verification requests per Organizer per day (#687), from
+    ``API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY``.
+
+    Not an operation throttle, for the same reasons as
+    ``OrganizerVerificationCheckThrottle``:
+    ``request_organizer_verification`` keeps the router's Account throttle
+    and counts this one itself, after ``check_can_request``. An admin can
+    withdraw a request and send another, so this bounds how often
+    moderators get a new one.
+    """
+
+    def __init__(self, organizer_id: int) -> None:
+        super().__init__("organizer_verification_request")
+        self._organizer_id = organizer_id
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return str(self._organizer_id)
+
+    def limits(self) -> Windows:
+        return (
+            (
+                "day",
+                settings.API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY,
+                DAY,
+            ),
+        )
 
 
 class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
@@ -640,12 +811,72 @@ class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
         )
 
 
+def _question_out(
+    verification: OrganizerVerificationRequest,
+) -> OrganizerVerificationQuestionOut | None:
+    """The request's open Moderator Question (#394), or None."""
+    question = verification.questions.filter(answered_at__isnull=True).first()
+    if question is None:
+        return None
+    return OrganizerVerificationQuestionOut(
+        note=question.note, asked_at=question.asked_at, answer_by=answer_by(question)
+    )
+
+
+def _strings(value: object) -> list[str]:
+    """A stored JSON list of strings, or an empty list for anything else."""
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _form_out(
+    verification: OrganizerVerificationRequest,
+) -> OrganizerVerificationFormOut:
+    """The open request's form as stored now (#470). Only the form's own
+    fields: never ``statement``, ``listing_results``,
+    ``accepted_evidence_level``, the requesting Account, or a row id."""
+    method = verification.submission_method
+    stored = _strings(verification.club_codes)
+    # Only Clubs that exist now, in the stored order, so the form sent
+    # back unchanged passes the unknown Club check (#470). The stored
+    # codes stay for moderators.
+    existing = set(
+        Club.objects.filter(public_code__in=stored).values_list(
+            "public_code", flat=True
+        )
+    )
+    return OrganizerVerificationFormOut(
+        website=verification.website,
+        event_links=_strings(verification.event_links),
+        events_per_month=verification.events_per_month,
+        matches_per_month=verification.matches_per_month,
+        # A value outside the choices (only a raw write could store one)
+        # reads as null, not a 500.
+        submission_method=(
+            SubmissionMethod(method) if method in SubmissionMethod.values else None
+        ),
+        platform_name=verification.platform_name,
+        clubs=[code for code in stored if code in existing],
+        note=verification.note,
+        attests_honest_results=verification.attests_honest_results,
+        attests_void_and_unverify=verification.attests_void_and_unverify,
+    )
+
+
 def _checks_out(
     code: str, verification: OrganizerVerificationRequest
 ) -> OrganizerVerificationChecksOut:
+    """The answer for the Organizer's admins with MFA. Built only after
+    ``_mfa_admin`` and the admin check (``_open_request`` or
+    ``update_verification_request``), so the form reaches no one else."""
     return OrganizerVerificationChecksOut(
         organizer=code,
         created_at=verification.created_at,
+        form=_form_out(verification),
+        has_website=bool(verification.website),
+        # A pure parse of the stored URL: no lookup, no send, no log.
+        website_host=stored_website_host(verification.website),
         domain_token=verification.domain_token,
         dns_record_name=DNS_RECORD_NAME,
         well_known_path=WELL_KNOWN_PATH,
@@ -654,6 +885,7 @@ def _checks_out(
         domain_checked_at=verification.domain_checked_at,
         listing_check=CheckState(verification.listing_check),
         listings_checked_at=verification.listings_checked_at,
+        question=_question_out(verification),
     )
 
 
@@ -677,8 +909,16 @@ def _open_request(account: "_User", code: str) -> OrganizerVerificationRequest:
 def get_organizer_verification_request(
     request: HttpRequest, code: OrganizerCode
 ) -> OrganizerVerificationChecksOut:
-    """The open verification request's domain token and automated check
-    states. For an admin member with MFA.
+    """The open verification request's form, domain token, and automated
+    check states. For an admin member with MFA.
+
+    `form` is the form as it stands now, with the field names
+    `update_organizer_verification_request` takes, so it can be sent back
+    with changes. `has_website` says whether it names a website; without
+    one the domain check never runs. `website_host` is the stored
+    website's host (lowercased, without a trailing dot), null without a
+    website, for a scheme other than https, or for an IP address. It is
+    not a promise that the domain check accepts the host.
 
     To show OPEN moderators that the Organizer controls its website's
     domain, publish `expected_value` as a DNS TXT record named
@@ -725,6 +965,122 @@ def check_organizer_verification_request(
     return Status(202, _checks_out(code, verification))
 
 
+@organizer_router.patch(
+    "/organizers/{code}/verification-request",
+    response={
+        200: OrganizerVerificationChecksOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+        422: ErrorResponse,
+        429: ErrorResponse,
+    },
+    operation_id="update_organizer_verification_request",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED, ConflictCode.NO_OPEN_QUESTION
+    ),
+)
+def update_organizer_verification_request(
+    request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
+) -> OrganizerVerificationChecksOut:
+    """Answer a moderator's question by updating the open verification
+    request. For an admin member with MFA.
+
+    Send the whole form again, as for `request_organizer_verification`,
+    with your changes. Allowed only while a moderator's question is open
+    (409 otherwise); any accepted update answers it. Changing the website
+    or the event listings resets the automated check states, and the
+    checks run again in the background. Limited per Organizer together
+    with `check_organizer_verification_request`; past that the answer is
+    429 with a Retry-After header. A named Club that does not exist gets
+    422 on ``clubs``. Nothing is verified automatically. 404 when no
+    request is open.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again,
+    then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
+    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+        _unknown_club()
+    verification = _open_request(account, code)
+    # Counted only now, after the admin check, so a refused caller spends
+    # nothing; shared with the checks operation.
+    throttle = OrganizerVerificationCheckThrottle(verification.organizer_id)
+    if not throttle.allow_request(request):
+        wait = throttle.wait()
+        raise Throttled(wait=None if wait is None else math.ceil(wait))
+    form = self_service.VerificationRequestForm(
+        website=payload.website or "",
+        event_links=tuple(payload.event_links),
+        events_per_month=payload.events_per_month,
+        matches_per_month=payload.matches_per_month,
+        submission_method=payload.submission_method,
+        platform_name=payload.platform_name,
+        club_codes=tuple(payload.clubs),
+        note=payload.note,
+        attests_honest_results=payload.attests_honest_results,
+        attests_void_and_unverify=payload.attests_void_and_unverify,
+    )
+    try:
+        updated = self_service.update_verification_request(
+            verification.organizer_id, actor=account, form=form
+        )
+    except self_service.UnknownClub:
+        # Deleted after the check above.
+        _unknown_club()
+    except self_service.InvalidRequestForm:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body",),
+                    "type": "invalid",
+                    "msg": self_service.FORM_INVALID_MESSAGE,
+                }
+            ]
+        ) from None
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    return _checks_out(code, updated)
+
+
+@organizer_router.delete(
+    "/organizers/{code}/verification-request",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="withdraw_organizer_verification_request",
+)
+def withdraw_organizer_verification_request(
+    request: HttpRequest, code: OrganizerCode
+) -> Status[None]:
+    """Withdraw the open verification request. For any admin member with
+    MFA, not only the one who sent it.
+
+    The request is closed and kept; moderators no longer act on it, and a
+    question they asked needs no answer. Nothing about the Organizer's
+    verification changes. A new request can then be sent with
+    `request_organizer_verification`, within its daily limit; it has a new
+    `expected_value` to publish for the domain check. 404 when no request
+    is open.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again
+    (`auth/2fa/reauthenticate` with a code, or
+    `auth/webauthn/reauthenticate` with a passkey), then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.withdraw_verification_request(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    return Status(204, None)
+
+
 def _unknown_club() -> NoReturn:
     """The 422 for a named Club that does not exist: fixed text on
     ``body.clubs``, never the code."""
@@ -748,11 +1104,13 @@ def list_organizer_club_grants(
     request: HttpRequest, code: OrganizerCode
 ) -> list[OrganizerClubGrantOut]:
     """The Clubs that allow the Organizer to name them on its Events and
-    matches. For an admin member with MFA.
+    matches. For a member with MFA, admin or match manager.
 
     Each with its OPEN Code, name, city, region, and when it allowed the
     Organizer, ordered by Club code. A Club decides this; the Organizer
-    cannot add or remove one.
+    cannot add or remove one. Without MFA the answer is 403. Anyone else, a
+    member on a New Member Hold included, gets the same 404 as an unknown
+    code.
     """
     account = _mfa_admin(request)
     organizer_id = _organizer_id(code)

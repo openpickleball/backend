@@ -76,7 +76,6 @@ def _body(**changes: Any) -> dict[str, Any]:
         "clubs": [],
         "note": NOTE,
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
     for key, value in changes.items():
@@ -109,7 +108,6 @@ def _form(**changes: Any) -> VerificationRequestForm:
         "matches_per_month": 60,
         "submission_method": SubmissionMethod.CSV,
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
     fields.update(changes)
@@ -149,7 +147,6 @@ def test_a_full_form_is_stored_and_answers_with_the_code_only() -> None:
     assert request.club_codes == [second.public_code, first.public_code]
     assert request.note == NOTE.strip()
     assert request.attests_honest_results
-    assert request.attests_no_players_under_13
     assert request.attests_void_and_unverify
     assert request.statement == ""
     [event] = AuditEvent.objects.filter(
@@ -303,7 +300,6 @@ def test_a_bad_field_is_422_with_fixed_text(
     "name",
     [
         "attests_honest_results",
-        "attests_no_players_under_13",
         "attests_void_and_unverify",
     ],
 )
@@ -315,6 +311,24 @@ def test_each_attestation_must_be_true(name: str, value: object) -> None:
 
     errors = _errors(response)
     assert f"body.{name}" in errors
+    assert not OrganizerVerificationRequest.objects.exists()
+
+
+@pytest.mark.parametrize("value", ["fax-MARKER", 70707])
+def test_a_bad_submission_method_is_invalid_choice(value: object) -> None:
+    organizer = OrganizerFactory.create()
+
+    response = _post(_admin_of(organizer), organizer, _body(submission_method=value))
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [
+        {
+            "field": "body.submission_method",
+            "code": "invalid_choice",
+            "message": "Choose csv, platform, or own_integration.",
+        }
+    ]
+    assert str(value) not in response.content.decode()
     assert not OrganizerVerificationRequest.objects.exists()
 
 
@@ -396,7 +410,6 @@ def test_the_service_refuses_a_form_with_no_event_link() -> None:
     "name",
     [
         "attests_honest_results",
-        "attests_no_players_under_13",
         "attests_void_and_unverify",
     ],
 )

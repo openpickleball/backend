@@ -33,7 +33,11 @@ from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.tests.builders import saved_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [
+    pytest.mark.django_db,
+    # Sign-up as before #476: these tests create the Player themselves.
+    pytest.mark.usefixtures("session_hold_only"),
+]
 
 ME = "/api/v1/accounts/me"
 ME_PLAYER = "/api/v1/me/player"
@@ -124,7 +128,7 @@ def test_a_staff_account_is_a_409(flag: str) -> None:
     response = _call(session, "delete", ME)
 
     assert response.status_code == 409
-    assert response.json()["code"] == "conflict"
+    assert response.json()["code"] == "staff_deletion"
     assert get_user_model().objects.get(pk=account.pk).is_active
 
 

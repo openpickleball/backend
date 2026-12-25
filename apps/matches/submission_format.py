@@ -15,31 +15,60 @@ Every path records through ``record_match()``, so through
 references (``resolve_submission``), and passes its fields on
 (``record_submission``). It holds no score rule of its own.
 
-Hooks for later issues:
+The partner endpoints check and record each match through
+``apps.matches.partner_submissions`` (ADR 0085's order): the Event by
+code, the application's authority for it
+(``permissions.can_submit_for_event``), or with no Event its direct
+authority and the grant of a Club it names
+(``permissions.can_submit_direct``, ADR 0128, #555, #556), before
+``resolve_submission`` (with
+``apps.platform_links.services.platform_player_resolver(application)``,
+#82, ADR 0083), then ``record_submission`` in its own transaction, with
+issues located by ``located()``. Resolution runs before
+``record_match()``'s permission check, so on its own it would tell any
+caller whether a Player, Event, or Club code exists and whether a
+Player's Account is active, players aged 13 to 17 included.
 
-- #32 mounts the single endpoint: parse ``MatchSubmissionIn``, call
-  ``resolve_submission`` and ``record_submission`` in its own transaction,
-  locate issues under ``body`` with ``located()``, and answer with
-  ``submitted_match_out()``.
-- #72 mounts the bulk endpoint: the same per match, each in its own
-  transaction with one ``SubmissionBatch``, reporting a failure as
-  ``SubmissionFailureOut``.
-- #32 and #72 check the application's authority for the Event before
-  calling ``resolve_submission``: resolution runs before
-  ``record_match()``'s permission check, so on its own it tells any
-  caller whether a Player, Event, or Club code exists and whether a
-  Player's Account is active, players aged 13 to 17 included, who are
-  left out of partner sharing.
-- A ``RecordedMatch`` with ``created=False`` means the submission
-  confirmed an existing pending match (a single submission, never a
-  batch). That match is returned as stored: its own ``external_id``
-  (possibly empty), its own Event (possibly none), and its own team
-  order; the submission's fields are not stored. #32 and #72 must tell
-  the partner, for example with 200 instead of 201, or a flag on the
-  bulk item; they decide how.
-- #82 passes a ``PlatformPlayerResolver`` that reads the application's
-  confirmed platform ID mappings. Until then ``no_platform_mapping``
-  resolves none.
+The single endpoint (#32) is ``submit_partner_match`` in
+``apps/matches/api.py``: it locates issues under ``body`` and answers
+with ``submitted_match_out()`` through ``apps.matches.partner_reads``. A
+``RecordedMatch`` with ``created=False`` (the application confirmed the
+players' own report before #712 and sends the match again: that match, as
+stored: its own ``external_id``, possibly
+empty, its own Event, possibly none, and its own team order) answers 200
+instead of 201.
+
+The bulk endpoint (#72, ADR 0091) is ``submit_partner_matches_bulk``: it
+takes ``PartnerBulkSubmissionIn`` (1 to ``PARTNER_BULK_MAX`` items, each
+parsed on its own as ``MatchSubmissionIn``), records each match in its
+own transaction with one ``SubmissionBatch`` for the request, and
+answers ``PartnerBulkSubmissionOut``: ``BulkSucceededOut`` for each match
+recorded, and ``SubmissionFailureOut`` for each that was not, with issues
+under ``body.matches.<index>``.
+
+The bulk check (#296, ADR 0092) is ``check_partner_matches_bulk``: the
+same body, each item run through ``check_submission`` (the arguments
+``record_submission`` passes, built by one function, ``_match_kwargs``)
+and the duplicate lookups, writing nothing. It answers
+``PartnerBulkCheckOut``: ``BulkCheckPassedOut`` for each match that
+would be recorded now, and ``SubmissionFailureOut`` for each that would
+not.
+
+A partner corrects a match it submitted with ``PartnerMatchCorrectionIn``
+(``update_partner_match``, #33): the same match fields without
+``external_id``, ``event``, and ``club``, which the Correction keeps, and
+``resolve_correction`` finds its players by the same rules for the stored
+match's Event, or with no Event (the application's own direct match)
+through the player's own links only; a team left out keeps the stored
+match's team.
+``PartnerMatchVoidIn`` is the optional body of its void
+(``void_partner_match``). Both take a ``reason`` only for a disputed
+match, with or without an Event (#558).
+
+``player_ref`` shows each player's ``platform_player_id`` only through
+``shared_platform_player_ids``, which leaves out players whose birth
+year and month were removed or whose Account is inactive. A player aged
+13 to 17 is shown like an adult (ADR 0123).
 
 No field carries a row id, a player's name, a birthdate, payment status,
 or an entitlement. Unknown keys are ignored, so a platform can send the
@@ -50,37 +79,54 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Annotated, Any, Self
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import models
 from ninja import Schema
-from pydantic import AfterValidator, BeforeValidator, Field, model_validator
-from pydantic_core import PydanticCustomError
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    GetJsonSchemaHandler,
+    TypeAdapter,
+    WithJsonSchema,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema, PydanticCustomError
 
 from apps.clubs.models import Club
 from apps.events.models import Event
 from apps.matches.models import (
     BestOf,
+    DirectMatchType,
     GameTarget,
     Match,
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     ScoringType,
     SubmissionBatch,
     Team,
+    WinBy,
 )
 from apps.matches.schemas import (
+    CORRECTED_PLAYED_ON_DESCRIPTION,
     MAX_TEAM_ENTRIES,
+    PLAYED_ON_DESCRIPTION,
     GameOut,
     GameScores,
+    ReasonText,
     _at_most,
 )
 from apps.matches.services import (
+    MatchDraft,
     MatchIssue,
     MatchValidationError,
     RecordedMatch,
+    check_match_submission,
     record_match,
 )
 from apps.players.models import Player
@@ -210,8 +256,10 @@ BracketLabelText = Annotated[
 class PlayerRefIn(Schema):
     """One player: exactly one of an OPEN player code (``code``) or the
     platform's own player ID (``platform_player_id``). A platform ID finds
-    a player only through a confirmed mapping (#82); a name never finds or
-    creates a player (decision F5)."""
+    a player only through the player's own Log in with OPEN link (#75) or
+    an Organizer's confirmed link that it has not superseded (#82); on a
+    match with no Event, only through the player's own link (#555). A name
+    never finds or creates a player (decision F5)."""
 
     code: str | None = None
     platform_player_id: PlatformPlayerId | None = None
@@ -234,49 +282,152 @@ PlayerRefs = Annotated[
 ]
 
 
+# The labels an app with direct authority gives a match with no Event
+# (#555, ADR 0128). The values only, so the document shows no internal
+# description of ``DirectMatchType``.
+PartnerMatchType = Annotated[
+    DirectMatchType,
+    WithJsonSchema({"type": "string", "enum": [str(v) for v in DirectMatchType]}),
+]
+MATCH_TYPE_DESCRIPTION = (
+    "Only for a match with no `event`, from an application approved to "
+    "submit matches directly: `tournament`, `league`, or `rec_verified`. "
+    "Required then, and refused with an `event`, whose kind sets the type."
+)
+EVENT_DESCRIPTION = (
+    "The Event's OPEN Code. Leave it out (or null) only for a match with "
+    "no Event, from an application approved to submit matches directly."
+)
+
+
 class MatchSubmissionIn(Schema):
     """A partner's match, in the open submission format, version 1.
 
     ``external_id`` is the partner's own identifier for the match, unique
-    per application. ``event`` is the Event's OPEN Code: every partner
-    submission names one (ADR 0021). ``club`` is a Club's OPEN Code. A
-    missing scoring type means side-out, a missing game target 11, and a
-    missing best-of is inferred from the games. Each team is a list of
+    per application. ``event`` is the Event's OPEN Code. An application
+    approved to submit matches directly may leave it out for a match with
+    no Event, and then labels the match with ``match_type``:
+    ``tournament``, ``league``, or ``rec_verified``. With an Event,
+    ``match_type`` is refused and the Event's kind sets it. ``club`` is a
+    Club's OPEN Code; with no Event, the Club must grant the application
+    (#556). A missing scoring type means side-out, a missing game target 11, a
+    missing win-by 2, a missing score cap none (#564), and a missing
+    best-of is inferred from the games. Each team is a list of
     player references; each game the points each team won. The field
     names are ``record_match()``'s argument names, so its issues name the
     payload fields.
     """
 
     external_id: ExternalId
-    event: str
+    event: str | None = Field(default=None, description=EVENT_DESCRIPTION)
     club: str | None = None
-    played_on: date
+    played_on: date = Field(description=PLAYED_ON_DESCRIPTION)
     location: LocationText = ""
     format: MatchFormat
     scoring_type: ScoringType | None = None
     best_of: BestOf | None = None
     game_target: GameTarget | None = None
+    win_by: WinBy | None = Field(
+        default=None,
+        description="The margin a game is won by, 1 or 2. Left out, 2.",
+    )
+    score_cap: int | None = Field(
+        default=None,
+        description=(
+            "The score a game ends at whatever the margin, above the game "
+            "target. Left out or null, no cap."
+        ),
+    )
     team_a: PlayerRefs
     team_b: PlayerRefs
     games: GameScores
     event_label: EventLabelText = ""
     bracket_label: BracketLabelText = ""
+    match_type: PartnerMatchType | None = Field(
+        default=None, description=MATCH_TYPE_DESCRIPTION
+    )
 
 
-PlatformPlayerResolver = Callable[[str], Player | None]
+class PartnerMatchCorrectionIn(Schema):
+    """A partner's correction of a match it submitted.
+
+    The submission format's match fields without ``external_id``,
+    ``event``, ``club``, and ``match_type``: a Correction keeps the
+    corrected match's (ADR 0013, ADR 0035). ``played_on``, ``format``,
+    and the games are given whole, as in a submission. A team left out (or null) keeps the stored match's
+    players on that team, even one whose Account was deleted, whom the
+    partner cannot name (ADR 0048). A ``location``,
+    ``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or
+    ``bracket_label`` left out (or null) keeps the stored match's value. A
+    ``score_cap`` left out keeps the stored match's cap (which must still
+    be above the game target), and a null one removes it, unlike the
+    other settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for
+    a disputed match, where it is required. It is kept in the match's
+    audit log, which cannot be erased, so it should not name a player.
+    """
+
+    played_on: date = Field(description=CORRECTED_PLAYED_ON_DESCRIPTION)
+    location: LocationText | None = None
+    format: MatchFormat
+    scoring_type: ScoringType | None = None
+    best_of: BestOf | None = None
+    game_target: GameTarget | None = None
+    win_by: WinBy | None = Field(
+        default=None,
+        description="The margin a game is won by, 1 or 2. Left out, the stored one.",
+    )
+    score_cap: int | None = Field(
+        default=None,
+        description=(
+            "The score a game ends at whatever the margin, above the game "
+            "target. Left out, the stored one; null, no cap (unlike the "
+            "other fields, where null keeps the stored value)."
+        ),
+    )
+    team_a: PlayerRefs | None = None
+    team_b: PlayerRefs | None = None
+    games: GameScores
+    event_label: EventLabelText | None = None
+    bracket_label: BracketLabelText | None = None
+    reason: ReasonText | None = None
 
 
-def no_platform_mapping(platform_player_id: str) -> Player | None:
-    """Until #82: no platform ID resolves, so each fails its match with
-    ``unmapped_player``."""
+class PartnerMatchVoidIn(Schema):
+    """The optional body of a partner's void.
+
+    ``reason`` is only for a disputed match, where it is required. It is
+    kept in the match's audit log, which cannot be erased, so it should
+    not name a player.
+    """
+
+    reason: ReasonText | None = None
+
+
+# Called with the row id of the submission's Event's Organizer, and the
+# platform player ID. ``resolve_submission`` takes the Organizer from the
+# Event it found, never from the caller, so an Organizer's link only ever
+# resolves for the Events of the Organizer that made it (ADR 0083); the
+# player's own Log in with OPEN link (#75) resolves for every Organizer.
+# ``None`` is no Organizer: a match with no Event (#555, ADR 0128), for
+# which only the player's own link resolves.
+PlatformPlayerResolver = Callable[[int | None, str], Player | None]
+
+
+def no_platform_mapping(
+    organizer_id: int | None, platform_player_id: str
+) -> Player | None:
+    """The default: no platform ID resolves, so each fails its match with
+    ``unmapped_player``. The partner endpoints (#32, #72) pass
+    ``apps.platform_links.services.platform_player_resolver`` instead."""
     return None
 
 
 @dataclass(frozen=True)
 class ResolvedSubmission:
-    """A submission's records: its Event, Club, and each team's Players."""
+    """A submission's records: its Event (None for a match with no Event,
+    #555), Club, and each team's Players."""
 
-    event: Event
+    event: Event | None
     club: Club | None
     team_a: tuple[Player, ...]
     team_b: tuple[Player, ...]
@@ -299,25 +450,37 @@ def resolve_submission(
     endpoint, the item's place for bulk).
 
     An OPEN code no active Account's Player has is ``unknown_player``
-    (ADR 0048); a platform ID with no mapping, or one that maps to a
-    Player whose Account is inactive, is ``unmapped_player``.
+    (ADR 0048); a platform ID with neither the player's own link (#75)
+    nor a confirmed, unsuperseded link of the Event's Organizer, or one
+    linked to a Player whose Account is inactive, is
+    ``unmapped_player``. With an unknown Event, platform IDs are not
+    looked up and get no issue: ``unknown_event`` fails the match.
+
+    A submission with no ``event`` is a match with no Event (#555, ADR
+    0128): no Event is looked up, and a platform ID resolves through the
+    resolver with no Organizer (``None``), so only the player's own link
+    of the application counts.
 
     This runs before ``record_match()``'s permission check, so it reveals
     whether a Player, Event, or Club code exists, and whether a Player's
     Account is active, to any caller, players aged 13 to 17 included.
-    Callers (#32, #72) check the application's authority for the Event
-    first, and decide whether to answer an unknown Event with 403.
+    Callers (#32, #72) check the application's authority for the Event,
+    or its direct authority (and the Club's grant) for a match with no
+    Event, first, and decide whether to answer an unknown Event with 403.
     """
     issues: list[MatchIssue] = []
 
-    event_code = normalize(submission.event, CodeType.EVENT)
-    event = (
-        Event.objects.filter(public_code=event_code).first()
-        if event_code is not None
-        else None
-    )
-    if event is None:
-        issues.append(MatchIssue("event", "unknown_event", UNKNOWN_EVENT_MESSAGE))
+    direct = submission.event is None
+    event: Event | None = None
+    if submission.event is not None:
+        event_code = normalize(submission.event, CodeType.EVENT)
+        event = (
+            Event.objects.filter(public_code=event_code).first()
+            if event_code is not None
+            else None
+        )
+        if event is None:
+            issues.append(MatchIssue("event", "unknown_event", UNKNOWN_EVENT_MESSAGE))
 
     club: Club | None = None
     if submission.club is not None:
@@ -330,9 +493,48 @@ def resolve_submission(
         if club is None:
             issues.append(MatchIssue("club", "unknown_club", UNKNOWN_CLUB_MESSAGE))
 
+    # With an unknown Event, no platform ID is looked up, and a platform
+    # reference gets no issue of its own: ``unknown_event`` already fails
+    # the match, and ``unmapped_player`` would wrongly say a link is
+    # missing.
+    teams = _resolve_players(
+        submission.team_a,
+        submission.team_b,
+        organizer_id=event.organizer_id if event is not None else None,
+        platform_ids=direct or event is not None,
+        resolve_platform_player=resolve_platform_player,
+        issues=issues,
+    )
+
+    if issues or (event is None and not direct):
+        raise MatchValidationError(issues)
+    return ResolvedSubmission(
+        event=event,
+        club=club,
+        team_a=tuple(teams["team_a"]),
+        team_b=tuple(teams["team_b"]),
+    )
+
+
+def _resolve_players(
+    team_a: list[PlayerRefIn],
+    team_b: list[PlayerRefIn],
+    *,
+    organizer_id: int | None,
+    platform_ids: bool,
+    resolve_platform_player: PlatformPlayerResolver,
+    issues: list[MatchIssue],
+) -> dict[str, list[Player]]:
+    """Each team's Players. Adds an issue to ``issues`` for each reference
+    that finds none (``resolve_submission``'s rules).
+
+    Platform IDs resolve for ``organizer_id`` (None for a match with no
+    Event, #555), and only when ``platform_ids``: otherwise a platform
+    reference is neither looked up nor given an issue.
+    """
     refs: dict[str, list[PlayerRefIn]] = {
-        "team_a": submission.team_a,
-        "team_b": submission.team_b,
+        "team_a": team_a,
+        "team_b": team_b,
     }
     codes = {
         (team, index): normalize(ref.code, CodeType.PLAYER)
@@ -347,12 +549,14 @@ def resolve_submission(
             public_code__in=wanted, account__is_active=True
         )
     }
-    mapped = {
-        (team, index): resolve_platform_player(ref.platform_player_id)
-        for team in _TEAMS
-        for index, ref in enumerate(refs[team])
-        if ref.platform_player_id is not None
-    }
+    mapped: dict[tuple[str, int], Player | None] = {}
+    if platform_ids:
+        mapped = {
+            (team, index): resolve_platform_player(organizer_id, ref.platform_player_id)
+            for team in _TEAMS
+            for index, ref in enumerate(refs[team])
+            if ref.platform_player_id is not None
+        }
     active = set(
         Player.objects.filter(
             pk__in=[player.pk for player in mapped.values() if player is not None],
@@ -375,7 +579,7 @@ def resolve_submission(
                     )
                 else:
                     teams[team].append(found)
-            else:
+            elif platform_ids:
                 player = mapped[key]
                 if player is None or player.pk not in active:
                     issues.append(
@@ -388,11 +592,62 @@ def resolve_submission(
                 else:
                     teams[team].append(player)
 
-    if issues or event is None:
+    return teams
+
+
+def resolve_correction(
+    correction: PartnerMatchCorrectionIn,
+    match: Match,
+    *,
+    resolve_platform_player: PlatformPlayerResolver = no_platform_mapping,
+) -> ResolvedSubmission:
+    """Find the Players a partner's correction of ``match`` names (#33).
+
+    By ``resolve_submission``'s rules and with its fixed-text issues
+    (``unknown_player``, ``unmapped_player``), with paths relative to the
+    correction (``team_a.0``), for the stored match's Event: a platform
+    ID resolves through that Event's Organizer. A stored match with no
+    Event that an application submitted (a direct match, #555, ADR 0128)
+    resolves with no Organizer, so only the player's own link counts. A
+    team left out is the
+    stored match's team, its Players in stored order, read by id, so a
+    Player whose Account is inactive stays (``edit_match`` allows the
+    corrected match's own players). The Event and Club are the stored
+    match's, which a correction keeps, so no issue names them. Call it
+    only after the caller's authority check for the match.
+    """
+    stored = Match.objects.select_related("event", "club").get(pk=match.pk)
+    if stored.event is None and stored.submitted_by_application_id is None:
+        raise ValueError(
+            "A partner corrects only a match with an Event or its own direct match."
+        )
+    issues: list[MatchIssue] = []
+    teams = _resolve_players(
+        correction.team_a or [],
+        correction.team_b or [],
+        organizer_id=stored.event.organizer_id if stored.event is not None else None,
+        platform_ids=True,
+        resolve_platform_player=resolve_platform_player,
+        issues=issues,
+    )
+    if issues:
         raise MatchValidationError(issues)
+    for name, given, side in (
+        ("team_a", correction.team_a, Team.A),
+        ("team_b", correction.team_b, Team.B),
+    ):
+        if given is None:
+            teams[name] = [
+                participant.player
+                for participant in MatchParticipant.objects.filter(
+                    match_id=stored.pk, team=side
+                )
+                .select_related("player")
+                .order_by("pk")
+            ]
     return ResolvedSubmission(
-        event=event,
-        club=club,
+        event=stored.event,
+        club=stored.club,
         team_a=tuple(teams["team_a"]),
         team_b=tuple(teams["team_b"]),
     )
@@ -409,6 +664,34 @@ def located(error: MatchValidationError, prefix: str) -> MatchValidationError:
     )
 
 
+def _match_kwargs(
+    submission: MatchSubmissionIn, resolved: ResolvedSubmission
+) -> dict[str, Any]:
+    """Every payload field as ``record_match()``'s keyword arguments, but
+    the submitter and the batch. ``record_submission`` and
+    ``check_submission`` both build them here, so the dry run (#296) and
+    a real submission cannot pass different values."""
+    return {
+        "format": submission.format,
+        "team_a": resolved.team_a,
+        "team_b": resolved.team_b,
+        "games": [(game.team_a, game.team_b) for game in submission.games],
+        "played_on": submission.played_on,
+        "best_of": submission.best_of,
+        "game_target": submission.game_target,
+        "scoring_type": submission.scoring_type,
+        "win_by": submission.win_by,
+        "score_cap": submission.score_cap,
+        "external_id": submission.external_id,
+        "event": resolved.event,
+        "club": resolved.club,
+        "location": submission.location,
+        "event_label": submission.event_label,
+        "bracket_label": submission.bracket_label,
+        "match_type": submission.match_type,
+    }
+
+
 def record_submission(
     submission: MatchSubmissionIn,
     resolved: ResolvedSubmission,
@@ -422,42 +705,57 @@ def record_submission(
     Raises what ``record_match()`` raises: ``MatchPermissionDenied`` first,
     then ``MatchValidationError`` or ``DuplicateMatchError``.
 
-    ``created`` is False when the submission confirmed an existing pending
-    match instead (``record_match()``'s duplicate path, never with a
-    batch). That match is returned as stored, with its own
-    ``external_id`` (possibly empty), its own Event (possibly none), and
-    its own team order; nothing from the submission is stored. The caller
-    must tell the partner (#32, #72 decide how). Call it in
-    its own transaction, never several times inside one outer
+    ``created`` is False only when this application confirmed the players'
+    own report of the match before #712: a submission with an
+    ``external_id`` confirms no report any more (ADR 0148). That match is
+    returned as stored, with an empty ``external_id``, no Event, and its
+    own team order; nothing from the submission is stored. The caller
+    must tell the partner: the single endpoint answers 200 (#32). The bulk
+    endpoint (#72) passes a batch, so it never sees this. Call it in its
+    own transaction, never several times inside one outer
     ``transaction.atomic()`` (CLAUDE.md, Matches).
     """
     return record_match(
-        format=submission.format,
-        team_a=resolved.team_a,
-        team_b=resolved.team_b,
-        games=[(game.team_a, game.team_b) for game in submission.games],
-        played_on=submission.played_on,
-        best_of=submission.best_of,
-        game_target=submission.game_target,
-        scoring_type=submission.scoring_type,
+        **_match_kwargs(submission, resolved),
         submitted_by_application=submitted_by_application,
-        external_id=submission.external_id,
-        event=resolved.event,
-        club=resolved.club,
-        location=submission.location,
-        event_label=submission.event_label,
-        bracket_label=submission.bracket_label,
         submission_batch=submission_batch,
+    )
+
+
+def check_submission(
+    submission: MatchSubmissionIn,
+    resolved: ResolvedSubmission,
+    *,
+    submitted_by_application: "PartnerApplication",
+) -> MatchDraft:
+    """``record_match()``'s pre-write checks for ``submission``
+    (``check_match_submission``), with the arguments ``record_submission``
+    passes, and no batch.
+
+    Raises ``MatchPermissionDenied`` first, then ``MatchValidationError``.
+    Returns the validated, unsaved draft, whose ``external_id`` and
+    ``fingerprint`` are in their stored form. It writes nothing and takes
+    no lock, so it does not look for duplicates: the bulk check (#296,
+    ADR 0092) does that after it.
+    """
+    return check_match_submission(
+        **_match_kwargs(submission, resolved),
+        submitted_by_application=submitted_by_application,
     )
 
 
 class PlayerRefOut(Schema):
     """A player in a submitted match.
 
-    ``code`` is the player's OPEN Code, null when the player is hidden
-    (#32 decides which players, such as players aged 13 to 17 or one whose
-    Account is inactive). ``platform_player_id`` is the application's own
-    ID for the player when it has a confirmed mapping (#82), else null.
+    ``code`` is the player's OPEN Code, null when the player is hidden:
+    with birth year and month removed, or with an inactive Account
+    (``apps.players.sharing.shared_with_partners``, #32). A player aged
+    13 to 17 is shown like an adult (ADR 0123).
+    ``platform_player_id`` is the application's own ID for the player when
+    it has the player's own link (#75) or a confirmed, unsuperseded link
+    of the Event's Organizer (#82), and may be shared
+    (``shared_platform_player_ids``), else null. A match with no Event
+    shows only the player's own link (#555).
     """
 
     code: str | None
@@ -469,11 +767,17 @@ class SubmittedMatchOut(Schema):
 
     ``code`` is the match's OPEN Code. ``held`` is true while an open
     possible duplicate flag holds it from counting. ``event`` is the
-    Event's OPEN Code, null when the stored match has none: a submission
-    that confirmed an existing pending match returns that match as
-    stored, with its own ``external_id``, Event, and team order. ``scoring_type``,
-    ``best_of``, and ``game_target`` are the values OPEN stored, with the
-    defaults and inference applied.
+    Event's OPEN Code, null when the stored match has none. ``scoring_type``,
+    ``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for
+    no cap) are the values OPEN stored, with the
+    defaults and inference applied. ``match_type`` is the stored kind of
+    play: your own label for a match with no Event, the Event's kind when
+    the match was recorded for a match with one, and ``self_reported``
+    only for a match the players reported themselves that an earlier
+    submission of yours confirmed. ``correction`` is the OPEN Code of the match that
+    corrected this one (#32), only when the same application submitted
+    that correction, else null. It is always null in the submission
+    response.
     """
 
     code: str
@@ -488,12 +792,16 @@ class SubmittedMatchOut(Schema):
     scoring_type: ScoringType
     best_of: BestOf
     game_target: GameTarget
+    win_by: WinBy
+    score_cap: int | None
     team_a: list[PlayerRefOut]
     team_b: list[PlayerRefOut]
     games: list[GameOut]
     event_label: str
     bracket_label: str
+    match_type: MatchType
     created_at: datetime
+    correction: str | None = None
 
 
 def submitted_match_out(
@@ -501,6 +809,7 @@ def submitted_match_out(
     *,
     held: bool,
     player_ref: Callable[[MatchParticipant], PlayerRefOut],
+    correction: str | None = None,
 ) -> SubmittedMatchOut:
     """The response for a submitted ``match``.
 
@@ -508,7 +817,8 @@ def submitted_match_out(
     game order), and the Event and Club, so load the match with them
     (``select_related("event", "club")`` and the participants' players
     prefetched) to keep the query count fixed. ``player_ref`` shows each
-    participant.
+    participant. ``correction`` is the correcting match's OPEN Code, when
+    the caller may name it.
     """
     participants = sorted(match.participants.all(), key=lambda p: p.pk)
     games = sorted(match.games.all(), key=lambda g: g.game_number)
@@ -526,6 +836,8 @@ def submitted_match_out(
         scoring_type=ScoringType(match.scoring_type),
         best_of=BestOf(match.best_of),
         game_target=GameTarget(match.game_target),
+        win_by=WinBy(match.win_by),
+        score_cap=match.score_cap,
         team_a=[player_ref(p) for p in participants if p.team == Team.A],
         team_b=[player_ref(p) for p in participants if p.team == Team.B],
         games=[
@@ -534,16 +846,91 @@ def submitted_match_out(
         ],
         event_label=match.event_label,
         bracket_label=match.bracket_label,
+        match_type=MatchType(match.match_type),
         created_at=match.created_at,
+        correction=correction,
     )
 
 
 class SubmissionFailureOut(Schema):
-    """One match a bulk request (#72) could not record: the partner's
-    identifier (null when the item had no readable one) and the same error
-    body the single endpoint returns."""
+    """One match a bulk request could not record: the partner's
+    identifier (null when the item had none that passes the
+    ``external_id`` rules) and the same error body the single endpoint
+    returns for that match, its field paths under
+    ``body.matches.<index>``."""
 
     external_id: str | None
     code: str
     message: str
     errors: list[FieldError]
+
+
+# A bulk request (#72) takes at most this many matches. It keeps the
+# largest valid request under the 2.5 MiB body limit (ADR 0040, ADR 0091)
+# and a full request's re-check within one read of the match list.
+PARTNER_BULK_MAX = 100
+BULK_COUNT_MESSAGE = f"Enter from 1 to {PARTNER_BULK_MAX} matches."
+
+
+def _bulk_count(value: object) -> object:
+    """Refuse a list of no matches or more than ``PARTNER_BULK_MAX``, with
+    fixed text, before any item is read."""
+    if isinstance(value, list) and not 1 <= len(value) <= PARTNER_BULK_MAX:
+        raise PydanticCustomError("match_count", BULK_COUNT_MESSAGE)
+    return value
+
+
+class _ShownAsSubmissions:
+    """Shows the bulk items in the document as a list of
+    ``MatchSubmissionIn``, while the body takes any JSON value per item."""
+
+    def __get_pydantic_json_schema__(
+        self, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        shown = handler(TypeAdapter(list[MatchSubmissionIn]).core_schema)
+        return {**shown, "minItems": 1, "maxItems": PARTNER_BULK_MAX}
+
+
+# Each item is read on its own (``MatchSubmissionIn.model_validate``), so
+# one malformed item fails only itself: the body takes any JSON value per
+# item, and the document shows the format each item must follow.
+BulkMatches = Annotated[list[Any], BeforeValidator(_bulk_count), _ShownAsSubmissions()]
+
+
+class PartnerBulkSubmissionIn(Schema):
+    """A bulk request: from 1 to 100 matches, each in the open
+    submission format, version 1."""
+
+    matches: BulkMatches
+
+
+class BulkSucceededOut(Schema):
+    """One match a bulk request recorded: the partner's identifier and
+    the new match's OPEN Code. Read it back with the match reads."""
+
+    external_id: str
+    code: str
+
+
+class PartnerBulkSubmissionOut(Schema):
+    """A bulk request's result: each match recorded, and each one that
+    was not, both in request order."""
+
+    succeeded: list[BulkSucceededOut]
+    failed: list[SubmissionFailureOut]
+
+
+class BulkCheckPassedOut(Schema):
+    """One match a bulk check found no reason to refuse: the partner's
+    identifier. A pass is advisory: the submission's own answer counts."""
+
+    external_id: str
+
+
+class PartnerBulkCheckOut(Schema):
+    """A bulk check's result (#296): each match that would be recorded
+    now, and each one that would not, with the reason a bulk request
+    gives, both in request order."""
+
+    passed: list[BulkCheckPassedOut]
+    failed: list[SubmissionFailureOut]

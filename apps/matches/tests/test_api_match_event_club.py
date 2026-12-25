@@ -32,7 +32,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.schemas import match_out, with_match_details
 from apps.matches.services import record_match
-from apps.matches.tests.factories import raw_update
+from apps.matches.tests.factories import mark_confirmed, raw_update
 from apps.matches.workflow import dispute_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
@@ -236,14 +236,15 @@ def test_the_dispute_lists_show_the_event() -> None:
 def test_the_holds_list_shows_the_event_under_match() -> None:
     players = _four()
     earlier = _event_match(players)
-    record_match(
+    report = record_match(
         format=MatchFormat.DOUBLES,
         team_a=players[:2],
         team_b=players[2:],
         games=((11, 5), (11, 6)),
         played_on=PLAYED_ON,
         submitted_by_user=players[0].account,
-    )
+    ).match
+    mark_confirmed(report)
     assert earlier.event is not None
 
     body = signed_in(_member(earlier.event)).get("/api/v1/me/matches/holds").json()
@@ -261,7 +262,9 @@ def test_match_out_reads_the_event_organizer_and_club_prefetched(
 ) -> None:
     players = _four()
     match = _event_match(players)
-    loaded = with_match_details(Match.objects.filter(pk=match.pk)).get()
+    loaded = with_match_details(
+        Match.objects.filter(pk=match.pk), players[0].account
+    ).get()
 
     with django_assert_num_queries(0):
         out = match_out(loaded, players[0].account)

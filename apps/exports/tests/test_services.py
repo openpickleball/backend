@@ -40,7 +40,7 @@ from config.celery import app as celery_app
 
 pytestmark = pytest.mark.django_db
 
-LEGAL_NAME = "Thessaly Made-up Exporter"
+FIRST_NAME, LAST_NAME = "Thessaly", "Made-up Exporter"
 SECRET = "made-up error text Vexmoor"
 _LINK = re.compile(r"/account/export/([A-Za-z0-9_-]+)")
 
@@ -137,8 +137,7 @@ def test_the_task_gets_only_the_row_id(
 def test_the_build_stores_encrypted_json_and_mails_the_link(
     django_capture_on_commit_callbacks: Any,
 ) -> None:
-    first, last = LEGAL_NAME.split(" ", 1)
-    player = PlayerFactory.create(first_name=first, last_name=last)
+    player = PlayerFactory.create(first_name=FIRST_NAME, last_name=LAST_NAME)
     account = player.account
 
     key = _built(account, django_capture_on_commit_callbacks)
@@ -148,7 +147,7 @@ def test_the_build_stores_encrypted_json_and_mails_the_link(
     assert export.key_hash == hash_key(key)
     assert export.built_at is not None
     assert export.expires_at == export.built_at + LINK_LIFETIME
-    assert json.loads(str(export.content))["profile"]["legal_name"] == LEGAL_NAME
+    assert json.loads(str(export.content))["profile"]["last_name"] == LAST_NAME
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT content, key_hash FROM exports_dataexport WHERE id = %s",
@@ -156,7 +155,7 @@ def test_the_build_stores_encrypted_json_and_mails_the_link(
         )
         raw, stored_hash = cursor.fetchone()
     assert is_token(raw)
-    assert LEGAL_NAME not in raw
+    assert LAST_NAME not in raw
     assert key not in stored_hash
     (message,) = mail.outbox
     assert message.to == [account.email]

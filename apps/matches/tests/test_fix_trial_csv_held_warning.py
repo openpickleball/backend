@@ -17,7 +17,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches import tasks
 from apps.matches.models import ResultsFile
 from apps.matches.results_files import process_results_file
-from apps.matches.tests.results_file_builders import row, upload
+from apps.matches.tests.results_file_builders import another_senders_match, row, upload
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -29,11 +29,12 @@ def no_queue() -> Iterator[Any]:
         yield patched
 
 
-def test_both_pending_rows_of_a_held_trial_pair_get_the_warning() -> None:
+def test_both_pending_held_trial_rows_get_the_warning() -> None:
     event = EventFactory.create(organizer=verified_organizer(trial=True))
     member = UserFactory.create()
     OrganizerMemberFactory.create(organizer=event.organizer, account=member)
     a, b = PlayerFactory.create(), PlayerFactory.create()
+    another_senders_match(a, b)
     results_file = upload(member, event, [row(a, b, 7), row(a, b, 5)])
     process_results_file(results_file.pk)
     first, second = ResultsFile.objects.get(pk=results_file.pk).report

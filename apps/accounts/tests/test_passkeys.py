@@ -115,6 +115,23 @@ def _added(base: str, account: "_User", passkey: SoftwarePasskey) -> HeadlessSes
     return session
 
 
+def _added_then_reauthenticated(
+    base: str, account: "_User", passkey: SoftwarePasskey
+) -> HeadlessSession:
+    """``_added``, then a reauthentication with the passkey: the two-factor
+    step every later MFA change needs once the Account has MFA (#464,
+    ADR 0105)."""
+    session = _added(base, account, passkey)
+    _passkey_reauthenticate(session, passkey)
+    return session
+
+
+def _passkey_reauthenticate(session: HeadlessSession, passkey: SoftwarePasskey) -> None:
+    credential = passkey.sign_in(_request_options(session, REAUTHENTICATE_PATH))
+    response = session.post(REAUTHENTICATE_PATH, {"credential": credential})
+    assert response.status_code == 200, response.content
+
+
 def _request_options(session: HeadlessSession, path: str) -> dict[str, Any]:
     response = session.get(path)
     assert response.status_code == 200, response.content
@@ -335,7 +352,7 @@ def test_the_mfa_stage_refuses_a_sibling_origin(
     enrollment = enroll_totp(account)
     adder = HeadlessSession(BROWSER)
     adder.mfa_login(account.email, totp_code(enrollment.secret))
-    adder.reauthenticate()
+    adder.mfa_reauthenticate(totp_code(enrollment.secret, 1))
     assert _add(adder, passkey).status_code == 200
     session = HeadlessSession(base)
     session.login(account.email)
@@ -374,7 +391,7 @@ def test_a_passkey_passes_the_mfa_login_stage(
     enrollment = enroll_totp(account)
     adder = HeadlessSession(BROWSER)
     adder.mfa_login(account.email, totp_code(enrollment.secret))
-    adder.reauthenticate()
+    adder.mfa_reauthenticate(totp_code(enrollment.secret, 1))
     assert _add(adder, passkey).status_code == 200
     session = HeadlessSession(base)
     session.login(account.email)
@@ -472,8 +489,10 @@ def test_an_unverified_address_cannot_add_a_passkey(
 
 def test_adding_records_the_passkey_and_the_codes(base: str, account: "_User") -> None:
     session = _signed_in(base, account)
+    first = SoftwarePasskey(rp_id=RP_ID, origin=PWA)
 
-    assert _add(session, SoftwarePasskey(rp_id=RP_ID, origin=PWA)).status_code == 200
+    assert _add(session, first).status_code == 200
+    _passkey_reauthenticate(session, first)
     assert _add(session, SoftwarePasskey(rp_id=RP_ID, origin=PWA)).status_code == 200
 
     assert _changes(account) == [
@@ -486,7 +505,7 @@ def test_adding_records_the_passkey_and_the_codes(base: str, account: "_User") -
 def test_removing_the_last_method_records_the_codes_and_ends_other_sessions(
     base: str, account: "_User", passkey: SoftwarePasskey
 ) -> None:
-    session = _added(base, account, passkey)
+    session = _added_then_reauthenticated(base, account, passkey)
     other, _ = _passkey_login(BROWSER, passkey)
     assert other.get("auth/session").status_code == 200
     [row] = _passkeys(account)
@@ -509,7 +528,7 @@ def test_removing_the_last_method_records_the_codes_and_ends_other_sessions(
 def test_removing_one_of_two_methods_keeps_the_codes(
     account: "_User", passkey: SoftwarePasskey
 ) -> None:
-    session = _added(BROWSER, account, passkey)
+    session = _added_then_reauthenticated(BROWSER, account, passkey)
     second = SoftwarePasskey(rp_id=RP_ID, origin=PWA)
     assert _add(session, second, name="Laptop").status_code == 200
     first = _passkeys(account)[0]
@@ -528,7 +547,7 @@ def test_removing_one_of_two_methods_keeps_the_codes(
 def test_removing_both_passkeys_records_each(
     account: "_User", passkey: SoftwarePasskey
 ) -> None:
-    session = _added(BROWSER, account, passkey)
+    session = _added_then_reauthenticated(BROWSER, account, passkey)
     assert _add(session, SoftwarePasskey(rp_id=RP_ID, origin=PWA)).status_code == 200
     ids = [public_passkey_id(row) for row in _passkeys(account)]
 
@@ -627,7 +646,7 @@ def test_rename_accepts_only_the_players_public_ids(
 def test_remove_accepts_only_the_players_public_ids(
     account: "_User", passkey: SoftwarePasskey, sent: Any
 ) -> None:
-    session = _added(BROWSER, account, passkey)
+    session = _added_then_reauthenticated(BROWSER, account, passkey)
     [row] = _passkeys(account)
     other = UserFactory.create()
     other_row = Authenticator.objects.create(

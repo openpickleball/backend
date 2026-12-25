@@ -23,6 +23,7 @@ Match, in any status, names the Event (409 otherwise). An Event that a
 Match or Submission Batch names cannot be deleted (409).
 """
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -49,6 +50,7 @@ from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import account_throttle
 
 if TYPE_CHECKING:
@@ -78,8 +80,11 @@ _FIXED_ONCE_MATCHED = ("name", "start_date", "end_date")
 class EventPagination(LimitOffsetPagination):
     """Limit and offset paging of Events, with bounded limit and offset.
 
-    Each page's Events become ``EventOut``.
+    Each page's Events become ``EventOut``. A subclass that shows an
+    Event another way sets ``to_out``.
     """
+
+    to_out: Callable[[Event], Schema] = staticmethod(event_out)
 
     class Input(Schema):
         limit: int = Field(PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
@@ -97,7 +102,7 @@ class EventPagination(LimitOffsetPagination):
     ) -> Any:
         page = super().paginate_queryset(queryset, pagination, request, **params)
         page[self.items_attribute] = [
-            event_out(event) for event in page[self.items_attribute]
+            self.to_out(event) for event in page[self.items_attribute]
         ]
         return page
 
@@ -141,6 +146,7 @@ def _club(raw: str | None) -> Club | None:
     "/events",
     response={201: EventOut, 403: ErrorResponse, 409: ErrorResponse},
     operation_id="create_organizer_event",
+    openapi_extra=conflict_responses(ConflictCode.EVENT_NOT_SAVED),
 )
 def create_organizer_event(
     request: HttpRequest, payload: EventCreateIn
@@ -173,11 +179,11 @@ def create_organizer_event(
         # Foreign keys are checked at commit: the Organizer or Club was
         # deleted after save_event's checks. Caught outside the
         # transaction, which rolled back with the Audit Event.
-        raise HttpError(409, NOT_SAVED_MESSAGE) from None
+        raise Conflict(ConflictCode.EVENT_NOT_SAVED, NOT_SAVED_MESSAGE) from None
     except ValueError:
         # Defensive: save_event refuses a related record or Event that is
         # not stored. Never a 500.
-        raise HttpError(409, NOT_SAVED_MESSAGE) from None
+        raise Conflict(ConflictCode.EVENT_NOT_SAVED, NOT_SAVED_MESSAGE) from None
     return Status(201, event_out(event))
 
 
@@ -203,6 +209,7 @@ def _managed_event(account: "_User", code: str) -> Event:
     "/events/{code}",
     response={200: EventOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="update_organizer_event",
+    openapi_extra=conflict_responses(ConflictCode.EVENT_LOCKED),
 )
 def update_organizer_event(
     request: HttpRequest, code: EventCode, payload: EventUpdateIn
@@ -232,7 +239,7 @@ def update_organizer_event(
                 if name in changes
             )
             if changed and event.matches.exists():
-                raise HttpError(409, LOCKED_MESSAGE)
+                raise Conflict(ConflictCode.EVENT_LOCKED, LOCKED_MESSAGE)
             save_event(event, actor=account)
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
@@ -245,6 +252,7 @@ def update_organizer_event(
     "/events/{code}",
     response={204: None, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="delete_organizer_event",
+    openapi_extra=conflict_responses(ConflictCode.EVENT_PROTECTED),
 )
 def delete_organizer_event(request: HttpRequest, code: EventCode) -> Status[None]:
     """Delete an Event. 409 when a match or an upload names it."""
@@ -254,5 +262,5 @@ def delete_organizer_event(request: HttpRequest, code: EventCode) -> Status[None
             delete_event(_managed_event(account, code), actor=account)
     except ProtectedError:
         # Outside the transaction, which rolled back with the Audit Event.
-        raise HttpError(409, PROTECTED_MESSAGE) from None
+        raise Conflict(ConflictCode.EVENT_PROTECTED, PROTECTED_MESSAGE) from None
     return Status(204, None)

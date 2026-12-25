@@ -69,10 +69,11 @@ _BIRTH_MONTH_MESSAGES = {
     "min_value": "Enter a month from 1 to 12.",
     "max_value": "Enter a month from 1 to 12.",
 }
-_ACCEPT_TERMS = "Accept the Terms of Service."
-_ACCEPT_PRIVACY = "Accept the Privacy Policy."
+# Shared with the accept operation (#237).
+ACCEPT_TERMS = "Accept the Terms of Service."
+ACCEPT_PRIVACY = "Accept the Privacy Policy."
 _GENDER_DIVISION_MESSAGES = {
-    "required": "Choose a gender division.",
+    "required": "Choose a gender.",
     "invalid_choice": "Choose one of the listed options.",
 }
 
@@ -147,8 +148,8 @@ class SignupBirthForm(forms.Form):
 
 
 def signup_full_name(first_name: str, last_name: str) -> str:
-    """The legal name (and an adult's starting display name) a signup's
-    names give."""
+    """The full name, "First Last" (an adult's starting display name), a
+    signup's names give."""
     return f"{first_name} {last_name}"
 
 
@@ -211,8 +212,8 @@ class SignupAgeForm(SignupBirthForm):
         choices=GenderDivision.choices, error_messages=_GENDER_DIVISION_MESSAGES
     )
     # The first and last name, required, and the city and region, optional
-    # (issue #221, ADR 0022). "First Last" becomes the Player's legal name
-    # and an adult's starting display name.
+    # (issue #221, ADR 0022). "First Last" becomes an adult's starting
+    # display name.
     first_name = SignupNameField(error_messages=_FIRST_NAME_MESSAGES)
     last_name = SignupNameField(error_messages=_LAST_NAME_MESSAGES)
     city = SignupTextField(
@@ -230,8 +231,8 @@ class SignupAgeForm(SignupBirthForm):
     # JSON true accepts. A plain BooleanField, so allauth's OpenAPI document
     # lists a boolean; ``_accepted`` refuses the strings and numbers its
     # conversion would read as true.
-    accepted_terms = forms.BooleanField(error_messages={"required": _ACCEPT_TERMS})
-    accepted_privacy = forms.BooleanField(error_messages={"required": _ACCEPT_PRIVACY})
+    accepted_terms = forms.BooleanField(error_messages={"required": ACCEPT_TERMS})
+    accepted_privacy = forms.BooleanField(error_messages={"required": ACCEPT_PRIVACY})
 
     def _accepted(self, name: str) -> bool:
         if self.data.get(name) is not True:

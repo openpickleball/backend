@@ -1,4 +1,4 @@
-"""OPEN's admin site: staff with MFA, a recent code, and audited changes.
+"""OPEN's admin site: staff with MFA, a recent step, and audited changes.
 
 Staff can read and change other players' records, verify Organizers, and
 void matches, so the admin asks more than Django's (issue #99, #101, ADR
@@ -6,10 +6,11 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
 
 - It is served at ``settings.ADMIN_URL``, a private path in production
   (``config/urls.py``).
-- It opens only to an active staff Account that has TOTP
-  (``apps.accounts.mfa.has_totp``, read from the database on every
-  request; a passkey alone does not count, since the login page takes
-  only codes, ADR 0056) whose session passed MFA within
+- It opens only to an active staff Account that has a method the login
+  page takes (``apps.accounts.mfa.has_admin_method``, read from the
+  database on every request: TOTP, or a passkey when
+  ``ADMIN_WEBAUTHN_ORIGIN`` is set, #466, ADR 0158) whose session passed
+  MFA within
   ``ADMIN_SESSION_SECONDS`` (``apps.accounts.mfa.last_mfa_at``).
 - A signed-in Account that is not active staff gets 404 on every admin
   URL, the login page included, the same answer as an unknown path.
@@ -32,8 +33,11 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   allauth's headless browser client (``auth/login``, then
   ``auth/2fa/authenticate``), so allauth's login rules, rate limits, and
   OPEN's MFA views apply, or confirms a code for a signed-in session
-  (``auth/2fa/reauthenticate``). A staff Account without MFA gets a page
-  that tells it to set one up in the OPEN app.
+  (``auth/2fa/reauthenticate``). With ``ADMIN_WEBAUTHN_ORIGIN`` set it
+  also takes a passkey, alone or after the password
+  (``auth/webauthn/login``, ``auth/webauthn/authenticate``), or to
+  confirm (``auth/webauthn/reauthenticate``). A staff Account without a
+  method gets a page that tells it to set one up in the OPEN app.
 
 - ``operations/`` is the staff Operations page (#141): whether ratings,
   replays, moderation, and background work are keeping up
@@ -70,7 +74,12 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 
-from apps.accounts.mfa import has_totp, last_mfa_at
+from apps.accounts.mfa import (
+    has_admin_method,
+    has_code_method,
+    has_passkey,
+    last_mfa_at,
+)
 from apps.audit.admin_audit import audited_admin_class
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -82,6 +91,11 @@ if TYPE_CHECKING:
 MFA_REQUIRED_MESSAGE = (
     "Set up two-factor authentication with an authenticator app in the OPEN "
     "app before using the admin."
+)
+# The same with ADMIN_WEBAUTHN_ORIGIN set (#466, ADR 0158).
+MFA_OR_PASSKEY_REQUIRED_MESSAGE = (
+    "Set up two-factor authentication with an authenticator app or a passkey "
+    "in the OPEN app before using the admin."
 )
 
 # allauth's headless browser client, which the login page's script calls.
@@ -172,7 +186,7 @@ class OpenAdminSite(admin.AdminSite):
         return (
             account is not None
             and _is_active_staff(account)
-            and has_totp(account)
+            and has_admin_method(account)
             and _mfa_within(request, account, settings.ADMIN_SESSION_SECONDS)
         )
 
@@ -262,18 +276,25 @@ class OpenAdminSite(admin.AdminSite):
     def login(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
-        """OPEN's login page: a sign-in or a code, never a password form."""
+        """OPEN's login page: a sign-in or a step to confirm, never a
+        password form."""
         self._refuse_non_staff(request)
         if request.method not in ("GET", "HEAD"):
             return HttpResponseNotAllowed(["GET", "HEAD"])
         request.current_app = self.name
         account = _account(request)
         context = {**self.each_context(request), "title": "Log in", "subtitle": None}
-        if account is not None and not has_totp(account):
+        passkeys = bool(settings.ADMIN_WEBAUTHN_ORIGIN)
+        if account is not None and not has_admin_method(account):
             return TemplateResponse(
                 request,
                 "admin/open_mfa_required.html",
-                {**context, "message": MFA_REQUIRED_MESSAGE},
+                {
+                    **context,
+                    "message": MFA_OR_PASSKEY_REQUIRED_MESSAGE
+                    if passkeys
+                    else MFA_REQUIRED_MESSAGE,
+                },
                 status=403,
             )
         target = self._next(request)
@@ -286,6 +307,11 @@ class OpenAdminSite(admin.AdminSite):
         context.update(
             {
                 "mode": "login" if account is None else "code",
+                # A sign-in offers a passkey to anyone: the page cannot
+                # know who it is yet. A signed-in Account is offered what
+                # it has.
+                "offer_passkey": passkeys and (account is None or has_passkey(account)),
+                "offer_code": account is not None and has_code_method(account),
                 "next": target,
                 "allauth_base": ALLAUTH_BROWSER_BASE,
                 "csrf_cookie_name": settings.CSRF_COOKIE_NAME,

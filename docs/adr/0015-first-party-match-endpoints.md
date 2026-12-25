@@ -4,6 +4,10 @@
 - Amended by: [ADR 0034](0034-lowest-level-resolution.md) (#269: a member of the Event's verified Organizer reads the disputed matches of its Events, and settles one through its own operations, which return the match or its correction and answer 409 for a match that is not disputed); [ADR 0048](0048-account-deletion.md) (no new match names a Player whose Account is inactive)
 - Amended by: [ADR 0053](0053-match-shows-event-organizer-and-club.md) (#302: every match response shows the match's Event, its Organizer's OPEN Code but never its name, and its Club)
 - Date: 2026-11-17
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: another signed-in Account sees a player's confirmed matches whenever the player's Account is active; `match_history_visibility` is retired)
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on a player's match history shows a player their own as another signed-in Account sees it)
+- Amended by: #647, [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (the awaiting confirmation list also holds a confirmed self-reported match that nobody on your team has confirmed, and your confirmation gets it rated)
+- Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: a participant whose Account is inactive shows as "Deleted player" when the Account was deleted, else as "Inactive player", no longer as "Private player")
 
 ## Context
 
@@ -30,6 +34,7 @@ Issue #31 asked to show a private player as "Private player" in other players' m
 - Responses show no row id, submitter, flag, or confirmation row.
 - Every match response also carries fields derived for the signed-in Account (#193). `my_team` is the viewer's own team, and `my_decision` their own latest decision (`confirm`, `dispute`, or `none`). `confirmed_by_team` (`a` and `b`, booleans only) says whether a player on each team has confirmed; a dispute is not a confirmation. A viewer whose Player did not play in the match gets a null `my_team`, `none`, and a null `confirmed_by_team`, so a stranger never learns who confirmed. `created_at` is when the match was submitted. None of these shows a confirmation row or names a player.
 - These fields read only the confirmation rows the workflow records, and a row is never withdrawn: a player's confirmation still counts in `confirmed_by_team` after they dispute. A repeated decision is not recorded again, and a confirmation by an organizer or a moderator, or a correction, records no player decision. So `my_decision` can differ from what a request just asked for, and a confirmed match can show `false` for both teams. Clients read `status` for whether a match is confirmed. A participant can sometimes tell who confirmed: their singles opponent, or their own partner when they have no confirmation of their own.
+- `can_dispute` and `can_withdraw_dispute` (booleans, #619) say whether `dispute_match` and `withdraw_dispute` would record something new for the viewer. Both are false for a viewer whose Player did not play in the match, and on a voided match. `my_decision` cannot say this: a withdrawn or settled dispute is still the player's one dispute, and a dispute an earlier resolution settled cannot be withdrawn. The read and the services share one rule. The services still decide when the player acts.
 
 ### How the endpoints refuse
 
@@ -38,7 +43,7 @@ Issue #31 asked to show a private player as "Private player" in other players' m
 - `MatchValidationError` returns 422 with one `errors` item per issue. In `create_match`, an issue about a request field is located in the body (`body.games.0`), like pydantic's own errors.
 - A refused actor on an operation with a code in its path gets the same 404 as an unknown or malformed code, byte for byte: a confirm or dispute the workflow refuses (`MatchActionDenied`), a single match read by anyone who did not play in it, and a history the viewer may not see. This keeps ADR 0008's rule that no response reveals whether a record exists, for codes in a path. A team code in a submission body is the exception: its `unknown_player` item tells the submitter whether the code names a Player. `MatchActionDenied` still has a global 403 handler for other callers.
 - `MatchStateError` returns 409 with code `conflict` and fixed text, for example a confirmation of a disputed or voided match. Only an actor the workflow allows reaches it: a participant, or for confirm, a member of the match's verified Event Organizer (ADR 0013). Each already knows the match.
-- A duplicate returns ADR 0011's 409. A self-submitter is always on the match it duplicates, so the 409, and the code it names, tell only a participant about a match they played. This answers ADR 0011's question for #31. #32 still decides it for partners.
+- A duplicate returns ADR 0011's 409. A self-submitter is always on the match it duplicates, so the 409, and the code it names, tell only a participant about a match they played. This answers ADR 0011's question for #31. #32 decided it for partners in ADR 0085.
 - Teams take at most 10 codes and games at most 20 scores, with fixed messages that never state the submitted count. The history `offset` stays within Postgres's bigint range. Both return 422, never a 500.
 
 ### Authentication

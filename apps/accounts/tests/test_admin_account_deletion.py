@@ -167,7 +167,7 @@ def _state(
         if player is None
         else {
             "display_name": player.display_name,
-            "legal_name": player.legal_name,
+            "names": (player.first_name, player.last_name),
             "birth": (player.birth_year, player.birth_month),
             "gender_division": player.gender_division,
             "place": (player.city, player.region),

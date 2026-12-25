@@ -21,7 +21,7 @@ OPEN refuses anyone under 13 at sign-up and on every path that creates a Player 
 ## Consequences
 
 - The Ledger does not change, so a full recompute gives every player, the removed player's kept Player included, the same ratings as before. A test checks this.
-- A kept Player's birth year and month are NULL, so it is left out of all partner sharing for good (ADR 0009). No partner sharing code exists yet; the rule holds for when it lands.
+- A kept Player's birth year and month are NULL, so it is left out of all partner sharing for good (ADR 0009). The partner match responses (#32, ADR 0085) leave it out through `apps.players.sharing.shared_with_partners`.
 - The same email can sign up again, as after Account deletion. The sign-up age check trusts the birth year and month entered, so the same person can sign up again with a false date. This is an accepted limit, as it is after Account deletion.
 - As for Account deletion, an uploaded CSV results file that names the player is not scrubbed: it ages out within 30 days (ADR 0009, Retention). This is inherited, not new.
 - Moderators see more about a player than before. The Organizer report admin shows a reporter only as their Player's OPEN Code, and the match admin shows participants by OPEN Code only (ADR 0037, `apps/matches/admin.py`), but a moderator can now search that code in the Player admin and see the Player's display name and city and region.

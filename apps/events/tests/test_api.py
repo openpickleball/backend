@@ -420,7 +420,7 @@ def test_patch_name_or_dates_on_event_with_match_is_409(
 
     assert response.status_code == 409
     assert response.json() == {
-        "code": "conflict",
+        "code": "event_locked",
         "message": LOCKED_TEXT,
         "errors": [],
     }
@@ -578,7 +578,11 @@ def test_delete_event_with_match_is_409() -> None:
     void_for_test(match, actor=account)
     response = _delete(_client(account), event.public_code)
     assert response.status_code == 409
-    assert response.json() == {"code": "conflict", "message": DELETE_TEXT, "errors": []}
+    assert response.json() == {
+        "code": "event_protected",
+        "message": DELETE_TEXT,
+        "errors": [],
+    }
     assert Event.objects.filter(pk=event.pk).exists()
     assert not _audit(AuditAction.EVENT_DELETE)
 
@@ -588,6 +592,7 @@ def test_delete_event_with_submission_batch_is_409() -> None:
     SubmissionBatch.objects.create(submitted_by_user=account, event=event)
     response = _delete(_client(account), event.public_code)
     assert response.status_code == 409
+    assert response.json()["code"] == "event_protected"
     assert Event.objects.filter(pk=event.pk).exists()
     assert not _audit(AuditAction.EVENT_DELETE)
 

@@ -15,7 +15,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.db import models, transaction
 from django.db.models import Q
-from django.db.models.functions import Now
+from django.db.models.functions import Lower, Now
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
@@ -42,6 +42,11 @@ VERIFICATION_FIELDS = (
     "trial_days",
     "evidence_level",
 )
+# Written only by apps.clubs.self_service.set_listing, and turned off by
+# apps.clubs.services.unverify_organizer and Account deletion (#539), never
+# by a full save(), so a stale instance cannot list an Organizer again
+# after it was turned off.
+LISTING_FIELDS = ("listed",)
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
@@ -316,6 +321,11 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         db_default="",
         error_messages=_CHOICE_MESSAGES,
     )
+    # An admin member's consent to the public listing on openpb.org (#539,
+    # ADR 0124). The listing shows only listed Organizers that are verified
+    # now (``listed_organizers``). An unverify, and an Account deletion that
+    # leaves no admin member, turn it off.
+    listed = models.BooleanField(default=False, db_default=False, editable=False)
 
     class Meta:
         permissions = (("verify_organizer", "Can verify or unverify an organizer"),)
@@ -340,11 +350,12 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
 
         A full save of an existing Organizer writes every loaded field
         except ``verified_at``, ``verified_by``, the trial fields
-        (``trial_ended_at``, ``trial_days``, #371), and ``evidence_level``
-        (#372), so an instance loaded before a verify, an unverify, or a
-        trial end cannot write the old values back. A
-        new Organizer must start unverified, so a copy of a verified one is
-        refused before any code is issued.
+        (``trial_ended_at``, ``trial_days``, #371), ``evidence_level``
+        (#372), and ``listed`` (#539), so an instance loaded before a
+        verify, an unverify, a trial end, or a listing change cannot write
+        the old values back. A new Organizer must start unverified and off
+        the public listing, so a copy of a verified or listed one is refused
+        before any code is issued.
 
         These still write verification with no actor check and no Audit
         Event, so never use them for it: an explicit ``update_fields``
@@ -353,12 +364,23 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         with those ``update_fields``), and, like any raw write,
         ``QuerySet.update``, ``bulk_update``, and raw SQL. Change
         verification only through ``apps.clubs.services``.
+
+        The same writes set ``listed`` with no consent, age check, or Audit
+        Event: an explicit ``update_fields`` that names it,
+        ``update_or_create`` with it in ``defaults``, and the raw writes.
+        Change it only through ``apps.clubs.self_service.set_listing``;
+        ``unverify_organizer`` and Account deletion turn it off.
         """
         if self._state.adding:
             if self.verified_at is not None or self.verified_by_id is not None:
                 raise ValueError(
                     "A new organizer starts unverified: verify it through "
                     "apps.clubs.services."
+                )
+            if self.listed:
+                raise ValueError(
+                    "A new organizer starts off the public listing: list it "
+                    "through apps.clubs.self_service."
                 )
         elif kwargs.get("update_fields") is None:
             deferred = self.get_deferred_fields()
@@ -368,6 +390,7 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
                 if not field.primary_key
                 and field.attname not in deferred
                 and field.name not in VERIFICATION_FIELDS
+                and field.name not in LISTING_FIELDS
             ]
         super().save(*args, **kwargs)
 
@@ -406,6 +429,18 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         ``apps.matches.permissions.can_confirm_as_organizer``).
         """
         return self.verified_at is not None and self.trial_ended_at is None
+
+
+def listed_organizers() -> "models.QuerySet[Organizer]":
+    """The Organizers on the public listing (#539, ADR 0124).
+
+    Only those an admin listed that are verified now, in a neutral order:
+    the name in lower case, then the OPEN Code. Nothing about match
+    volume, evidence, or the trial changes the order.
+    """
+    return Organizer.objects.filter(listed=True, verified_at__isnull=False).order_by(
+        Lower("name"), "public_code"
+    )
 
 
 class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
@@ -585,8 +620,8 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
             return False
         organizer_field = self._meta.get_field("organizer")
         account_field = self._meta.get_field("account")
-        assert isinstance(organizer_field, models.ForeignKey)
-        assert isinstance(account_field, models.ForeignKey)
+        assert isinstance(organizer_field, models.ForeignKey)  # noqa: S101 - for mypy: the model's own foreign key
+        assert isinstance(account_field, models.ForeignKey)  # noqa: S101 - for mypy: the model's own foreign key
         try:
             organizer_id = organizer_field.to_python(self.organizer_id)
             account_id = account_field.to_python(self.account_id)
@@ -603,7 +638,8 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
 class ClubRole(_LinkMessagesModel, AuditedAccessModel):
     """An Account's role at a Club.
 
-    A Club admin manages the Club's profile and its Club Organizer Grants.
+    A Club admin manages the Club's profile, its Club Organizer Grants, and
+    its Club Application Grants (#556).
     A Club Role gives no authority to submit or change a match (ADR 0021).
     Change it only through ``apps.audit.access`` (the admin and
     ``apps.clubs.club_self_service`` do), which records each add, change,
@@ -953,19 +989,29 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
 
     Create it only through ``apps.clubs.self_service.request_verification``
     and close it only through ``apps.clubs.verification_requests``: a
-    verify closes it, or a moderator closes it with a reason. A request
+    verify closes it, a moderator closes it with a reason, an admin member
+    withdraws it (#687,
+    ``apps.clubs.self_service.withdraw_verification_request``), or the
+    daily task closes it when a Moderator Question went unanswered (#394,
+    ``apps.clubs.verification_questions``). An admin member changes the
+    form only to answer a Moderator Question
+    (``apps.clubs.self_service.update_verification_request``). A request
     changes nothing about verification. One open request per Organizer
     (a partial unique constraint).
 
     The structured form (#372, ADR 0064) is the evidence a moderator
-    verifies on, shown only to moderators in the admin: a website, public
+    verifies on, shown to moderators in the admin and, while the request
+    is open, to the Organizer's admin members with MFA through the API
+    (#470, ADR 0102; never ``statement``, ``listing_results``, or
+    ``accepted_evidence_level``): a website, public
     event listings, expected volume, how the Organizer will submit, the
-    Clubs it runs events for, a note, and three attestations. Account
+    Clubs it runs events for, a note, and two attestations. Account
     deletion blanks the free-text fields with the Organizer's name.
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
     closed old requests. The check fields hold the automated checks
     (#373, ``apps.clubs.verification_checks``), which only its task
-    writes; ``request_verification`` sets ``domain_token``.
+    writes; ``request_verification`` sets ``domain_token``, and the update
+    resets the check fields when the website or event links change.
     ``accepted_evidence_level`` is the level the verify that closed it
     accepted.
     """
@@ -980,7 +1026,7 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     # closed requests for moderators, blanked by Account deletion.
     statement = models.TextField(blank=True)
     # The structured form (#372). Every request made since has at least
-    # one event link and all three attestations (request_verification).
+    # one event link and both attestations (request_verification).
     website = models.URLField(max_length=2000, blank=True)
     event_links = models.JSONField(default=list, blank=True)
     events_per_month = models.PositiveIntegerField(null=True, blank=True)
@@ -999,7 +1045,6 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     club_codes = models.JSONField(default=list, blank=True)
     note = models.TextField(blank=True)
     attests_honest_results = models.BooleanField(default=False)
-    attests_no_players_under_13 = models.BooleanField(default=False)
     attests_void_and_unverify = models.BooleanField(default=False)
     # The automated checks (#373). request_verification sets domain_token
     # (migration 0013 filled it on open requests made before); every other
@@ -1049,6 +1094,122 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     def __str__(self) -> str:
         # The row id only: Django lists protected rows by this text.
         return f"Organizer verification request {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
+_REQUEST_MESSAGES = {"invalid": "Choose an existing verification request."}
+
+
+class OrganizerVerificationQuestion(_LinkMessagesModel):
+    """A moderator's question to an Organizer about its open Verification
+    Request (#394, ADR 0064 as amended): a Moderator Question.
+
+    Ask it only through ``apps.clubs.verification_questions.ask_question``,
+    which checks the moderator and records an Audit Event. An admin member
+    answers it only by updating the request's form
+    (``apps.clubs.self_service.update_verification_request``), which sets
+    ``answered_at``. One unanswered question per request (a partial unique
+    constraint). A request whose question stays unanswered for
+    ``ORGANIZER_VERIFICATION_REQUEST_DAYS`` closes (rule ``unanswered``).
+
+    ``note`` is free text a moderator wrote; it may name a person. Only
+    moderators and the Organizer's admin members read it, never in an
+    Audit Event, an email, or a log line. Account deletion blanks it with
+    the request's free text.
+    """
+
+    request = models.ForeignKey(
+        OrganizerVerificationRequest,
+        on_delete=models.CASCADE,
+        related_name="questions",
+        error_messages=_REQUEST_MESSAGES,
+    )
+    # Blank only so Account deletion can blank it: ask_question refuses a
+    # blank note.
+    note = models.TextField(blank=True)
+    asked_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["request"],
+                condition=Q(answered_at__isnull=True),
+                name="clubs_one_open_question_per_request",
+                violation_error_message=(
+                    "This verification request already has an open question."
+                ),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: never the note or the Organizer.
+        return f"Moderator question {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.answered_at is None
+
+
+class RereviewTrigger(models.TextChoices):
+    """Why a verified Organizer went back into review (#394)."""
+
+    ADMIN_ADDED = "admin_added", "An admin member was added"
+    UNUSUAL_FLAGS = "unusual_flags", "Unusual submission flags passed the threshold"
+
+
+class OrganizerRereview(_LinkMessagesModel):
+    """A verified Organizer back in the moderators' review queue (#394,
+    ADR 0064 as amended): a Re-review.
+
+    Open it only through ``apps.clubs.rereviews`` (an admin member added
+    through self-service, or the daily flag count), and close it only
+    there: a moderator clears it with a reason, or an unverify closes it.
+    At most one open re-review per Organizer (a partial unique
+    constraint). A re-review changes nothing else: no Organizer, Match,
+    flag, or rating field, and no authority.
+    """
+
+    organizer = models.ForeignKey(
+        Organizer,
+        on_delete=models.PROTECT,
+        related_name="rereviews",
+        error_messages=_ORGANIZER_MESSAGES,
+    )
+    trigger = models.CharField(
+        max_length=20, choices=RereviewTrigger, error_messages=_CHOICE_MESSAGES
+    )
+    # How many signal flags the daily task counted, for unusual_flags only.
+    flag_count = models.PositiveIntegerField(null=True, blank=True)
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    # moderator or organizer_unverified; empty while open.
+    close_rule = models.CharField(max_length=32, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["organizer"],
+                condition=Q(closed_at__isnull=True),
+                name="clubs_one_open_rereview_per_organizer",
+                violation_error_message=(
+                    "This organizer already has an open re-review."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(trigger__in=RereviewTrigger.values),
+                name="clubs_organizerrereview_trigger_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: Django lists protected rows by this text.
+        return f"Organizer re-review {self.pk}"
 
     @property
     def is_open(self) -> bool:

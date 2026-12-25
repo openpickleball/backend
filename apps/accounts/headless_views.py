@@ -19,7 +19,9 @@ allauth's URLconf (`config/urls.py`).
   gets the same refusal. Thirteen and older signs up as before, and the
   details are held in the session, bound to the new
   Account (or to none, for a taken address, so both answers stay alike),
-  for the Player create endpoint (#124). The accepted legal agreements
+  for the Player create endpoint (#124). A new Account also gets them in a
+  ``players.SignupHold`` row, from which verifying the login address makes
+  the Player (#476, ADR 0094); a taken address writes none. The accepted legal agreements
   (#222, ADR 0026) are checked with them, held with them, and recorded
   for a new Account.
 - Sign-up age check (issue #223, ADR 0020): the birth year and month
@@ -111,7 +113,11 @@ from apps.accounts.session_views import (
     ResetPasswordView,
     SessionsView,
 )
-from apps.accounts.validators import is_canonical_email, normalize_email_address
+from apps.accounts.validators import (
+    EMAIL_MAX_LENGTH,
+    is_canonical_email,
+    normalize_email_address,
+)
 from apps.players.age import is_old_enough
 from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
@@ -119,6 +125,7 @@ from apps.players.signup import (
     hold_signup_details,
     is_signup_refused,
     refuse_signup,
+    store_signup_hold,
 )
 
 if TYPE_CHECKING:
@@ -251,13 +258,28 @@ class SignupInput(BaseSignupInput):
 
         The accepted version of each legal agreement is held with the
         details, and recorded for a new Account in the transaction that
-        creates it (#222, ADR 0026). A taken address records nothing.
+        creates it (#222, ADR 0026). The details are also stored in a
+        ``SignupHold`` row for the new Account in that transaction (#476,
+        ADR 0094). A taken address records nothing and stores no row.
         """
         versions = current_versions()
+        cleaned = self.cleaned_data
+        details = SignupDetails(
+            birth_year=cleaned["birth_year"],
+            birth_month=cleaned["birth_month"],
+            gender_division=cleaned["gender_division"],
+            first_name=cleaned["first_name"],
+            last_name=cleaned["last_name"],
+            city=cleaned["city"],
+            region=cleaned["region"],
+        )
         with transaction.atomic():
             user, response = super().try_save(request)
             if user is not None:
                 record_acceptance(user, versions, timezone.now())
+                # Kept with the new Account until its Player exists (#476,
+                # ADR 0094). A taken address writes no row.
+                store_signup_hold(user, details)
         session = request.session
         held = session.get(SIGNUP_DETAILS_SESSION_KEY)
         if user is None and _is_held_for_login(held, self.cleaned_data.get("email")):
@@ -265,16 +287,6 @@ class SignupInput(BaseSignupInput):
             # other paths.
             session[SIGNUP_DETAILS_SESSION_KEY] = held
         else:
-            cleaned = self.cleaned_data
-            details = SignupDetails(
-                birth_year=cleaned["birth_year"],
-                birth_month=cleaned["birth_month"],
-                gender_division=cleaned["gender_division"],
-                first_name=cleaned["first_name"],
-                last_name=cleaned["last_name"],
-                city=cleaned["city"],
-                region=cleaned["region"],
-            )
             hold_signup_details(session, user, details, versions)
         return user, response
 
@@ -432,18 +444,20 @@ class SignupPasswordCheckInput(inputs.Input):
     The address is never validated or looked up: a missing, non-string, or
     malformed one is simply not compared (the password still gets every
     other rule), so the answer never depends on whether an Account has it.
-    It is normalized as sign-up normalizes it, so both compare the same
-    text.
+    So is one longer than an Account's address can be: comparing takes
+    longer the longer the text is. It is normalized as sign-up normalizes
+    it, so both compare the same text.
     """
 
     password = SignupPasswordField()
 
     def clean(self) -> dict[str, Any]:
         cleaned: dict[str, Any] = super().clean() or {}
-        email = self.data.get("email")
-        _check_password(
-            self, normalize_email_address(email) if isinstance(email, str) else None
-        )
+        sent = self.data.get("email")
+        email = normalize_email_address(sent) if isinstance(sent, str) else None
+        if email is not None and len(email) > EMAIL_MAX_LENGTH:
+            email = None
+        _check_password(self, email)
         return cleaned
 
 
@@ -552,11 +566,16 @@ class OpenAPIYAMLView(BaseOpenAPIYAMLView):
 
 def headless_urlpatterns() -> list[URLPattern]:
     """OPEN's views at allauth's paths, for each enabled headless client,
-    and its own age and password checks under allauth's sign-up.
+    and its own age and password checks under allauth's sign-up, and
+    social login's views (browser client only, #176).
 
     The MFA views assume ``MFA_SUPPORTED_TYPES`` holds TOTP, recovery
     codes, and WebAuthn, with passkey login on and passkey signup off
     (settings, ADR 0043, ADR 0056), as allauth would mount them."""
+    # Imported here: the social views reuse sign-up's helpers from this
+    # module.
+    from apps.accounts.social_views import not_served
+
     patterns = []
     if settings.HEADLESS_SERVE_SPECIFICATION:
         patterns += [
@@ -635,5 +654,32 @@ def headless_urlpatterns() -> list[URLPattern]:
                 f"{prefix}webauthn/login",
                 LoginWebAuthnView.as_api_view(client=client),
             ),
+            # Never served: a provider's token from a native app (#176,
+            # ADR 0151).
+            path(f"{prefix}provider/token", not_served),
         ]
+        patterns += _social_urlpatterns(client)
     return patterns
+
+
+def _social_urlpatterns(client: Client) -> list[URLPattern]:
+    """Social login (#176, ADR 0151): OPEN's views on the browser client,
+    and a 404 at each of allauth's provider paths on the app client."""
+    from apps.accounts.social_views import (
+        ManageProvidersView,
+        ProviderSignupView,
+        RedirectToProviderView,
+        not_served,
+    )
+
+    prefix = f"{client.value}/v1/"
+    routes: dict[str, type[APIView]] = {
+        f"{prefix}auth/provider/signup": ProviderSignupView,
+        f"{prefix}auth/provider/redirect": RedirectToProviderView,
+        f"{prefix}account/providers": ManageProvidersView,
+    }
+    if client != Client.BROWSER:
+        return [path(route, not_served) for route in routes]
+    return [
+        path(route, view.as_api_view(client=client)) for route, view in routes.items()
+    ]

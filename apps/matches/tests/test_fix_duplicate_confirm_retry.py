@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -22,6 +23,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.services import DuplicateMatchError, RecordedMatch, record_match
 from apps.matches.tests.conftest import SignalLog
+from apps.matches.tests.factories import confirmed_by_duplicate
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -75,7 +77,9 @@ def _granted(event: Event) -> PartnerApplication:
 
 def _confirms(match: Match) -> int:
     return AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_CONFIRM,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     ).count()
 
 
@@ -89,16 +93,16 @@ def test_an_application_retry_returns_the_confirmed_match(
         "event": event,
         "external_id": "made-up-1",
     }
-    first = _record(two_players, **values)
+    # Before #712 the application's duplicate confirmed the report.
+    confirmed_by_duplicate(pending, application)
 
     retry = _record(two_players, **values)
 
-    assert first.match.pk == pending.pk
     assert retry == RecordedMatch(match=retry.match, created=False)
     assert retry.match.pk == pending.pk
     assert Match.objects.get(pk=pending.pk).status == MatchStatus.CONFIRMED
     assert _confirms(pending) == 1
-    assert signals.confirmed == [pending.pk]
+    assert signals.confirmed == []
 
 
 def test_an_account_retry_returns_the_confirmed_match(

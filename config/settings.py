@@ -10,24 +10,30 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import base64
+import binascii
+import ipaddress
 import os
 import re
 import ssl
 import warnings
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import django_stubs_ext
 import environ
 from celery.schedules import crontab
 from corsheaders.defaults import default_headers
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import ec
 from csp.constants import NONE, SELF
 from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
 
 from apps.partners.scopes import SCOPE_DESCRIPTIONS
+from config.static_headers import add_font_cors
+from config.valkey_transport import connection_retry
 
 # Let generic Django classes, such as UserAdmin[User], be subscripted at
 # runtime, as the type stubs expect.
@@ -125,9 +131,10 @@ def _flag(name: str, default: bool) -> bool:
 def _version(name: str, default: int) -> int:
     """A whole number from 1 to 1,000,000, or ``default`` when unset or empty.
 
-    Used for agreement versions and for the unusual submission counts
-    (#206). Only ASCII digits are accepted, at most 7 of them, checked before the
-    conversion. The error names the variable and the range and never
+    Used for agreement versions, the unusual submission counts (#206),
+    the Organizer and application trial and re-review counts, and the
+    daily email budget (#37). Only ASCII digits are accepted, at most 7 of
+    them, checked before the conversion. The error names the variable and the range and never
     echoes the value.
     """
     value = _raw(name).strip()
@@ -165,6 +172,23 @@ def _seconds(
         raise ImproperlyConfigured(
             f"Set {name} to a whole number of seconds from {minimum} to "
             f"{maximum}, or leave it empty (see .env.example)."
+        )
+    return int(value)
+
+
+def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
+    """A whole number from ``minimum`` to ``maximum`` (at most 1,000,000),
+    or ``default`` when unset or empty. Only ASCII digits, at most 7,
+    checked before the conversion. The error names the variable and the
+    range and never echoes the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return default
+    if not re.fullmatch(r"[0-9]{1,7}", value) or not minimum <= int(value) <= maximum:
+        raise ImproperlyConfigured(
+            f"Set {name} to a whole number from {minimum} to {maximum}, or "
+            "leave it empty (see .env.example)."
         )
     return int(value)
 
@@ -215,8 +239,9 @@ def _password_min_length(name: str, default: int) -> int:
 
 # The local default admin path. Production must use another (#101).
 _LOCAL_ADMIN_URL = "admin/"
-# First path segments other routes own.
-_RESERVED_ADMIN_SEGMENTS = frozenset({"api", "_allauth", "oauth", "static"})
+# First path segments other routes own. Under embed/ every cookie is
+# stripped (ADR 0140), so nobody could sign in there.
+_RESERVED_ADMIN_SEGMENTS = frozenset({"api", "_allauth", "embed", "oauth", "static"})
 _ADMIN_URL_SHAPE = re.compile(r"(?:[A-Za-z0-9_-]+/)+")
 
 
@@ -248,8 +273,8 @@ def _admin_url(name: str, *, debug: bool) -> str:
         raise ImproperlyConfigured(
             f"Set {name} to path segments of letters, digits, hyphens, and "
             "underscores, each ending in /, with no leading slash, at most "
-            "100 characters, not starting with api/, _allauth/, oauth/, or "
-            "static/ (see .env.example)."
+            "100 characters, not starting with api/, _allauth/, embed/, "
+            "oauth/, or static/ (see .env.example)."
         )
     if not debug and value.lower() == _LOCAL_ADMIN_URL:
         raise ImproperlyConfigured(
@@ -331,6 +356,96 @@ def _database(url: str, name: str = "DATABASE_URL") -> dict[str, object]:
     if isinstance(options, dict):
         options.setdefault("connect_timeout", _DATABASE_CONNECT_TIMEOUT)
     return config
+
+
+def _is_loopback(host: str) -> bool:
+    """Return whether host is literally localhost or a loopback IP address.
+
+    Only these are exempt from the TLS and password rules (ADR 0087). A
+    name that merely starts like one (localhost.example.org), an empty host
+    (a Unix socket), and a list of hosts are not.
+    """
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+# libpq options that replace the URL's host, so they could dodge the
+# loopback exemption or point a checked URL somewhere else.
+_DATABASE_HOST_OPTIONS = ("host", "hostaddr", "service")
+
+# The sslmode values that refuse a connection without TLS. libpq matches
+# them case-sensitively.
+_DATABASE_TLS_MODES = ("require", "verify-ca", "verify-full")
+
+# A libpq option name: lowercase letters and underscores. django-environ
+# keeps a padded name ("sslmode ") apart from the plain one, so a padded
+# name could slip past the checks below while libpq still reads it.
+_DATABASE_OPTION_NAME = re.compile(r"[a-z_]+")
+
+
+def _require_database_tls(config: dict[str, object], name: str) -> None:
+    """With DEBUG off, refuse a database URL without TLS or a password.
+
+    A host other than localhost or a loopback IP needs a password and an
+    sslmode of require, verify-ca, or verify-full in the URL's query
+    (django-environ keeps the first of a repeated option, and that is what
+    psycopg gets). The errors name the variable, never its value.
+    """
+    options = config.get("OPTIONS")
+    if not isinstance(options, dict):
+        options = {}
+    if not all(
+        isinstance(key, str) and _DATABASE_OPTION_NAME.fullmatch(key) for key in options
+    ):
+        raise ImproperlyConfigured(
+            f"{name} has a query option whose name is not a plain lowercase "
+            "option name (letters and underscores, no spaces). Fix the query "
+            f"in {name} (see ADR 0087)."
+        )
+    for option in _DATABASE_HOST_OPTIONS:
+        if option in options:
+            raise ImproperlyConfigured(
+                f"{name} sets {option}, which replaces the URL's host. Remove "
+                f"it from {name} and put the host in the URL (see ADR 0087)."
+            )
+    if _is_loopback(str(config.get("HOST") or "")):
+        return
+    if not str(config.get("PASSWORD") or "").strip():
+        raise ImproperlyConfigured(
+            f"{name} has no password. With DEBUG off, a database that is not "
+            "on localhost needs one (see ADR 0087)."
+        )
+    if options.get("sslmode") not in _DATABASE_TLS_MODES:
+        raise ImproperlyConfigured(
+            f"{name} does not require TLS. With DEBUG off, a database that is "
+            "not on localhost needs sslmode=require, verify-ca, or verify-full "
+            "in the URL's query (see ADR 0087)."
+        )
+
+
+def _require_redis_tls(url: str) -> None:
+    """With DEBUG off, refuse a REDIS_URL without TLS or a password.
+
+    A host other than localhost or a loopback IP needs rediss:// and a
+    password. The errors name the variable, never its value.
+    """
+    parts = urlsplit(url)
+    if _is_loopback(parts.hostname or ""):
+        return
+    if parts.scheme != "rediss":
+        raise ImproperlyConfigured(
+            "REDIS_URL does not use TLS. With DEBUG off, a Valkey that is not "
+            "on localhost needs a rediss:// URL (see ADR 0087)."
+        )
+    if not unquote(parts.password or "").strip():
+        raise ImproperlyConfigured(
+            "REDIS_URL has no password. With DEBUG off, a Valkey that is not "
+            "on localhost needs one (see ADR 0087)."
+        )
 
 
 def _is_redis_url(url: str) -> bool:
@@ -444,6 +559,30 @@ def _frontend_url(name: str, *, require_https: bool) -> str:
     return value
 
 
+def _optional_origin(name: str, *, require_https: bool, reason: str = "") -> str:
+    """Read an optional exact origin, failing fast without echoing it.
+
+    Unset or empty gives "". With require_https (DEBUG off), only an https
+    origin is accepted; ``reason`` says why in that error.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return ""
+    if not _is_origin(value):
+        raise ImproperlyConfigured(
+            f"{name} is not an origin. Use an exact origin: a scheme (http or "
+            "https), a host, and an optional port that is not the scheme's "
+            "default, with no path or trailing slash, or leave it empty (see "
+            ".env.example)."
+        )
+    if require_https and not value.startswith("https://"):
+        raise ImproperlyConfigured(
+            f"{name} must use https when DJANGO_DEBUG is off{reason} "
+            "(see .env.example)."
+        )
+    return value
+
+
 # A WebAuthn relying party ID: a lowercase DNS name of labels made of
 # a-z, 0-9, and inner hyphens, with at least one dot and a last label
 # that is not all digits (so no IP address), or localhost. No scheme,
@@ -532,6 +671,146 @@ def _encryption_keys(name: str, *, required: bool) -> list[str]:
     return keys
 
 
+# A VAPID private key (ADR 0075): urlsafe base64 of the raw 32-byte P-256
+# private scalar, 43 characters, with or without its one "=".
+_VAPID_KEY = re.compile(r"[A-Za-z0-9_-]{43}=?")
+# A VAPID subject's mailto: address: no query, no spaces, a dotted domain.
+_VAPID_MAILTO = re.compile(
+    r"mailto:[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}"
+    r"(?:\.[A-Za-z0-9-]{1,63}){1,8}"
+)
+_VAPID_PRINTABLE = re.compile(r"[!-~]+")
+_VAPID_HOST = re.compile(r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}")
+
+
+def _vapid_private_key(name: str, *, required: bool) -> str:
+    """Read the VAPID private key that signs web push (ADR 0075).
+
+    Empty is allowed only when not required (DEBUG on), and then push is
+    off. A value must be a P-256 private key in any mode. Errors name the
+    variable, never the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        if required:
+            raise ImproperlyConfigured(
+                f"Set the {name} environment variable when DJANGO_DEBUG is off "
+                "(see .env.example)."
+            )
+        return ""
+    valid = _VAPID_KEY.fullmatch(value) is not None
+    if valid:
+        try:
+            raw = base64.urlsafe_b64decode(value.rstrip("=") + "=")
+            ec.derive_private_key(int.from_bytes(raw, "big"), ec.SECP256R1())
+        except (binascii.Error, ValueError):
+            valid = False
+        else:
+            valid = len(raw) == 32
+    if not valid:
+        raise ImproperlyConfigured(
+            f"{name} is not a VAPID private key. It is urlsafe base64 of a raw "
+            "32-byte P-256 private key (see .env.example)."
+        )
+    return value
+
+
+def _vapid_subject(name: str, *, required: bool) -> str:
+    """Read the VAPID subject: a mailto: address or an https URL (ADR 0075).
+
+    Errors name the variable, never the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        if required:
+            raise ImproperlyConfigured(
+                f"Set the {name} environment variable when DJANGO_DEBUG is off "
+                "or VAPID_PRIVATE_KEY is set (see .env.example)."
+            )
+        return ""
+    if value.startswith("mailto:"):
+        valid = _VAPID_MAILTO.fullmatch(value) is not None
+    else:
+        try:
+            parts = urlsplit(value)
+            valid = (
+                parts.scheme == "https"
+                and _VAPID_PRINTABLE.fullmatch(value) is not None
+                and "@" not in parts.netloc
+                and parts.hostname is not None
+                and _VAPID_HOST.fullmatch(parts.hostname) is not None
+            )
+            parts.port  # noqa: B018 (urlsplit checks the port only when read)
+        except ValueError:
+            valid = False
+    if not valid:
+        raise ImproperlyConfigured(
+            f"{name} is not a VAPID subject. Use mailto: followed by an address, "
+            "or an https URL, with no spaces (see .env.example)."
+        )
+    return value
+
+
+def _social_provider(
+    providers: dict[str, dict[str, Any]],
+    apps: list[str],
+    *,
+    provider_id: str,
+    app_path: str,
+    enabled: bool,
+    enabled_var: str,
+    client_id: str,
+    client_id_var: str,
+    secret: str,
+    secret_var: str,
+    options: dict[str, Any] | None = None,
+) -> None:
+    """Turn on one social login provider (#176, ADR 0151), or leave it off.
+
+    The caller reads the three variables itself, each by its literal name,
+    and passes the values with the names (the names only for errors):
+
+        _social_provider(
+            SOCIALACCOUNT_PROVIDERS,
+            SOCIAL_LOGIN_PROVIDER_APPS,
+            provider_id="google",
+            app_path="allauth.socialaccount.providers.google",
+            enabled=_flag("GOOGLE_LOGIN_ENABLED", False),
+            enabled_var="GOOGLE_LOGIN_ENABLED",
+            client_id=_raw("GOOGLE_CLIENT_ID").strip(),
+            client_id_var="GOOGLE_CLIENT_ID",
+            secret=_raw("GOOGLE_SECRET").strip(),
+            secret_var="GOOGLE_SECRET",
+            options=GOOGLE_PROVIDER_OPTIONS,
+        )
+
+    The provider is on only with its flag on and both credentials set: its
+    app is added to ``apps`` and its settings to ``providers``: ``options``
+    (allauth's settings for the provider, such as ``SCOPE``) next to the
+    credentials, an ``APPS`` entry (no ``SocialApp`` row). Exactly one
+    credential set, or the flag on without both, stops startup. Errors name
+    the variables, never a value. ``options`` never sets ``VERIFIED_EMAIL``.
+    """
+    if bool(client_id) != bool(secret):
+        missing = secret_var if client_id else client_id_var
+        raise ImproperlyConfigured(
+            f"Set {missing} too, or leave both {client_id_var} and "
+            f"{secret_var} empty (see .env.example)."
+        )
+    if not enabled:
+        return
+    if not client_id:
+        raise ImproperlyConfigured(
+            f"Set {client_id_var} and {secret_var} when {enabled_var} is on "
+            "(see .env.example)."
+        )
+    apps.append(app_path)
+    providers[provider_id] = {
+        **(options or {}),
+        "APPS": [{"client_id": client_id, "secret": secret, "key": ""}],
+    }
+
+
 def _celery_broker_url(url: str) -> str:
     """Return a checked REDIS_URL in the form kombu reads as one broker.
 
@@ -567,11 +846,37 @@ for _name in (
 # Off unless DJANGO_DEBUG is a true value.
 DEBUG = environ.Env.parse_value(_raw("DJANGO_DEBUG"), bool)
 
+# A sandbox deployment: the backend a partner runs on their own machine
+# with sandbox/compose.yaml (#74, ADR 0114). Off unless set. With DEBUG
+# off it stops startup, so a production deployment (DEBUG off) is never a
+# sandbox. In a sandbox, an approved application marked is_sandbox may get
+# and use tokens (PartnerApplication.is_approved), the sandbox commands
+# run, and the sandbox activity middleware records 409 and 429 answers.
+OPEN_SANDBOX = _flag("OPEN_SANDBOX", False)
+if OPEN_SANDBOX and not DEBUG:
+    raise ImproperlyConfigured(
+        "OPEN_SANDBOX is only for a local sandbox, which runs with DJANGO_DEBUG "
+        "on. Unset OPEN_SANDBOX, or turn DJANGO_DEBUG on (see ADR 0114)."
+    )
+
+# libpq reads these from the environment, and each can send a connection
+# somewhere other than the URL's host, past the TLS check below (ADR
+# 0087). With DEBUG off they are refused. The error names the variable,
+# never its value.
+if not DEBUG:
+    for _name in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"):
+        if _raw(_name):
+            raise ImproperlyConfigured(
+                f"Unset the {_name} environment variable. With DEBUG off, the "
+                "database is named only by DATABASE_URL and DIRECT_DATABASE_URL "
+                "(see ADR 0087)."
+            )
+
 # SECURITY WARNING: keep the secret key used in production secret!
 # With DEBUG on and no key, a fixed development-only key is used. With
 # DEBUG off, a missing or blank key stops startup. A non-blank key is used
 # exactly as given.
-DEVELOPMENT_SECRET_KEY = "django-insecure-local-development-only-not-for-production"
+DEVELOPMENT_SECRET_KEY = "django-insecure-local-development-only-not-for-production"  # noqa: S105 - made up, the default only with DEBUG on
 SECRET_KEY = _raw("DJANGO_SECRET_KEY")
 if not SECRET_KEY.strip():
     if not DEBUG:
@@ -589,6 +894,16 @@ if not SECRET_KEY.strip():
 # reencrypt_fields has run. Required with DEBUG off. With DEBUG on it may
 # be empty, and then reading or writing an encrypted field fails.
 FIELD_ENCRYPTION_KEYS = _encryption_keys("FIELD_ENCRYPTION_KEYS", required=not DEBUG)
+
+# Web push (ADR 0075). VAPID_PRIVATE_KEY signs every push (RFC 8292); the
+# public key the app subscribes with is derived from it, never set on its
+# own. VAPID_SUBJECT is the contact the push services see. Both are
+# required with DEBUG off. With DEBUG on both may be empty, and then push
+# is off; a key without a subject stops startup.
+VAPID_PRIVATE_KEY = _vapid_private_key("VAPID_PRIVATE_KEY", required=not DEBUG)
+VAPID_SUBJECT = _vapid_subject(
+    "VAPID_SUBJECT", required=not DEBUG or bool(VAPID_PRIVATE_KEY)
+)
 
 ALLOWED_HOSTS = _list("DJANGO_ALLOWED_HOSTS")
 
@@ -619,7 +934,8 @@ CSRF_TRUSTED_ORIGINS = _origins("CSRF_TRUSTED_ORIGINS", require_https=not DEBUG)
 # CORS (django-cors-headers). Browsers on these exact origins may call the
 # API, for example https://app.example.org. Unset or blank allows no
 # origin. Only /api/ and /_allauth/ (account sign-up and login) paths get
-# CORS headers.
+# CORS headers here. The rating card's font files, which any origin may
+# load, get theirs from config/static_headers.py (ADR 0140).
 CORS_ALLOWED_ORIGINS = _origins("CORS_ALLOWED_ORIGINS")
 CORS_URLS_REGEX = r"^/(api|_allauth)/"
 # Never a wildcard, and never read from the environment.
@@ -649,10 +965,83 @@ CORS_ALLOW_HEADERS = (
 # safelisted ones: Retry-After on a throttled 429 (ADR 0030), and the
 # device token a login returns to the app client (#100).
 CORS_EXPOSE_HEADERS = ["Retry-After", "X-Device-Token"]
+# The origins that may read the public Organizer listing
+# (GET /api/v1/organizers/listing, #539, ADR 0124) from a browser, on that
+# path only (apps.clubs.cors). Fixed: never read from the environment, and
+# never added to CORS_ALLOWED_ORIGINS, which covers every /api/ path.
+ORGANIZER_LISTING_ORIGINS = ("https://openpb.org", "https://www.openpb.org")
 
 # Valkey URL (redis:// or rediss://). The cache and Celery (issue #9)
 # read it from here.
 REDIS_URL = _redis_url(_required("REDIS_URL"))
+if not DEBUG:
+    _require_redis_tls(REDIS_URL)
+
+
+# Social login providers (#176, ADR 0151). Each provider's issue adds one
+# _social_provider() call here, reading three variables by their literal
+# names: a flag (<PROVIDER>_LOGIN_ENABLED, off by default) and the client id
+# and secret (<PROVIDER>_CLIENT_ID, <PROVIDER>_SECRET). The call adds the
+# provider's app to SOCIAL_LOGIN_PROVIDER_APPS (installed right after
+# allauth.socialaccount) and its options and credentials to
+# SOCIALACCOUNT_PROVIDERS, only when the flag is on and both credentials
+# are set. With every flag off, no provider is installed or listed, and
+# nothing else changes.
+# Never set VERIFIED_EMAIL: OPEN counts an address as verified only when the
+# provider's answer says so for that address, as Google's email_verified
+# claim does (apps/accounts/social_adapter.py). Facebook's never does.
+SOCIAL_LOGIN_PROVIDER_APPS: list[str] = []
+SOCIALACCOUNT_PROVIDERS: dict[str, dict[str, Any]] = {}
+# Google (#177, docs/social-login.md). Only the account id and the address:
+# never the "profile" scope (allauth's default), since OPEN uses no name or
+# picture. "online" asks for no refresh token, which OPEN would not keep.
+# PKCE binds the code to the browser session that asked for it.
+GOOGLE_PROVIDER_OPTIONS: dict[str, Any] = {
+    "SCOPE": ["openid", "email"],
+    "AUTH_PARAMS": {"access_type": "online"},
+    "OAUTH_PKCE_ENABLED": True,
+}
+_social_provider(
+    SOCIALACCOUNT_PROVIDERS,
+    SOCIAL_LOGIN_PROVIDER_APPS,
+    provider_id="google",
+    app_path="allauth.socialaccount.providers.google",
+    enabled=_flag("GOOGLE_LOGIN_ENABLED", False),
+    enabled_var="GOOGLE_LOGIN_ENABLED",
+    client_id=_raw("GOOGLE_CLIENT_ID").strip(),
+    client_id_var="GOOGLE_CLIENT_ID",
+    secret=_raw("GOOGLE_SECRET").strip(),
+    secret_var="GOOGLE_SECRET",  # noqa: S106 - the name of a variable
+    options=GOOGLE_PROVIDER_OPTIONS,
+)
+# Facebook (#178, docs/social-login.md). VERSION is the Graph API version:
+# allauth's default (v19.0) has expired, and each version lasts about two
+# years, so check it yearly. The scopes are the address and public_profile,
+# Facebook Login's basic permission, but FIELDS asks only for the account id
+# and the address, never a name (allauth's default asks for several). No
+# PKCE: allauth sends Facebook's token request as a GET and adds the PKCE
+# verifier only to a request with a body, so PKCE would protect nothing or
+# make the exchange fail.
+FACEBOOK_PROVIDER_OPTIONS: dict[str, Any] = {
+    "METHOD": "oauth2",
+    "VERSION": "v26.0",
+    "SCOPE": ["email", "public_profile"],
+    "FIELDS": ["id", "email"],
+    "OAUTH_PKCE_ENABLED": False,
+}
+_social_provider(
+    SOCIALACCOUNT_PROVIDERS,
+    SOCIAL_LOGIN_PROVIDER_APPS,
+    provider_id="facebook",
+    app_path="allauth.socialaccount.providers.facebook",
+    enabled=_flag("FACEBOOK_LOGIN_ENABLED", False),
+    enabled_var="FACEBOOK_LOGIN_ENABLED",
+    client_id=_raw("FACEBOOK_CLIENT_ID").strip(),
+    client_id_var="FACEBOOK_CLIENT_ID",
+    secret=_raw("FACEBOOK_SECRET").strip(),
+    secret_var="FACEBOOK_SECRET",  # noqa: S106 - the name of a variable
+    options=FACEBOOK_PROVIDER_OPTIONS,
+)
 
 
 # Application definition
@@ -689,9 +1078,13 @@ INSTALLED_APPS = [
     # authentication with TOTP, recovery codes, and passkeys (allauth.mfa,
     # ADR 0043, ADR 0056),
     # and the list of a player's sessions (allauth.usersessions, #100,
-    # ADR 0047). No social login: see the Accounts section below.
+    # ADR 0047). Social login (allauth.socialaccount, #176, ADR 0151) on the
+    # browser client only, with each provider's app added only when its
+    # variables turn it on (SOCIAL_LOGIN_PROVIDER_APPS above).
     "allauth",
     "allauth.account",
+    "allauth.socialaccount",
+    *SOCIAL_LOGIN_PROVIDER_APPS,
     "allauth.mfa",
     "allauth.headless",
     # Before apps.accounts, whose admin module unregisters its admin.
@@ -708,6 +1101,9 @@ INSTALLED_APPS = [
     # Application admin that oauth2_provider registers.
     "apps.partners",
     "apps.matches",
+    # Interim platform player ID links (#82): a verified Organizer
+    # confirms which Player a Partner Application's player ID names.
+    "apps.platform_links",
     # Ratings: the engine adapter (apps/ratings/engine_adapter.py), rating
     # state, history, replays, replay requests, the engine snapshot, the
     # live update task, and the replay task.
@@ -717,18 +1113,44 @@ INSTALLED_APPS = [
     # The player data export (#39, ADR 0051): one encrypted JSON file per
     # Account, downloaded once with an emailed key.
     "apps.exports",
+    # In-app notifications and web push subscriptions (#369, ADR 0075).
+    "apps.notifications",
     # The SSRF-safe client for requests to URLs partners and organizers
     # give (#120, ADR 0065). No models.
     "apps.outbound_http",
+    # Partner webhook endpoints (#84, ADR 0134), and the events OPEN sends
+    # to them (#85, #86).
+    "apps.webhooks",
+    # The rating card on the sites of an app the player linked (#96, #717,
+    # ADR 0149). No models.
+    "apps.embed",
+    # The public network stats: rounded counts across matches, ratings,
+    # organizers, events, and partners (#580, ADR 0143).
+    "apps.network",
+    # A player's insights about their own matches, such as the activity
+    # calendar (#726), the published prediction results (#724), and the
+    # stored releases of the community charts (#722, ADR 0153).
+    "apps.insights",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
-    # Its migrate command runs on the direct connection when DATABASE_URL
-    # is a pool (ADR 0038). App commands win over Django's own. No models.
+    # The partner sandbox's sandbox_setup and sandbox_check commands and
+    # its activity middleware (#74, ADR 0114). Installed everywhere so the
+    # commands refuse outside a sandbox. No models.
+    "apps.sandbox",
+    # Its migrate command runs on the direct connection when
+    # DIRECT_DATABASE_URL is set, and from the command line refuses pooled
+    # mode without it (ADR 0038). App commands win over Django's own. No
+    # models.
     "apps.database",
 ]
 
 # The OPEN Account login model, keyed on email (apps/accounts).
 AUTH_USER_MODEL = "accounts.User"
+
+# Days a new Account's signup details are kept, verified or not
+# (players.SignupHold, #476, ADR 0094). The daily sweep deletes older rows.
+# Fixed, never read from the environment.
+SIGNUP_HOLD_DAYS = 30
 
 # django-oauth-toolkit's Application, swapped for the OPEN one (decision
 # Q3). Fixed once migrations exist, like AUTH_USER_MODEL.
@@ -740,11 +1162,12 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # refresh token replay revokes the family, https redirect URIs only. The
 # config gates make a later insecure value fail `check --deploy`.
 #
-# Scopes, lifetimes, and grant types (#28, ADR 0068): only client
-# credentials tokens are issued (apps.partners.oauth.ISSUED_GRANT_TYPES),
-# each with scopes from its application's Scope Set. An access token
-# lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600, default 3600). A
-# refresh token (none is issued until #75) lives
+# Scopes, lifetimes, and grant types (#28, ADR 0068): client credentials
+# tokens, each with scopes from its application's Scope Set, and, for Log
+# in with OPEN (#75), authorization code and refresh tokens for a player,
+# with the linking scopes only (apps.partners.oauth.ISSUED_GRANT_TYPES).
+# An access token lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600,
+# default 3600). A refresh token lives
 # OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
 # expires, so `cleartokens` removes it. The grace period stays 0, fixed
 # here: django-oauth-toolkit's check oauth2_provider.E001 refuses any
@@ -753,10 +1176,42 @@ OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
     "OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", 3600, minimum=60, maximum=3600
 )
 OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
-# Requests per client IP to /oauth/token/ and /oauth/revoke_token/
-# together (apps.partners.views), read on each request.
+# Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
+# /oauth/authorize/ together (apps.partners.views), read on each request.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Seconds a pending Log in with OPEN request lives between the authorize
+# step and the player's approval or denial on the consent page (#75,
+# apps.partners.linking). Fixed here, never read from the environment.
+OAUTH_LINK_REQUEST_SECONDS = 600
+# Partner Applications an Account may own that are not revoked before
+# registering another is refused (409, #430). Unset or empty gives 5.
+PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 5)
+# Hours the previous client secret still works after the owner rotates it
+# (#118), so a partner can switch without downtime. 0 ends it at rotation.
+# Unset or empty gives 24.
+PARTNER_CLIENT_SECRET_OVERLAP_HOURS = _hours("PARTNER_CLIENT_SECRET_OVERLAP_HOURS", 24)
+# Webhook endpoints a Partner Application may keep before creating another
+# is refused (409, #84). Unset or empty gives 5.
+WEBHOOK_ENDPOINTS_PER_APPLICATION = _version("WEBHOOK_ENDPOINTS_PER_APPLICATION", 5)
+# Hours a webhook endpoint's old signing secret stays valid after a
+# rotation (#84), so a partner can switch without dropping events. 0 ends
+# it at rotation. Unset or empty gives 24.
+WEBHOOK_SECRET_OVERLAP_HOURS = _hours("WEBHOOK_SECRET_OVERLAP_HOURS", 24)
+# How many times OPEN tries to send one webhook event (#86, ADR 0136). At
+# the default, 8, the last try comes 18 to 23 hours after the first. With
+# more than 10 the last ones could pass WEBHOOK_SEND_WINDOW_HOURS. Long
+# Retry-After answers or rests can make an event expire before its last
+# try at any number. Unset or empty gives 8.
+WEBHOOK_MAX_ATTEMPTS = _whole_number("WEBHOOK_MAX_ATTEMPTS", 8, 1, 10)
+# How many events must have ended without delivery before OPEN turns off a
+# webhook endpoint that gave no 2xx for WEBHOOK_DISABLE_AFTER_HOURS (#87,
+# ADR 0137). They must also fall on
+# WEBHOOK_DISABLE_AFTER_DAYS_WITH_LOST_EVENTS days, so fewer than 3 acts
+# like 3. Unset or empty gives 5.
+WEBHOOK_DISABLE_AFTER_FAILED_EVENTS = _whole_number(
+    "WEBHOOK_DISABLE_AFTER_FAILED_EVENTS", 5, 1, 100
+)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,
@@ -797,6 +1252,12 @@ LOGGING: dict[str, Any] = {
             "propagate": True,
         },
         "oauthlib": {"level": "INFO"},
+        # The profile picture storage's client (#169): its records can name
+        # request URLs and object keys, so they stay at WARNING whatever the
+        # root level.
+        "boto3": {"level": "WARNING"},
+        "botocore": {"level": "WARNING"},
+        "s3transfer": {"level": "WARNING"},
     },
 }
 
@@ -827,6 +1288,12 @@ OAUTH2_PROVIDER = {
     "REFRESH_TOKEN_EXPIRE_SECONDS": OAUTH_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
     "ROTATE_REFRESH_TOKEN": True,
+    # Log in with OPEN (#75): every authorization code needs a PKCE
+    # challenge (S256 only: the plain method is refused by the RFC 9700
+    # gate above and by apps.partners.oauth), and a code lives 60 seconds,
+    # fixed here, never read from the environment.
+    "PKCE_REQUIRED": True,
+    "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
 }
 
 MIDDLEWARE = [
@@ -858,9 +1325,19 @@ MIDDLEWARE = [
     # route before anything reads it (ADR 0040). After CorsMiddleware, so
     # the 413 carries CORS headers, and before CsrfViewMiddleware.
     "config.body_limits.RequestBodyLimitMiddleware",
-    # Refuses an oversized body on the CSV results upload route before
-    # anything reads it (#71). It must come before CsrfViewMiddleware.
+    # Refuses an oversized body on the CSV results upload route and its
+    # preview's (#760) before anything reads it (#71). It must come before CsrfViewMiddleware.
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
+    # The same for the profile picture upload route (#169, ADR 0107).
+    "apps.players.upload_limits.PictureBodyLimitMiddleware",
+    # Makes a response that sets or deletes a cookie private, never
+    # public, so no shared cache replays a cookie (#578, ADR 0129). Before
+    # SessionMiddleware, so it sees every cookie the later ones set.
+    "config.cookie_cache.PrivateWhenCookieMiddleware",
+    # Takes every cookie off a request under /embed/, so nothing after it
+    # reads, refreshes, or deletes one there (#96, ADR 0140). Right before
+    # SessionMiddleware, the first that reads a cookie.
+    "apps.embed.middleware.EmbedCookiesMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -877,6 +1354,11 @@ MIDDLEWARE = [
     "apps.accounts.middleware.DeviceMarkerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
+if OPEN_SANDBOX:
+    # Records the partner API's 409 duplicate_match and 429 answers per
+    # application in the cache, for sandbox_check (#74). Last, so it sees
+    # the view's response and the request's partner auth.
+    MIDDLEWARE.append("apps.sandbox.middleware.SandboxActivityMiddleware")
 
 ROOT_URLCONF = "config.urls"
 
@@ -910,34 +1392,62 @@ TEST_RUNNER = "config.test_runner.HttpTestRunner"
 DATABASES = {
     "default": _database(_required("DATABASE_URL")),
 }
+# With DEBUG off, a database off localhost needs TLS and a password
+# (ADR 0087). DIRECT_DATABASE_URL is checked the same way below.
+if not DEBUG:
+    _require_database_tls(DATABASES["default"], "DATABASE_URL")
 
-# Pooled mode (ADR 0038). When DIRECT_DATABASE_URL is set, DATABASE_URL
-# names a PgBouncer pool in transaction mode, such as a DigitalOcean
-# connection pool, and DIRECT_DATABASE_URL names the database itself.
-# Requests and tasks use the pool. migrate uses the direct connection
-# (apps/database). A pool in transaction mode hands each transaction a
-# possibly different server connection, so nothing may keep session state:
-# Django closes each connection after its request or task, and never opens
-# a server-side cursor (a named cursor lives on one server connection).
+# Pooled mode (ADR 0038). DATABASE_POOLED says DATABASE_URL names a
+# PgBouncer pool in transaction mode, such as a DigitalOcean connection
+# pool. A non-blank DIRECT_DATABASE_URL names the database itself, for
+# migrate (apps/database), and implies pooled mode. Production gives web,
+# worker, and beat only the flag, and the migrate job alone the direct
+# URL, so only migrate holds the owner's credentials (ADR 0087). A pool in
+# transaction mode hands each transaction a possibly different server
+# connection, so nothing may keep session state: Django closes each
+# connection after its request or task, and never opens a server-side
+# cursor (a named cursor lives on one server connection).
 # A private name: an uppercase one would make the raw URL, password
 # included, a Django setting, shown by diffsettings and the DEBUG error page.
 _direct_url = _raw("DIRECT_DATABASE_URL").strip()
+_pooled_flag_set = bool(_raw("DATABASE_POOLED").strip())
+_pooled = _flag("DATABASE_POOLED", False)
+if _direct_url and _pooled_flag_set and not _pooled:
+    raise ImproperlyConfigured(
+        "DATABASE_POOLED is false but DIRECT_DATABASE_URL is set, which "
+        "implies pooled mode. Set DATABASE_POOLED to true or leave it empty, "
+        "or empty DIRECT_DATABASE_URL (see ADR 0038)."
+    )
+_pooled = _pooled or bool(_direct_url)
+# A plain boolean, no URL in it: migrate reads it to refuse running
+# through the pool when there is no direct alias.
+DATABASE_POOLED = _pooled
 
 # URL options that keep state on one server connection, or that put a
 # second pool in front of PgBouncer. Pooled mode refuses them.
 _POOLED_REFUSED_OPTIONS = ("prepare_threshold", "assume_role", "pool")
 
-if _direct_url:
+if _pooled:
     _pool_options = DATABASES["default"].get("OPTIONS")
+    # Compare stripped names: django-environ keeps a padded name apart.
+    _pool_option_names = (
+        {str(key).strip() for key in _pool_options}
+        if isinstance(_pool_options, dict)
+        else set()
+    )
     for _option in _POOLED_REFUSED_OPTIONS:
-        if isinstance(_pool_options, dict) and _option in _pool_options:
+        if _option in _pool_option_names:
             raise ImproperlyConfigured(
                 f"DATABASE_URL sets {_option}, which a pool in transaction "
                 "mode cannot serve. Remove it from DATABASE_URL (see ADR 0038)."
             )
     DATABASES["default"]["CONN_MAX_AGE"] = 0
     DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+
+if _direct_url:
     _direct = _database(_direct_url, "DIRECT_DATABASE_URL")
+    if not DEBUG:
+        _require_database_tls(_direct, "DIRECT_DATABASE_URL")
     _direct["CONN_MAX_AGE"] = 0
     # Tests use one test database, reached through default.
     _direct["TEST"] = {"MIRROR": "default"}
@@ -950,6 +1460,15 @@ if _direct_url:
 # Valkey at REDIS_URL. A rediss:// URL connects over TLS, which
 # DigitalOcean Managed Caching requires, and the server certificate is
 # verified. Keep verification on.
+#
+# Valkey or the network can drop a connection left idle without the client
+# seeing it, and the next command then fails with a reset (#468). The cache
+# and the broker PING a connection idle longer than this many seconds
+# before reusing it. 25 seconds is well below DigitalOcean's default
+# valkey_timeout of 300 and the 5-minute heartbeat, and equal to kombu's
+# default, so a worker stuck on a stale BRPOP connection still recovers
+# within about 51 seconds (brpop_timeout + 2 * interval), as before.
+VALKEY_HEALTH_CHECK_INTERVAL = 25
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
@@ -962,6 +1481,16 @@ CACHES = {
             # Fail fast instead of hanging a request when Valkey is unreachable.
             "socket_connect_timeout": 5,
             "socket_timeout": 5,
+            # See VALKEY_HEALTH_CHECK_INTERVAL. A failed PING raises unless
+            # the connection has a retry, so the check alone does not help.
+            # The retry is once, at once, on a connection error only, the
+            # same as the broker's sync pool (config/valkey_transport.py). A
+            # timeout is not retried, so a hung Valkey still fails after one
+            # socket timeout. A command whose reply was lost may be sent
+            # again: an INCR in a throttle can count twice, which fails
+            # closed.
+            "health_check_interval": VALKEY_HEALTH_CHECK_INTERVAL,
+            "retry": connection_retry(),
         },
     },
 }
@@ -998,9 +1527,19 @@ CELERY_TASK_QUEUES = tuple(
 # creating a queue that no worker consumes.
 CELERY_TASK_CREATE_MISSING_QUEUES = False
 CELERY_TASK_ROUTES = {
+    # The rating change email (#58, ADR 0145). Celery tries an exact name
+    # before any pattern.
+    "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
+    # The community charts (#722), after the replays they follow.
+    "apps.insights.tasks.*": {"queue": "ratings"},
     "apps.emails.tasks.*": {"queue": "email"},
     "apps.webhooks.tasks.*": {"queue": "webhooks"},
+    # Web push goes to outside URLs that can be slow (ADR 0075).
+    "apps.notifications.tasks.send_push": {"queue": "webhooks"},
+    "apps.notifications.tasks.deliver_push": {"queue": "webhooks"},
+    # The match notice digest sends email (#37, ADR 0127).
+    "apps.matches.tasks.send_notice_digests": {"queue": "email"},
 }
 
 # A task is acknowledged after it finishes, so a crash mid-task redelivers
@@ -1019,11 +1558,26 @@ CELERY_TASK_TIME_LIMIT = 360
 # With late acks, every time limit (and every countdown or ETA) must stay
 # below it, or a task is delivered twice. Connecting fails after 5 seconds,
 # like the cache, so a .delay() cannot hang on an unreachable broker. The
-# redis transport reads the connect timeout only from these options.
+# redis transport reads the connect timeout only from these options. The
+# health check is kombu's default, set here so it stays equal to the
+# cache's (see VALKEY_HEALTH_CHECK_INTERVAL). Never set retry_on_timeout
+# here, the only retry option kombu passes to redis-py: it would apply to
+# every connection, and on a worker's BRPOP connection redis-py would
+# reconnect without kombu knowing and lose a popped task.
 CELERY_BROKER_TRANSPORT_OPTIONS = {
     "visibility_timeout": 3600,
     "socket_connect_timeout": 5,
+    "health_check_interval": VALKEY_HEALTH_CHECK_INTERVAL,
 }
+# kombu's Valkey transport with the retry split by pool (#468, see the
+# module): publishes, acks, and the worker's unacked writes retry once on a
+# connection error, like the cache, so a worker does not lose the task it
+# popped after an idle spell; BRPOP and the subscriptions never retry. A
+# timeout is not retried, so connecting still fails after 5 seconds. A
+# publish whose reply was lost may be sent twice; tasks are already safe to
+# run twice. TLS still comes from
+# CELERY_BROKER_USE_SSL. The test settings use the in-memory transport.
+CELERY_BROKER_TRANSPORT = "config.valkey_transport:Transport"
 # A worker that starts before the broker is reachable keeps retrying.
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 # Tasks go through the broker. The test settings run them eagerly instead.
@@ -1041,9 +1595,9 @@ CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 # The scheduler copies these entries into the database at each beat start,
 # which reverts an admin edit of the same row. Edit them here.
 CELERY_BEAT_SCHEDULE = {
-    # Voids pending matches older than MATCH_CONFIRMATION_EXPIRY_DAYS (#26).
-    # Does nothing while that is unset. A run missed for more than an hour
-    # is dropped, not queued behind the next one.
+    # Voids pending matches older than MATCH_CONFIRMATION_EXPIRY_DAYS (#26,
+    # #646). A run missed for more than an hour is dropped, not queued
+    # behind the next one.
     "expire-unconfirmed-matches": {
         "task": "apps.matches.tasks.expire_unconfirmed_matches",
         "schedule": crontab(hour=3, minute=0),
@@ -1051,8 +1605,10 @@ CELERY_BEAT_SCHEDULE = {
     },
     # Voids a disputed match past MATCH_DISPUTE_EXPIRY_DAYS and the newer
     # match of a possible duplicate flag past MATCH_DUPLICATE_HOLD_DAYS
-    # when the earlier match is confirmed (#268, ADR 0034). A run missed
-    # for more than an hour is dropped.
+    # when the earlier match is confirmed (#268, ADR 0034). Also closes a
+    # dispute of an Organizer's void past MATCH_DISPUTE_EXPIRY_DAYS, and the
+    # void stands (#586, ADR 0131). A run missed for more than an hour is
+    # dropped.
     "expire-disputes-and-holds": {
         "task": "apps.matches.tasks.expire_disputes_and_holds",
         "schedule": crontab(hour=3, minute=30),
@@ -1068,6 +1624,24 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=3, minute=45),
         "options": {"expire_seconds": 3600},
     },
+    # Sends each Account one email for its waiting match notices, within
+    # the daily email budget (#37, ADR 0127). A run missed for an hour is
+    # dropped; the next one sends what waits.
+    "send-notice-digests": {
+        "task": "apps.matches.tasks.send_notice_digests",
+        "schedule": crontab(minute=5),
+        "options": {"expire_seconds": 3600},
+    },
+    # Sends each player with a waiting rating change one email, at most one
+    # a day (#58, ADR 0145). Late in the UTC day, so the match notice
+    # digests, which can have deadlines, take the day's share of the email
+    # budget first. A run missed for 30 minutes is dropped, so none starts
+    # on the next day; what waits goes out with the next run.
+    "send-rating-notices": {
+        "task": "apps.ratings.tasks.send_rating_notices",
+        "schedule": crontab(hour=23, minute=20),
+        "options": {"expire_seconds": 1800},
+    },
     # Deletes queued emails older than three days and queues stuck ones
     # again (ADR 0016). A run missed for 15 minutes is dropped.
     "sweep-queued-emails": {
@@ -1079,6 +1653,13 @@ CELERY_BEAT_SCHEDULE = {
     # again (#71). A run missed for 15 minutes is dropped.
     "sweep-results-files": {
         "task": "apps.matches.tasks.sweep_results_files",
+        "schedule": crontab(minute="*/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Queues again a moderator bulk void run that stalled (#542, ADR 0125).
+    # A run missed for 15 minutes is dropped.
+    "sweep-bulk-void-runs": {
+        "task": "apps.matches.tasks.sweep_bulk_void_runs",
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
     },
@@ -1119,6 +1700,62 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=15),
         "options": {"expire_seconds": 3600},
     },
+    # Closes verification requests whose moderator question went
+    # unanswered, then opens re-reviews of verified Organizers past the
+    # unusual flag count (#394, ADR 0064) and app reviews of applications
+    # past theirs (#560, ADR 0128). A run missed for an hour is dropped.
+    "review-organizer-verifications": {
+        "task": "apps.clubs.tasks.review_organizer_verifications",
+        "schedule": crontab(hour=4, minute=25),
+        "options": {"expire_seconds": 3600},
+    },
+    # Deletes notifications 90 days old or beyond each Account's newest
+    # 500, and push subscriptions not registered again in 60 days (#369,
+    # ADR 0075). A run missed for an hour is dropped.
+    "sweep-notifications": {
+        "task": "apps.notifications.tasks.sweep_notifications",
+        "schedule": crontab(hour=4, minute=30),
+        "options": {"expire_seconds": 3600},
+    },
+    # Deletes signup holds stored more than SIGNUP_HOLD_DAYS ago, whether
+    # or not the Account verified (#476, ADR 0094). A run
+    # missed for an hour is dropped.
+    "sweep-signup-holds": {
+        "task": "apps.players.tasks.sweep_signup_holds",
+        "schedule": crontab(hour=4, minute=35),
+        "options": {"expire_seconds": 3600},
+    },
+    # Ends the trial of each Partner Application with direct authority that
+    # meets every condition (#557, ADR 0128). A run missed for an hour is
+    # dropped.
+    "end-direct-trials": {
+        "task": "apps.partners.tasks.end_direct_trials",
+        "schedule": crontab(hour=4, minute=40),
+        "options": {"expire_seconds": 3600},
+    },
+    # Retries queued profile picture deletions and deletes stored pictures
+    # no Player names after a day (#169, ADR 0107). A run missed for an
+    # hour is dropped.
+    "sweep-profile-pictures": {
+        "task": "apps.players.tasks.sweep_profile_pictures",
+        "schedule": crontab(hour=4, minute=50),
+        "options": {"expire_seconds": 3600},
+    },
+    # Queues each webhook event that is due: after a wait between tries, or
+    # when its queue message was lost (#86, ADR 0136). A run missed for 55
+    # seconds is dropped; the next one finds the same events.
+    "send-due-webhook-events": {
+        "task": "apps.webhooks.tasks.send_due_events",
+        "schedule": crontab(),
+        "options": {"expire_seconds": 55},
+    },
+    # Deletes webhook events past the retention period (#85, ADR 0135). A
+    # run missed for an hour is dropped.
+    "sweep-webhook-events": {
+        "task": "apps.webhooks.tasks.sweep_events",
+        "schedule": crontab(hour=4, minute=55),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh
@@ -1131,7 +1768,7 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Stores the time a worker last ran a task, for the staff Operations
-    # page (#66). Like every entry, it is also a Sentry cron monitor
+    # page (#66). Like most entries, it is also a Sentry cron monitor
     # (#65). A run missed for 5 minutes is dropped.
     "worker-heartbeat": {
         "task": "config.heartbeat",
@@ -1146,18 +1783,70 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
     },
+    # Stores every player's rating percentile from the stored ratings
+    # (#57, ADR 0109). Five minutes after each replay run, so it usually
+    # counts a replay's new values. A run missed for 15 minutes is dropped.
+    "refresh-rating-percentiles": {
+        "task": "apps.ratings.tasks.refresh_percentiles",
+        "schedule": crontab(minute="5-59/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Stores the public network stats, as rounded counts (#580, ADR 0143).
+    # Ten minutes after each replay run, so it usually sees the replay's
+    # ratings. A run missed for 15 minutes is dropped.
+    "refresh-network-snapshot": {
+        "task": "apps.network.tasks.refresh_network_snapshot",
+        "schedule": crontab(minute="10-59/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Releases the weekly community charts (#722, ADR 0153). The charts are
+    # weekly, but the entry is daily: the first run of a week, from Monday
+    # in UTC, releases them, and later runs that week do nothing. So a run
+    # that failed or was missed is repeated the next day, not a week later.
+    # After the scheduled replay at 03:45. A run missed for an hour is
+    # dropped.
+    "release-community-charts": {
+        "task": "apps.insights.tasks.release_weekly_charts",
+        "schedule": crontab(hour=5, minute=5),
+        "options": {"expire_seconds": 3600},
+    },
+    # Releases the monthly community charts, the ratings by age and by
+    # division (#733, ADR 0153). Daily like the weekly entry: the first run
+    # of a month in UTC releases them, and later runs that month do nothing,
+    # so a failed first of the month is repeated the next day. After the
+    # weekly run. A run missed for an hour is dropped.
+    "release-monthly-community-charts": {
+        "task": "apps.insights.tasks.release_monthly_charts",
+        "schedule": crontab(hour=5, minute=20),
+        "options": {"expire_seconds": 3600},
+    },
+    # Logs an error when the public status page's checks have stopped
+    # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
+    # on. Seven minutes past each quarter hour, away from the entries that
+    # start on it. It has no Sentry cron monitor (config/sentry.py). A run
+    # missed for 15 minutes is dropped.
+    "check-status-page-runs": {
+        "task": "config.check_status_page_runs",
+        "schedule": crontab(minute="7-59/15"),
+        "options": {"expire_seconds": 900},
+    },
 }
 
 
 # Matches
 
-# Days a pending (unconfirmed) match waits before the daily task voids it
-# (#26). Unset or empty means pending matches never expire.
-MATCH_CONFIRMATION_EXPIRY_DAYS = _positive_days("MATCH_CONFIRMATION_EXPIRY_DAYS")
+# Days a pending (unconfirmed) match waits, from when OPEN recorded it,
+# before the daily task voids it (#26, #646, ADR 0013). Unset or empty
+# gives 30; there is no value that turns it off.
+MATCH_CONFIRMATION_EXPIRY_DAYS = _days("MATCH_CONFIRMATION_EXPIRY_DAYS", 30)
 
 # Days a dispute stays unsettled before the daily task voids the match, and
 # days a possible duplicate flag stays open before it voids the flagged
 # (newer) match, only when the earlier match is confirmed (#268, ADR 0034).
+# A hold by a player's report counts from when the report began to hold:
+# its confirmation, or the void of its last twin (#712, ADR 0148).
+# The first also closes players' unsettled dispute of an Organizer's void,
+# which then stands (#586, ADR 0131).
 # Unset or empty gives 30 and 14; there is no value that turns either off.
 MATCH_DISPUTE_EXPIRY_DAYS = _days("MATCH_DISPUTE_EXPIRY_DAYS", 30)
 MATCH_DUPLICATE_HOLD_DAYS = _days("MATCH_DUPLICATE_HOLD_DAYS", 14)
@@ -1194,12 +1883,46 @@ ORGANIZER_TRIAL_DAYS = _days("ORGANIZER_TRIAL_DAYS", 30)
 # ORGANIZER_TRIAL_DAYS. Unset or empty gives 90.
 ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
 
+# The trial of a Partner Application newly approved to submit matches
+# directly (#557, ADR 0128), apart from the Organizer trial's settings.
+# While it lasts, the application's matches with no Event are created
+# pending and count only once a player on each team confirms them or a
+# moderator releases them. The daily task ends the trial once this many of
+# its trial matches are confirmed and this many days have passed since its
+# direct submission approval, with no open dispute or possible duplicate
+# hold on its direct matches. Unset or empty gives 25 and 30.
+PARTNER_TRIAL_MATCHES = _version("PARTNER_TRIAL_MATCHES", 25)
+PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
+# Signal flags (unusual submission, ADR 0049) on an application's direct
+# matches, within ORGANIZER_REVIEW_WINDOW_DAYS, since its direct submission
+# approval, and since its last app review closed, that open an app review
+# (#560). The daily task counts them, leaving out first_matches flags,
+# which the trial already covers. Unset or empty gives 3.
+PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
+
 
 # Organizer review (#271)
 
 # Days back the Organizer admin's moderator review counts disputes and
-# signal flags on the Organizer's Events' matches. Unset or empty gives 90.
+# signal flags on the Organizer's Events' matches. It also bounds the
+# Re-review flag count (#394) and the app review flag count (#560). Unset
+# or empty gives 90.
 ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
+
+
+# Stale verification requests and re-reviews (#394, ADR 0064 as amended)
+
+# Days an Organizer has to answer a moderator's question on its open
+# verification request, counted from the question. The daily task closes a
+# request whose question is still unanswered after that. A request no
+# moderator asked about never closes on its own. Unset or empty gives 14.
+ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
+# Signal flags (unusual submission, ADR 0049) on a verified Organizer's
+# Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
+# verification, that put it back into review. The daily task counts them,
+# leaving out first_matches flags, which the trial already covers.
+# Unset or empty gives 3.
+ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 
 
 # Organizer self-service (#229, ADR 0054)
@@ -1218,8 +1941,8 @@ ORGANIZER_INVITE_DAYS = _days("ORGANIZER_INVITE_DAYS", 7)
 # How recent a second factor step (an MFA login, MFA reauthentication, or
 # enrollment) must be for a change to who may act for an Organizer or Club
 # (the operations that call config.auth.require_step_up), or a results
-# file upload. Whole seconds from
-# 30 to 86400. Unset or empty gives 300.
+# file upload or its preview. Whole seconds from 30 to 86400. Unset or empty
+# gives 300.
 ORGANIZER_STEP_UP_SECONDS = _seconds("ORGANIZER_STEP_UP_SECONDS", 300, minimum=30)
 # Hours a member who joins a verified Organizer by invite waits before it
 # has any Organizer authority (the New Member Hold). Whole hours from 0 to
@@ -1250,7 +1973,7 @@ API_CLIENT_IP_THROTTLE_PER_MINUTE = _rate("API_CLIENT_IP_THROTTLE_PER_MINUTE", 6
 API_CLIENT_IP_THROTTLE_PER_DAY = _rate("API_CLIENT_IP_THROTTLE_PER_DAY", 3_000)
 # Requests per Partner Application to every partner operation (#119),
 # across all of the application's tokens. The same defaults as the
-# Account throttle; bulk submission tuning is #72.
+# Account throttle. A bulk submission counts once (#72, ADR 0091).
 API_PARTNER_THROTTLE_PER_MINUTE = _rate("API_PARTNER_THROTTLE_PER_MINUTE", 120)
 API_PARTNER_THROTTLE_PER_DAY = _rate("API_PARTNER_THROTTLE_PER_DAY", 10_000)
 # Reports per Account per day of Organizers to moderators (#271), the
@@ -1261,6 +1984,13 @@ API_ORGANIZER_REPORT_THROTTLE_PER_DAY = _rate(
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
+# Profile picture uploads per Account per day (#169, ADR 0107), the upload
+# operation's own throttle, apart from the Account throttle: each upload
+# decodes an image on web.
+API_PROFILE_PICTURE_THROTTLE_PER_DAY = _rate("API_PROFILE_PICTURE_THROTTLE_PER_DAY", 10)
+# Reports of profile pictures per Account per day (#169, ADR 0107), the
+# report operation's own throttle, apart from the Account throttle.
+API_PICTURE_REPORT_THROTTLE_PER_DAY = _rate("API_PICTURE_REPORT_THROTTLE_PER_DAY", 5)
 # Organizer invites per Account per day (#229), the invite operation's
 # own throttle, apart from the Account throttle: each one sends an email.
 API_ORGANIZER_INVITE_THROTTLE_PER_DAY = _rate(
@@ -1275,6 +2005,40 @@ API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
 )
+# New verification requests per Organizer per day (#687), counted after the
+# admin check and the 409s, apart from the Account throttle:
+# an admin can withdraw a request and send another, and each one reaches
+# moderators.
+API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY = _rate(
+    "API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY", 5
+)
+# Webhook URL checks per Partner Application per minute and per day (#84):
+# a create or a URL change that is about to resolve a name, counted after
+# the ownership check and apart from the partner throttle, since a slow
+# name lookup holds a web worker.
+API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE = _rate(
+    "API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE", 5
+)
+API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
+    "API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY", 50
+)
+# Requests per client IP to the rating card (#96, ADR 0140), its own
+# throttle: one page of a club or tournament site can hold many cards, and
+# each is a request from the visitor's browser.
+EMBED_CARD_THROTTLE_PER_MINUTE = _rate("EMBED_CARD_THROTTLE_PER_MINUTE", 300)
+EMBED_CARD_THROTTLE_PER_DAY = _rate("EMBED_CARD_THROTTLE_PER_DAY", 20_000)
+# Player rankings (#259, ADR 0074): requests per Account to the ranking
+# operation, its own throttle in place of the Account throttle; the
+# largest page; how deep any ranking goes (offset plus limit); and the
+# fewest entries an area ranking needs before it lists anyone.
+API_RANKING_THROTTLE_PER_MINUTE = _rate("API_RANKING_THROTTLE_PER_MINUTE", 30)
+API_RANKING_THROTTLE_PER_DAY = _rate("API_RANKING_THROTTLE_PER_DAY", 300)
+RANKING_PAGE_SIZE = _version("RANKING_PAGE_SIZE", 25)
+RANKING_DEPTH = _version("RANKING_DEPTH", 100)
+RANKING_AREA_MINIMUM = _version("RANKING_AREA_MINIMUM", 5)
+if RANKING_PAGE_SIZE > RANKING_DEPTH:
+    # Every request without a limit would pass the depth and get a 422.
+    raise ImproperlyConfigured("RANKING_PAGE_SIZE must be at most RANKING_DEPTH.")
 # The request header the proxy in front of the app sets to the client IP.
 # DigitalOcean App Platform sets do-connecting-ip. X-Forwarded-For is never
 # read: a client can forge it.
@@ -1302,10 +2066,33 @@ OPEN_RATING_DELAY_THRESHOLD_SECONDS = _seconds(
     "OPEN_RATING_DELAY_THRESHOLD_SECONDS", 3600, minimum=60
 )
 
+# How long a queued email may wait before the public email status (#605,
+# ADR 0112) reports "delayed". The send task's worst retry chain is its
+# countdowns (up to 1080 seconds) plus six tries, each bounded by the
+# task's 60-second soft time limit (ANYMAIL_REQUESTS_TIMEOUT bounds the
+# connect and each read, not the whole try), about 1440 seconds before any
+# queue wait. So a provider retry alone stays under the minimum of 25
+# minutes, and the default half hour leaves a margin.
+OPEN_EMAIL_DELAY_THRESHOLD_SECONDS = _seconds(
+    "OPEN_EMAIL_DELAY_THRESHOLD_SECONDS", 1800, minimum=1500
+)
+
+# How long a due webhook event may wait, with no try at its endpoint and no
+# rest of its endpoint in that time, before the public webhook status
+# (#605, ADR 0112) reports "delayed". A rest (after a failure, or up to an
+# hour from a receiver's Retry-After) is the partner's wait, so the status
+# counts from its end. The minimum of 40 minutes leaves room after a rest
+# ends for the per-minute dispatch and the application's share of the
+# worker; the default hour also covers one long replay holding the worker.
+OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS = _seconds(
+    "OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS", 3600, minimum=2400
+)
+
 # The rating spec version stored with every rating change (#45, decision Q7
-# in #1): the openpickleball/rating-spec tag the ratings follow. The project
-# owner chose its release candidate tag, v1.0.0rc1, stored as 1.0.0rc1. Bump
-# it when rating-spec tags v1.0.0, then run recompute_ratings (#48).
+# in #1): the openpickleball/rating-spec version the ratings follow. rating-spec
+# has no tag or release yet, so 1.0.0rc1 is a placeholder label the project
+# owner chose. Change it when rating-spec publishes its first tag, then run
+# recompute_ratings (#48).
 OPEN_RATING_SPEC_VERSION = "1.0.0rc1"
 
 # Where a player's public profile lives (#53): the rating lookup's
@@ -1328,7 +2115,9 @@ OPEN_PEAK_RATING_WINDOW_DAYS = _days("OPEN_PEAK_RATING_WINDOW_DAYS", 365)
 # config/security_txt.py.
 
 # The security contact the organization security policy (SECURITY.md)
-# names. SECURITY_TXT_CONTACT overrides it in an environment.
+# names. SECURITY_TXT_CONTACT overrides it in an environment. The email
+# change notice shows this address when SECURITY_TXT_CONTACT is an https
+# URL (apps/accounts/email_change.py, ADR 0081).
 SECURITY_TXT_CONTACT_DEFAULT = "mailto:security@openpb.org"
 
 # A security.txt value: printable ASCII with no space, so it cannot break
@@ -1343,7 +2132,9 @@ def _security_txt_contact(name: str, *, require_https: bool) -> str:
     """Read the optional Contact URI, failing fast without echoing it.
 
     A ``mailto:`` address or an ``https://`` URL (``http://`` only with
-    DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT.
+    DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT. The
+    email change notice also shows it as plain text, falling back to the
+    default's address when it is an https URL.
     """
     value = _raw(name).strip()
     if not value:
@@ -1462,8 +2253,13 @@ ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupAgeForm"
 # The current versions of the legal agreements on openpb.org, which
 # sign-up requires accepting and records per Account (#222, ADR 0026).
 # Empty means the version in code, the one published when it was set.
-TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 2)
-PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 3)
+# Raising a version holds every Account that has not accepted it on the
+# API (403 agreements_required, ADR 0082) until it accepts, so move it in
+# the same release as the published page. The "Agreement versions" workflow
+# compares both defaults with openpb.org
+# (scripts/check_agreement_versions.py), which reads these two lines.
+TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 9)
+PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 30)
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_UNIQUE_EMAIL = True
 # Changing the address replaces it instead of adding a second one.
@@ -1473,9 +2269,16 @@ ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 # Verification and password reset use emailed links, not codes.
 ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED = False
 ACCOUNT_PASSWORD_RESET_BY_CODE_ENABLED = False
-# Reauthentication (before an MFA change) is by password or by an MFA
-# code only. allauth's default also allows an emailed code, which would
-# mail allauth's own login_code template.
+# Adding an email address (which starts a change of login), marking one
+# as primary, removing one, and setting a first password need a
+# reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT (allauth's
+# default, 300 seconds). Confirming a change with the emailed key does
+# not. A login alone does not count (#427, ADR 0084).
+ACCOUNT_REAUTHENTICATION_REQUIRED = True
+# Reauthentication (before an email change, a first password, or an MFA
+# change) is by password or by MFA only: an MFA code or a passkey, which
+# allauth records as "mfa". allauth's default also allows an emailed
+# code, which would mail allauth's own login_code template.
 ACCOUNT_REAUTHENTICATION_METHODS = ("password", "mfa")
 # Sign-up and password reset answer the same way whether or not an Account
 # has the address (allauth's default, set explicitly), and nothing is
@@ -1515,12 +2318,52 @@ ACCOUNT_RATE_LIMITS = {
     "reauthenticate": "10/m/user",
     "change_password": "5/m/user",
     "manage_email": "10/m/user",
+    # OPEN's own action, not allauth's: every provider login callback, per
+    # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
+    # ask the provider for a token.
+    "provider_callback": "30/m/ip",
 }
 
 # A password change keeps the session that made it (allauth's default, set
 # explicitly) and ends the Account's other sessions (OPEN's change view,
 # #100). A reset from a key ends every session.
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
+# allauth's security notification emails (password changed, email added,
+# provider account connected or removed) stay off (allauth's default, set
+# explicitly): OPEN has no templates for them (see Email).
+ACCOUNT_EMAIL_NOTIFICATIONS = False
+
+# Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes
+# from SOCIALACCOUNT_PROVIDERS above, and is off by default. A provider login
+# never creates an Account by itself: a new player always finishes OPEN's
+# own provider signup (the age screen, the signup details, and the
+# agreements, apps/accounts/social_views.py).
+SOCIALACCOUNT_ADAPTER = "apps.accounts.social_adapter.SocialAccountAdapter"
+SOCIALACCOUNT_AUTO_SIGNUP = False
+# A provider's address never signs in to an existing Account, or connects
+# to one, whether or not the provider verified it: only a provider account
+# the player connected while signed in does (identity linking, hard rule 8).
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
+# Ask the provider for the address, and require one at provider signup.
+SOCIALACCOUNT_QUERY_EMAIL = True
+SOCIALACCOUNT_EMAIL_REQUIRED = True
+# No provider access or refresh token is ever stored (no SocialToken row).
+SOCIALACCOUNT_STORE_TOKENS = False
+# Connecting and disconnecting a provider account need a reauthentication
+# within ACCOUNT_REAUTHENTICATION_TIMEOUT, like an email change (allauth's
+# default follows ACCOUNT_REAUTHENTICATION_REQUIRED; set explicitly).
+SOCIALACCOUNT_REAUTHENTICATION_REQUIRED = True
+
+
+def _socialaccount_str(account: Any) -> str:
+    """A provider account's text (``SocialAccount.__str__``): its provider id
+    alone, never the uid or the player's name or address (CLAUDE.md,
+    Personal data). allauth takes a callable here, not a path."""
+    return str(account.provider)
+
+
+SOCIALACCOUNT_SOCIALACCOUNT_STR = _socialaccount_str
 
 # The player's session list (allauth.usersessions, #100, ADR 0047). A row
 # per signed-in session holds OPEN's client IP and the user agent, only
@@ -1577,7 +2420,7 @@ SIGN_IN_DEVICE_COOKIE_SECURE = not DEBUG
 # sends an alert. It keeps the cookie small.
 SIGN_IN_DEVICE_MAX_TAGS = 10
 # allauth's session token strategy, with the lifetimes above.
-HEADLESS_TOKEN_STRATEGY = "apps.accounts.token_strategy.SessionTokenStrategy"
+HEADLESS_TOKEN_STRATEGY = "apps.accounts.token_strategy.SessionTokenStrategy"  # noqa: S105 - a class path
 
 # JSON only, at /_allauth/browser/v1/ (session cookie and CSRF) and
 # /_allauth/app/v1/ (X-Session-Token header). No server-rendered allauth
@@ -1600,6 +2443,17 @@ HEADLESS_SPECIFICATION_TEMPLATE_NAME = "headless/spec/swagger.html"
 # DEBUG off it must be https, since the links carry verification and
 # password reset keys.
 FRONTEND_URL = _frontend_url("FRONTEND_URL", require_https=not DEBUG)
+# The API's public origin, for example https://api.example.org (ADR 0044,
+# ADR 0104). Emails load the OPEN logo from it: this origin joined with
+# the logo's static path, the same URL for every message. The served
+# OpenAPI document names it as its server, and the docs page at
+# /api/v1/docs redirects to it from any other host (ADR 0129).
+# Optional: empty means emails show the OPEN wordmark as text and no
+# image, the document names no server, and the page runs on any origin.
+# An exact origin like FRONTEND_URL, https when DEBUG is off.
+BACKEND_URL = _optional_origin(
+    "BACKEND_URL", require_https=not DEBUG, reason=": emails load the logo from it"
+)
 # Pages of the web app that allauth's email links open. Each takes the key
 # from its path and posts it back to /_allauth/.
 HEADLESS_FRONTEND_URLS = {
@@ -1609,7 +2463,21 @@ HEADLESS_FRONTEND_URLS = {
         f"{FRONTEND_URL}/account/password/reset/key/{{key}}"
     ),
     "account_signup": f"{FRONTEND_URL}/account/signup",
+    # Where a provider login that fails before OPEN knows the web app's
+    # callback_url (an unknown or expired state) lands, with ?error= added
+    # (#176, ADR 0151), and so does a rate limited callback or one whose
+    # session another request ended (#177).
+    "socialaccount_login_error": f"{FRONTEND_URL}/account/provider/callback",
 }
+# The web app's routes the Log in with OPEN authorize step
+# (/oauth/authorize/, #75) sends the browser to. Both are fixed, derived
+# from FRONTEND_URL, never read from the environment. The sign-in route
+# takes a `next` query parameter, a relative path on this origin to open
+# after sign-in (and two-factor). The consent route takes a `request`
+# query parameter, the pending request's handle, which it reads and
+# answers through /api/v1/me/link-requests/{handle}.
+OAUTH_SIGN_IN_URL = f"{FRONTEND_URL}/account/login"
+OAUTH_CONSENT_URL = f"{FRONTEND_URL}/link/consent"
 
 
 # Two-factor authentication (allauth.mfa, issue #99, ADR 0043)
@@ -1644,6 +2512,17 @@ WEBAUTHN_RP_ID = _rp_id("WEBAUTHN_RP_ID", "openpb.org")
 WEBAUTHN_ALLOWED_ORIGINS = _origins(
     "WEBAUTHN_ALLOWED_ORIGINS", require_https=not DEBUG
 ) or [FRONTEND_URL]
+# The admin's own origin, for example https://api.example.org, where active
+# staff may sign in and reauthenticate with a passkey (#466, ADR 0158).
+# Optional: empty means the admin takes only codes, and a passkey from its
+# origin is refused for everyone. A passkey from it is never accepted from
+# a player, nor to add a passkey (apps/accounts/passkeys.py), so never put
+# it in WEBAUTHN_ALLOWED_ORIGINS too: that accepts it for every player. An
+# exact origin like FRONTEND_URL, https when DEBUG is off, and under
+# WEBAUTHN_RP_ID (accounts.W001).
+ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
+    "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG
+)
 # No "trust this browser": every login with a method asks for a code.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
@@ -1651,7 +2530,7 @@ MFA_TRUST_ENABLED = False
 MFA_RECOVERY_CODES_SHOW_ONCE = True
 # Adding or removing TOTP or a passkey and making new recovery codes need
 # a recent reauthentication (ACCOUNT_REAUTHENTICATION_TIMEOUT, allauth's
-# default).
+# default), set apart from ACCOUNT_REAUTHENTICATION_REQUIRED.
 MFA_REAUTHENTICATION_REQUIRED = True
 # The issuer an authenticator app shows, so the request's host never is.
 MFA_TOTP_ISSUER = "OPEN"
@@ -1700,7 +2579,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # here, never read from the environment, so no deployment setting can send
 # hash prefixes to another host; changing it is a reviewed code change.
 # The test settings point it at a local port nothing listens on.
-PASSWORD_BREACH_API_URL = "https://api.pwnedpasswords.com/range/"
+PASSWORD_BREACH_API_URL = "https://api.pwnedpasswords.com/range/"  # noqa: S105 - a URL
 # Seconds the check waits for the range API before it accepts the
 # password (it fails open, ADR 0047). Unset or empty gives 3.
 PASSWORD_BREACH_TIMEOUT_SECONDS = _seconds("PASSWORD_BREACH_TIMEOUT_SECONDS", 3)
@@ -1733,6 +2612,70 @@ OUTBOUND_HTTP_MAX_RESPONSE_BYTES = 1024 * 1024
 # wait for each nameserver, then for the whole lookup.
 ORGANIZER_CHECK_DNS_TIMEOUT_SECONDS = 3
 ORGANIZER_CHECK_DNS_LIFETIME_SECONDS = 6
+
+# Web push (ADR 0075). A push subscription's endpoint is a URL the
+# player's browser chose, so on top of the outbound client's checks its
+# host must be one of these push services or a subdomain of one (a match
+# on a dot boundary). Fixed here, never read from the environment, so no
+# deployment setting can turn OPEN's worker into a sender of signed POSTs
+# to any server; adding a push service is a reviewed code change.
+PUSH_SERVICE_HOST_SUFFIXES: tuple[str, ...] = (
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "web.push.apple.com",
+    "notify.windows.com",
+)
+# At most this many subscriptions per Account; registering one more
+# deletes the least recently registered.
+PUSH_SUBSCRIPTIONS_PER_ACCOUNT = 10
+# The sweep deletes a subscription the app has not registered again in
+# this many days.
+PUSH_SUBSCRIPTION_UNUSED_DAYS = 60
+# In-app notifications are deleted this many days after creation, and
+# beyond the newest NOTIFICATIONS_PER_ACCOUNT of each Account.
+NOTIFICATION_RETENTION_DAYS = 90
+NOTIFICATIONS_PER_ACCOUNT = 500
+
+# Webhook events (#85, ADR 0135), fixed here, not read from the
+# environment: an event holds a player's rating, so it is deleted this many
+# days after the change, sent or not.
+WEBHOOK_EVENT_RETENTION_DAYS = 30
+
+# Sending webhook events (#86, ADR 0136), fixed here too. The wait after a
+# failed try starts at WEBHOOK_RETRY_BASE_SECONDS and grows by
+# WEBHOOK_RETRY_FACTOR up to WEBHOOK_RETRY_MAX_SECONDS, plus up to a
+# quarter more at random: about 1, 3, 9, 27, 81, and 243 minutes, then 12
+# hours. A receiver's Retry-After can make it longer, up to the same limit.
+WEBHOOK_RETRY_BASE_SECONDS = 60
+WEBHOOK_RETRY_FACTOR = 3
+WEBHOOK_RETRY_MAX_SECONDS = 12 * 3600
+# An event this old is never sent. It is marked expired.
+WEBHOOK_SEND_WINDOW_HOURS = 72
+# How long a try that was started keeps any other run from sending the same
+# event. Longer than the task's hard time limit, so it only runs out when
+# the worker was killed, and then the event is sent again.
+WEBHOOK_LEASE_SECONDS = 600
+# One slow receiver must not hold the worker (production runs one child
+# process). No new try to any endpoint of an application starts once its
+# tries that ended in the last minute, all its endpoints together, took
+# WEBHOOK_APPLICATION_SECONDS_PER_MINUTE. After a failure the endpoint
+# rests: 1 minute, then twice as long each time, up to
+# WEBHOOK_REST_MAX_SECONDS.
+WEBHOOK_APPLICATION_SECONDS_PER_MINUTE = 30
+WEBHOOK_REST_MAX_SECONDS = 1800
+# OPEN turns an endpoint off only after this many hours since a failed try
+# with no 2xx after it (#87, ADR 0137), and WEBHOOK_DISABLE_AFTER_FAILED_EVENTS
+# events lost meanwhile. As long as WEBHOOK_SEND_WINDOW_HOURS, so an event
+# from the start of the outage has had its whole chance.
+WEBHOOK_DISABLE_AFTER_HOURS = 72
+# Those events must also have ended on this many different days, in UTC. The
+# hours run on while no event comes, so one short outage, a quiet time, and
+# one more failure would otherwise look like days of failures.
+WEBHOOK_DISABLE_AFTER_DAYS_WITH_LOST_EVENTS = 3
+# How many due events the minute's beat task queues, for one endpoint and
+# in all.
+WEBHOOK_DISPATCH_PER_ENDPOINT = 200
+WEBHOOK_DISPATCH_TOTAL = 1000
 
 
 # Internationalization
@@ -1772,10 +2715,70 @@ STORAGES = {
     },
 }
 
+# Player profile pictures (#169, ADR 0107). Unset means on with DEBUG on
+# (#840) and off otherwise: while off, no picture is shown and none can be uploaded or
+# reported, but every removal still works. The pictures live in their own
+# storage alias: a private S3 bucket (a DigitalOcean Space, no public
+# URL, no versioning) when PROFILE_PICTURES_BUCKET is set, local files
+# under var/profile-pictures otherwise (development). Tests use memory
+# storage (config/test_runner.py). A bucket needs its own endpoint and
+# keys, so boto3 never falls back to AWS variables or files on the host.
+# With DEBUG off and the setting on, a bucket is required. Errors name the
+# variable, never a value.
+PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
+
+
+def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
+    bucket = _raw("PROFILE_PICTURES_BUCKET").strip()
+    if not bucket:
+        if enabled and not debug:
+            raise ImproperlyConfigured(
+                "Set PROFILE_PICTURES_BUCKET when PROFILE_PICTURES_ENABLED is on "
+                "and DJANGO_DEBUG is off (see .env.example)."
+            )
+        if not debug:
+            # Pictures may have been on once: refuse every call, so the
+            # queued deletions stay until the bucket variables are back,
+            # instead of "succeeding" against an empty local folder.
+            return {"BACKEND": "apps.players.storage.UnavailableStorage"}
+        return {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+            "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
+        }
+    endpoint = _required("PROFILE_PICTURES_ENDPOINT_URL")
+    if not _is_origin(endpoint) or (not debug and not endpoint.startswith("https://")):
+        raise ImproperlyConfigured(
+            "PROFILE_PICTURES_ENDPOINT_URL must be an exact origin: https (http "
+            "only with DJANGO_DEBUG on), a host, and an optional port, with no "
+            "path, query, or user info (see .env.example)."
+        )
+    return {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": bucket,
+            "region_name": _raw("PROFILE_PICTURES_REGION").strip() or None,
+            "endpoint_url": endpoint,
+            "access_key": _required("PROFILE_PICTURES_ACCESS_KEY_ID"),
+            "secret_key": _required("PROFILE_PICTURES_SECRET_ACCESS_KEY"),
+            # Private objects, read only through the app's picture route.
+            "default_acl": "private",
+            "querystring_auth": True,
+            "file_overwrite": False,
+            "location": "",
+        },
+    }
+
+
+STORAGES["profile_pictures"] = _profile_pictures_storage(
+    debug=DEBUG, enabled=PROFILE_PICTURES_ENABLED
+)
+
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no
-# CORS header.
+# CORS header. The rating card's two font files are the exception: a
+# sandboxed frame asks for a font cross-origin (#96, ADR 0140).
 WHITENOISE_ALLOW_ALL_ORIGINS = False
+WHITENOISE_ADD_HEADERS_FUNCTION = add_font_cors
 
 # Email (ADR 0016). Requests never send mail: allauth's adapter stores
 # each message as a QueuedEmail row and a task on the email queue sends it
@@ -1858,6 +2861,39 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # their own timeout.
 EMAIL_TIMEOUT = 10
 
+
+# The daily send budget (#37, ADR 0127). Every email counts toward
+# EMAIL_DAILY_BUDGET, one cache key per UTC day (apps/emails/budget.py).
+# Match notice digests and rating change emails (#58) send only while the
+# day's count is below the budget less EMAIL_DIGEST_RESERVE, and wait for
+# the next day after that; every other email always sends. The default is
+# the provider's free daily cap (decision Q13 in #1). A warning is logged
+# once a day when the count reaches EMAIL_BUDGET_WARNING_PERCENT of the
+# budget.
+EMAIL_DAILY_BUDGET = _version("EMAIL_DAILY_BUDGET", 100)
+# The reserve is below the budget, so those two always have a share. Its
+# default is 20, or one less than a budget below 21.
+EMAIL_DIGEST_RESERVE = _whole_number(
+    "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
+)
+EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
+
+# The daily rating change email (#58, ADR 0145). Unset means on with DEBUG
+# on (#840), where email prints to the console unless EMAIL_BACKEND is set,
+# and off otherwise. While off nothing is stored or sent. Turn it on in
+# production only once the published Privacy Policy lists this email.
+RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", DEBUG)
+
+# Match predictions (#261, ADR 0146). Unset means on with DEBUG on (#840)
+# and off otherwise. While off the operation answers every request with the
+# same 404. Turn it on in production only once a published Privacy Policy describes predictions.
+MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", DEBUG)
+
+# Ratings on the rating card (#717, ADR 0149). Off unless set, in every
+# environment, and while off every card says "Rating not available". Turn it
+# on only once a published Privacy Policy describes the card.
+RATING_CARDS_ENABLED = _flag("RATING_CARDS_ENABLED", False)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -1908,13 +2944,17 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
-# No page may be framed. The embed (#96) adds its own exception.
+# No page may be framed, except the two rating card routes, whose views drop
+# this header and set their own policy (apps/embed/views.py): the first card,
+# which shows no rating, by any site, and the v2 card only by the sites its
+# application registered (#717, ADR 0149).
 X_FRAME_OPTIONS = "DENY"
 
 # Content Security Policy with django-csp 4 (ADR 0040). Same-origin
 # scripts, styles, fonts, and requests only; images may also be data:
 # URLs (the API docs use them). No inline script or style, no eval, no
-# other host, no plugins, and no framing.
+# other host, no plugins, and no framing. The rating cards replace
+# it with their own, stricter but for framing (apps/embed/views.py).
 _CSP_POLICY = {
     "DIRECTIVES": {
         "default-src": [SELF],
@@ -2023,14 +3063,19 @@ SENTRY_ENVIRONMENT = _sentry_name(
     _SENTRY_ENVIRONMENT,
     "development" if DEBUG else "production",
 )
-# The deployed commit or tag. The production image sets it from its build
-# argument (Dockerfile), which the image build (#63) is to pass. Empty
-# means events carry no release.
+# The deployed image's full commit SHA. The production image sets it from
+# its build argument (Dockerfile), which Publish image passes (#63).
+# Empty means events carry no release.
 SENTRY_RELEASE = _sentry_name("SENTRY_RELEASE", _SENTRY_RELEASE, "") or None
 # The share of requests and tasks traced. Default 0.05.
 SENTRY_TRACES_SAMPLE_RATE = _sample_rate("SENTRY_TRACES_SAMPLE_RATE", 0.05)
 # Sends application log records to Sentry as logs. Default off.
 SENTRY_ENABLE_LOGS = _flag("SENTRY_ENABLE_LOGS", False)
+# The alert for a stopped status page check timer (#544, ADR 0112,
+# config/status_page_alert.py). Off unless set, in every environment, so
+# local development, sandboxes, and self-hosted copies never call GitHub.
+# It reaches a maintainer only with SENTRY_DSN set.
+STATUS_CHECKS_ALERT_ENABLED = _flag("STATUS_CHECKS_ALERT_ENABLED", False)
 
 if SENTRY_DSN:
     from config.sentry import init_sentry

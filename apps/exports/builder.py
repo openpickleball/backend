@@ -2,12 +2,13 @@
 
 ``build_export(account)`` only reads. It gathers every record that
 belongs to the Account (``docs/data-export.md`` lists the sections) and
-returns a ``DataExportOut``. Decrypted values (the first and last name
-and the legal name derived from them, birth year and month, and gender
-division) are the Account's own Player's only.
+returns a ``DataExportOut``. Decrypted values (the first and last name,
+birth year and month, and gender division) are the Account's own Player's
+only.
 Other players appear only in matches, through ``match_out`` with this
 Account as the viewer, so another player's private data never appears:
-an inactive Account's Player shows as a private player.
+a deleted Account's Player shows as "Deleted player", and any other
+inactive Account's as "Inactive player", with no code (ADR 0139).
 
 Audit Events (decision 4 on #39): events that target the Account, its
 Player, its privacy row, its rating states, or its agreement rows, plus
@@ -21,13 +22,16 @@ No session key, MFA secret, client secret, token, or code is read into
 the export.
 """
 
+import base64
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -67,19 +71,29 @@ from apps.exports.schemas import (
     ExportAuditEventOut,
     ExportClubRoleOut,
     ExportConfirmationOut,
+    ExportConnectedProviderOut,
     ExportEmailAddressOut,
+    ExportLinkConsentOut,
+    ExportLinkedAppOut,
     ExportMatchOut,
     ExportMFAMethodOut,
+    ExportNotificationOut,
     ExportOAuthRecordOut,
     ExportOrganizerReportOut,
     ExportPartnerApplicationOut,
+    ExportPictureReportOut,
+    ExportPlatformPlayerLinkOut,
+    ExportProfilePictureOut,
+    ExportPushSubscriptionOut,
     ExportRatingHistoryItemOut,
     ExportRatingOut,
     ExportResultsFileOut,
     ExportSessionOut,
+    ExportSignupHoldOut,
     ExportSubmissionBatchOut,
     ExportSubmittedMatchOut,
     ExportVerificationRequestOut,
+    ExportVoidDisputeOut,
     ExportVouchOut,
     OAuthRecordKind,
     VerificationRequestStatus,
@@ -96,9 +110,21 @@ from apps.matches.models import (
     ResultsFile,
     ResultsFileStatus,
     SubmissionBatch,
+    VoidDispute,
+    VoidDisputeOutcome,
 )
 from apps.matches.schemas import match_out, with_match_details
-from apps.players.models import Player, PlayerPrivacy
+from apps.notifications.models import Notification, PushSubscription
+from apps.partners.models import LinkConsent
+from apps.platform_links.services import links_of_player
+from apps.players import pictures
+from apps.players.models import (
+    PictureReport,
+    PictureReportReason,
+    Player,
+    PlayerPrivacy,
+    SignupHold,
+)
 from apps.players.schemas import MyPlayerOut, my_player_out
 from apps.public_ids.models import PublicCodeModel
 from apps.ratings.models import RatingHistory, RatingState
@@ -131,11 +157,15 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         email_addresses=_email_addresses(account),
         sessions=_sessions(account),
         mfa_methods=_mfa_methods(account),
+        connected_providers=_connected_providers(account),
         agreements=_agreements(account),
         profile=_profile(player),
+        profile_picture=_profile_picture(player),
+        signup_hold=_signup_hold(account),
         matches=_matches(player, account),
         confirmations=_confirmations(player),
         vouches=_vouches(account),
+        void_disputes=_void_disputes(player),
         submitted_matches=_submitted_matches(account),
         submission_batches=_submission_batches(account),
         ratings=_ratings(player),
@@ -143,9 +173,15 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         organizer_memberships=_memberships(account),
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
+        picture_reports=_picture_reports(account),
         organizer_verification_requests=_verification_requests(account),
         partner_applications=_partner_applications(account),
+        platform_player_links=_platform_player_links(player),
         oauth=_oauth(account),
+        link_consents=_link_consents(account),
+        linked_apps=_linked_apps(account),
+        notifications=_notifications(account),
+        push_subscriptions=_push_subscriptions(account),
         audit_events=_audit_events(account, player),
     )
 
@@ -175,6 +211,16 @@ def _email_addresses(account: "_User") -> list[ExportEmailAddressOut]:
     return [
         ExportEmailAddressOut(
             email=row.email, verified=row.verified, primary=row.primary
+        )
+        for row in rows
+    ]
+
+
+def _connected_providers(account: "_User") -> list[ExportConnectedProviderOut]:
+    rows = SocialAccount.objects.filter(user_id=account.pk).order_by("pk")
+    return [
+        ExportConnectedProviderOut(
+            provider=row.provider, uid=row.uid, connected_at=row.date_joined
         )
         for row in rows
     ]
@@ -229,11 +275,45 @@ def _agreements(account: "_User") -> list[ExportAgreementOut]:
     ]
 
 
+def _signup_hold(account: "_User") -> ExportSignupHoldOut | None:
+    hold = SignupHold.objects.filter(account_id=account.pk).first()
+    if hold is None:
+        return None
+    return ExportSignupHoldOut(
+        first_name=hold.first_name,
+        last_name=hold.last_name,
+        birth_year=hold.birth_year,
+        birth_month=hold.birth_month,
+        gender_division=hold.gender_division,
+        city=hold.city,
+        region=hold.region,
+        created_at=hold.created_at,
+    )
+
+
 def _profile(player: Player | None) -> MyPlayerOut | None:
     if player is None:
         return None
     privacy: PlayerPrivacy = player.privacy
     return my_player_out(player, privacy)
+
+
+def _profile_picture(player: Player | None) -> ExportProfilePictureOut | None:
+    """The player's stored 512 pixel picture, whatever the setting: it is
+    the player's own data (ADR 0051, ADR 0107)."""
+    if player is None or not player.picture_key:
+        return None
+    try:
+        data = pictures.read_object(player.picture_key, pictures.SIZES[1])
+    except (FileNotFoundError, pictures.PictureStorageError):
+        # Missing, or the storage failed: the export is built without
+        # it, and the error's text (which can hold the key) is dropped.
+        return None
+    return ExportProfilePictureOut(
+        content_type="image/webp",
+        size=512,
+        data=base64.b64encode(data).decode("ascii"),
+    )
 
 
 def _matches(player: Player | None, account: "_User") -> list[ExportMatchOut]:
@@ -246,7 +326,8 @@ def _matches(player: Player | None, account: "_User") -> list[ExportMatchOut]:
     matches = with_match_details(
         Match.objects.filter(pk__in=participations.values("match_id"))
         .select_related("corrects")
-        .order_by("played_on", "created_at", "pk")
+        .order_by("played_on", "created_at", "pk"),
+        account,
     )
     return [
         ExportMatchOut(
@@ -302,6 +383,26 @@ def _vouches(account: "_User") -> list[ExportVouchOut]:
     ]
 
 
+def _void_disputes(player: Player | None) -> list[ExportVoidDisputeOut]:
+    if player is None:
+        return []
+    rows = (
+        VoidDispute.objects.filter(player=player)
+        .select_related("match")
+        .only("created_at", "closed_at", "outcome", "match__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportVoidDisputeOut(
+            match=row.match.public_code,
+            created_at=row.created_at,
+            closed_at=row.closed_at,
+            outcome=VoidDisputeOutcome(row.outcome) if row.outcome else None,
+        )
+        for row in rows
+    ]
+
+
 def _submitted_matches(account: "_User") -> list[ExportSubmittedMatchOut]:
     rows = (
         Match.objects.filter(submitted_by_user_id=account.pk)
@@ -338,6 +439,8 @@ def _submission_batches(account: "_User") -> list[ExportSubmissionBatchOut]:
             "error_code",
             "location",
             "game_target",
+            "win_by",
+            "score_cap",
             "created_at",
             "processed_at",
         )
@@ -364,6 +467,8 @@ def _results_file(row: ResultsFile | None) -> ExportResultsFileOut | None:
         error_code=row.error_code,
         location=row.location,
         game_target=row.game_target,
+        win_by=row.win_by,
+        score_cap=row.score_cap,
         created_at=row.created_at,
         processed_at=row.processed_at,
     )
@@ -431,6 +536,7 @@ def _memberships(account: "_User") -> list[OrganizerMembershipOut]:
             role=MemberRole(row.role),
             in_trial=row.organizer.in_trial,
             trial=OrganizerTrialOut.for_organizer(row.organizer),
+            listed=row.organizer.listed,
         )
         for row in rows
     ]
@@ -445,6 +551,26 @@ def _club_roles(account: "_User") -> list[ExportClubRoleOut]:
     return [
         ExportClubRoleOut(
             club=row.club.public_code, name=row.club.name, role=ClubRoleKind(row.role)
+        )
+        for row in rows
+    ]
+
+
+def _picture_reports(account: "_User") -> list[ExportPictureReportOut]:
+    # Never the close reason, the rule, or the closer, which live only in
+    # the close event (ADR 0107).
+    rows = (
+        PictureReport.objects.filter(reporter_id=account.pk)
+        .select_related("player")
+        .only("reason", "created_at", "closed_at", "player__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportPictureReportOut(
+            player=row.player.public_code,
+            reason=PictureReportReason(row.reason),
+            created_at=row.created_at,
+            closed_at=row.closed_at,
         )
         for row in rows
     ]
@@ -510,7 +636,6 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
             ),
             note=row.note,
             attests_honest_results=row.attests_honest_results,
-            attests_no_players_under_13=row.attests_no_players_under_13,
             attests_void_and_unverify=row.attests_void_and_unverify,
             status=(
                 VerificationRequestStatus.OPEN
@@ -525,14 +650,15 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
 
 
 def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]:
-    # Never the client secret or who approved it.
+    # Never the client secret, the previous one kept by a rotation (#118),
+    # or who reviewed it (#29).
     # The stub types the swapped model as AbstractApplication, without
     # OPEN's fields.
     model: Any = get_application_model()
     rows = (
         model._default_manager.filter(user_id=account.pk)
         .select_related("organizer")
-        .defer("client_secret")
+        .defer("client_secret", "previous_client_secret")
         .order_by("created", "pk")
     )
     return [
@@ -543,16 +669,116 @@ def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]
             redirect_uris=row.redirect_uris,
             post_logout_redirect_uris=row.post_logout_redirect_uris,
             allowed_origins=row.allowed_origins,
+            card_origins=row.card_origins,
             client_type=row.client_type,
             authorization_grant_type=row.authorization_grant_type,
             skip_authorization=row.skip_authorization,
             algorithm=row.algorithm,
             is_sandbox=row.is_sandbox,
+            purpose=row.purpose,
+            security_contact_email=row.security_contact_email,
+            requested_scope_set=row.requested_scope_set,
+            scope_set=row.scope_set,
+            sharing_rules_accepted_at=row.sharing_rules_accepted_at,
+            production_requested_at=row.production_requested_at,
             approved_at=row.approved_at,
+            suspended_at=row.suspended_at,
+            revoked_at=row.revoked_at,
             created=row.created,
             updated=row.updated,
         )
         for row in rows
+    ]
+
+
+def _platform_player_links(
+    player: Player | None,
+) -> list[ExportPlatformPlayerLinkOut]:
+    # Never who confirmed it: that Account is another person.
+    if player is None:
+        return []
+    return [
+        ExportPlatformPlayerLinkOut(
+            application=row.application,
+            platform_player_id=row.platform_player_id,
+            source=row.source,
+            organizer=row.organizer,
+            confirmed_at=row.confirmed_at,
+            created_at=row.created_at,
+            superseded_at=row.superseded_at,
+        )
+        for row in links_of_player(player.pk)
+    ]
+
+
+def _notifications(account: "_User") -> list[ExportNotificationOut]:
+    rows = (
+        Notification.objects.filter(account_id=account.pk)
+        .select_related("match")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportNotificationOut(
+            kind=row.kind,
+            match=None if row.match is None else str(row.match.public_code),
+            created_at=row.created_at,
+            read_at=row.read_at,
+        )
+        for row in rows
+    ]
+
+
+def _push_subscriptions(account: "_User") -> list[ExportPushSubscriptionOut]:
+    # The push service's host only: the endpoint identifies the device and
+    # the keys are secrets (ADR 0075, decided question 6).
+    rows = (
+        PushSubscription.objects.filter(account_id=account.pk)
+        .only("endpoint", "created_at", "last_used_at")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportPushSubscriptionOut(
+            service_host=urlsplit(row.endpoint).hostname or "",
+            created_at=row.created_at,
+            last_used_at=row.last_used_at,
+        )
+        for row in rows
+    ]
+
+
+def _link_consents(account: "_User") -> list[ExportLinkConsentOut]:
+    rows = (
+        LinkConsent.objects.filter(account_id=account.pk)
+        .select_related("application")
+        .only("scope", "first_granted_at", "granted_at", "application__client_id")
+        .order_by("first_granted_at", "pk")
+    )
+    return [
+        ExportLinkConsentOut(
+            application=row.application.client_id,
+            scope=row.scope,
+            first_granted_at=row.first_granted_at,
+            granted_at=row.granted_at,
+        )
+        for row in rows
+    ]
+
+
+def _linked_apps(account: "_User") -> list[ExportLinkedAppOut]:
+    # Imported here: the linked apps service imports the approval service,
+    # whose approval email imports Account deletion, which imports this
+    # module.
+    from apps.partners.linked_apps import linked_apps
+
+    return [
+        ExportLinkedAppOut(
+            application=item.application,
+            name=item.name,
+            scope=" ".join(item.scopes),
+            linked_at=item.linked_at,
+            last_used_at=item.last_used_at,
+        )
+        for item in linked_apps(account)
     ]
 
 

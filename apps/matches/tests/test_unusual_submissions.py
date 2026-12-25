@@ -385,7 +385,7 @@ def test_the_batch_size_is_read_from_the_stored_row(
     assert _other_rules(match) == []
 
 
-def test_a_match_can_carry_every_rule(
+def test_a_match_can_carry_every_volume_rule(
     settings: Settings, event: Event, member: User, pinned_now: list[datetime]
 ) -> None:
     settings.UNUSUAL_SUBMISSION_FIRST_MATCHES = 5
@@ -405,7 +405,7 @@ def test_a_match_can_carry_every_rule(
         played_on=played_on,
     ).match
 
-    assert _rules(match) == sorted(FlagRule.values)
+    assert _rules(match) == sorted(set(FlagRule.values) - {FlagRule.SAME_SCORES})
     assert match.flags.count() == 4
     assert _counted([match])
 

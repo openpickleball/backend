@@ -15,8 +15,7 @@ from pytest_django import DjangoAssertNumQueries
 
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import MatchFormat, RatingFormat, Team
-from apps.players.models import Player, Visibility
-from apps.players.services import update_privacy
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingChangeKind
 from apps.ratings.tests.builders import saved_match
@@ -29,8 +28,6 @@ pytestmark = pytest.mark.django_db
 # privacy, then the work: the page and its count, or the stats' two.
 HISTORY_QUERIES = 6
 STATS_QUERIES = 6
-# Without the means, the stats skip the query over the other players.
-STATS_QUERIES_WITHOUT_MEANS = 5
 
 
 @pytest.fixture(autouse=True)
@@ -102,17 +99,17 @@ def test_the_stats_take_a_fixed_number_of_queries(
     assert body["stats"]["doubles"]["average_partner_rating"] is not None
 
 
-def test_the_stats_without_means_take_one_query_fewer(
+def test_the_deprecated_column_changes_no_count(
     player: Player, django_assert_num_queries: DjangoAssertNumQueries
 ) -> None:
-    update_privacy(
-        player=player,
-        actor=player.account,
-        changes={"match_history_visibility": Visibility.PRIVATE},
+    # ADR 0097: another Account gets the means whenever it gets the stats,
+    # so the stats always run both queries for it.
+    PlayerPrivacy.objects.filter(player=player).update(
+        match_history_visibility=Visibility.PRIVATE
     )
     client = signed_in(UserFactory.create())
 
-    with django_assert_num_queries(STATS_QUERIES_WITHOUT_MEANS):
+    with django_assert_num_queries(STATS_QUERIES):
         response = client.get(f"/api/v1/players/{player.public_code}/stats")
 
-    assert response.json()["stats"]["doubles"]["average_partner_rating"] is None
+    assert response.json()["stats"]["doubles"]["average_partner_rating"] is not None

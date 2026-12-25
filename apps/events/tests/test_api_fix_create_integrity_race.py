@@ -55,7 +55,7 @@ def test_create_whose_commit_fails_integrity_is_a_fixed_409(
 
     assert response.status_code == 409
     assert response.json() == {
-        "code": "conflict",
+        "code": "event_not_saved",
         "message": NOT_SAVED_TEXT,
         "errors": [],
     }

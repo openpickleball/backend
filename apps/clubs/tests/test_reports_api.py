@@ -102,7 +102,7 @@ def test_a_second_open_report_is_409() -> None:
     response = _post(client, organizer.public_code)
 
     assert response.status_code == 409
-    assert response.json()["code"] == "conflict"
+    assert response.json()["code"] == "report_open"
     assert OrganizerReport.objects.count() == 1
 
 

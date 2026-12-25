@@ -66,6 +66,7 @@ def test_a_member_sees_verified_and_unverified_organizers_with_role() -> None:
                 "verification_requested": False,
                 "in_trial": False,
                 "trial": None,
+                "listed": False,
                 "role": "match_manager",
             },
             {
@@ -75,6 +76,7 @@ def test_a_member_sees_verified_and_unverified_organizers_with_role() -> None:
                 "verification_requested": False,
                 "in_trial": False,
                 "trial": None,
+                "listed": False,
                 "role": "admin",
             },
         ],
@@ -109,6 +111,7 @@ def test_no_other_account_or_member_is_listed() -> None:
         "role",
         "in_trial",
         "trial",
+        "listed",
     }
     assert other.email not in str(items)
 

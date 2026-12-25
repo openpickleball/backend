@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from config.tests.test_env_var_table import table_rows
 from config.tests.test_settings import LOCAL_DEBUG, _run
 
 PRINT_VERSIONS = """
@@ -31,14 +32,20 @@ def _versions(values: dict[str, str]) -> object:
 
 @pytest.mark.parametrize("value", ["", "  "])
 def test_unset_means_the_published_versions(value: str) -> None:
-    # Terms of Service "Version 2", Privacy Policy "Version 3" (#345).
-    assert _versions({TERMS: value, PRIVACY: value}) == [2, 3]
+    # Terms of Service "Version 9", Privacy Policy "Version 30" (#719).
+    assert _versions({TERMS: value, PRIVACY: value}) == [9, 30]
 
 
-@pytest.mark.parametrize(("value", "version"), [("1", 1), (" 3 ", 3), ("12", 12)])
+def test_the_readme_gives_the_default_versions() -> None:
+    rows = table_rows()
+    defaults = _versions({TERMS: "", PRIVACY: ""})
+    assert [int(rows[TERMS].example), int(rows[PRIVACY].example)] == defaults
+
+
+@pytest.mark.parametrize(("value", "version"), [("1", 1), (" 4 ", 4), ("12", 12)])
 def test_a_whole_number_sets_each_version(value: str, version: int) -> None:
-    assert _versions({TERMS: value}) == [version, 3]
-    assert _versions({PRIVACY: value}) == [2, version]
+    assert _versions({TERMS: value}) == [version, 30]
+    assert _versions({PRIVACY: value}) == [9, version]
 
 
 @pytest.mark.parametrize("name", [TERMS, PRIVACY])

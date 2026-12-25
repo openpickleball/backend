@@ -14,11 +14,11 @@ import os
 import secrets
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from cryptography.fernet import Fernet
-from django.test import SimpleTestCase
+
+from config.test_runner import generate_vapid_private_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -71,48 +71,49 @@ if __name__ == '__main__':
 """
 
 
-class ParallelSpawnTests(SimpleTestCase):
-    def test_spawned_workers_keep_test_overrides(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            (tmp_path / "spawn_probe_tests.py").write_text(PROBE_TESTS)
-            (tmp_path / "run_spawn.py").write_text(RUN_SPAWN)
-            env = {
-                "PATH": os.environ.get("PATH", ""),
-                "DJANGO_SETTINGS_MODULE": "config.settings",
-                # Every settings variable is set, so no .env value is used.
-                "DJANGO_DEBUG": "False",
-                # Generated at runtime for this test only.
-                "DJANGO_SECRET_KEY": secrets.token_urlsafe(50),
-                "DJANGO_ALLOWED_HOSTS": "",
-                "DATABASE_URL": "postgres://open@localhost:5432/open",
-                "DIRECT_DATABASE_URL": "",
-                # Nothing listens here. The cache must not be used.
-                "REDIS_URL": "redis://127.0.0.1:1/0",
-                "CSRF_TRUSTED_ORIGINS": "",
-                "CORS_ALLOWED_ORIGINS": "",
-                # https, since DEBUG is off.
-                "FRONTEND_URL": "https://app.example.org",
-                # DEBUG off needs a real email backend. Made-up key, never used.
-                "EMAIL_BACKEND": "anymail.backends.resend.EmailBackend",
-                "RESEND_API_KEY": "re_made_up_test_only_" + "x" * 16,
-                "DEFAULT_FROM_EMAIL": "OPEN <noreply@example.org>",
-                # DEBUG off needs a private admin path. Made up.
-                "ADMIN_URL": "staff-test-x7/",
-                # DEBUG off needs a field encryption key. Generated here.
-                "FIELD_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
-            }
-            if "HOME" in os.environ:
-                env["HOME"] = os.environ["HOME"]
-            result = subprocess.run(
-                [sys.executable, "run_spawn.py"],
-                cwd=tmp_path,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 0, output)
-        self.assertIn("Ran 4 tests", output)
-        self.assertIn("OK", output)
+def test_spawned_workers_keep_test_overrides(tmp_path: Path) -> None:
+    (tmp_path / "spawn_probe_tests.py").write_text(PROBE_TESTS)
+    (tmp_path / "run_spawn.py").write_text(RUN_SPAWN)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "DJANGO_SETTINGS_MODULE": "config.settings",
+        # Every settings variable is set, so no .env value is used.
+        "DJANGO_DEBUG": "False",
+        # Generated at runtime for this test only.
+        "DJANGO_SECRET_KEY": secrets.token_urlsafe(50),
+        "DJANGO_ALLOWED_HOSTS": "",
+        "DATABASE_URL": "postgres://open@localhost:5432/open",
+        "DIRECT_DATABASE_URL": "",
+        "DATABASE_POOLED": "",
+        # Nothing listens here. The cache must not be used.
+        "REDIS_URL": "redis://127.0.0.1:1/0",
+        "CSRF_TRUSTED_ORIGINS": "",
+        "CORS_ALLOWED_ORIGINS": "",
+        # https, since DEBUG is off.
+        "FRONTEND_URL": "https://app.example.org",
+        # DEBUG off needs a real email backend. Made-up key, never used.
+        "EMAIL_BACKEND": "anymail.backends.resend.EmailBackend",
+        "RESEND_API_KEY": "re_made_up_test_only_" + "x" * 16,
+        "DEFAULT_FROM_EMAIL": "OPEN <noreply@example.org>",
+        # DEBUG off needs a private admin path. Made up.
+        "ADMIN_URL": "staff-test-x7/",
+        # DEBUG off needs a field encryption key. Generated here.
+        "FIELD_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+        # And a VAPID key (ADR 0075). Generated here, and a made-up subject.
+        "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
+        "VAPID_SUBJECT": "mailto:push@example.org",
+    }
+    if "HOME" in os.environ:
+        env["HOME"] = os.environ["HOME"]
+    result = subprocess.run(
+        [sys.executable, "run_spawn.py"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "Ran 4 tests" in output
+    assert "OK" in output

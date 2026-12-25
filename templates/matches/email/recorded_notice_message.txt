@@ -1,9 +1,10 @@
 {% extends "emails/base_message.txt" %}
-{% block content %}{% if matches|length == 1 %}An event organizer recorded a match you played in on OPEN.{% else %}An event organizer recorded matches you played in on OPEN.{% endif %} A match an organizer records counts toward ratings without your confirmation. Scores show your team first.
+{% block content %}{% if any_direct %}{% if matches|length == 1 %}A match you played in was recorded on OPEN.{% if not any_reports %} It counts toward ratings without your confirmation.{% endif %}{% else %}Matches you played in were recorded on OPEN.{% if not any_reports %} They count toward ratings without your confirmation.{% endif %}{% endif %}{% else %}{% if matches|length == 1 %}An event organizer recorded a match you played in on OPEN.{% else %}An event organizer recorded matches you played in on OPEN.{% endif %}{% if not any_reports %} A match an organizer records counts toward ratings without your confirmation.{% endif %}{% endif %}{% if mixed_reports %} Unless a match below says otherwise, it counts toward ratings without your confirmation.{% endif %} Scores show your team first.
 {% for match in matches %}
 Match {{ match.code }}, played {{ match.played_on|date:"F j, Y" }}
-Scores: {{ match.scores }}
+Scores: {{ match.scores }}{% if match.rating_note %}
+{{ match.rating_note }}{% endif %}
 View or dispute: {{ match.url }}
 {% endfor %}
-If a score is wrong, or you did not play in a match, dispute it from its page. A disputed match stops counting until the dispute is settled. If you think the organizer that recorded it is at fault, you can report the organizer to OPEN from the app.{% endblock content %}
-{% block reason %}You received this email because an event organizer recorded a match you played in on OPEN. These notices are always sent, so you can catch a wrong result.{% endblock reason %}
+If a score is wrong, or you did not play in a match, dispute it from its page. A disputed match stops counting until the dispute is settled.{% if not any_direct %} If you think the organizer that recorded it is at fault, you can report the organizer to OPEN from the app.{% elif not all_direct %} If an event organizer recorded the match and you think the organizer is at fault, you can report the organizer to OPEN from the app.{% endif %}{% endblock content %}
+{% block reason %}You received this email because {% if any_direct %}a match you played in was recorded on OPEN{% else %}an event organizer recorded a match you played in on OPEN{% endif %}. You can turn off recorded match emails in your settings: {{ settings_url }}{% endblock reason %}

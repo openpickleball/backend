@@ -80,11 +80,11 @@ services:
   # Celery worker and beat services below. The container runs as root and
   # mounts the repository, so files it writes (a generated migration, for
   # example) are owned by root on the host. All three services use the
-  # non-slim uv image, because uv needs git to install the engine from its
-  # git tag.
+  # same slim uv image: every package, the engine included, comes from PyPI
+  # (ADR 0095), so they need no git.
   web:
     profiles: [web]
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app
     volumes:
       - .:/app
@@ -96,19 +96,23 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
       # The settings read the mounted .env with the same parser as on the
-      # host. These three win over it because they are in the process
+      # host. These win over it because they are in the process
       # environment. The URLs point at the services inside the network, and
-      # an empty DIRECT_DATABASE_URL keeps the app out of pooled mode even
-      # when .env holds the pgbouncer profile's lines (ADR 0038).
+      # an empty DIRECT_DATABASE_URL and DATABASE_POOLED keep the app out of
+      # pooled mode even when .env holds the pgbouncer profile's lines (ADR
+      # 0038).
       DATABASE_URL: postgres://open@db:5432/open
       DIRECT_DATABASE_URL: ""
+      DATABASE_POOLED: ""
       REDIS_URL: redis://cache:6379/0
     command: ["sh", "-c", "uv sync --locked && uv run python manage.py runserver 0.0.0.0:8000"]
     ports:
       - "127.0.0.1:8000:8000"
     # Lets --wait return only once the server accepts connections. It opens
-    # a socket rather than requesting a page, so a DEBUG-off https redirect
-    # or an ALLOWED_HOSTS value without 127.0.0.1 cannot fail it. The first
+    # a socket rather than requesting a page, so an ALLOWED_HOSTS value
+    # without 127.0.0.1 cannot fail it. This profile needs DJANGO_DEBUG on:
+    # with it off, settings refuse the plain db and cache URLs above (ADR
+    # 0087). The first
     # start installs the dependencies, so it gets a long start period.
     healthcheck:
       test:
@@ -131,7 +135,7 @@ services:
   # `uv sync --locked` has finished and --no-sync never races it.
   worker:
     profiles: [web]
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app
     volumes:
       - .:/app
@@ -142,6 +146,7 @@ services:
       PYTHONUNBUFFERED: "1"
       DATABASE_URL: postgres://open@db:5432/open
       DIRECT_DATABASE_URL: ""
+      DATABASE_POOLED: ""
       REDIS_URL: redis://cache:6379/0
     command: uv run --no-sync celery -A config worker -Q ratings,email,webhooks,default -l info
     depends_on:
@@ -155,7 +160,7 @@ services:
   # tasks are sent twice.
   beat:
     profiles: [web]
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app
     volumes:
       - .:/app
@@ -166,6 +171,7 @@ services:
       PYTHONUNBUFFERED: "1"
       DATABASE_URL: postgres://open@db:5432/open
       DIRECT_DATABASE_URL: ""
+      DATABASE_POOLED: ""
       REDIS_URL: redis://cache:6379/0
     command:
       - sh

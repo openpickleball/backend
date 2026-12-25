@@ -1,4 +1,4 @@
-"""Passkeys (WebAuthn) with OPEN's rules (issue #117, ADR 0056).
+"""Passkeys (WebAuthn) with OPEN's rules (issue #117, ADR 0056, ADR 0158).
 
 allauth.mfa runs the WebAuthn ceremonies. These helpers hold what OPEN
 changes around them:
@@ -14,7 +14,17 @@ changes around them:
   relying party ID. OPEN accepts only the exact origins in
   ``WEBAUTHN_ALLOWED_ORIGINS`` (``check_origin``), read from the
   credential's client data before allauth verifies it, so a refused
-  credential consumes no challenge and changes nothing.
+  credential consumes no challenge and changes nothing. The one exception
+  is the admin's own origin, ``ADMIN_WEBAUTHN_ORIGIN`` (#466, ADR 0158):
+  passkey login, the step after a password, and a reauthentication accept
+  it for an active staff Account only (``origin_allowed_for``). Adding a
+  passkey never does.
+- User verification. For an Account with ``is_staff`` or ``is_superuser``
+  (``needs_user_verification``) every step asks for it as required
+  (``request_options``, ``creation_options``) and refuses an answer
+  without it before allauth verifies it (#466, ADR 0158). allauth reads
+  the level from its settings alone, for everyone, so OPEN builds those
+  options itself. Everyone else keeps allauth's.
 """
 
 import base64
@@ -24,6 +34,9 @@ import json
 import struct
 from typing import TYPE_CHECKING, Any
 
+from allauth.account.internal.flows.reauthentication import (
+    raise_if_reauthentication_required,
+)
 from allauth.headless.internal.restkit import inputs
 from allauth.headless.mfa.inputs import (
     AddWebAuthnInput,
@@ -34,22 +47,36 @@ from allauth.headless.mfa.inputs import (
 from allauth.mfa.adapter import get_adapter
 from allauth.mfa.models import Authenticator
 from allauth.mfa.webauthn.internal import auth as webauthn_auth
+from allauth.mfa.webauthn.internal import flows as webauthn_flows
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils.crypto import salted_hmac
 from fido2 import cbor
-from fido2.cose import CoseKey
-from fido2.utils import websafe_encode
-from fido2.webauthn import AuthenticationResponse, RegistrationResponse
+from fido2.cose import PS256, RS1, RS256, CoseKey
+from fido2.utils import bytes2int, websafe_encode
+from fido2.webauthn import (
+    AuthenticationResponse,
+    RegistrationResponse,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 
-from apps.accounts.mfa import MFA_METHOD_TYPES, record_mfa_change
+from apps.accounts.mfa import (
+    MFA_METHOD_TYPES,
+    is_staff_or_superuser,
+    needs_user_verification,
+    record_mfa_change,
+)
+from apps.accounts.sessions import end_sessions_from_console
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
+    from django.http import HttpRequest
 
 _HANDLE_SALT = "apps.accounts.passkeys.user_handle"
 _ID_SALT = "apps.accounts.passkeys.public_passkey_id"
@@ -150,9 +177,85 @@ def client_data_origin(credential: object) -> str | None:
 
 def check_origin(credential: object) -> None:
     """Refuse a credential whose origin is not an allowed origin, with
-    allauth's own error for a bad credential (``incorrect_code``)."""
+    allauth's own error for a bad credential (``incorrect_code``). The
+    rule for adding a passkey: the admin's origin is refused for everyone."""
     if client_data_origin(credential) not in settings.WEBAUTHN_ALLOWED_ORIGINS:
         raise _incorrect()
+
+
+def _is_admin_origin(origin: str) -> bool:
+    """Whether ``origin`` is the admin's. Never with the setting empty."""
+    admin_origin: str = settings.ADMIN_WEBAUTHN_ORIGIN
+    return bool(admin_origin) and origin == admin_origin
+
+
+def sign_in_origin(credential: object) -> str:
+    """The credential's origin, refused with ``incorrect_code`` when it is
+    neither an allowed origin nor the admin's. Ask ``origin_allowed_for``
+    next, once the Account is known."""
+    origin = client_data_origin(credential)
+    if origin is None or not (
+        origin in settings.WEBAUTHN_ALLOWED_ORIGINS or _is_admin_origin(origin)
+    ):
+        raise _incorrect()
+    return origin
+
+
+def origin_allowed_for(origin: str, account_id: int) -> bool:
+    """Whether the Account may use a passkey from ``origin`` to sign in or
+    reauthenticate: an allowed origin for anyone, the admin's for active
+    staff only (ADR 0158), read from the database by id."""
+    if origin in settings.WEBAUTHN_ALLOWED_ORIGINS:
+        return True
+    return (
+        _is_admin_origin(origin)
+        and get_user_model()
+        .objects.filter(pk=account_id, is_active=True, is_staff=True)
+        .exists()
+    )
+
+
+def request_options(account: "_User") -> dict[str, Any]:
+    """The request options for a passkey step of a known ``account``, kept
+    in the session as allauth's ``begin_authentication`` keeps them. Staff
+    and superusers get user verification as required, in the options and in
+    the stored state that allauth checks the answer against."""
+    if not needs_user_verification(account):
+        options: dict[str, Any] = webauthn_auth.begin_authentication(account)
+        return options
+    request, state = webauthn_auth.get_server().authenticate_begin(
+        credentials=webauthn_auth.get_credentials(account),
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    webauthn_auth.set_state(state)
+    return dict(request)
+
+
+def creation_options(
+    request: "HttpRequest", account: "_User", *, passwordless: bool
+) -> dict[str, Any]:
+    """The creation options for adding a passkey to ``account``, after
+    allauth's reauthentication check. Staff and superusers get user
+    verification as required, with allauth's own resident key rule."""
+    if not needs_user_verification(account):
+        options: dict[str, Any] = webauthn_flows.begin_registration(
+            request, account, passwordless
+        )
+        return options
+    raise_if_reauthentication_required(request, app="allauth.mfa")
+    creation, state = webauthn_auth.get_server().register_begin(
+        user=webauthn_auth.build_user_payload(account),
+        credentials=webauthn_auth.get_credentials(account),
+        resident_key_requirement=(
+            ResidentKeyRequirement.REQUIRED
+            if passwordless
+            else ResidentKeyRequirement.DISCOURAGED
+        ),
+        user_verification=UserVerificationRequirement.REQUIRED,
+        extensions=webauthn_auth.EXTENSIONS,
+    )
+    webauthn_auth.set_state(state)
+    return dict(creation)
 
 
 def remove_passkeys_after_reset(account: "_User") -> None:
@@ -164,6 +267,10 @@ def remove_passkeys_after_reset(account: "_User") -> None:
     the Account row is locked first, before any authenticator row. When
     the passkeys were the last method, the other admins get the security
     notice (#232), registered in this transaction.
+
+    An Account that is staff or a superuser, read under that lock, keeps its
+    passkeys and codes, and nothing is recorded (#466, ADR 0158): one passkey
+    opens the admin, so the mailbox alone must never replace it.
     """
     list(
         get_user_model()
@@ -171,38 +278,82 @@ def remove_passkeys_after_reset(account: "_User") -> None:
         .filter(pk=account.pk)
         .values_list("pk", flat=True)
     )
-    rows = list(
-        Authenticator.objects.select_for_update().filter(
-            user_id=account.pk, type=Authenticator.Type.WEBAUTHN
-        )
-    )
-    if not rows:
+    if is_staff_or_superuser(account):
         return
-    codes = Authenticator.objects.filter(
-        user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
+    rows = _lock_rows(account, Authenticator.Type.WEBAUTHN)
+    if rows:
+        _remove_rows(account, rows)
+
+
+def _lock_rows(account: "_User", kind: str) -> list[Authenticator]:
+    """The Account's authenticators of one kind, locked."""
+    return list(
+        Authenticator.objects.select_for_update()
+        .filter(user_id=account.pk, type=kind)
+        .order_by("pk")
     )
-    codes_go = (
-        not Authenticator.objects.filter(user_id=account.pk)
-        .exclude(type__in=[Authenticator.Type.RECOVERY_CODES])
-        .exclude(pk__in=[row.pk for row in rows])
+
+
+def _remove_rows(
+    account: "_User", rows: list[Authenticator], *, console_reason: str = ""
+) -> None:
+    """Delete these methods of ``account``, and its recovery codes when no
+    method is left, recording one ``mfa.change`` per row (with no actor when
+    ``console_reason`` is given). When the last method went, the other
+    admins of its Organizers and Clubs hear it (#232, ADR 0057). Call inside
+    the transaction that holds the Account's lock."""
+    removed = [row.pk for row in rows]
+    methods_left = (
+        Authenticator.objects.filter(user_id=account.pk, type__in=MFA_METHOD_TYPES)
+        .exclude(pk__in=removed)
         .exists()
-        and codes.exists()
     )
-    for _ in rows:
-        record_mfa_change(account, "removed", Authenticator.Type.WEBAUTHN)
-    if codes_go:
-        record_mfa_change(account, "removed", Authenticator.Type.RECOVERY_CODES)
-        codes.delete()
+    if not methods_left:
+        codes = Authenticator.objects.filter(
+            user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
+        )
+        rows = [*rows, *codes]
+    for row in rows:
+        record_mfa_change(account, "removed", row.type, console_reason=console_reason)
     Authenticator.objects.filter(pk__in=[row.pk for row in rows]).delete()
-    if not Authenticator.objects.filter(
-        user_id=account.pk, type__in=MFA_METHOD_TYPES
-    ).exists():
-        # The reset is never refused, but the other admins of the
-        # Account's Organizers and Clubs hear it lost its last method
-        # (#232, ADR 0057). Imported here: apps.clubs imports this app.
+    if not methods_left:
+        # Imported here: apps.clubs imports this app.
         from apps.clubs.notices import schedule_mfa_removed
 
         schedule_mfa_removed(account.pk)
+
+
+def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
+    """Remove a staff member's lost two-factor method, from the console.
+
+    Only for an Account with ``is_staff`` or ``is_superuser``: a password
+    reset keeps its TOTP and passkeys (ADR 0158), so one that also lost its
+    recovery codes has no other way back in. ``docs/runbook.md`` says how to
+    check who is asking first. ``kind`` is ``totp`` or ``webauthn`` (every
+    passkey), and ``reason`` is stored in the audit log, so it names nobody.
+
+    In one transaction, the Account's lock first: the rows of that kind go,
+    and the recovery codes when no method is left, each recorded as
+    ``mfa.change`` with no actor; every session of the Account ends; and the
+    other admins of its Organizers and Clubs hear it when the last method
+    went. Raises ``ValueError``, with nothing changed, for a blank reason,
+    another kind, any other Account, or nothing to remove.
+    """
+    if not reason.strip():
+        raise ValueError("Give a reason. It is stored in the audit log.")
+    if kind not in MFA_METHOD_TYPES:
+        raise ValueError('The kind is "totp" or "webauthn".')
+    with transaction.atomic():
+        account = (
+            get_user_model().objects.select_for_update().filter(pk=account_id).first()
+        )
+        if account is None or not is_staff_or_superuser(account):
+            raise ValueError("No staff or superuser Account has that id.")
+        rows = _lock_rows(account, kind)
+        if not rows:
+            raise ValueError(f"The Account has no {kind} method to remove.")
+        _remove_rows(account, rows, console_reason=reason.strip())
+        end_sessions_from_console(account.pk)
 
 
 # Fixed text: never the id that was sent.
@@ -412,6 +563,21 @@ def _public_key_usable(public_key: CoseKey) -> bool:
     return False
 
 
+# NIST's minimum for RSA (SP 800-57). fido2 verifies with any size.
+_MIN_RSA_BITS = 2048
+_COSE_RSA_MODULUS = -1
+
+
+def _rsa_key_too_small(public_key: CoseKey) -> bool:
+    """Whether a usable ``public_key`` is RSA with a modulus under the
+    minimum. The class says whether it is RSA, as it does for fido2, which
+    picks it by the algorithm and never reads the key type. The size is the
+    integer's, so leading zero bytes do not count."""
+    if not isinstance(public_key, (RS256, PS256, RS1)):
+        return False
+    return bytes2int(public_key[_COSE_RSA_MODULUS]).bit_length() < _MIN_RSA_BITS
+
+
 def _complete_authentication(account: "_User", credential: Any) -> Authenticator:
     """allauth's assertion check, with a stored malformed public key
     refused as ``incorrect_code`` instead of a 500."""
@@ -469,16 +635,22 @@ class CredentialField(forms.JSONField):
 
 
 class _ChecksOrigin:
-    """Check the credential's origin and shape before allauth verifies
-    it. allauth's parser lets a KeyError or AttributeError through (a
-    500), so OPEN's parser reads it first."""
+    """Check the credential's origin, shape, and, for staff, its user
+    verification before allauth verifies it. allauth's parser lets a KeyError or AttributeError through (a
+    500), so OPEN's parser reads it first. The views hold the Account's
+    lock by now, so its staff status cannot change under the checks."""
 
     cleaned_data: dict[str, Any]
+    user: "_User"
 
     def clean_credential(self) -> Any:
         credential = self.cleaned_data.get("credential")
-        check_origin(credential)
-        _parse_authentication(credential)
+        if not origin_allowed_for(sign_in_origin(credential), self.user.pk):
+            raise _incorrect()
+        response = _parse_authentication(credential)
+        verified = response.response.authenticator_data.is_user_verified()
+        if not verified and needs_user_verification(self.user):
+            raise _incorrect()
         try:
             return super().clean_credential()  # type: ignore[misc]
         except _KEY_ERRORS as error:
@@ -492,9 +664,11 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
     an allowed origin and no cross-origin frame (``check_origin``), a
     registration within the size caps that decodes, attested credential
     data whose id is the credential's ``id`` and ``rawId``, a public key
-    fido2 can verify with, well formed extension results, and a
-    credential id no Account holds yet (WebAuthn's registration step that
-    allauth leaves out), so passkey login finds one passkey by its id.
+    fido2 can verify with (an RSA one of at least 2048 bits), well formed
+    extension results, and a credential id no Account holds yet
+    (WebAuthn's registration step that allauth leaves out), so passkey
+    login finds one passkey by its id. Staff and superusers also need user
+    verification, whatever kind of passkey they add (ADR 0158).
     The name, when sent, is text of at most 100 characters, as a rename
     takes."""
 
@@ -515,8 +689,15 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
         response = _parse_registration(credential)
         if not _extension_results_ok(credential):
             raise _incorrect()
-        attested = response.response.attestation_object.auth_data.credential_data
-        if attested is None or not _public_key_usable(attested.public_key):
+        auth_data = response.response.attestation_object.auth_data
+        if not auth_data.is_user_verified() and needs_user_verification(self.user):
+            raise _incorrect()
+        attested = auth_data.credential_data
+        if (
+            attested is None
+            or not _public_key_usable(attested.public_key)
+            or _rsa_key_too_small(attested.public_key)
+        ):
             raise _incorrect()
         # The stored JSON id must be the attested credential id, in
         # canonical base64url, since the uniqueness check and the login
@@ -532,14 +713,15 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
 
 
 class AuthenticatePasskeyInput(_ChecksOrigin, AuthenticateWebAuthnInput):  # type: ignore[misc]
-    """allauth's MFA login stage input, from an allowed origin only."""
+    """allauth's MFA login stage input, from an allowed origin, or from the
+    admin's for active staff."""
 
     credential = CredentialField(required=True)
 
 
 class ReauthenticatePasskeyInput(_ChecksOrigin, ReauthenticateWebAuthnInput):  # type: ignore[misc]
-    """allauth's passkey reauthentication input, from an allowed origin
-    only."""
+    """allauth's passkey reauthentication input, from an allowed origin, or
+    from the admin's for active staff."""
 
     credential = CredentialField(required=True)
 
@@ -553,18 +735,24 @@ class LoginPasskeyInput(LoginWebAuthnInput):  # type: ignore[misc]
     keyed handle. allauth then verifies the assertion against the
     Account's passkeys and requires user verification, with no per
     Account rate limit (the Account comes from the request).
+
+    ``origin`` is the checked credential's. The Account is not locked
+    here, so the view asks ``origin_allowed_for`` again under its lock.
     """
 
     credential = CredentialField(required=True)
+    origin: str
 
     def clean_credential(self) -> Authenticator:
         credential = self.cleaned_data.get("credential")
-        check_origin(credential)
+        self.origin = sign_in_origin(credential)
         response = _parse_authentication(credential)
         found = list(_registered_with_id(websafe_encode(response.raw_id))[:2])
         if len(found) != 1:
             raise _incorrect()
         account = found[0].user
+        if not origin_allowed_for(self.origin, account.pk):
+            raise _incorrect()
         handle = response.response.user_handle
         if handle is not None and not user_handle_matches(account, handle):
             raise _incorrect()

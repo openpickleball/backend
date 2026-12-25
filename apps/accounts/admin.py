@@ -1,10 +1,12 @@
 from contextlib import suppress
-from typing import Any
+from typing import Any, cast
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount, SocialApp, SocialToken
 from allauth.usersessions.models import UserSession
 from django import forms
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.admin.models import LogEntry
 from django.contrib.admin.utils import unquote
@@ -46,11 +48,13 @@ from apps.accounts.forms import (
     UserChangeForm,
     UserCreationForm,
 )
-from apps.accounts.mfa import has_totp
+from apps.accounts.mfa import has_admin_method
 from apps.accounts.models import User
 from apps.accounts.sessions import end_sessions_after_password_change
+from apps.accounts.social_adapter import lock_accounts
 from apps.accounts.validators import normalize_email_address
 from apps.audit.admin_access import AccessAuditAdminMixin
+from apps.audit.admin_audit import capture_on_save
 from config.admin_autocomplete import CHOICE_ERRORS
 
 # allauth registers an admin for EmailAddress, whose __str__ returns the
@@ -67,6 +71,12 @@ admin.site.unregister(Authenticator)
 # player sees them in the session list; staff have no need to.
 # allauth.usersessions also comes before apps.accounts.
 admin.site.unregister(UserSession)
+# allauth.socialaccount registers admins for provider accounts (the uid, an
+# identifying field, and the provider's profile data), provider apps (a
+# client secret), and provider tokens (secrets), #176, ADR 0151. OPEN
+# writes no SocialApp or SocialToken row, and staff have no need to see a
+# provider account. allauth.socialaccount also comes before apps.accounts.
+admin.site.unregister((SocialAccount, SocialApp, SocialToken))
 # Django's Group admin, replaced below: only a superuser changes groups.
 # django.contrib.auth also comes before apps.accounts.
 admin.site.unregister(Group)
@@ -83,6 +93,12 @@ GRANT_FIELDS = ("is_staff", "is_superuser", "groups", "user_permissions")
 GRANT_NEEDS_MFA_MESSAGE = (
     "Staff and superuser status need two-factor authentication with an "
     "authenticator app: the Account must set it up in the OPEN app first."
+)
+# The same with ADMIN_WEBAUTHN_ORIGIN set (#466, ADR 0158).
+GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE = (
+    "Staff and superuser status need two-factor authentication with an "
+    "authenticator app or a passkey: the Account must set it up in the OPEN "
+    "app first."
 )
 
 
@@ -170,9 +186,10 @@ class AccountCreationForm(UserCreationForm):
 
 class AccountChangeForm(UserChangeForm):
     """The Account change form, refusing a new grant of staff or superuser
-    status to an Account without TOTP (#101, ADR 0056: the admin's login
-    takes only codes, so a passkey alone does not count), with fixed text
-    that names no Account. A grant the Account already holds is not
+    status to an Account without a method the admin takes
+    (``has_admin_method``, #101, #466, ADR 0158: TOTP, or a passkey when
+    ``ADMIN_WEBAUTHN_ORIGIN`` is set), with fixed text that names no
+    Account. A grant the Account already holds is not
     checked again. It also refuses a placeholder address
     (``_placeholder_errors``, #344)."""
 
@@ -181,8 +198,13 @@ class AccountChangeForm(UserChangeForm):
         for name in ("is_staff", "is_superuser"):
             # Before _post_clean, the instance still holds the stored values.
             newly_granted = cleaned.get(name) and not getattr(self.instance, name)
-            if newly_granted and not has_totp(self.instance):
-                self.add_error(name, GRANT_NEEDS_MFA_MESSAGE)
+            if newly_granted and not has_admin_method(self.instance):
+                self.add_error(
+                    name,
+                    GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE
+                    if settings.ADMIN_WEBAUTHN_ORIGIN
+                    else GRANT_NEEDS_MFA_MESSAGE,
+                )
         _placeholder_errors(self, cleaned, self.instance.email or None)
         return cleaned
 
@@ -386,7 +408,13 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         the staff member's own Account, the other sessions (#100). Only when
         the stored password hash really changed: Django also answers 302
         for conflicting form data, which saves nothing. A POST first locks the
-        stored Account and checks it may still be changed (#344)."""
+        staff member's Account and the stored one: Django gives the staff
+        member's session a new key, which deletes its row, and the Audit
+        Events need their Account at commit (#833). A session that ended
+        before the lock is refused, so it gets no new key. It then checks
+        that the stored Account may still be changed (#344). Its
+        ``admin.change`` compares with the Account as the save writes it,
+        under the row lock (#630)."""
         old_key = request.session.session_key
         # Django's own lookup: a malformed or unknown id is None here, and
         # Django's view then answers 404.
@@ -394,8 +422,16 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         before = None if stored is None else stored.password
         with transaction.atomic():
             if request.method == "POST" and stored is not None:
+                lock_accounts([cast("int", request.user.pk), stored.pk])
+                if not old_key or not request.session.exists(old_key):
+                    raise PermissionDenied
                 self._refuse_change_to_stored(request, stored.pk)
-            response: HttpResponse = super().user_change_password(request, id, form_url)
+                with capture_on_save(request, self.model, stored.pk):
+                    response: HttpResponse = super().user_change_password(
+                        request, id, form_url
+                    )
+            else:
+                response = super().user_change_password(request, id, form_url)
             if request.method == "POST" and response.status_code == 302:
                 account = self.get_object(request, unquote(id))
                 if account is not None and account.password != before:

@@ -1,6 +1,7 @@
 # 0061. A PWA for the MVP, and the openpb.org subdomain layout
 
 - Status: Proposed
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: with `ADMIN_WEBAUTHN_ORIGIN` set, active staff may also use a passkey from the admin's own origin, on the admin's login page; players' passkeys still work from `https://app.openpb.org` alone)
 - Date: 2026-11-27
 
 This sets the client and domain choices that [ADR 0014](0014-headless-account-authentication.md) left open. ADR 0014's decisions stand.
@@ -18,11 +19,11 @@ The backend already supports both of allauth's clients (ADR 0014). The `browser`
 
   | Host | What it is | Source repository | What serves it |
   | --- | --- | --- | --- |
-  | `openpb.org` (and `www.openpb.org`, which redirects to it) | The landing page that explains the project. It has no player profile pages. | `openpickleball/frontend` (`site/`) | A static site (GitHub Pages today; #304 plans App Platform) |
+  | `openpb.org` (and `www.openpb.org`, which redirects to it) | The landing page that explains the project. It has no player profile pages. | `openpickleball/frontend` (`site/`) | A static site on App Platform's sites app `open-sites` (`.do/sites.yaml`, #304) |
   | `app.openpb.org` | The PWA | `openpickleball/frontend` (the app), with this repository behind its API paths | App Platform's production app: the PWA's static build for every path, except `/api/`, `/_allauth/`, and `/oauth/`, which go to the Django component (#183, #304) |
   | `api.openpb.org` | The API for partners | This repository | App Platform's production app: the Django component (#183) |
-  | `partner.openpb.org` | Partner integration docs and the published OpenAPI spec (Apache-2.0) | `openpickleball/partner-docs` (#184) | A static site (#184, #304) |
-  | `dev.openpb.org` | A site about OPEN's tech stack and engine, for a technical audience | `openpickleball/developers` | A static site (GitHub Pages today; #304 plans App Platform) |
+  | `partner.openpb.org` | Partner integration docs and the published OpenAPI spec (Apache-2.0) | `openpickleball/partner-docs` (#184) | A static site on App Platform's sites app `open-sites` (`.do/sites.yaml`, #304) |
+  | `dev.openpb.org` | A site about OPEN's tech stack and engine, for a technical audience | `openpickleball/developers` | A static site on App Platform's sites app `open-sites` (`.do/sites.yaml`, #304) |
   | `status.openpb.org` | The public status page | `openpickleball/status` (#139) | GitHub Pages (Upptime, #139) |
 
   `app.openpb.org` and `api.openpb.org` are served by the same Django app, from the same image and settings. Which static host serves each site may change (#304) without changing this layout.

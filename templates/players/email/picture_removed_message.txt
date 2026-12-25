@@ -1,0 +1,7 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}An OPEN moderator removed the profile picture of your player {{ player_code }} on OPEN, the Open Pickleball Evaluation Network, after a report. A profile picture must be a picture of you, fit for every player to see.
+
+{% if upload_blocked %}You can no longer upload a profile picture.{% else %}You can upload a new profile picture in the app.{% endif %}
+
+Your matches and ratings did not change.{% endblock content %}
+{% block reason %}You received this email because the OPEN account that uses this email address has player {{ player_code }}.{% endblock reason %}

@@ -34,7 +34,11 @@ codes row ``FOR UPDATE`` when it checks a code, and a regeneration locks
 the Account row again (already held). So one Account's MFA changes run in
 turn, always Account row first: a second removal reads the authenticators
 again under the lock and records nothing, and a recovery code login
-cannot deadlock with a regeneration.
+cannot deadlock with a regeneration. The lock stays ``FOR UPDATE``, because
+accepting an invite waits on it through ``hold_active_account`` before it
+reads the sender's methods. So a path that deletes session rows and then
+needs the Account, as an Audit Event about it does at commit, takes the
+Account first (#833).
 
 Sessions. For an Account that has MFA, the management views (TOTP add
 and remove, recovery codes view and regenerate, every passkey change)
@@ -44,10 +48,27 @@ reauthentication, or this enrollment). Any other session, such as a
 password-only session made before the Account enrolled, gets allauth's
 401 listing only the MFA reauthentication flow; a password
 reauthentication does not satisfy it, a code reauthentication
-(``auth/2fa/reauthenticate``) does. Adding
+(``auth/2fa/reauthenticate``) does. Changing the methods of an Account
+that has MFA (adding TOTP or a passkey, the passkey creation options
+included, removing either, and making new recovery codes) needs more: the
+session's latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
+must be a second factor step (``reauthenticated_with_mfa``, #464, ADR
+0105), so the password cannot add a factor or turn MFA off and then change
+the login email. Unseen recovery codes older than that timeout need a TOTP or
+passkey reauthentication too (``_may_see_unseen_codes``). A first method keeps allauth's recent reauthentication of
+any kind. Adding
 TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
+
+Waiting logins (#801, ADR 0047). A login that waits at the MFA stage ends
+when the Account's password changed after it began, by a reset, a
+signed-in change, or the admin, or when the Account is gone. Under the
+Account lock, both login stage views compare the session auth hash the
+stage noted (``apps/accounts/stages.py``) with the Account's own. A login
+that does not match is cleared before the input is read, so no code is
+used up and nothing is recorded, and the answer is allauth's 401 for no
+waiting login.
 
 Order of checks, a deliberate departure from allauth: for TOTP add and
 remove and for regenerating codes, the reauthentication requirement is
@@ -67,10 +88,14 @@ ids, refusing any other with one fixed message
 Passkeys. Every input that carries a WebAuthn credential (add, the login
 stage, reauthentication, passkey login) refuses one whose origin is not
 exactly in ``WEBAUTHN_ALLOWED_ORIGINS`` with allauth's ``incorrect_code``,
-before allauth verifies it. The passkey view needs the session rule and
-a recent reauthentication on every method, its creation options
-included. Passkey login finds the Account by the credential id and
-locks its row before allauth's login, which keeps every login rule.
+before allauth verifies it. All but add also accept the admin's origin,
+``ADMIN_WEBAUTHN_ORIGIN``, for an active staff Account only (#466, ADR
+0158). An Account with ``is_staff`` or ``is_superuser`` needs user
+verification on each of them: the options ask for it as required, and an
+answer without it is refused the same way. The passkey view needs the
+session rule and a recent reauthentication on every method, its creation
+options included. Passkey login finds the Account by the credential id
+and locks its row before allauth's login, which keeps every login rule.
 
 A removal that succeeds ends the Account's other sessions (#100, ADR
 0047): those with a user session row, in the removal's transaction.
@@ -89,17 +114,20 @@ errors are allauth's own: each view calls allauth's flows and returns
 allauth's response classes.
 """
 
+from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from allauth.account import app_settings as account_settings
 from allauth.account.authentication import AUTHENTICATION_METHODS_SESSION_KEY
 from allauth.account.internal.flows.login import record_authentication
 from allauth.account.internal.flows.logout import logout
 from allauth.account.internal.flows.reauthentication import (
     raise_if_reauthentication_required,
 )
-from allauth.account.internal.stagekit import get_pending_stage
+from allauth.account.internal.stagekit import clear_login
 from allauth.account.models import Login
+from allauth.account.stages import LoginStageController
 from allauth.headless.base.response import (
     APIResponse,
     AuthenticationResponse,
@@ -130,6 +158,7 @@ from allauth.mfa.webauthn.internal import flows as webauthn_flows
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import JsonResponse
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 
 from apps.accounts.lockout import LockoutAnswers429
@@ -137,6 +166,7 @@ from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
     accounts_with_mfa,
     has_mfa,
+    reauthenticated_with_mfa,
     record_mfa_change,
     session_passed_mfa,
 )
@@ -147,9 +177,13 @@ from apps.accounts.passkeys import (
     LoginPasskeyInput,
     ReauthenticatePasskeyInput,
     UpdatePasskeyInput,
+    creation_options,
+    origin_allowed_for,
     public_passkey_id,
+    request_options,
 )
 from apps.accounts.sessions import end_other_sessions
+from apps.accounts.stages import AuthenticateStage
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -280,6 +314,29 @@ def _record_if_recovery_code(authenticator: Authenticator) -> None:
         )
 
 
+def _may_see_unseen_codes(request: "HttpRequest", account: "_User") -> bool:
+    """Whether the session may see the Account's recovery codes now.
+
+    Codes already seen are never shown again (allauth's
+    ``MFA_RECOVERY_CODES_SHOW_ONCE``), so only unseen ones need this. Codes
+    made less than ACCOUNT_REAUTHENTICATION_TIMEOUT ago (an enrollment, or
+    a regeneration, which makes a new row) keep allauth's reauthentication
+    of any kind. Older unseen codes need the session's latest
+    reauthentication to be a TOTP or passkey one: a recovery code cannot
+    reveal recovery codes, and a password must not (#464, ADR 0105).
+    Read under the Account lock.
+    """
+    codes = Authenticator.objects.filter(
+        user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
+    ).first()
+    if codes is None or codes.wrap().did_view:
+        return True
+    window = timedelta(seconds=account_settings.REAUTHENTICATION_TIMEOUT)
+    if timezone.now() - codes.created_at < window:
+        return True
+    return reauthenticated_with_mfa(request.session, account, types=MFA_METHOD_TYPES)
+
+
 class MFAReauthenticationResponse(ReauthenticationResponse):
     """allauth's reauthentication 401, offering only the MFA code flow."""
 
@@ -302,15 +359,45 @@ class _LocksSignedInAccount:
         return response
 
 
+class _EndsLoginAfterPasswordChange:
+    """Lock the waiting login's Account first, inside the atomic dispatch,
+    and end the login if the password changed since it began, or if the
+    Account is gone (#801). Finds the stage as allauth's own handler does,
+    so both act on the same login."""
+
+    def dispatch(
+        self, request: "HttpRequest", *args: Any, **kwargs: Any
+    ) -> "HttpResponseBase":
+        stage = LoginStageController.enter(request, AuthenticateStage.key)
+        if stage is not None and stage.login.user is not None:
+            _lock_account(stage.login.user.pk)
+            # Read the Account again: a reset may have held the lock.
+            stage = LoginStageController.enter(request, AuthenticateStage.key)
+        if stage is not None and not stage.password_unchanged():
+            clear_login(request)
+        response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
+            request, *args, **kwargs
+        )
+        return response
+
+
 class _GuardsMFAChanges(_LocksSignedInAccount):
     """The session and reauthentication checks of the management views.
 
     ``session_checked`` methods need, for an Account with MFA, a session
-    that passed MFA. ``reauthentication_first`` methods also need allauth's
-    recent reauthentication before the input is validated.
+    that passed MFA. ``mfa_changes`` methods (adding or removing a method,
+    making new recovery codes) need, for an Account with MFA, a session
+    whose latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
+    was a second factor step (``reauthenticated_with_mfa``, #464, ADR
+    0105), so the password alone can neither add a factor nor turn MFA
+    off. ``reauthentication_first`` methods also need allauth's recent
+    reauthentication before the input is validated. Each refusal is
+    allauth's 401 offering only ``mfa_reauthenticate``, except allauth's
+    own, which lists every flow.
     """
 
     session_checked: ClassVar[frozenset[str]] = frozenset()
+    mfa_changes: ClassVar[frozenset[str]] = frozenset()
     reauthentication_first: ClassVar[frozenset[str]] = frozenset()
 
     def handle(
@@ -319,10 +406,18 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
         method = request.method or ""
         if request.user.is_authenticated:
             account = _account(request.user)
+            guarded = method in self.session_checked or method in self.mfa_changes
+            enrolled = guarded and has_mfa(account)
             if (
-                method in self.session_checked
-                and has_mfa(account)
+                enrolled
+                and method in self.session_checked
                 and not session_passed_mfa(request.session, account)
+            ):
+                return MFAReauthenticationResponse(request)
+            if (
+                enrolled
+                and method in self.mfa_changes
+                and not reauthenticated_with_mfa(request.session, account)
             ):
                 return MFAReauthenticationResponse(request)
             if method in self.reauthentication_first:
@@ -334,18 +429,11 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
 
 
 @method_decorator(transaction.atomic, name="dispatch")
-class AuthenticateView(LockoutAnswers429, BaseAuthenticateView):
+class AuthenticateView(
+    LockoutAnswers429, _EndsLoginAfterPasswordChange, BaseAuthenticateView
+):
     """allauth's MFA login stage, recording a recovery code's use. Its
     failed code lockout answers 429 (#100)."""
-
-    def dispatch(
-        self, request: "HttpRequest", *args: Any, **kwargs: Any
-    ) -> "HttpResponseBase":
-        stage = get_pending_stage(request)
-        if stage is not None and stage.login.user is not None:
-            _lock_account(stage.login.user.pk)
-        response: HttpResponseBase = super().dispatch(request, *args, **kwargs)
-        return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
@@ -375,6 +463,7 @@ class ManageTOTPView(_GuardsMFAChanges, BaseManageTOTPView):
     """allauth's TOTP view, recording each authenticator added or removed."""
 
     session_checked = frozenset({"POST", "DELETE"})
+    mfa_changes = frozenset({"POST", "DELETE"})
     reauthentication_first = frozenset({"POST", "DELETE"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
@@ -434,7 +523,18 @@ class ManageRecoveryCodesView(_GuardsMFAChanges, BaseManageRecoveryCodesView):
     """allauth's recovery codes view, recording each regeneration."""
 
     session_checked = frozenset({"GET", "POST"})
+    mfa_changes = frozenset({"POST"})
     reauthentication_first = frozenset({"POST"})
+
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """Unseen codes only within the timeout of when they were made, or
+        after a TOTP or passkey reauthentication (#464, ADR 0105)."""
+        if request.user.is_authenticated and not _may_see_unseen_codes(
+            request, _account(request.user)
+        ):
+            return cast("HttpResponse", MFAReauthenticationResponse(request))
+        response: HttpResponse = super().get(request, *args, **kwargs)
+        return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         response: HttpResponse = super().post(request, *args, **kwargs)
@@ -499,7 +599,20 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         "DELETE": DeletePasskeyInput,
     }
     session_checked = frozenset({"GET", "POST", "PUT", "DELETE"})
+    # The creation options (GET) start an add; a rename (PUT) changes no
+    # method.
+    mfa_changes = frozenset({"GET", "POST", "DELETE"})
     reauthentication_first = frozenset({"GET", "POST", "PUT", "DELETE"})
+
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """allauth's creation options, with user verification required for
+        staff (#466, ADR 0158)."""
+        options = creation_options(
+            request,
+            _account(request.user),
+            passwordless="passwordless" in request.GET,
+        )
+        return cast("HttpResponse", mfa_response.AddWebAuthnResponse(request, options))
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, since add_authenticator's second result
@@ -571,21 +684,28 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
             return removed
 
 
+def _request_options_response(
+    request: "HttpRequest", account: "_User"
+) -> "HttpResponse":
+    return cast(
+        "HttpResponse",
+        mfa_response.WebAuthnRequestOptionsResponse(request, request_options(account)),
+    )
+
+
 @method_decorator(transaction.atomic, name="dispatch")
-class AuthenticateWebAuthnView(LockoutAnswers429, BaseAuthenticateWebAuthnView):
+class AuthenticateWebAuthnView(
+    LockoutAnswers429, _EndsLoginAfterPasswordChange, BaseAuthenticateWebAuthnView
+):
     """allauth's MFA login stage with a passkey (#117), from an allowed
-    origin only. Its failed attempt lockout answers 429."""
+    origin, or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": AuthenticatePasskeyInput}
 
-    def dispatch(
-        self, request: "HttpRequest", *args: Any, **kwargs: Any
-    ) -> "HttpResponseBase":
-        stage = get_pending_stage(request)
-        if stage is not None and stage.login.user is not None:
-            _lock_account(stage.login.user.pk)
-        response: HttpResponseBase = super().dispatch(request, *args, **kwargs)
-        return response
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """allauth's request options, with user verification required for
+        staff (#466, ADR 0158)."""
+        return _request_options_response(request, self.stage.login.user)
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
@@ -598,10 +718,15 @@ class AuthenticateWebAuthnView(LockoutAnswers429, BaseAuthenticateWebAuthnView):
 class ReauthenticateWebAuthnView(
     LockoutAnswers429, _LocksSignedInAccount, BaseReauthenticateWebAuthnView
 ):
-    """allauth's passkey reauthentication (#117), from an allowed origin
-    only. Its failed attempt lockout answers 429."""
+    """allauth's passkey reauthentication (#117), from an allowed origin,
+    or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
     input_class: ClassVar[dict[str, Any]] = {"POST": ReauthenticatePasskeyInput}
+
+    def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        """allauth's request options, with user verification required for
+        staff (#466, ADR 0158)."""
+        return _request_options_response(request, _account(request.user))
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
@@ -619,7 +744,9 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
     lock. Then the Account's row is locked first, before anything is
     written, and the passkey and its Account are read again under that
     lock: a passkey removed meanwhile is refused with allauth's
-    ``incorrect_code``, and the login uses the Account as it is now. A
+    ``incorrect_code``, so is one from the admin's origin when the Account
+    is no longer active staff (#466, ADR 0158), and the login uses the
+    Account as it is now. A
     session signed in to another Account is logged out first, so the
     passkey's MFA step survives the login.
     allauth's login rules then apply (an inactive Account, the email
@@ -639,7 +766,9 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
             )
             .first()
         )
-        if passkey is None:
+        if passkey is None or not origin_allowed_for(
+            self.input.origin, passkey.user_id
+        ):
             self.input.add_error(
                 "credential", get_mfa_adapter().validation_error("incorrect_code")
             )

@@ -9,6 +9,8 @@ secrets/
 # Local data: never commit real player data
 /data/
 /local-data/
+# Local profile pictures (#169), when no Space is set
+/var/
 *.sqlite
 *.sqlite3
 *.db

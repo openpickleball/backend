@@ -1,8 +1,8 @@
 """One recipient's failed notice does not drop the others (#272, F5).
 
-A failure rendering or queuing one email is logged with the match's row
-id and the error class only, and the other recipients and matches still
-get theirs. Made-up data only.
+A failure storing one recipient's notice for the digest (#37) is logged
+with the match's row id and the error class only, and the other
+recipients and matches still get theirs. Made-up data only.
 """
 
 import logging
@@ -11,9 +11,8 @@ from typing import Any
 
 import pytest
 from django.core import mail
-from django.core.mail import EmailMultiAlternatives
 
-from apps.matches import emails, notices
+from apps.matches import notices
 from apps.matches.models import Match, MatchFormat
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
@@ -26,15 +25,15 @@ SECRET = "made-up secret text"
 Capture = Callable[..., Any]
 
 
-def _failing_for(
-    real: Callable[..., EmailMultiAlternatives], account_pk: int
-) -> Callable[..., EmailMultiAlternatives]:
-    def render(account: Any, *args: Any, **kwargs: Any) -> EmailMultiAlternatives:
-        if account.pk == account_pk:
-            raise RuntimeError(SECRET)
-        return real(account, *args, **kwargs)
+def _failing_for(account_pk: int) -> Callable[[Any], bool]:
+    real = notices._store
 
-    return render
+    def store(notice: Any) -> bool:
+        if notice.account.pk == account_pk:
+            raise RuntimeError(SECRET)
+        return real(notice)
+
+    return store
 
 
 def _notice_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -48,11 +47,7 @@ def test_one_failed_dispute_notice_does_not_drop_the_other(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr(
-        notices,
-        "render_dispute_notice",
-        _failing_for(emails.render_dispute_notice, players[2].account.pk),
-    )
+    monkeypatch.setattr(notices, "_store", _failing_for(players[2].account.pk))
 
     with (
         caplog.at_level(logging.WARNING, logger=notices.__name__),
@@ -74,11 +69,7 @@ def test_one_failed_hold_notice_does_not_drop_the_others(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr(
-        notices,
-        "render_hold_notice",
-        _failing_for(emails.render_hold_notice, players[0].account.pk),
-    )
+    monkeypatch.setattr(notices, "_store", _failing_for(players[0].account.pk))
 
     with (
         caplog.at_level(logging.WARNING, logger=notices.__name__),
@@ -93,8 +84,8 @@ def test_one_failed_hold_notice_does_not_drop_the_others(
             submitted_by_user=players[1].account,
         ).match
 
-    # Three other players, for each of the two held matches.
-    assert len(mail.outbox) == 6
+    # Three other players, one digest each listing both held matches.
+    assert len(mail.outbox) == 3
     assert players[0].account.email not in {m.to[0] for m in mail.outbox}
     for held in (newer, confirmed):
         assert sum(str(held.public_code) in str(m.body) for m in mail.outbox) == 3

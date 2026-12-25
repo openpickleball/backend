@@ -57,7 +57,9 @@ def test_a_replay_run_matches_a_direct_replay() -> None:
     assert run.snapshot == engine.to_snapshot()
     expected = sorted(
         (
-            rating_summary(engine.player_summary(pid, fmt))
+            rating_summary(
+                engine.player_summary(pid, fmt), engine.reliability_path(pid, fmt)
+            )
             for pid, player in engine.players.items()
             for fmt in player.ratings
         ),

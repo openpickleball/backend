@@ -8,6 +8,7 @@ and each match that counts again sends ``release``. Made-up data only.
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.db.models import QuerySet
 
 from apps.accounts.models import User
@@ -250,7 +251,9 @@ def test_the_submitting_application_vouches_for_its_event_match(
     assert row.application_id == application.pk
     assert row.account_id is None
     event_row = AuditEvent.objects.get(
-        action=AuditAction.MATCH_VOUCH, target_object_id=str(row.pk)
+        action=AuditAction.MATCH_VOUCH,
+        target_content_type=ContentType.objects.get_for_model(MatchVouch),
+        target_object_id=str(row.pk),
     )
     assert event_row.actor_application_id == application.pk
     assert event_row.actor_user_id is None

@@ -1,0 +1,9 @@
+{% extends "emails/base_message.html" %}
+{% block title %}{% if as_organizer %}A match your organizer voided was disputed on OPEN{% else %}A voided match you played in was disputed on OPEN{% endif %}{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">{% if as_organizer %}A player disputed your organizer's decision to void this match. The match stays voided, and does not count, while the dispute is open. Scores show team A first.{% else %}A player disputed the organizer's decision to void this match, which you played in. The match stays voided, and does not count, while the dispute is open. Scores show your team first.{% endif %}</p>
+{% include "emails/match_card.html" with code=code played_on=played_on scores=scores url=url label="View the match" %}
+<p style="margin: 0 0 16px;">{% if as_organizer %}As a member of the organizer, you can keep the void, restore the match, or correct it from its page, with a reason.{% elif organizer_settles %}The event's organizer can keep the void, restore the match, or correct it. If the match comes back, OPEN tells you.{% else %}The organizer cannot bring this match back right now.{% endif %}</p>
+<p style="margin: 0;">If nobody settles the dispute first, it ends on {{ ends_on|date:"F j, Y" }} or the next day (UTC), and the match stays voided.</p>
+{% endblock content %}
+{% block reason %}{% if as_organizer %}You received this email because you are a member of the organizer that ran this match's event.{% else %}You received this email because the void of a match you played in was disputed on OPEN.{% endif %}{% endblock reason %}

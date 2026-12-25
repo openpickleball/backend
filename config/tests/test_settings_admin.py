@@ -3,8 +3,8 @@
 ``ADMIN_URL`` is the admin's path: one or more segments of letters,
 digits, ``-``, and ``_``, each ending in ``/``, no leading slash, at most
 100 characters, whose first segment is not ``api``, ``_allauth``,
-``oauth``, or ``static``. With DEBUG on and the variable unset or empty
-it is ``admin/``. With DEBUG off it is required and ``admin/`` is
+``embed``, ``oauth``, or ``static``. With DEBUG on and the variable unset
+or empty it is ``admin/``. With DEBUG off it is required and ``admin/`` is
 refused, whatever its case.
 
 ``ADMIN_SESSION_SECONDS`` (default 3600) is how long an MFA step opens
@@ -114,7 +114,18 @@ def test_a_bad_shape_stops_startup_without_echoing_it(value: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "value", ["api/", "api/x/", "_allauth/", "oauth/", "static/", "API/", "Static/x/"]
+    "value",
+    [
+        "api/",
+        "api/x/",
+        "_allauth/",
+        "embed/",
+        "embed/staff/",
+        "oauth/",
+        "static/",
+        "API/",
+        "Static/x/",
+    ],
 )
 def test_a_reserved_first_segment_stops_startup(value: str) -> None:
     for env in (LOCAL_DEBUG, PRODUCTION_LIKE):

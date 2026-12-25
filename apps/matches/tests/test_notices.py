@@ -40,6 +40,7 @@ from apps.matches.models import (
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import MatchFactory, raw_update
+from apps.matches.tests.repeat_builders import confirm_by_both
 from apps.matches.workflow import (
     confirm_match,
     dispute_match,
@@ -255,7 +256,8 @@ def test_a_notice_failure_never_fails_the_dispute(
     def boom(*args: object, **kwargs: object) -> None:
         raise RuntimeError("made-up secret text")
 
-    monkeypatch.setattr(notices, "render_dispute_notice", boom)
+    # Storing the notice for the digest fails (#37).
+    monkeypatch.setattr(notices, "_store", boom)
 
     with (
         caplog.at_level(logging.WARNING, logger="apps.matches.notices"),
@@ -292,16 +294,17 @@ def test_a_near_duplicate_emails_the_players_of_both_matches(
     with django_capture_on_commit_callbacks(execute=True):
         newer = _self_reported(players, OTHER_GAMES)
 
-    subject = "A match you played in is on hold on OPEN"
-    assert _sent() == {player.account.email: [subject, subject] for player in players}
+    # Both holds reach each player in one digest email (#37, ADR 0127),
+    # each held match on its own card. Each player played in both, so the
+    # email names no match they were not told about.
+    subject = "Updates on your matches on OPEN"
+    assert _sent() == {player.account.email: [subject] for player in players}
     for player in players:
         for held in (newer, confirmed):
             body = _body(player.account.email, str(held.public_code))
+            assert "MATCHES ON HOLD" in body
             assert _day(_hold_ends_on(newer)) in body
     assert "2-11, 3-11" in _body(players[2].account.email, str(newer.public_code))
-    assert str(confirmed.public_code) not in _body(
-        players[0].account.email, str(newer.public_code)
-    )
 
 
 def test_an_event_match_hold_emails_free_organizer_members(
@@ -312,7 +315,7 @@ def test_an_event_match_hold_emails_free_organizer_members(
     earlier = _event_match(players, event, free)
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _self_reported(players, OTHER_GAMES)
+        newer = confirm_by_both(_self_reported(players, OTHER_GAMES), players)
 
     sent = _sent()
     assert sent[free.email] == [
@@ -344,7 +347,7 @@ def test_a_club_only_match_hold_emails_nobody_for_it(
     Game.objects.create(match=legacy, game_number=1, team_a_score=11, team_b_score=1)
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _self_reported(players, OTHER_GAMES)
+        newer = confirm_by_both(_self_reported(players, OTHER_GAMES), players)
 
     assert MatchFlag.objects.filter(
         match=newer, duplicate_of=legacy, reason=FlagReason.POSSIBLE_DUPLICATE
@@ -376,7 +379,8 @@ def test_a_hold_skips_an_inactive_account(
         _deactivate(players[1].account)
 
     assert players[1].account.email not in _sent()
-    assert len(mail.outbox) == 6
+    # One digest for each of the other three, listing both holds (#37).
+    assert len(mail.outbox) == 3
 
 
 def test_a_hold_notice_failure_never_fails_the_submission(
@@ -389,7 +393,8 @@ def test_a_hold_notice_failure_never_fails_the_submission(
     def boom(*args: object, **kwargs: object) -> None:
         raise RuntimeError("made-up secret text")
 
-    monkeypatch.setattr(notices, "render_hold_notice", boom)
+    # Storing the notice for the digest fails (#37).
+    monkeypatch.setattr(notices, "_store", boom)
 
     with (
         caplog.at_level(logging.WARNING, logger="apps.matches.notices"),

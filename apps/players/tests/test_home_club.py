@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from allauth.account.models import EmailAddress
+from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.test import Client
@@ -26,6 +27,7 @@ from apps.matches.models import Team
 from apps.players.age import age_limit_date
 from apps.players.models import Player, Visibility
 from apps.players.services import (
+    RANKINGS_FROM_18_MESSAGE,
     UNKNOWN_CLUB_MESSAGE,
     NotOwnPlayer,
     create_player,
@@ -98,6 +100,7 @@ def profile_events(player: Player) -> list[AuditEvent]:
     return list(
         AuditEvent.objects.filter(
             action=AuditAction.PLAYER_PROFILE_CHANGE,
+            target_content_type=ContentType.objects.get_for_model(Player),
             target_object_id=str(player.pk),
         )
     )
@@ -299,14 +302,22 @@ def test_patch_refuses_an_unknown_or_malformed_code_with_fixed_text(
 
 
 def test_a_refused_privacy_change_keeps_the_home_club(club: Club) -> None:
-    player = PlayerFactory.create()
+    # The service refuses a player aged 13 to 17 widening ranking_visibility,
+    # after the home club was read from the same body.
+    player = PlayerFactory.create(minor=True)
 
     response = patch(
         signed_in(player.account),
-        {"home_club": club.public_code, "privacy": {"rating_visibility": "private"}},
+        {
+            "home_club": club.public_code,
+            "privacy": {"ranking_visibility": "signed_in"},
+        },
     )
 
     assert response.status_code == 422
+    assert [
+        (error["field"], error["message"]) for error in response.json()["errors"]
+    ] == [("body.privacy.ranking_visibility", RANKINGS_FROM_18_MESSAGE)]
     assert stored_club(player) is None
 
 

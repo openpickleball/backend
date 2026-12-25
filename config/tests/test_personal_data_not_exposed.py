@@ -2,12 +2,23 @@
 data, except the Account's own Player operations (issue #115, ADR 0009,
 ADR 0046).
 
-The legal name, birth year and month, and gender division are returned
-only by ``create_my_player``, ``get_my_player``, and ``update_my_player``,
-and in the Account's own data export (``download_data_export``, #39).
-Every other operation's responses are walked in the committed OpenAPI
-document and in the live one, and two operations that show other
-players, and allauth's session payload, are called. Made-up data only.
+The first and last name, birth year and month, and gender division are
+returned only by ``create_my_player``, ``get_my_player``,
+``update_my_player``, and ``upload_my_player_picture`` (#169),
+the Account's own waiting signup details (``get_my_signup_details``,
+#476), and in the Account's own data export (``download_data_export``,
+#39).
+The age and the age group, derived from the birth year and month, are
+guarded the same way. Two operations are exceptions. One is a player's
+profile (``get_player``), which shows the gender division, the age, and the age
+group, and nothing else of these, while the player's
+``gender_division_visibility`` and ``age_group_visibility`` let the viewer
+(issues #404 and #563, ADR 0132). The other is
+``get_linked_player_eligibility``, which shows a partner the age and the
+gender division of the player whose token it holds. Every other
+operation's responses are walked in the committed OpenAPI document and in
+the live one, and two operations that show other players, and allauth's
+session payload, are called. Made-up data only.
 """
 
 import json
@@ -28,19 +39,41 @@ from config.api import api
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 PERSONAL = frozenset(
     {
+        # No operation returns it since ADR 0119; kept so none adds it back.
         "legal_name",
         "first_name",
         "last_name",
         "birth_year",
         "birth_month",
         "gender_division",
+        # Derived from the encrypted birth year and month (issues #404 and
+        # #563).
+        "age_group",
+        "age",
     }
 )
 OWN_PLAYER_OPERATIONS = frozenset(
-    {"create_my_player", "get_my_player", "update_my_player", "download_data_export"}
+    {
+        "create_my_player",
+        "get_my_player",
+        "update_my_player",
+        "download_data_export",
+        # The Account's own signup details, before its Player (#476).
+        "get_my_signup_details",
+        # Returns the Account's own Player, as get_my_player (#169).
+        "upload_my_player_picture",
+    }
 )
+# The only other operations that may show any of these, each with exactly
+# what it may show (issues #404 and #563, ADR 0132).
+PROFILE_ALLOWED = frozenset({"gender_division", "age", "age_group"})
+ALLOWED: dict[str, frozenset[str]] = {
+    "get_player": PROFILE_ALLOWED,
+    # For a partner, with the player's own token (ADR 0132).
+    "get_linked_player_eligibility": frozenset({"gender_division", "age"}),
+}
 FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
-LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
+FULL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
 
 def _documents() -> list[dict[str, Any]]:
@@ -93,21 +126,25 @@ def test_no_other_operation_documents_personal_data(index: int) -> None:
         if operation_id in OWN_PLAYER_OPERATIONS:
             continue
         reachable = set(_keys(document, operation.get("responses", {}), set()))
-        assert not PERSONAL & reachable, operation_id
+        allowed = ALLOWED.get(operation_id, frozenset())
+        assert not (PERSONAL - allowed) & reachable, operation_id
         checked.add(operation_id)
     assert {"get_player", "search_players", "get_player_ratings"} <= checked
 
 
 @pytest.mark.parametrize("index", [0, 1], ids=["committed", "live"])
 def test_the_own_player_operations_are_the_only_ones(index: int) -> None:
-    # Guards the test above: it must skip exactly these operations.
+    # Guards the test above: it must skip exactly these operations, and each
+    # allowed one must hold exactly what it may.
     document = _documents()[index]
     holders = {
-        operation_id
+        operation_id: PERSONAL
+        & set(_keys(document, operation.get("responses", {}), set()))
         for operation_id, operation in _operations(document)
-        if PERSONAL & set(_keys(document, operation.get("responses", {}), set()))
     }
-    assert holders == OWN_PLAYER_OPERATIONS
+    holders = {name: found for name, found in holders.items() if found}
+    assert set(holders) == OWN_PLAYER_OPERATIONS | set(ALLOWED)
+    assert {name: holders[name] for name in ALLOWED} == ALLOWED
 
 
 @pytest.fixture
@@ -133,8 +170,10 @@ def test_a_profile_returns_no_personal_data(
     response = client.get(f"/api/v1/players/{code}")
 
     assert response.status_code == 200
-    assert not _found(response.json())
-    assert LEGAL_NAME not in response.content.decode()
+    # The gender division, the age, and the age group only, while their
+    # settings let the viewer (#404, #563).
+    assert _found(response.json()) == PROFILE_ALLOWED
+    assert FULL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
 
 
@@ -149,7 +188,7 @@ def test_search_returns_no_personal_data(
     assert response.status_code == 200
     assert code in response.content.decode()
     assert not _found(response.json())
-    assert LEGAL_NAME not in response.content.decode()
+    assert FULL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
 
 
@@ -170,5 +209,5 @@ def test_allauth_session_payload_has_no_personal_data(kind: str) -> None:
     assert current.status_code == 200
     for response in (login, current):
         assert not _found(response.json())
-        assert LEGAL_NAME not in response.content.decode()
+        assert FULL_NAME not in response.content.decode()
         assert LAST_NAME not in response.content.decode()

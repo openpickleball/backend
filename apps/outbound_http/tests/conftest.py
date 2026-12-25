@@ -49,6 +49,8 @@ class FakeDNS:
 
     answers: dict[str, list[AddrInfo]] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
+    # The address family each call asked for (0 is any).
+    families: list[int] = field(default_factory=list)
     error: OSError | None = None
 
     def __call__(
@@ -61,6 +63,7 @@ class FakeDNS:
         flags: int = 0,
     ) -> list[AddrInfo]:
         self.calls.append(host)
+        self.families.append(family)
         if self.error is not None:
             raise self.error
         if host not in self.answers:
@@ -76,7 +79,12 @@ class FakeResponse:
     headers: Mapping[str, str] = field(default_factory=dict)
     body: bytes = b""
     released: bool = False
+    closed: bool = False
     _offset: int = 0
+
+    @property
+    def unread(self) -> bytes:
+        return self.body[self._offset :]
 
     def read(self, amt: int | None = None, decode_content: bool | None = None) -> bytes:
         end = len(self.body) if amt is None else self._offset + amt
@@ -86,6 +94,9 @@ class FakeResponse:
 
     def release_conn(self) -> None:
         self.released = True
+
+    def close(self) -> None:
+        self.closed = True
 
 
 @dataclass
@@ -99,7 +110,7 @@ class UrlopenCall:
 
 @dataclass
 class FakePoolFactory:
-    """Stands in for urllib3.HTTPSConnectionPool and records every pool."""
+    """Stands in for one of urllib3's pool classes and records every pool."""
 
     response: FakeResponse = field(default_factory=FakeResponse)
     error: Exception | None = None
@@ -148,4 +159,12 @@ def dns(monkeypatch: pytest.MonkeyPatch) -> FakeDNS:
 def pool(monkeypatch: pytest.MonkeyPatch) -> FakePoolFactory:
     fake = FakePoolFactory()
     monkeypatch.setattr(urllib3, "HTTPSConnectionPool", fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def plain_pool(monkeypatch: pytest.MonkeyPatch) -> FakePoolFactory:
+    """The plain http pool, used only for the sandbox receiver (ADR 0138)."""
+    fake = FakePoolFactory()
+    monkeypatch.setattr(urllib3, "HTTPConnectionPool", fake)
     return fake

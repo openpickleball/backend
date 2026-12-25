@@ -1,7 +1,8 @@
 """What allauth's headless API exposes (issue #30).
 
 The user object carries no row id (CLAUDE.md, Public identifiers), social
-login is off (AC-C), and allauth's own OpenAPI document is served.
+login lists only the installed providers (#176), and allauth's own OpenAPI
+document is served.
 """
 
 import json
@@ -14,8 +15,6 @@ from apps.accounts.headless_adapter import HeadlessAdapter
 from apps.accounts.tests.headless import (
     APP,
     BROWSER,
-    browser_client,
-    csrf_header,
     login,
     post,
     signup,
@@ -59,21 +58,21 @@ def test_spec_page_is_served() -> None:
     assert Client().get("/_allauth/openapi.html").status_code == 200
 
 
-def test_mfa_and_user_sessions_are_installed_and_social_login_is_not() -> None:
-    # User sessions list a player's sessions (#100, ADR 0047).
+def test_mfa_user_sessions_and_social_login_are_installed() -> None:
+    # User sessions list a player's sessions (#100, ADR 0047). Social login
+    # is installed with every provider off by default (#176, ADR 0151,
+    # apps/accounts/tests/test_social_setup.py).
     assert "allauth.mfa" in settings.INSTALLED_APPS
     assert "allauth.usersessions" in settings.INSTALLED_APPS
-    assert not [
-        app
-        for app in settings.INSTALLED_APPS
-        if app.startswith("allauth.socialaccount")
-    ]
+    assert "allauth.socialaccount" in settings.INSTALLED_APPS
 
 
-def test_config_has_no_socialaccount_section() -> None:
+def test_config_lists_the_installed_providers_and_email_login() -> None:
     data = Client().get(f"{BROWSER}/config").json()["data"]
 
-    assert "socialaccount" not in data
+    # Only the tests' dummy provider: every other provider is off by default
+    # (#176, #177).
+    assert [p["id"] for p in data["socialaccount"]["providers"]] == ["dummy"]
     assert data["account"]["login_methods"] == ["email"]
 
 
@@ -111,14 +110,12 @@ def test_served_spec_names_passkeys_by_string_ids() -> None:
     assert "123" not in json.dumps(spec["components"]["schemas"]["AuthenticatorID"])
 
 
-def test_provider_redirect_is_not_found() -> None:
-    client = browser_client()
-
+def test_provider_redirect_is_not_found_on_the_app_client() -> None:
+    # Social login is served on the browser client only (#176, ADR 0151).
     response = post(
-        client,
-        f"{BROWSER}/auth/provider/redirect",
-        {"provider": "made-up", "callback_url": "/", "process": "login"},
-        **csrf_header(client),
+        Client(),
+        f"{APP}/auth/provider/redirect",
+        {"provider": "dummy", "callback_url": "/", "process": "login"},
     )
 
     assert response.status_code == 404

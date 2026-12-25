@@ -4,6 +4,9 @@
 - ``POST /clubs`` (``create_club``): an Account whose login address is
   verified (403 otherwise) creates a Club and is its only admin; 409
   past the per-Account limit. No MFA is needed.
+- ``GET /clubs`` (``list_my_clubs``): the Clubs the signed-in Account
+  is an admin of, each as ``get_club`` returns it, ordered by OPEN
+  Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
   Club's public profile (OPEN Code, name, city, region).
 - The operations with a Club code in the path that change the Club or
@@ -22,7 +25,9 @@
 
 A Club Role and a Club Organizer Grant give no authority to submit,
 confirm, or change a match (ADR 0021): a grant is consent for a verified
-Organizer to name the Club. The invite has its own throttle,
+Organizer to name the Club. The Club's grants to Partner Applications, at
+``/clubs/{code}/application-grants``, are in ``apps.partners.club_api``
+(#556). The invite has its own throttle,
 ``ClubInviteThrottle``, which replaces the router's Account throttle,
 since each invite sends an email.
 """
@@ -35,9 +40,9 @@ from django.http import Http404, HttpRequest
 from ninja import Router, Status
 from ninja.errors import HttpError
 
-from apps.clubs import club_self_service
+from apps.clubs import club_self_service, self_service
 from apps.clubs.api import INVITE_SENT_MESSAGE, _mfa_admin
-from apps.clubs.models import Club
+from apps.clubs.models import Club, ClubRoleKind
 from apps.clubs.schemas import (
     ClubAdminOut,
     ClubCreateIn,
@@ -49,12 +54,13 @@ from apps.clubs.schemas import (
     ClubOut,
     ClubUpdateIn,
 )
-from apps.clubs.self_service import AddressNotVerified, Conflict, NotFound
+from apps.clubs.self_service import AddressNotVerified, NotFound
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
     FixedWindowThrottle,
@@ -104,6 +110,7 @@ def _club_id(code: str) -> int:
     "",
     response={201: ClubOut, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="create_club",
+    openapi_extra=conflict_responses(ConflictCode.CREATE_LIMIT),
 )
 def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
     """Create a Club, with you as its only admin.
@@ -121,8 +128,8 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
         )
     except AddressNotVerified as error:
         raise HttpError(403, str(error)) from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     except NotFound:
         raise Http404 from None
     except DjangoValidationError as error:
@@ -130,10 +137,39 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
     return Status(201, _club_out(club.pk))
 
 
+@club_router.get(
+    "",
+    response={200: list[ClubOut]},
+    operation_id="list_my_clubs",
+)
+def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
+    """The Clubs you are an admin of.
+
+    Each with what `get_club` returns: its OPEN Code, name, city, and
+    region. Ordered by OPEN Code. Empty when you are an admin of none.
+    No other admin is listed. No MFA is needed to read the list; every
+    admin action on a Club needs MFA. Being a Club admin gives no
+    authority to record matches.
+    """
+    account = request_account(request)
+    clubs = (
+        Club.objects.filter(roles__account=account, roles__role=ClubRoleKind.ADMIN)
+        .only("public_code", "name", "city", "region")
+        .order_by("public_code")
+    )
+    return [
+        ClubOut(
+            club=club.public_code, name=club.name, city=club.city, region=club.region
+        )
+        for club in clubs
+    ]
+
+
 @club_router.post(
     "/invites/accept",
     response={200: ClubOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="accept_club_invite",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_ADMIN),
 )
 def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> ClubOut:
     """Accept an invite to be a Club admin, with the key from its email.
@@ -149,8 +185,8 @@ def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> Clu
         role = club_self_service.accept_club_invite(payload.key, actor=account)
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return _club_out(role.club_id)
 
 
@@ -171,6 +207,7 @@ def get_club(request: HttpRequest, code: ClubCode) -> ClubOut:
     "/{code}",
     response={200: ClubOut, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="update_club",
+    openapi_extra=conflict_responses(ConflictCode.NAME_LOCKED),
 )
 def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> ClubOut:
     """Change the Club's name, city, or region. For a Club admin with MFA.
@@ -192,8 +229,8 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
         )
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
     return _club_out(club_id)
@@ -208,6 +245,7 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
         409: ErrorResponse,
     },
     operation_id="invite_club_admin",
+    openapi_extra=conflict_responses(ConflictCode.OPEN_INVITES_LIMIT),
     throttle=ClubInviteThrottle("club_invite"),
 )
 def invite_club_admin(
@@ -237,8 +275,8 @@ def invite_club_admin(
         club_self_service.invite_admin(club_id, actor=account, email=payload.email)
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(202, ClubInviteSentOut(message=INVITE_SENT_MESSAGE))
 
 
@@ -271,6 +309,7 @@ def list_club_admins(request: HttpRequest, code: ClubCode) -> list[ClubAdminOut]
     "/{code}/admins/{player}",
     response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="remove_club_admin",
+    openapi_extra=conflict_responses(ConflictCode.LAST_ADMIN),
 )
 def remove_club_admin(
     request: HttpRequest, code: ClubCode, player: PlayerCode
@@ -294,8 +333,8 @@ def remove_club_admin(
         club_self_service.remove_admin(club_id, player, actor=account)
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(204, None)
 
 
@@ -338,6 +377,7 @@ def list_club_organizer_grants(
         409: ErrorResponse,
     },
     operation_id="grant_club_organizer",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_GRANTED),
 )
 def grant_club_organizer(
     request: HttpRequest, code: ClubCode, payload: ClubOrganizerGrantIn
@@ -364,8 +404,8 @@ def grant_club_organizer(
         )
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(
         201,
         ClubOrganizerGrantOut(

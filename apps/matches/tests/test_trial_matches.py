@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.test import override_settings
 from django.utils import timezone
 
@@ -126,7 +127,9 @@ def _record(
 
 def _confirm_events(match: Match) -> int:
     return AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_CONFIRM,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     ).count()
 
 

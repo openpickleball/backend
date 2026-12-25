@@ -3,6 +3,9 @@
 - Status: Proposed
 - Date: 2026-11-28
 - Amended by: [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md) (the token endpoint issues the `Scope` names, within each application's Scope Set, and `PartnerAuth` also checks the Scope Set)
+- Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: no production application gets a sandbox token; sandbox credentials come only from a sandbox deployment)
+- Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: a token with an Account is capped by the linking scopes, not the Scope Set, and needs a confidential application)
+- Amended by: [ADR 0118](0118-organizer-application-grants-self-service.md) (#231: `PartnerAuth(any_of=...)` accepts a token that holds every scope of at least one alternative; its 403 names every scope of every alternative, and the OpenAPI document lists one security requirement per alternative)
 
 ## Context
 
@@ -31,7 +34,7 @@ The token endpoint is #28's work and the approval service is #29's. The auth cla
 - Until #28 defines the scopes, the token endpoint issues none of them, so no issued token reaches a partner operation.
 - Revoking a token deletes it, so it is refused at once. Revoking an application (#29) must delete its tokens or clear its approval; either one refuses its tokens on the next request.
 - `config.throttling.account_throttle` keys on `request.auth.pk`, which is the token's here, so partner operations take `config.throttling.partner_throttle` instead, keyed by the token's application (#119, ADR 0030).
-- No partner operation is in the public document yet. The tests mount placeholder operations, one per scope, on a test-only API.
+- No partner operation was in the public document when this was decided. The tests mount placeholder operations, one per scope, on a test-only API. The partner match operations (#32, ADR 0085) are the first in it.
 
 ## Alternatives considered
 

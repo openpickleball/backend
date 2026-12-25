@@ -118,7 +118,6 @@ def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None
     kept = Player.objects.get(pk=player.pk)
     assert kept.public_code == code
     assert kept.display_name == DELETED_PLAYER_NAME
-    assert kept.legal_name == ""
     assert (kept.first_name, kept.last_name) == (None, None)
     assert kept.birth_year is None
     assert kept.birth_month is None
@@ -128,6 +127,15 @@ def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None
     assert {getattr(privacy, name) for name in PlayerPrivacy.SETTINGS} == {
         Visibility.PRIVATE
     }
+    # The age group and gender division settings too (issue #404).
+    assert privacy.gender_division_visibility == Visibility.PRIVATE
+    assert privacy.age_group_visibility == Visibility.PRIVATE
+    # Out of player search (issue #323).
+    assert privacy.search_visibility == Visibility.PRIVATE
+    # Out of every ranking (issue #322).
+    assert privacy.ranking_visibility == Visibility.PRIVATE
+    assert privacy.area_ranking_visibility == Visibility.PRIVATE
+    assert privacy.division_ranking_visibility == Visibility.PRIVATE
     assert privacy.name_format == NameFormat.FIRST_LAST_INITIAL
     assert MatchParticipant.objects.filter(match=match, player=kept).exists()
 
@@ -147,7 +155,7 @@ def test_no_audit_event_holds_the_deleted_values() -> None:
         account=account, first_name="Made", last_name="Up Name"
     )
     _played(player)
-    values = [account.email, player.display_name, player.legal_name, player.city]
+    values = [account.email, player.display_name, "Up Name", player.city]
 
     delete_account(account, actor=account)
 
@@ -468,6 +476,8 @@ def test_the_underage_action_records_its_event_with_the_field_names() -> None:
             "gender_division",
             "home_club",
             "last_name",
+            "rating_change_emails",
+            "recorded_match_emails",
             "region",
         ],
     }

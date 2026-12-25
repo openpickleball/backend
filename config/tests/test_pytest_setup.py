@@ -19,7 +19,7 @@ from django.contrib.auth.models import AbstractUser
 from django.db import connection
 from django.test import Client
 
-from config.test_runner import _TEST_OVERRIDES
+from config.test_runner import _TEST_OVERRIDES, generate_vapid_private_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -81,10 +81,19 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         != getattr(config.settings, name, object())
     }
     # An override may equal the base value in some environments (ADMIN_URL
-    # is admin/ locally), so it need not show as changed; the per-name test
-    # above checks every override's value.
+    # is admin/ locally, and a flag may be off there too), so it need not
+    # show as changed; the per-name test above checks every override's value.
     assert changed <= set(_TEST_OVERRIDES)
-    assert set(_TEST_OVERRIDES) - {"ADMIN_URL"} <= changed
+    may_match = {
+        "ADMIN_URL",
+        "PROFILE_PICTURES_ENABLED",
+        "RATING_CHANGE_EMAILS_ENABLED",
+        "MATCH_PREDICTIONS_ENABLED",
+        "RATING_CARDS_ENABLED",
+        "STATUS_CHECKS_ALERT_ENABLED",
+        "ADMIN_WEBAUTHN_ORIGIN",
+    }
+    assert set(_TEST_OVERRIDES) - may_match <= changed
 
 
 def test_active_settings_carry_the_overrides() -> None:
@@ -122,6 +131,7 @@ def test_debug_off_run_keeps_test_overrides() -> None:
             "DJANGO_ALLOWED_HOSTS": "",
             "DATABASE_URL": os.environ["DATABASE_URL"],
             "DIRECT_DATABASE_URL": "",
+            "DATABASE_POOLED": "",
             # Nothing listens here. The cache must not be used.
             "REDIS_URL": "redis://127.0.0.1:1/0",
             "CSRF_TRUSTED_ORIGINS": "",
@@ -136,6 +146,9 @@ def test_debug_off_run_keeps_test_overrides() -> None:
             "ADMIN_URL": "staff-test-x7/",
             # DEBUG off needs a field encryption key. Generated here.
             "FIELD_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+            # And a VAPID key (ADR 0075). Generated here, and a made-up subject.
+            "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
+            "VAPID_SUBJECT": "mailto:push@example.org",
         }
         if "HOME" in os.environ:
             env["HOME"] = os.environ["HOME"]

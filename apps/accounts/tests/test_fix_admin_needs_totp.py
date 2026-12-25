@@ -1,10 +1,12 @@
 """The admin needs TOTP, not just any method (issue #117, ADR 0056).
 
-The admin's login script takes only codes, so a staff Account whose only
-method is a passkey would spend its recovery codes. Such an Account gets
-the page asking it to set up two-factor authentication, cannot use the
-admin even after a passkey login, and cannot be granted staff or
-superuser status. Made-up data only."""
+True only while ``ADMIN_WEBAUTHN_ORIGIN`` is empty, the default, which the
+test settings pin (with it set, see ``test_admin_passkeys.py``, ADR 0158).
+The admin's login script takes only codes while it is empty, so a staff
+Account whose only method is a passkey would spend its recovery codes.
+Such an Account gets the page asking it to set up two-factor
+authentication, cannot use the admin even after a passkey login, and
+cannot be granted staff or superuser status. Made-up data only."""
 
 from typing import TYPE_CHECKING, Any
 

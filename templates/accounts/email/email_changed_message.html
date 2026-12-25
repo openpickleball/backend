@@ -1,0 +1,8 @@
+{% extends "emails/base_message.html" %}
+{% block title %}Your OPEN login email was changed{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">The login email of your OPEN account was changed on {{ changed_at }}. This email address no longer signs in to the account.</p>
+<p style="margin: 0 0 16px;">If you made this change, there is nothing to do.</p>
+<p style="margin: 0;">If you did not make this change, contact OPEN at {{ contact }} right away.</p>
+{% endblock content %}
+{% block reason %}You received this email because the login email of the OPEN account that used this address was changed.{% endblock reason %}

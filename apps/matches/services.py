@@ -13,12 +13,14 @@ detail and no duplicate error, so it cannot learn whether a match exists.
 Next it checks that a Submission Batch it was given fits the submission
 (``BATCH_REFUSED``), so a bulk void of that batch reaches only matches its
 submitter sent. A submission with a batch never confirms a pending exact
-duplicate (ADR 0036): it is refused like any other exact duplicate.
+duplicate (ADR 0036).
 
 After that check, ``record_match`` refuses a Player whose Account is
 inactive, reads the Event's stored start and end dates by id, and runs
 ``validate_match`` (which refuses a date played outside them,
-``outside_event_dates``, #207, ADR 0052) and every model rule on the
+``outside_event_dates``, #207, ADR 0052, and a new match played more
+than ``MATCH_MAX_AGE_DAYS`` days before today in UTC, ``too_old``, #594,
+ADR 0133) and every model rule on the
 Match, its participants, and its games. The Event's dates are read by
 id after the permission checks, with the batch and inactive player reads,
 before validation, so nothing invalid reaches a lock, a duplicate lookup,
@@ -28,26 +30,32 @@ CLAUDE.md hard rule 8). In one transaction, under advisory locks, it:
 
 - refuses an external id the same Partner Application already used, for a
   Match in any status (``DuplicateKind.DUPLICATE_EXTERNAL_ID``);
-- refuses an exact duplicate: a Match that is not voided, with the same
-  fingerprint, that is the same two teams in either order, the same date
-  played, and the same game scores (``DuplicateKind.DUPLICATE_MATCH``);
-- saves a near duplicate (a Match that is not voided, with the same two
-  teams and date but other scores) and flags it with one ``MatchFlag`` per
-  earlier Match.
+- asks ``apps.matches.repeats`` whether the match repeats an earlier one
+  (#712, ADR 0148): a Match that is not voided, with the same two teams in
+  either order and the same date played. With equal scores (equal
+  fingerprints) it is refused (``DuplicateKind.DUPLICATE_MATCH``), and with
+  other scores it is saved and flagged with one ``MatchFlag`` per earlier
+  Match, unless its sender said that they are two matches: two external
+  ids, two match numbers or one results file, or a player's
+  ``separate_from``.
 
 A refusal raises ``DuplicateMatchError``. It names the earlier Match's
 OPEN code only when the submitter may know it: the same Account or
 Partner Application submitted that Match, or the submitting Account's
 Player played in it. Anyone else learns only that such a match exists.
 The database backs the exact rule with a partial unique constraint
-on the fingerprint, and the external id rule with its own constraint. A
-concurrent insert that trips either still raises ``DuplicateMatchError``.
-The same teams playing the same scores twice on one day count as one
-match: ``sequence`` is not part of the fingerprint.
+on the fingerprint and ``repeat`` (how many such matches came before), and
+the external id rule with its own constraint. A concurrent insert that
+trips either still raises ``DuplicateMatchError``. ``sequence`` is not part
+of the fingerprint.
 
 Last, for a new match with an Event (a trusted submitter's, which counts
 at once, or, during its Organizer's trial, once its players confirm it,
-ADR 0064), it takes the submitter's advisory lock and writes one
+ADR 0064), and for a new direct match (no Event, from an application with
+direct authority, ADR 0128, #555, which follows the application's trial
+the same way, #557, and out of it still waits for its players when it
+repeats a result that rests on them, ``repeats_unsettled``, #558), it takes the submitter's advisory
+lock and writes one
 signal-only ``unusual_submission`` flag per unusual submission rule that
 fires (``apps.matches.unusual``, #206, ADR 0049). Such a flag holds
 nothing, changes no rating, and sends no signal or notice. A
@@ -66,11 +74,15 @@ both-teams checks compare references by equality, so two spellings of one
 code, or a Player and its code, would count as two players. Teams and the game list are lists or
 tuples; anything else (a string, a generator, a dict) is an issue.
 
-Defaults: a missing game target means 11 and a missing scoring type means
-side-out. A missing best-of is inferred by ``infer_best_of``: the smallest
+Defaults: a missing game target means 11, a missing scoring type means
+side-out, a missing win-by means 2, and a missing score cap means none
+(#564). A missing best-of is inferred by ``infer_best_of``: the smallest
 allowed best-of whose winning number of games the last game reaches, with
 no game after it. Scoring type changes no rule: a game is won at the
-target by 2 or more, or past the target by exactly 2.
+target by the win-by margin or more, or past the target by exactly the
+margin, or at the score cap by 1 up to the margin. These are exactly the
+rules of the engine's ``GameFormat.validate_game``; a game to win by 1
+may go past the target, such as 12-11 to 11 (owner decision on #564).
 
 A failure raises one ``MatchValidationError`` with every issue found. Each
 issue has a field, a code, and a message, the shape of the API's
@@ -81,72 +93,98 @@ No rule reads payment status or any paid entitlement: the function takes
 no such input (CLAUDE.md, hard rule 7).
 """
 
+import dataclasses
 import hashlib
 import json
-from collections.abc import Callable, Collection, Hashable, Sequence
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from django.contrib.auth import get_user_model
-from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.db.models import CharField, Exists, Model, OuterRef, Q, QuerySet
+from django.db.models.functions import Cast
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
 
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
-from apps.clubs.models import Organizer
+from apps.clubs.models import Club, Organizer
 from apps.events.models import Event
+from apps.matches.counting import (
+    day_before,
+    linked,
+    send_day_changes,
+)
 from apps.matches.models import (
+    DIRECT_MATCH_TYPES,
     MAX_GAMES,
     MAX_UTC_OFFSET_MINUTES,
     BestOf,
+    ConfirmationDecision,
     FlagReason,
     Game,
     GameTarget,
     Match,
+    MatchConfirmation,
     MatchFlag,
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     RatingFormat,
     ScoringType,
     SubmissionBatch,
     Team,
+    WinBy,
     source_match_type,
 )
 from apps.matches.notices import (
-    schedule_hold_notices,
     schedule_recorded_notice,
     schedule_trial_notice,
 )
 from apps.matches.permissions import (
+    DIRECT_DUPLICATE_RULE,
     Actor,
     MatchPermissionDenied,
     MatchSubmission,
     check_can_create_match,
+    dispute_settled,
+    has_direct_authority,
+    in_direct_trial,
+    settled_own_dispute,
 )
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
+from apps.matches.repeats import (
+    Claim,
+    DayLedger,
+    FileRow,
+    RepeatHint,
+    RepeatPlan,
+    exact_matches,
+    live_matches,
+    plan_repeat,
+    restated_flags,
+)
+from apps.matches.signals import match_confirmed
 from apps.matches.unusual import (
     flag_unusual_submission as flag_unusual_submission,  # Patched by tests.
 )
+from apps.partners.models import ClubApplicationGrant
 from apps.players.models import GenderDivision, Player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
-    from apps.clubs.models import Club
     from apps.partners.models import PartnerApplication
 
 PLAYERS_PER_TEAM: dict[MatchFormat, int] = {
     MatchFormat.SINGLES: 1,
     MatchFormat.DOUBLES: 2,
 }
-WIN_MARGIN = 2
 
 _MENS = str(GenderDivision.MENS.value)
 _WOMENS = str(GenderDivision.WOMENS.value)
@@ -154,9 +192,21 @@ _WOMENS = str(GenderDivision.WOMENS.value)
 _KNOWN_DIVISIONS = frozenset({_MENS, _WOMENS, ""})
 _UNKNOWN_DIVISION = "A player's gender division is not a known division."
 _UNKNOWN_FORMAT = "The match format is not singles or doubles."
+_REFUSED_PLAN = "A match that the plan refused is never written."
+_NOT_REFUSED = "The plan refuses no match."
 
 BATCH_REFUSED = "This submission batch does not fit this match."
+MATCH_TYPE_REQUIRED = "A match with no Event needs a match type."
+MATCH_TYPE_REFUSED = "This match type is not allowed for this match."
+MATCH_TYPE_WITH_EVENT = "A match with an Event takes its match type from the Event."
 _OUTSIDE_EVENT_DATES = "The date played must fall within the event's dates."
+# A match is refused when it was played more than this many days before it
+# reached OPEN (#594, ADR 0133). A rule of the standard, not a setting.
+MATCH_MAX_AGE_DAYS = 30
+_TOO_OLD = (
+    f"A match must be sent to OPEN within {MATCH_MAX_AGE_DAYS} days of the "
+    "date it was played."
+)
 
 
 def derive_rating_format(
@@ -188,17 +238,25 @@ def derive_rating_format(
 
 
 def _stored_rating_format(
-    format: str, keys_a: Sequence[int], keys_b: Sequence[int]
+    format: str,
+    keys_a: Sequence[int],
+    keys_b: Sequence[int],
+    divisions: Mapping[int, str] | None = None,
 ) -> RatingFormat:
-    """The rating format from the players' divisions as stored now, in one query.
+    """The rating format from the players' divisions as stored now, in one
+    query, or from ``divisions``, the ones the caller has just read.
 
     A player whose row is gone gets the format's base value here, so the
     model rules that run next (``_clean_all``) report the missing player
     as a ``MatchValidationError``, as they would without this lookup.
     """
-    stored = dict(
-        Player.objects.filter(pk__in=[*keys_a, *keys_b]).values_list(
-            "pk", "gender_division"
+    stored = (
+        divisions
+        if divisions is not None
+        else dict(
+            Player.objects.filter(pk__in=[*keys_a, *keys_b]).values_list(
+                "pk", "gender_division"
+            )
         )
     )
     if any(key not in stored for key in (*keys_a, *keys_b)):
@@ -221,7 +279,7 @@ def _stored_match_type(event: "Event | None", club: "Club | None") -> str:
         has_event=event is not None, has_club=club is not None
     )
     if event is None:
-        assert from_source is not None
+        assert from_source is not None  # noqa: S101 - for mypy: source_match_type has one for no Event
         return str(from_source)
     stored = None
     if event.pk is not None:
@@ -240,7 +298,8 @@ class MatchIssue:
 
     From ``validate_match``, ``field`` is ``format``, ``team_a``,
     ``team_b``, ``games``, ``games.<i>`` (0-based), ``played_on``,
-    ``best_of``, ``game_target``, or ``scoring_type``. ``record_match``
+    ``best_of``, ``game_target``, ``scoring_type``, ``win_by``, or
+    ``score_cap``. ``record_match``
     also reports the model's rules: a ``Match`` field's name (such as
     ``external_id``, ``played_on``, or ``submitted_by_user``), ``match`` for
     a rule on the whole Match, ``games.<i>`` for a game's field, and
@@ -272,6 +331,8 @@ class ValidatedMatch:
     best_of: BestOf
     game_target: GameTarget
     scoring_type: ScoringType
+    win_by: WinBy = WinBy.TWO
+    score_cap: int | None = None
 
 
 def _or_list(items: Sequence[object]) -> str:
@@ -288,6 +349,8 @@ def _labels(choices: Sequence[str]) -> str:
 _FORMAT_CHOICE = f"Choose a format of {_labels(MatchFormat.labels)}."
 _SCORING_CHOICE = f"Choose a scoring type of {_labels(ScoringType.labels)}."
 _TARGET_CHOICE = f"Choose a game target of {_or_list(GameTarget.values)}."
+_WIN_BY_CHOICE = f"Choose a win-by of {_or_list(WinBy.values)}."
+_SCORE_CAP_INVALID = "Enter a score cap above the game target, or none."
 _BEST_OF_CHOICE = f"Choose a best-of of {_or_list(BestOf.values)}."
 _CANNOT_INFER = f"The games do not decide a best of {_or_list(BestOf.values)} match."
 
@@ -405,9 +468,18 @@ def _team_issues(
 
 
 def _game_issue(
-    index: int, game: object, target: GameTarget | None
+    index: int,
+    game: object,
+    target: GameTarget | None,
+    win_by: WinBy | None = WinBy.TWO,
+    cap: int | None = None,
 ) -> tuple[MatchIssue | None, tuple[int, int] | None]:
-    """Check one game. Returns its issue, or None and its scores."""
+    """Check one game. Returns its issue, or None and its scores.
+
+    The score rules need a valid target and win-by; with either missing
+    only the shape of the scores is checked. ``cap`` is a valid cap or
+    None.
+    """
     field = f"games.{index}"
     number = index + 1
     if not isinstance(game, tuple | list) or len(game) != 2:
@@ -427,7 +499,7 @@ def _game_issue(
         ), None
     if a == b:
         return MatchIssue(field, "tie", f"Game {number} cannot end in a tie."), None
-    if target is not None:
+    if target is not None and win_by is not None:
         high, low = max(a, b), min(a, b)
         if high < target:
             return MatchIssue(
@@ -435,34 +507,60 @@ def _game_issue(
                 "target_not_reached",
                 f"Game {number}: the winner must reach the game target.",
             ), None
-        if high == target and high - low < WIN_MARGIN:
+        if cap is not None and high > cap:
             return MatchIssue(
                 field,
-                "not_won_by_two",
-                f"Game {number}: the winner must win by {WIN_MARGIN} points.",
+                "above_score_cap",
+                f"Game {number}: a game ends at the score cap.",
             ), None
-        if high > target and high - low != WIN_MARGIN:
+        if high == target:
+            if high - low < win_by:
+                # Only a win by 2 can fail here. The code keeps its name.
+                return MatchIssue(
+                    field,
+                    "not_won_by_two",
+                    f"Game {number}: the winner must win by {win_by} points.",
+                ), None
+        elif cap is not None and high == cap:
+            # A game at the cap ends there, by 1 up to the margin.
+            if high - low > win_by:
+                return MatchIssue(
+                    field,
+                    "capped_score_unreachable",
+                    f"Game {number}: a game that reaches the score cap ends "
+                    f"there, with the loser within {win_by} points.",
+                ), None
+        elif high - low != win_by:
             return MatchIssue(
                 field,
                 "played_past_target",
                 f"Game {number}: a game played past the target ends when one "
-                f"team leads by {WIN_MARGIN}.",
+                f"team leads by {win_by}.",
             ), None
     return None, (a, b)
+
+
+def latest_played_on() -> date:
+    """The latest date played OPEN accepts now: the latest local date
+    anywhere on Earth."""
+    latest = timezone.now().astimezone(UTC) + timedelta(minutes=MAX_UTC_OFFSET_MINUTES)
+    return latest.date()
 
 
 def _played_on_issue(played_on: object) -> MatchIssue | None:
     if not isinstance(played_on, date) or isinstance(played_on, datetime):
         return MatchIssue("played_on", "invalid", "Enter the date played as a date.")
-    # The latest local date anywhere on Earth right now.
-    latest = (
-        timezone.now().astimezone(UTC) + timedelta(minutes=MAX_UTC_OFFSET_MINUTES)
-    ).date()
-    if played_on > latest:
+    if played_on > latest_played_on():
         return MatchIssue(
             "played_on", "future_date", "The date played cannot be in the future."
         )
     return None
+
+
+def earliest_played_on(received_on: date) -> date:
+    """The oldest date played OPEN accepts for a match it received on
+    ``received_on``, a UTC day: ``MATCH_MAX_AGE_DAYS`` before it (#594)."""
+    return received_on - timedelta(days=MATCH_MAX_AGE_DAYS)
 
 
 def validate_match(
@@ -475,7 +573,10 @@ def validate_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     event_dates: tuple[date, date] | None = None,
+    earliest: date | None = None,
 ) -> ValidatedMatch:
     """Check a submitted match against every rule and return it with defaults.
 
@@ -484,6 +585,12 @@ def validate_match(
     the start or after the end is refused (``outside_event_dates``, fixed
     text that names neither date), unless ``played_on`` already has its
     own issue. With no dates, no such check is made.
+
+    ``earliest`` is the oldest date played allowed, given as a plain date
+    (#594, ADR 0133). A ``played_on`` before it is refused (``too_old``,
+    fixed text that names the limit and no date). With None, no such check
+    is made: only a caller that applies the rule another way, or a
+    correction that keeps its stored date, may pass None.
 
     Raises ``MatchValidationError`` with every issue found.
     """
@@ -513,6 +620,26 @@ def validate_match(
             target = None
             issues.append(MatchIssue("game_target", "invalid_choice", _TARGET_CHOICE))
 
+    margin: WinBy | None = WinBy.TWO
+    if win_by is not None:
+        if _is_int(win_by) and win_by in WinBy.values:
+            margin = WinBy(win_by)
+        else:
+            margin = None
+            issues.append(MatchIssue("win_by", "invalid_choice", _WIN_BY_CHOICE))
+
+    cap: int | None = None
+    cap_valid = True
+    if score_cap is not None:
+        # Without a valid target the cap is compared with the lowest
+        # target; the target's own issue already stops the match.
+        floor = target if target is not None else min(GameTarget.values)
+        if _is_int(score_cap) and score_cap > floor:
+            cap = score_cap
+        else:
+            cap_valid = False
+            issues.append(MatchIssue("score_cap", "invalid", _SCORE_CAP_INVALID))
+
     chosen_best_of: BestOf | None = None
     best_of_valid = True
     if best_of is not None:
@@ -541,14 +668,17 @@ def validate_match(
         )
     else:
         for index, game in enumerate(games):
-            issue, score = _game_issue(index, game, target)
+            issue, score = _game_issue(
+                index, game, target, margin, cap if cap_valid else None
+            )
             if issue is not None:
                 games_valid = False
                 issues.append(issue)
             elif score is not None:
                 scores.append(score)
-    if target is None:
-        # Without a valid target the games' outcome cannot be trusted.
+    if target is None or margin is None or not cap_valid:
+        # Without a valid target, win-by, and cap the games' outcome
+        # cannot be trusted.
         games_valid = False
 
     if games_valid and best_of_valid:
@@ -578,6 +708,8 @@ def validate_match(
     played_on_issue = _played_on_issue(played_on)
     if played_on_issue is not None:
         issues.append(played_on_issue)
+    elif earliest is not None and played_on < earliest:
+        issues.append(MatchIssue("played_on", "too_old", _TOO_OLD))
     elif event_dates is not None and not (
         event_dates[0] <= played_on <= event_dates[1]
     ):
@@ -592,6 +724,8 @@ def validate_match(
         or players_b is None
         or scoring is None
         or target is None
+        or margin is None
+        or not cap_valid
         or chosen_best_of is None
     ):
         # Each None above always comes with an issue.
@@ -605,6 +739,8 @@ def validate_match(
         best_of=chosen_best_of,
         game_target=target,
         scoring_type=scoring,
+        win_by=margin,
+        score_cap=cap,
     )
 
 
@@ -693,7 +829,7 @@ def submitter_lock_key(submitter: "Actor") -> int:
     return _lock_key({"lock": "unusual_submission", kind: submitter.pk})
 
 
-_FINGERPRINT_CONSTRAINT = "matches_match_fingerprint_unique_unless_voided"
+_FINGERPRINT_CONSTRAINT = "matches_match_fingerprint_repeat_unique_unless_voided"
 _EXTERNAL_ID_CONSTRAINT = "matches_match_external_id_unique_per_application"
 
 
@@ -722,11 +858,26 @@ class DuplicateMatchError(Exception):
     ``existing_code`` is that Match's OPEN code when the submitter may know
     it (see ``_visible_code``), otherwise None. The message is fixed text
     and that code, never a submitted value.
+
+    ``hint`` is what an Organizer can change in its results file, for the
+    file's report only. ``restated`` is set when the refused submission
+    answers a hold (``repeats.restated_flags``): the path that catches the
+    error, or lets it through, calls ``workflow.settle_restated`` with it,
+    after its own transaction rolled back (#712, ADR 0148).
     """
 
-    def __init__(self, kind: DuplicateKind, existing_code: str | None) -> None:
+    def __init__(
+        self,
+        kind: DuplicateKind,
+        existing_code: str | None,
+        *,
+        hint: RepeatHint | None = None,
+        restated: Claim | None = None,
+    ) -> None:
         self.kind = kind
         self.existing_code = existing_code
+        self.hint = hint
+        self.restated = restated
         super().__init__(self.message)
 
     @property
@@ -741,12 +892,14 @@ def _visible_code(
     existing: Match,
     submitted_by_user: "_User | None",
     submitted_by_application: "PartnerApplication | None",
+    ledger: DayLedger | None = None,
 ) -> str | None:
     """The earlier Match's code, if the submitter may know it, else None.
 
     The submitter may know it when it submitted that Match (the same
     Account or Partner Application), or when the submitting Account's
     Player played in it. Anyone else learns only that such a match exists.
+    A preview's ``ledger`` knows who played without another query.
     """
     if (
         submitted_by_application is not None
@@ -755,7 +908,13 @@ def _visible_code(
         return existing.public_code
     if submitted_by_user is not None and (
         existing.submitted_by_user_id == submitted_by_user.pk
-        or existing.participants.filter(player__account=submitted_by_user).exists()
+        or (
+            ledger.plays_in(submitted_by_user.pk, existing)
+            if ledger is not None
+            else existing.participants.filter(
+                player__account=submitted_by_user
+            ).exists()
+        )
     ):
         return existing.public_code
     return None
@@ -814,39 +973,8 @@ def _external_id_match(
 
 
 def _exact_match(fingerprint: str) -> Match | None:
-    return (
-        Match.objects.filter(fingerprint=fingerprint)
-        .exclude(status=MatchStatus.VOIDED)
-        .order_by("created_at", "pk")
-        .first()
-    )
-
-
-def _near_matches(
-    team_a: Sequence[int], team_b: Sequence[int], played_on: date
-) -> list[Match]:
-    """Matches that are not voided, with the same two teams and date, in any order.
-
-    Step ``_exact_match`` already ruled out equal fingerprints, so these
-    differ in scores, or have no fingerprint (a row made outside
-    ``record_match``).
-    """
-    lineup = {frozenset(team_a), frozenset(team_b)}
-    candidates = (
-        Match.objects.filter(played_on=played_on, participants__player_id=team_a[0])
-        .exclude(status=MatchStatus.VOIDED)
-        .distinct()
-        .order_by("created_at", "pk")
-        .prefetch_related("participants")
-    )
-    near: list[Match] = []
-    for candidate in candidates:
-        teams: dict[str, set[int]] = {Team.A: set(), Team.B: set()}
-        for participant in candidate.participants.all():
-            teams.setdefault(participant.team, set()).add(participant.player_id)
-        if {frozenset(members) for members in teams.values()} == lineup:
-            near.append(candidate)
-    return near
+    """The oldest Match that is not voided with this fingerprint, if any."""
+    return next(iter(exact_matches(fingerprint)), None)
 
 
 INACTIVE_PLAYER_MESSAGE = "No player has this OPEN Code."
@@ -855,7 +983,8 @@ INACTIVE_PLAYER_MESSAGE = "No player has this OPEN Code."
 def hold_submitting_account(account: object) -> None:
     """Lock an acting Account's row ``FOR KEY SHARE`` and check it is active.
 
-    Call first in a write transaction that records or corrects a Match.
+    Call first in a write transaction that records, corrects, voids, or
+    settles a Match, or confirms an application's trial match (#559).
     Raises ``MatchPermissionDenied`` (fixed text) for an Account that is
     gone or inactive under the lock. Anything that is not a saved Account
     (an application, None) is left alone.
@@ -891,7 +1020,7 @@ def refuse_inactive_players(
         table = connection.ops.quote_name(Player._meta.db_table)
         with connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT id FROM {table} WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE",
+                f"SELECT id FROM {table} WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE",  # noqa: S608 - table name from the model, ids are a parameter
                 [sorted(set(keys))],
             )
             present = {row[0] for row in cursor.fetchall()}
@@ -911,6 +1040,43 @@ def refuse_inactive_players(
         raise MatchValidationError(issues)
 
 
+def direct_match_type_issues(
+    *,
+    event: "Event | None",
+    submitted_by_application: "PartnerApplication | None",
+    match_type: str | None,
+) -> list[MatchIssue]:
+    """The ``match_type`` rules of a submission (ADR 0128, #555).
+
+    A match with an Event takes its type from the Event, so a type sent
+    with one is ``match_type_with_event`` (decision D6). With no Event,
+    an application's match is a direct match and needs one of
+    ``DIRECT_MATCH_TYPES`` (``match_type_required`` when none is sent,
+    ``match_type_refused`` for any other, ``self_reported`` included,
+    since the engine needs player confirmations for it, ADR 0024). An
+    Account never sends a type (``match_type_refused``): a match with
+    neither is its self-submission, ``self_reported``. No type with an
+    Event, or from an Account with no Event, is the rule from before.
+    Each issue is on the ``match_type`` field, with fixed text that never
+    repeats the value sent.
+    """
+    if event is not None:
+        if match_type is None:
+            return []
+        return [
+            MatchIssue("match_type", "match_type_with_event", MATCH_TYPE_WITH_EVENT)
+        ]
+    if submitted_by_application is None:
+        if match_type is None:
+            return []
+        return [MatchIssue("match_type", "match_type_refused", MATCH_TYPE_REFUSED)]
+    if match_type is None:
+        return [MatchIssue("match_type", "match_type_required", MATCH_TYPE_REQUIRED)]
+    if match_type not in DIRECT_MATCH_TYPES:
+        return [MatchIssue("match_type", "match_type_refused", MATCH_TYPE_REFUSED)]
+    return []
+
+
 def _player_keys(team: object) -> list[int]:
     """Each team member's pk. A member that is not a saved Player is a
     programming error, not user input."""
@@ -926,7 +1092,11 @@ def _player_keys(team: object) -> list[int]:
 
 
 def _clean_all(
-    match: Match, participants: Sequence[MatchParticipant], games: Sequence[Game]
+    match: Match,
+    participants: Sequence[MatchParticipant],
+    games: Sequence[Game],
+    *,
+    links_read: bool = False,
 ) -> None:
     """Run every model's field and clean() rules, before anything is written.
 
@@ -935,16 +1105,26 @@ def _clean_all(
     conflict that slips past the checks becomes ``DuplicateMatchError`` on
     insert. A game's issues go under ``games.<i>`` and a participant's
     under its team's field.
+
+    ``links_read`` says that the caller has just read the submitting
+    Account, the Event, and the players (``KnownFacts``), so the queries
+    that check that they exist are left out, and nothing else.
     """
     issues: list[MatchIssue] = []
     try:
-        match.full_clean(validate_constraints=False)
+        match.full_clean(
+            exclude=["submitted_by_user", "event"] if links_read else None,
+            validate_constraints=False,
+        )
     except ValidationError as error:
         issues.extend(_issues_from_validation_error(error))
     for participant in participants:
         field = "team_a" if participant.team == Team.A else "team_b"
         try:
-            participant.full_clean(exclude=["match"], validate_constraints=False)
+            participant.full_clean(
+                exclude=["match", "player"] if links_read else ["match"],
+                validate_constraints=False,
+            )
         except ValidationError as error:
             issues.extend(
                 MatchIssue(field, issue.code, issue.message)
@@ -1020,6 +1200,22 @@ class MatchDraft:
     keys_b: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class KnownFacts:
+    """What ``draft_match`` would read for each match of one Event, read
+    once by the results file preview (#760) for all its rows.
+
+    Only for a caller that has just read the Event, the submitting Account,
+    and every player, in the same transaction.
+    """
+
+    # The Event's start and end date and its kind, as stored.
+    event_dates: tuple[date, date]
+    event_kind: str
+    # Each player's gender division, by row id.
+    divisions: Mapping[int, str]
+
+
 def _event_dates(event: "Event | None") -> tuple[date, date] | None:
     """The stored start and end dates of ``event``, read by id.
 
@@ -1043,6 +1239,8 @@ def draft_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     submitted_by_user: "_User | None" = None,
     submitted_by_application: "PartnerApplication | None" = None,
     external_id: str = "",
@@ -1055,6 +1253,10 @@ def draft_match(
     bracket_label: str = "",
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
+    match_type: str | None = None,
+    match_number: int | None = None,
+    earliest: date | None,
+    known: KnownFacts | None = None,
 ) -> MatchDraft:
     """Validate a match and run every model rule, with no lock or write.
 
@@ -1067,6 +1269,21 @@ def draft_match(
     under ``hold_event``'s lock, so a date change committed in between (in
     the admin or, while no match names the Event, the organizer Event
     API) is missed (accepted).
+
+    ``earliest`` is the oldest date played allowed (#594, ADR 0133). It
+    has no default, so every path that drafts a match says which rule it
+    applies: ``check_match_submission`` the rule for a new match, and the
+    workflow the rule for a correction. None checks no age.
+
+    ``match_type`` is a direct match's label (ADR 0128, #555), or the
+    stored type of the match with no Event that an edit corrects; it is
+    used only with no Event. Otherwise the type comes from the Event or
+    the Club (``_stored_match_type``). The caller checks the label first
+    (``direct_match_type_issues``).
+
+    ``known`` holds the stored facts the caller has read already, for a
+    match with an Event. Only the results file preview passes it (#760),
+    since it records nothing: a path that writes reads them again.
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
@@ -1079,19 +1296,33 @@ def draft_match(
         best_of=best_of,
         game_target=game_target,
         scoring_type=scoring_type,
-        event_dates=_event_dates(event),
+        win_by=win_by,
+        score_cap=score_cap,
+        event_dates=_event_dates(event) if known is None else known.event_dates,
+        earliest=earliest,
     )
     fingerprint = match_fingerprint(
         keys_a, keys_b, validated.played_on, validated.games
     )
+    if known is not None:
+        match_type = known.event_kind
+    elif match_type is None or event is not None:
+        match_type = _stored_match_type(event, club)
     match = Match(
         format=validated.format,
-        rating_format=_stored_rating_format(validated.format, keys_a, keys_b),
-        match_type=_stored_match_type(event, club),
+        rating_format=_stored_rating_format(
+            validated.format,
+            keys_a,
+            keys_b,
+            None if known is None else known.divisions,
+        ),
+        match_type=match_type,
         played_on=validated.played_on,
         best_of=validated.best_of,
         game_target=validated.game_target,
         scoring_type=validated.scoring_type,
+        win_by=validated.win_by,
+        score_cap=validated.score_cap,
         submitted_by_user=submitted_by_user,
         submitted_by_application=submitted_by_application,
         external_id=external_id,
@@ -1105,6 +1336,7 @@ def draft_match(
         sequence=sequence,
         fingerprint=fingerprint,
         submission_batch=submission_batch,
+        match_number=match_number,
     )
     participants = [
         MatchParticipant(match=match, player_id=key, team=team)
@@ -1117,7 +1349,7 @@ def draft_match(
     ]
     # Every model rule runs before any lock, duplicate lookup, or write. Among other
     # things this strips external_id, so the lookups use the stored form.
-    _clean_all(match, participants, game_rows)
+    _clean_all(match, participants, game_rows, links_read=known is not None)
     return MatchDraft(
         match=match,
         participants=tuple(participants),
@@ -1168,6 +1400,11 @@ def stored_lineup_lock_key(match: Match) -> int:
     return _lineup_lock_key(teams[Team.A], teams[Team.B], played_on.get())
 
 
+def claim_lineup_lock_key(claim: Claim) -> int:
+    """The lineup lock key ``lock_draft`` took for ``claim``'s match."""
+    return _lineup_lock_key(claim.keys_a, claim.keys_b, claim.match.played_on)
+
+
 def share_lock_event(event_id: int) -> None:
     """Take the Event row ``FOR KEY SHARE`` until the transaction ends.
 
@@ -1178,12 +1415,12 @@ def share_lock_event(event_id: int) -> None:
     lock: nothing takes the Event row lock after a Match lock.
     """
     pk_column = Event._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     quote = connection.ops.quote_name
     table, column = quote(Event._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",  # noqa: S608 - names from the model, id is a parameter
             [event_id],
         )
 
@@ -1206,7 +1443,9 @@ def hold_event(
     Event. ``recheck`` raises the caller's fixed-text refusal. Then the
     draft's match type is set. For a new match it is read again from the
     Event's kind as stored under the lock, so a kind change committed
-    after ``draft_match`` reaches this match (ADR 0035). For a correction
+    after ``draft_match`` reaches this match (ADR 0035). A match with no
+    Event keeps the type ``draft_match`` gave it: a direct match's label
+    (ADR 0128, #555), else the one its Club decides. For a correction
     (``keep_type_of``, the match it corrects) it is that match's stored
     type: a correction never changes a match's type (the maintainer's
     decision on #163). The correction has the old match's Event and Club,
@@ -1220,7 +1459,8 @@ def hold_event(
         share_lock_event(event.pk)
     recheck()
     if keep_type_of is None:
-        match.match_type = _stored_match_type(event, match.club)
+        if event is not None:
+            match.match_type = _stored_match_type(event, match.club)
     else:
         # The ledger guard keeps a saved match's type from changing.
         match.match_type = (
@@ -1258,12 +1498,12 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     if organizer_id is None:
         raise MatchPermissionDenied
     pk_column = Organizer._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     quote = connection.ops.quote_name
     table, column = quote(Organizer._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT verified_at IS NOT NULL, trial_ended_at IS NULL "
+            f"SELECT verified_at IS NOT NULL, trial_ended_at IS NULL "  # noqa: S608 - names from the model, id is a parameter
             f"FROM {table} WHERE {column} = %s FOR KEY SHARE",
             [organizer_id],
         )
@@ -1271,6 +1511,127 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     if row is None or not row[0]:
         raise MatchPermissionDenied
     return bool(row[1])
+
+
+def _key_share_row(model: type[Model], **columns: int) -> bool:
+    """Lock ``model``'s row with these column values ``FOR KEY SHARE`` until
+    the transaction ends. False when there is none. Django has no key share
+    mode, so this is raw SQL, as in ``apps.accounts.locks``."""
+    quote = connection.ops.quote_name
+    where = " AND ".join(f"{quote(column)} = %s" for column in columns)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT 1 FROM {quote(model._meta.db_table)} WHERE {where} FOR KEY SHARE",  # noqa: S608 - names from the model and this module's keywords
+            list(columns.values()),
+        )
+        return cursor.fetchone() is not None
+
+
+def hold_direct_authority(
+    application: "PartnerApplication", *, club_id: int | None = None
+) -> bool:
+    """Share-lock the application row, check its direct authority again,
+    and say whether it is in its trial.
+
+    With ``club_id``, the Club a direct match names, the Club must still
+    grant the application (#556). Pass it for what puts a result under the
+    Club's name: a new match, a correction, the application's vouch, and a
+    moderator's release. A void leaves it out.
+
+    Takes the row ``FOR KEY SHARE``, then reads ``has_direct_authority``
+    (ADR 0128, #555), and raises ``MatchPermissionDenied`` (fixed text)
+    when it no longer holds. True when the application is in its trial
+    (#557: approved for direct submission, ``direct_trial_ended_at``
+    empty), read by the locking query itself. The lock conflicts with the
+    ``FOR UPDATE`` the approval service takes (suspend, revoke, withdraw
+    the direct approval, narrow the Scope Set) and the trial end
+    (``apps.partners.trials``), so such a change that commits while
+    this call waits is seen, and one that starts later waits for this
+    transaction.
+
+    With a Club, three rows are locked ``FOR KEY SHARE``, in this order:
+
+    1. the Club. A removal through ``apps.partners.club_grants`` holds it
+       ``FOR UPDATE`` and then takes the grant, and the new Match's foreign
+       key needs it at commit, so taking the grant first would deadlock;
+    2. the application. Deleting one locks it and then its grants;
+    3. the grant, so a delete of its row that holds neither of the others
+       is waited for, or waits, too.
+
+    So a transaction that holds a Club ``FOR UPDATE`` must never then take
+    a lineup lock, lock a Match row, or lock a Player row in a mode that
+    conflicts with ``FOR KEY SHARE``: this call waits for the Club while
+    it holds those.
+
+    Lock order. ``record_match`` takes it after the Players' share locks
+    and ``hold_organizer_trial``, and before the submitter lock, after
+    which nothing new is locked. ``edit_match`` takes it after the
+    lineup locks, the Match row lock, the Players' share locks, and
+    ``hold_organizer_trial``; ``void_match`` after the lineup lock, the
+    Match row lock, and ``hold_organizer_trial``, and so does
+    ``resolve_dispute`` for a direct match; ``vouch_for_match`` by the
+    application after the lineup lock and the Match row lock, before the
+    flag rows (#558); a moderator's release
+    of an application's trial match (#557) after the lineup lock and the
+    Match row lock. So the application row is always locked after any
+    Match or Player row, with one exception: ``record_match`` then locks
+    the pending duplicate its direct submission confirms (#558), which
+    waits on no one, since every path to that row takes the lineup lock
+    it already holds. A path that holds an application row ``FOR
+    UPDATE`` (the approval service, the trial end, and Account deletion)
+    must never then lock a Match or Player row, or take a lineup lock: it
+    would wait on a transaction that waits on it. That is why a revocation
+    only stores the run that voids the trial matches (#559). Account
+    deletion locks the Player before the Account's applications, which
+    keeps that order.
+    """
+    if club_id is not None and not _key_share_row(Club, id=club_id):
+        raise MatchPermissionDenied
+    pk_column = application._meta.pk.column
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
+    quote = connection.ops.quote_name
+    table, column = quote(application._meta.db_table), quote(pk_column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT direct_trial_ended_at IS NULL FROM {table} "  # noqa: S608 - names from the model, id is a parameter
+            f"WHERE {column} = %s FOR KEY SHARE",
+            [application.pk],
+        )
+        row = cursor.fetchone()
+    if row is None:
+        raise MatchPermissionDenied
+    if club_id is not None and not _key_share_row(
+        ClubApplicationGrant, club_id=club_id, application_id=application.pk
+    ):
+        raise MatchPermissionDenied
+    if not has_direct_authority(application):
+        raise MatchPermissionDenied
+    # Direct authority needs the direct approval, so an empty trial end
+    # means the application is in its trial.
+    return bool(row[0])
+
+
+def hold_revocation(application: "PartnerApplication") -> bool:
+    """Share-lock the application row and say whether it is revoked (#559).
+
+    Takes the row ``FOR KEY SHARE``, in ``hold_direct_authority``'s place
+    in the lock order: last, after the lineup lock and the Match row. So a
+    revocation that commits while this call waits is seen, and one that
+    starts later waits for this transaction. A suspended application is
+    not revoked. A row that is gone counts as revoked.
+    """
+    pk_column = application._meta.pk.column
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
+    quote = connection.ops.quote_name
+    table, column = quote(application._meta.db_table), quote(pk_column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT revoked_at IS NOT NULL FROM {table} "  # noqa: S608 - names from the model, id is a parameter
+            f"WHERE {column} = %s FOR KEY SHARE",
+            [application.pk],
+        )
+        row = cursor.fetchone()
+    return row is None or bool(row[0])
 
 
 def lock_draft(draft: MatchDraft, *, also: Sequence[int] = ()) -> None:
@@ -1296,7 +1657,9 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
     """Refuse an external id its application already used, in any status.
 
     ``replaces`` is the voided Match an edit corrects, whose external id
-    the correction keeps. Call after ``lock_draft``.
+    the correction keeps. Call after ``lock_draft``. The bulk check (#296,
+    ADR 0092) reaches it through ``check_duplicates`` without the lock,
+    so its answer may be stale by the time the match is submitted.
     """
     match = draft.match
     application = match.submitted_by_application
@@ -1310,64 +1673,333 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
         )
 
 
-def exact_duplicate(draft: MatchDraft) -> Match | None:
-    """The Match that is not voided with the draft's fingerprint, if any.
-
-    Call after ``lock_draft``.
-    """
-    return _exact_match(draft.match.fingerprint)
-
-
 def near_duplicates(draft: MatchDraft) -> list[Match]:
-    """Matches that are not voided with the draft's lineup and date.
+    """Matches that are not voided with the draft's lineup and date, whatever
+    their scores.
 
     Call after ``lock_draft``.
     """
-    return _near_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
+    return live_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
 
 
-def duplicate_error(existing: Match, viewer: "Actor | None") -> DuplicateMatchError:
+# The rule in the ``match.trial_record`` event's ``after`` of a direct
+# match recorded pending because it repeats a result that rests on its
+# players (``repeats_unsettled``, #558). No moderator releases one.
+REPEAT_RULE = "repeat"
+
+
+def _confirmations_by(actor: "Actor") -> "QuerySet[AuditEvent]":
+    """The ``match.confirm`` Audit Events by which ``actor`` moved a match
+    from pending to confirmed, whatever the path or rule.
+
+    The event ``record_match`` writes when it creates a match confirmed is
+    left out: its ``before`` is empty.
+    """
+    events = AuditEvent.objects.filter(
+        target_content_type__app_label=Match._meta.app_label,
+        target_content_type__model=Match._meta.model_name,
+        action=AuditAction.MATCH_CONFIRM,
+        before__isnull=False,
+    )
+    if isinstance(actor, get_application_model()):
+        return events.filter(actor_application_id=actor.pk)
+    return events.filter(actor_user_id=actor.pk)
+
+
+def _rest_on_players(
+    matches: "QuerySet[Match]", application: "PartnerApplication"
+) -> "QuerySet[Match]":
+    """Those of ``matches`` whose result ``application`` must leave to
+    their players (#558).
+
+    - A match it submitted: a trial match of either kind, in any status,
+      or one with a standing dispute.
+    - A match it did not submit but confirmed (``_confirmations_by``), such
+      as a player's report its duplicate confirmed, sent directly or for an
+      Event: only with a standing dispute.
+
+    A standing dispute is on a disputed or voided match, from a player who
+    never withdrew it. Only the application's own actions are read, on
+    purpose: a report it never touched is left out, so a ``pending``
+    answer never tells it about another's dispute.
+    """
+    withdrawn = MatchConfirmation.objects.filter(
+        match=OuterRef("match"),
+        player=OuterRef("player"),
+        decision=ConfirmationDecision.WITHDRAW,
+    )
+    disputes = MatchConfirmation.objects.filter(
+        ~Exists(withdrawn),
+        match=OuterRef("pk"),
+        decision=ConfirmationDecision.DISPUTE,
+    )
+    confirmed_by_it = _confirmations_by(application).filter(
+        target_object_id=Cast(OuterRef("pk"), CharField())
+    )
+    own = Q(submitted_by_application_id=application.pk)
+    standing_dispute = Q(status__in=(MatchStatus.DISPUTED, MatchStatus.VOIDED)) & Q(
+        Exists(disputes)
+    )
+    return matches.filter(
+        (own & (Q(application_trial=True) | Q(organizer_trial=True)))
+        | (standing_dispute & (own | Q(Exists(confirmed_by_it))))
+    )
+
+
+def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> bool:
+    """True when ``draft`` repeats a result of ``application``'s that rests
+    on its players (``_rest_on_players``, #558): a match it submitted, or
+    a player's report its duplicate confirmed, with an Event or without.
+
+    It repeats such an earlier match with the same players
+    on the same date, whatever the teams and scores, or with the same two
+    teams and scores, in either order, at most ``MATCH_MAX_AGE_DAYS`` days
+    away. Such a direct match waits for its players, so voiding a match
+    and sending it again, or sending a near copy first, never makes it
+    count on the application's word. The earlier match's status does not
+    matter. Both ways a direct match is written, ``record_match`` and
+    ``edit_match``, call it.
+
+    Reads only. Call it after ``hold_direct_authority`` found the trial
+    over: a trial match still being written holds that row's share lock
+    and the trial's end waits for it, so every match sent in the trial is
+    committed and seen.
+    """
+    match = draft.match
+    near = timedelta(days=MATCH_MAX_AGE_DAYS)
+    players = {*draft.keys_a, *draft.keys_b}
+    earlier = (
+        _rest_on_players(
+            Match.objects.filter(
+                participants__player_id=draft.keys_a[0],
+                played_on__range=(match.played_on - near, match.played_on + near),
+            ),
+            application,
+        )
+        .order_by("pk")
+        .prefetch_related("participants", "games")
+    )
+    for candidate in earlier:
+        teams: dict[str, list[int]] = {Team.A: [], Team.B: []}
+        for participant in candidate.participants.all():
+            teams[participant.team].append(participant.player_id)
+        if (
+            candidate.played_on == match.played_on
+            and {*teams[Team.A], *teams[Team.B]} == players
+        ):
+            return True
+        games = sorted(candidate.games.all(), key=lambda game: game.game_number)
+        # The fingerprint it would have on the draft's date: the same two
+        # teams and scores, in either order.
+        moved = match_fingerprint(
+            teams[Team.A],
+            teams[Team.B],
+            match.played_on,
+            [(game.team_a_score, game.team_b_score) for game in games],
+        )
+        if moved == match.fingerprint:
+            return True
+    return False
+
+
+def duplicate_error(
+    existing: Match,
+    viewer: "Actor | None",
+    *,
+    hint: RepeatHint | None = None,
+    restated: Claim | None = None,
+    ledger: DayLedger | None = None,
+) -> DuplicateMatchError:
     """The error for an exact duplicate of ``existing``.
 
     It names the code when ``viewer`` (the Account or application that
     acted: the submitter, or an edit's editor) may know it, by
-    ``_visible_code``'s rules.
+    ``_visible_code``'s rules. ``record_match``, the bulk check (#296, ADR
+    0092), and the preview of a results file (#760, which passes its
+    ``ledger``) build the errors for stored matches here, so the check and
+    the preview name a code only when a submission would. A match
+    that an earlier row of a previewed file would add has no code to name.
     """
     user = viewer if isinstance(viewer, get_user_model()) else None
     application = viewer if isinstance(viewer, get_application_model()) else None
-    code = _visible_code(existing, user, application)
-    return DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, code)
+    code = _visible_code(existing, user, application, ledger)
+    return DuplicateMatchError(
+        DuplicateKind.DUPLICATE_MATCH, code, hint=hint, restated=restated
+    )
+
+
+@dataclass
+class UnrecordedMatches:
+    """The earlier items of one request that passed but are not recorded:
+    their stored-form external ids and fingerprints.
+
+    Only the partner bulk check (#296, ADR 0092) has them. A real
+    submission records each match before the next is looked up, so its
+    lookups find the earlier ones in the Ledger instead.
+    """
+
+    external_ids: set[str] = dataclasses.field(default_factory=set)
+    fingerprints: set[str] = dataclasses.field(default_factory=set)
+    # The fingerprints of the items that have no external id.
+    without_id: set[str] = dataclasses.field(default_factory=set)
+
+    def add(self, draft: MatchDraft) -> None:
+        """Count ``draft`` as an earlier item that passed."""
+        if draft.match.external_id:
+            self.external_ids.add(draft.match.external_id)
+        else:
+            self.without_id.add(draft.match.fingerprint)
+        self.fingerprints.add(draft.match.fingerprint)
+
+
+def check_duplicates(draft: MatchDraft, claim: Claim) -> RepeatPlan:
+    """``record_match()``'s duplicate lookups, in its order. ``record_match``
+    and the partner bulk check (``check_would_record``, #296, ADR 0092)
+    both call it, so the two cannot drift apart. So does the results file
+    preview (``check_file_row``, #760).
+
+    First an external id the application already used, in any status
+    (``check_external_id``, which raises and names the code). Then
+    ``repeats.plan_repeat`` decides whether the match is the same as an
+    earlier one, and which earlier ones it may be: its plan is returned, a
+    refusal included, since ``record_match`` may still confirm the match
+    that refuses.
+
+    ``record_match`` calls it after ``lock_draft``. The bulk check calls
+    it without the locks, in a read-only transaction, so its answer may
+    be stale by the time the match is submitted. Writes nothing.
+    """
+    check_external_id(draft)
+    return plan_repeat(claim)
+
+
+def refusal_error(
+    plan: RepeatPlan, claim: Claim, submitter: "Actor | None"
+) -> DuplicateMatchError:
+    """The error for a claim that ``plan`` refused, with what an Organizer
+    can change and whether it answers a hold (``repeats.restated_flags``)."""
+    if plan.refused_by is None:
+        raise ValueError(_NOT_REFUSED)
+    return duplicate_error(
+        plan.refused_by,
+        submitter,
+        hint=plan.hint,
+        restated=claim if restated_flags(claim) else None,
+        ledger=claim.ledger,
+    )
+
+
+def check_file_row(draft: MatchDraft, claim: Claim) -> RepeatPlan:
+    """``record_match()``'s duplicate decision for a row of a results file
+    that is only previewed (#760): the plan for a match it would record, or
+    the ``DuplicateMatchError`` it would raise.
+
+    A duplicate of a match that an earlier row of the file would add names no
+    code, since that match has none. Takes no lock, writes nothing, and settles no hold.
+    """
+    plan = check_duplicates(draft, claim)
+    if plan.refused_by is not None:
+        raise refusal_error(plan, claim, draft.match.submitted_by_user)
+    return plan
+
+
+def event_counts_at_once(event_id: int) -> bool:
+    """Whether a match of this Event counts when its Organizer records it,
+    from a plain read: the Organizer is verified and out of its trial.
+    ``hold_organizer_trial`` reads the same under the row's lock."""
+    return Organizer.objects.filter(
+        events__pk=event_id,
+        verified_at__isnull=False,
+        trial_ended_at__isnull=False,
+    ).exists()
+
+
+def _counts_at_once(draft: MatchDraft) -> bool:
+    """Whether ``record_match`` would count an application's ``draft`` at
+    once, from plain reads: no trial of the Event's Organizer or of the
+    application, and no result it repeats that rests on its players."""
+    match = draft.match
+    application = match.submitted_by_application
+    if match.event_id is not None:
+        return event_counts_at_once(match.event_id)
+    return (
+        application is not None
+        and not in_direct_trial(application)
+        and not repeats_unsettled(draft, application)
+    )
+
+
+def check_would_record(
+    draft: MatchDraft, application: "PartnerApplication", unrecorded: UnrecordedMatches
+) -> None:
+    """Raise ``DuplicateMatchError`` when ``record_match`` would refuse
+    ``draft`` in a batch as a duplicate: the partner bulk check's lookup
+    (#296, ADR 0092). Takes no lock and writes nothing, and settles no hold.
+
+    ``unrecorded`` are the request's earlier items that passed. A repeat of
+    one raises with no code, since that match has none yet: the same
+    external id, or the same scores when either of the two has no id (two
+    ids are two matches, as for stored ones).
+    """
+    match = draft.match
+    plan = check_duplicates(
+        draft,
+        Claim(
+            match=match,
+            keys_a=draft.keys_a,
+            keys_b=draft.keys_b,
+            acting=None,
+            counts_at_once=_counts_at_once(draft),
+        ),
+    )
+    if match.external_id and match.external_id in unrecorded.external_ids:
+        raise DuplicateMatchError(DuplicateKind.DUPLICATE_EXTERNAL_ID, None)
+    if plan.refused_by is not None:
+        raise duplicate_error(plan.refused_by, application)
+    if match.fingerprint in (
+        unrecorded.without_id if match.external_id else unrecorded.fingerprints
+    ):
+        raise DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, None)
 
 
 def insert_draft(
     draft: MatchDraft,
+    plan: RepeatPlan,
     *,
     status: MatchStatus,
     corrects: Match | None = None,
     organizer_trial: bool = False,
-) -> tuple[Match, list[Match]]:
+    application_trial: bool = False,
+) -> Match:
     """Write the draft's Match, participants, games, and flags.
 
     Call after ``lock_draft`` and the duplicate checks, in the same
-    transaction. Returns the new Match and the earlier near duplicates that
-    were counting before it was written: each is now held by its flag.
-    When it writes flags, it schedules the hold notices for the new Match
-    and the matches its flags hold (``schedule_hold_notices``), queued
-    after commit (#272). When it writes a confirmed Match with an Event
-    and no Submission Batch (a trusted submitter's match, or the Event's
-    Organizer's correction), it schedules the recorded match notice for
+    transaction. ``plan`` is their answer (``repeats``), which must not
+    refuse (``ValueError``, and nothing is written): each match in its
+    ``holds`` gets a flag, and its ``repeat`` is stored. Returns the new Match. The caller reads ``day_before`` first
+    and calls ``send_day_changes`` after, since a new match may hold an
+    earlier one, and may let one go that a report told again held.
+    That call also schedules the hold notices for the new Match and the
+    matches its flags hold (#272). When this writes a confirmed Match with an Event or
+    a Partner Application submitter (a direct match, #557) and no
+    Submission Batch (a trusted submitter's match or correction), it
+    schedules the recorded match notice for
     its players (``schedule_recorded_notice``, #208); a batch path sends
     one notice per player for the whole batch instead. A trial match
-    (``organizer_trial``, #371) is written pending, and outside a batch it
+    (``organizer_trial``, #371, or ``application_trial``, #557, #558) is written
+    pending, and outside a batch it
     schedules the confirmation request for its players instead
     (``schedule_trial_notice``).
     """
+    if plan.refused_by is not None:
+        raise ValueError(_REFUSED_PLAN)
     match = draft.match
-    near = _near_matches(draft.keys_a, draft.keys_b, match.played_on)
-    was_counting = [earlier for earlier in near if earlier.is_counted()]
+    match.repeat = plan.repeat
+    match.another_match = match.another_match or plan.another_match
     match.status = status
     match.corrects = corrects
     match.organizer_trial = organizer_trial
+    match.application_trial = application_trial
     _save_new(match)
     # Set the links again now that the Match has its primary key.
     for participant in draft.participants:
@@ -1383,24 +2015,24 @@ def insert_draft(
                 reason=FlagReason.POSSIBLE_DUPLICATE,
                 duplicate_of=earlier,
             )
-            for earlier in near
+            for earlier in plan.holds
         ]
     )
-    if near:
-        schedule_hold_notices(match)
     if (
         status == MatchStatus.CONFIRMED
-        and match.event_id is not None
+        and (
+            match.event_id is not None or match.submitted_by_application_id is not None
+        )
         and match.submission_batch_id is None
     ):
         schedule_recorded_notice(match)
     if (
-        organizer_trial
+        (organizer_trial or application_trial)
         and status == MatchStatus.PENDING
         and match.submission_batch_id is None
     ):
         schedule_trial_notice(match)
-    return match, was_counting
+    return match
 
 
 def audit_actor(actor: "Actor | None") -> dict[str, Any]:
@@ -1410,65 +2042,116 @@ def audit_actor(actor: "Actor | None") -> dict[str, Any]:
     return {"actor": actor}
 
 
-def send_holds(held: Sequence[Match]) -> None:
-    """Send ``match_changed(change=hold)`` for each match now held."""
-    for earlier in held:
-        match_changed.send(
-            sender=Match,
-            match=earlier,
-            change=MatchChange.HOLD,
-            earliest_date=earlier.played_on,
-        )
-
-
 def _confirmed_by(match: Match, actor: "Actor") -> bool:
     """True when ``actor`` moved ``match`` from pending to confirmed.
 
-    That is a ``match.confirm`` Audit Event on ``match`` naming ``actor``,
-    other than the one ``record_match`` writes when it creates a match
-    confirmed (``before`` is empty there): a plain repeat of a submission
-    that created the match is still refused with its code (ADR 0011).
+    See ``_confirmations_by``. A match ``actor``'s submission created
+    confirmed does not count: a plain repeat of that submission is still
+    refused with its code (ADR 0011).
     """
-    events = AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM,
-        target_content_type=ContentType.objects.get_for_model(Match),
-        target_object_id=str(match.pk),
-        before__isnull=False,
+    return _confirmations_by(actor).filter(target_object_id=str(match.pk)).exists()
+
+
+def _confirmable(
+    plan: RepeatPlan, draft: MatchDraft, submitter: "Actor"
+) -> Match | None:
+    """The exact earlier match a trusted submitter's single match may answer
+    for, or None.
+
+    That is the one its earlier duplicate confirmed (a retry), and, for a
+    match with no external id, the one that refuses it or else the oldest
+    one still pending that no trusted match tells again. A match with an external id confirms nothing (#712):
+    a second real match could not be told from a retry, so it is recorded
+    beside the report instead. ``_confirm_pending_duplicate`` decides.
+    """
+    if plan.refused_by is not None:
+        for earlier in plan.exact:
+            if earlier.status == MatchStatus.CONFIRMED and _confirmed_by(
+                earlier, submitter
+            ):
+                return earlier
+    if draft.match.external_id:
+        return None
+    if plan.refused_by is not None:
+        return plan.refused_by
+    return next(
+        (
+            match
+            for match in plan.exact
+            if match.status == MatchStatus.PENDING and match.pk not in plan.told_again
+        ),
+        None,
     )
-    if isinstance(actor, get_application_model()):
-        return events.filter(actor_application_id=actor.pk).exists()
-    return events.filter(actor_user_id=actor.pk).exists()
 
 
-def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
+def _confirm_pending_duplicate(
+    existing: Match, actor: "Actor", *, direct: bool = False
+) -> Match | None:
     """Confirm ``existing`` if it is still pending, under a row lock.
+
+    ``direct`` is True for an application's direct submission (#558): it
+    confirms only a player's self-report (an Account's, with no Event and
+    no Club) whose correction chain had no dispute settled or corrected
+    away (``dispute_settled``). Its Audit Event's ``after`` names the rule
+    ``direct_duplicate``.
 
     Returns the confirmed Match, or None when it is no longer pending. A
     confirmed Match that ``actor`` itself confirmed (a retry of the same
     submission) is returned unchanged, with no new Audit Event, signal, or
     notice. A Match it confirms schedules the recorded match notice for
-    its players (``schedule_recorded_notice``, #208).
+    its players (``schedule_recorded_notice``, #208). Raises
+    ``DuplicateMatchError`` for a pending match no duplicate confirms: a
+    trial or direct match, and, for an actor who plays in it, one whose
+    correction chain had a dispute that was settled or corrected away
+    (``settled_own_dispute``, #596).
     """
     locked = Match.objects.select_for_update().get(pk=existing.pk)
     if locked.status == MatchStatus.CONFIRMED and _confirmed_by(locked, actor):
         return locked
     if locked.status != MatchStatus.PENDING:
         return None
-    if locked.organizer_trial:
+    if locked.organizer_trial or (
+        locked.event_id is None and locked.submitted_by_application_id is not None
+    ):
         # A trial match counts only on its players' confirmations or a
-        # moderator's release, never on an Organizer's duplicate (#371).
+        # moderator's release, never on an Organizer's duplicate (#371),
+        # and so does every pending direct match, in its application's
+        # trial or not (ADR 0128, #557).
         raise duplicate_error(locked, actor)
+    if settled_own_dispute(actor, locked):
+        # The actor plays in it, and a dispute on it or on an earlier match
+        # of its chain was settled or corrected away: a player on each
+        # team, or another member, confirms it (ADR 0034's own-result rule,
+        # #596).
+        raise duplicate_error(locked, actor)
+    if direct and (
+        locked.match_type != MatchType.SELF_REPORTED
+        or locked.event_id is not None
+        or locked.club_id is not None
+        or locked.submitted_by_user_id is None
+        or dispute_settled(locked.pk)
+    ):
+        # A direct submission confirms only a player's own report, and
+        # none whose players disputed it before a correction: that one
+        # waits for a player on each team (#558).
+        raise duplicate_error(locked, actor)
+    day = day_before(linked(locked), changing=locked)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
     locked.save(update_fields=["status"])
+    after = snapshot(locked, ["status"])
+    if direct:
+        after["rule"] = DIRECT_DUPLICATE_RULE
     record_event(
         action=AuditAction.MATCH_CONFIRM,
         target=locked,
         before=before,
-        after=snapshot(locked, ["status"]),
+        after=after,
         **audit_actor(actor),
     )
     match_confirmed.send(sender=Match, match=locked)
+    # The confirmed report may hold another sender's match now (#712).
+    send_day_changes(day, changed=locked)
     # The other team never confirmed it: its players are told, as for a
     # match the Organizer recorded (#208, ADR 0041).
     schedule_recorded_notice(locked)
@@ -1523,7 +2206,39 @@ def check_batch(
         raise ValueError(BATCH_REFUSED)
 
 
-def record_match(
+def _submitter_check(
+    *,
+    team_a: Sequence[Player],
+    team_b: Sequence[Player],
+    event: "Event | None",
+    club: "Club | None",
+    submitted_by_user: "_User | None",
+    submitted_by_application: "PartnerApplication | None",
+) -> Callable[[], None]:
+    """The check that each submitter given may submit the match.
+
+    ``record_match`` runs it first and again under the Event's lock
+    (``hold_event``). Every submitter given is checked, so an unsaved
+    second one cannot skip the check. Zero, or two permitted ones, fail
+    the model's one-submitter rule in ``_clean_all``, before anything is
+    written.
+    """
+    submission = MatchSubmission(
+        event=event,
+        club=club,
+        player_ids=frozenset(_player_keys(team_a) + _player_keys(team_b)),
+    )
+
+    def check_submitters() -> None:
+        if submitted_by_user is not None:
+            check_can_create_match(submitted_by_user, submission)
+        if submitted_by_application is not None:
+            check_can_create_match(submitted_by_application, submission)
+
+    return check_submitters
+
+
+def check_match_submission(
     *,
     format: str,
     team_a: Sequence[Player],
@@ -1533,6 +2248,8 @@ def record_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     submitted_by_user: "_User | None" = None,
     submitted_by_application: "PartnerApplication | None" = None,
     external_id: str = "",
@@ -1545,6 +2262,128 @@ def record_match(
     bracket_label: str = "",
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
+    match_type: str | None = None,
+    received_on: date | None = None,
+    match_number: int | None = None,
+) -> MatchDraft:
+    """Run ``record_match``'s checks that come before any lock or write.
+
+    The same keyword arguments as ``record_match``, and the same checks
+    in the same order: each submitter's permission
+    (``MatchPermissionDenied``, before any validation detail), then the
+    batch (``ValueError``, ``BATCH_REFUSED``), then a Player whose
+    Account is inactive (``MatchValidationError``, ``unknown_player``),
+    then the ``match_type`` rules (``direct_match_type_issues``,
+    ``MatchValidationError`` on ``match_type``, ADR 0128, #555), then
+    the Event's stored dates, ``validate_match``, and the model rules
+    (``draft_match``, ``MatchValidationError``). Returns the
+    validated, unsaved draft. It writes nothing and takes no lock, so it
+    cannot tell a duplicate (``record_match`` checks that under its
+    locks), and a later ``record_match`` checks everything again.
+
+    A match played more than ``MATCH_MAX_AGE_DAYS`` days before the UTC
+    day OPEN received it is refused (``too_old`` on ``played_on``, #594,
+    ADR 0133). That day is today, unless ``received_on`` names it. Two
+    server-side callers pass one: the CSV upload, the stored day its file
+    was uploaded, and the DEBUG-only development seed
+    (``apps/devdata/insights.py``), the day the match was played. Never
+    take it from a client.
+
+    ``record_match`` calls it, and the bulk check (#296, ADR 0092) calls
+    it alone, through ``submission_format.check_submission``, then
+    ``check_would_record``, the duplicate lookups ``record_match`` also
+    makes, without the locks, so its answer may be stale by the time the
+    match is submitted. The preview of a results file
+    (``results_files.preview_results_file``, #760) does not: it does these
+    checks once for the whole file, then calls ``draft_match`` for each
+    row, so a new check here must be added there too.
+    """
+    keys_a = _player_keys(team_a)
+    keys_b = _player_keys(team_b)
+    _submitter_check(
+        team_a=team_a,
+        team_b=team_b,
+        event=event,
+        club=club,
+        submitted_by_user=submitted_by_user,
+        submitted_by_application=submitted_by_application,
+    )()
+    if submission_batch is not None:
+        check_batch(
+            submission_batch,
+            submitted_by_user=submitted_by_user,
+            submitted_by_application=submitted_by_application,
+            event=event,
+            club=club,
+        )
+    refuse_inactive_players(keys_a, keys_b)
+    type_issues = direct_match_type_issues(
+        event=event,
+        submitted_by_application=submitted_by_application,
+        match_type=match_type,
+    )
+    if type_issues:
+        raise MatchValidationError(type_issues)
+    if received_on is None:
+        received_on = timezone.now().astimezone(UTC).date()
+    return draft_match(
+        format=format,
+        team_a=team_a,
+        team_b=team_b,
+        games=games,
+        played_on=played_on,
+        best_of=best_of,
+        game_target=game_target,
+        scoring_type=scoring_type,
+        win_by=win_by,
+        score_cap=score_cap,
+        submitted_by_user=submitted_by_user,
+        submitted_by_application=submitted_by_application,
+        external_id=external_id,
+        event=event,
+        club=club,
+        played_at=played_at,
+        played_at_utc_offset=played_at_utc_offset,
+        location=location,
+        event_label=event_label,
+        bracket_label=bracket_label,
+        sequence=sequence,
+        submission_batch=submission_batch,
+        match_type=match_type,
+        match_number=match_number,
+        earliest=earliest_played_on(received_on),
+    )
+
+
+def record_match(
+    *,
+    format: str,
+    team_a: Sequence[Player],
+    team_b: Sequence[Player],
+    games: Sequence[tuple[int, int]],
+    played_on: date,
+    best_of: int | None = None,
+    game_target: int | None = None,
+    scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
+    submitted_by_user: "_User | None" = None,
+    submitted_by_application: "PartnerApplication | None" = None,
+    external_id: str = "",
+    event: "Event | None" = None,
+    club: "Club | None" = None,
+    played_at: datetime | None = None,
+    played_at_utc_offset: int | None = None,
+    location: str = "",
+    event_label: str = "",
+    bracket_label: str = "",
+    sequence: int = 0,
+    submission_batch: SubmissionBatch | None = None,
+    match_type: str | None = None,
+    received_on: date | None = None,
+    match_number: int | None = None,
+    separate_from: Collection[str] = (),
+    file_rows: Sequence[FileRow] = (),
 ) -> RecordedMatch:
     """Validate a submission, check it for duplicates, and add it to the ledger.
 
@@ -1555,8 +2394,15 @@ def record_match(
     a repeated external id, and writes nothing in any of these cases. Every
     submitter given is checked. With no submitter there is nothing to
     check, and with two permitted ones the model rules refuse the match as
-    a ``MatchValidationError``. A near duplicate is
-    saved with one ``possible_duplicate`` flag per earlier Match.
+    a ``MatchValidationError``. ``repeats.plan_repeat`` decides what
+    repeats an earlier match (#712, ADR 0148), from the external id,
+    ``match_number`` (an Organizer's own number for the match),
+    ``file_rows`` (the matches its results file lists with these teams and
+    this date), and ``separate_from`` (the OPEN Codes of the reports a
+    player says this is another match than). A match that may repeat one is
+    saved with a ``possible_duplicate`` flag per earlier Match. A caller
+    that catches the ``DuplicateMatchError``, or lets it through, calls
+    ``workflow.settle_restated`` with it after this transaction ended.
 
     ``submission_batch`` is the upload this match came in (a batch path,
     #71 or #72); a single submission leaves it empty. It is checked right
@@ -1573,25 +2419,59 @@ def record_match(
     and one ``match_confirmed`` signal. The exception is an Organizer in
     its trial (#371, ADR 0064), read under its share lock
     (``hold_organizer_trial``): its match is a trial match
-    (``organizer_trial``), created pending with no Audit Event or signal,
+    (``organizer_trial``), created pending with one ``match.trial_record``
+    Audit Event naming the submitter (``after.rule`` is ``trial``) and no
+    ``match.confirm`` or signal,
     and its exact duplicate of a pending Match raises instead of
     confirming it. No submitter's duplicate ever confirms a pending trial
-    match. A match with a Club and no Event
-    is refused with ``MatchPermissionDenied`` (ADR 0021). A self-submission
+    match. An Account's match with a Club and no Event
+    is refused with ``MatchPermissionDenied`` (ADR 0021), and so is an
+    application's whose Club does not grant it (#556). A direct match
+    (no Event, an application with direct authority, ADR 0128, #555)
+    stores the app's ``match_type`` label and follows the
+    application's trial the same way (#557): in it, a trial match
+    (``application_trial``), pending with one ``match.trial_record``, and
+    out of it confirmed, with its ``match.confirm`` and signal, unless it
+    repeats a result of the application's that rests on its players
+    (``repeats_unsettled``, #558): then it is a trial match too
+    (``after.rule`` is ``REPEAT_RULE``). Out of the trial its exact duplicate,
+    sent without a batch and with no external id, confirms a player's
+    pending self-report (``_confirm_pending_duplicate``, #558), but not
+    when it repeats such a result. With an external id, which every
+    partner endpoint requires, it is recorded beside the report instead
+    (#712), and the report never counts as well. In the trial it confirms none, and no submitter's duplicate
+    confirms a pending direct match: both raise ``DuplicateMatchError``.
+    The app's
+    direct authority and trial, and the grant of a Club the match names,
+    are read again under their rows' share locks
+    (``hold_direct_authority``), after the Players' share locks and
+    before the submitter lock, so a suspension, a withdrawal, or a removed
+    grant that commits meanwhile refuses it with ``MatchPermissionDenied``. A
+    self-submission
     (no Event, no Club, decision F1) is created pending. Such a submitter's
-    exact duplicate of a pending Match, sent without a batch, confirms
-    that Match the same way instead of raising,
-    and returns it with ``created=False``. A retry of that submission by the
+    exact duplicate of a pending Match, sent without a batch and without
+    an external id, confirms that Match the same way instead of raising,
+    and returns it with ``created=False``, unless the submitter plays in
+    it and a dispute on it, or on a match it corrects, was settled or
+    corrected away (``settled_own_dispute``, #596), which raises. A retry
+    of that submission by the
     same submitter returns the same result, with no new Audit Event or
-    signal. The submission's external id is not stored on that Match, so
-    the application may use it again later (accepted). An exact duplicate
+    signal. An exact duplicate
     of a Match in any other status, or from a self-submitter, still
     raises. Each earlier
-    match that was counting and is now held by a new flag gets
-    ``match_changed`` with ``change=hold``. Signals are sent inside the
+    match that stops counting because of the new one gets
+    ``match_changed`` with ``change=hold``, and each that starts to, with
+    ``release``: a player's report that held it is now told again (ADR
+    0148). Signals are sent inside the
     transaction (``apps.matches.signals``).
 
-    A new match with an Event then gets one signal-only
+    ``match_type`` is a direct match's label, checked after the inactive
+    players and before validation (``direct_match_type_issues``): an
+    application with no Event must send one of ``DIRECT_MATCH_TYPES``,
+    and a type sent with an Event, or by an Account, is refused, each a
+    ``MatchValidationError`` on ``match_type``.
+
+    A new match with an Event, and a new direct match, then gets one signal-only
     ``unusual_submission`` flag per unusual submission rule that fires
     (``apps.matches.unusual.flag_unusual_submission``, #206, ADR 0049):
     the last step of the write transaction, after every signal, under the
@@ -1603,7 +2483,13 @@ def record_match(
     ``MatchValidationError`` (code ``unknown_player``) right after the
     batch check (ADR 0048). Then ``draft_match`` reads the Event's stored
     dates and ``validate_match`` refuses a ``played_on`` outside them
-    (``outside_event_dates``, #207, ADR 0052), before the model rules.
+    (``outside_event_dates``, #207, ADR 0052), or more than
+    ``MATCH_MAX_AGE_DAYS`` days before today in UTC (``too_old``, #594,
+    ADR 0133), before the model rules. The CSV upload passes the UTC day
+    its file was uploaded as ``received_on``, in place of today, and the
+    DEBUG-only development seed (``apps/devdata/insights.py``) passes the
+    day the match was played; no other path passes it, and it never comes
+    from a client.
 
     For a match with an Event, the write transaction first share-locks the
     Event row and checks every submitter again (``hold_event``), so an
@@ -1629,30 +2515,15 @@ def record_match(
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
-    # Every submitter given is checked, so an unsaved second one cannot
-    # skip the check. Zero, or two permitted ones, fail the model's
-    # one-submitter rule in _clean_all, before anything is written.
-    submission = MatchSubmission(
-        event=event, club=club, player_ids=frozenset(keys_a + keys_b)
+    check_submitters = _submitter_check(
+        team_a=team_a,
+        team_b=team_b,
+        event=event,
+        club=club,
+        submitted_by_user=submitted_by_user,
+        submitted_by_application=submitted_by_application,
     )
-
-    def check_submitters() -> None:
-        if submitted_by_user is not None:
-            check_can_create_match(submitted_by_user, submission)
-        if submitted_by_application is not None:
-            check_can_create_match(submitted_by_application, submission)
-
-    check_submitters()
-    if submission_batch is not None:
-        check_batch(
-            submission_batch,
-            submitted_by_user=submitted_by_user,
-            submitted_by_application=submitted_by_application,
-            event=event,
-            club=club,
-        )
-    refuse_inactive_players(keys_a, keys_b)
-    draft = draft_match(
+    draft = check_match_submission(
         format=format,
         team_a=team_a,
         team_b=team_b,
@@ -1661,6 +2532,8 @@ def record_match(
         best_of=best_of,
         game_target=game_target,
         scoring_type=scoring_type,
+        win_by=win_by,
+        score_cap=score_cap,
         submitted_by_user=submitted_by_user,
         submitted_by_application=submitted_by_application,
         external_id=external_id,
@@ -1673,12 +2546,21 @@ def record_match(
         bracket_label=bracket_label,
         sequence=sequence,
         submission_batch=submission_batch,
+        match_type=match_type,
+        received_on=received_on,
+        match_number=match_number,
     )
     # A permitted submission with an Event comes from a submitter with event
-    # authority. One with a Club and no Event was refused above (ADR 0021).
-    # It is created confirmed unless the Organizer is in its trial (read
+    # authority. It is created confirmed unless the Organizer is in its trial (read
     # under the lock below, #371).
     trusted = event is not None
+    # A direct match (ADR 0128, #555): no Event, from an application with
+    # direct authority, checked above and again under the application
+    # row's lock below. It is created confirmed unless the app is in its
+    # trial (read under that lock, #557) or repeats a result that rests on
+    # its players (#558), and gets the unusual submission
+    # flags.
+    direct = event is None and submitted_by_application is not None
     submitter: Actor | None = submitted_by_user or submitted_by_application
 
     with transaction.atomic():
@@ -1696,33 +2578,69 @@ def record_match(
         # The Organizer's trial, read under its share lock (#371, ADR
         # 0064), after the Players' locks as Account deletion orders them.
         trial = trusted and hold_organizer_trial(event.pk if event else None)
-        confirms = trusted and not trial
-        check_external_id(draft)
-        existing = exact_duplicate(draft)
+        application_trial = False
+        trial_rule = "trial"
+        if direct:
+            # The app's direct authority and its trial, and the Club's
+            # grant (#556), again under share locks, in the trial's slot:
+            # after the Players' locks, before the submitter lock (ADR
+            # 0128, #555).
+            assert submitted_by_application is not None  # noqa: S101 - for mypy: direct means it is set
+            application_trial = hold_direct_authority(
+                submitted_by_application, club_id=club.pk if club is not None else None
+            )
+            if not application_trial and repeats_unsettled(
+                draft, submitted_by_application
+            ):
+                # Out of the trial, a result that rests on its players
+                # still does when it is sent again (#558).
+                application_trial, trial_rule = True, REPEAT_RULE
+        # A trusted submitter's match counts at once, outside its trial.
+        confirms = (trusted or direct) and not (trial or application_trial)
+        claim = Claim(
+            match=draft.match,
+            keys_a=draft.keys_a,
+            keys_b=draft.keys_b,
+            acting=None if submitted_by_user is None else submitted_by_user.pk,
+            counts_at_once=confirms,
+            separate_from=frozenset(separate_from),
+            file_rows=tuple(file_rows),
+        )
+        plan = check_duplicates(draft, claim)
         # A batch submission never confirms a pending match: it is reported
         # as a duplicate instead (ADR 0036). Nor does an Organizer in its
-        # trial: its duplicate raises too (#371).
-        if (
-            existing is not None
-            and confirms
-            and submitter is not None
-            and submission_batch is None
-        ):
+        # trial: its duplicate raises too (#371). Nor does an application
+        # in its trial, or one repeating a result that rests on its
+        # players (#558).
+        if confirms and submitter is not None and submission_batch is None:
             # The match may change while this call waits for its row lock
             # (a void, a confirmation). The lineup lock stops any new
-            # duplicate from appearing, so one more look is enough.
+            # duplicate from appearing, so one more look is enough. For a
+            # direct submission this locks a Match row after the
+            # application row. No cycle forms: every path takes the lineup
+            # lock, which this call holds, before that Match row.
             for _attempt in range(2):
-                confirmed = _confirm_pending_duplicate(existing, submitter)
-                if confirmed is not None:
-                    return RecordedMatch(match=confirmed, created=False)
-                existing = exact_duplicate(draft)
+                existing = _confirmable(plan, draft, submitter)
                 if existing is None:
                     break
-        if existing is not None:
-            raise duplicate_error(existing, submitter)
+                confirmed = _confirm_pending_duplicate(
+                    existing, submitter, direct=direct
+                )
+                if confirmed is not None:
+                    return RecordedMatch(match=confirmed, created=False)
+                plan = check_duplicates(draft, claim)
+        if plan.refused_by is not None:
+            raise refusal_error(plan, claim, submitter)
 
         status = MatchStatus.CONFIRMED if confirms else MatchStatus.PENDING
-        match, held = insert_draft(draft, status=status, organizer_trial=trial)
+        before = day_before(near_duplicates(draft))
+        match = insert_draft(
+            draft,
+            plan,
+            status=status,
+            organizer_trial=trial,
+            application_trial=application_trial,
+        )
         if confirms:
             record_event(
                 action=AuditAction.MATCH_CONFIRM,
@@ -1732,8 +2650,19 @@ def record_match(
                 **audit_actor(submitter),
             )
             match_confirmed.send(sender=Match, match=match)
-        send_holds(held)
-        if trusted and submitter is not None:
+        elif trial or application_trial:
+            # A trial match (#371, #557) is pending, so it gets no match.confirm,
+            # but its recording is still audited (owner's decision on ADR
+            # 0085, #32).
+            record_event(
+                action=AuditAction.MATCH_TRIAL_RECORD,
+                target=match,
+                before=None,
+                after={**snapshot(match, ["status"]), "rule": trial_rule},
+                **audit_actor(submitter),
+            )
+        send_day_changes(before, changed=match)
+        if (trusted or direct) and submitter is not None:
             # Last: the submitter's lock, then the signal-only flags
             # (#206). No new lock after this one. Everything locked before
             # it is a share lock, an advisory lock, or a Match row the

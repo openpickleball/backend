@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 
 import sentry_sdk
 from django.http import HttpRequest
+from sentry_sdk.integrations.boto3 import Boto3Integration
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import (
@@ -51,15 +52,15 @@ from sentry_sdk.types import Event, Hint, Log, MonitorConfig, SpanJSON
 
 FILTERED: Final = "[Filtered]"
 
-# Cron monitors (#65). Every Celery Beat entry becomes a monitor named
-# after the entry, with the entry's schedule, through the Celery
-# integration: beat checks in when it sends the task and the worker when
-# the task ends, so a job that stops running, never reaches a worker, or
-# fails shows as a failed monitor. The replay entry is left out of the
-# automatic monitors and checks in from the task itself, so its monitor
-# can carry a maximum runtime. Only the runs beat sent check in: the task
-# is also queued after match changes, and those runs must not hide a beat
-# that stopped.
+# Cron monitors (#65). Every Celery Beat entry but the two excluded
+# below becomes a monitor named after the entry, with the entry's
+# schedule, through the Celery integration: beat checks in when it sends
+# the task and the worker when the task ends, so a job that stops
+# running, never reaches a worker, or fails shows as a failed monitor.
+# The replay entry is left out of the automatic monitors and checks in
+# from the task itself, so its monitor can carry a maximum runtime. Only
+# the runs beat sent check in: the task is also queued after match
+# changes, and those runs must not hide a beat that stopped.
 REPLAY_MONITOR_SLUG: Final = "replay-ratings"
 # The beat entry's schedule (CELERY_BEAT_SCHEDULE["replay-ratings"], a
 # test keeps them equal). A run missed for 15 minutes is dropped, so the
@@ -81,6 +82,12 @@ RECOMPUTE_MONITOR_CONFIG: Final[MonitorConfig] = {
     "checkin_margin": 1440,
     "max_runtime": 60,
 }
+
+# The status page alert (#544, config/status_page_alert.py) has no monitor.
+# It alerts through an error event of its own, and the other entries'
+# monitors already report a stopped beat or worker, so a monitor would only
+# use up quota.
+STATUS_PAGE_BEAT_ENTRY: Final = "check-status-page-runs"
 
 # Request headers and WSGI values kept on an event. Everything else goes:
 # cookies, Authorization, allauth's session token and emailed keys, the
@@ -150,17 +157,25 @@ _SENSITIVE_KEY_WORDS: Final = (
     "dsn",
     "user_agent",
     "user-agent",
+    # Web push (ADR 0075): the VAPID key and a subscription's receiver key.
+    "vapid",
+    "p256dh",
 )
 # Sentry's own keys that look sensitive but are not: the DSN's public key
 # in the trace's dynamic sampling context, which Sentry needs.
 _KEPT_KEYS: Final = frozenset({"public_key"})
-_SENSITIVE_KEYS: Final = frozenset({"code", "keys", "args", "kwargs", "user"})
+# "auth" is a push subscription's secret (ADR 0075); "endpoint" names a
+# device at its push service.
+_SENSITIVE_KEYS: Final = frozenset(
+    {"code", "keys", "args", "kwargs", "user", "auth", "endpoint"}
+)
 
 _EMAIL: Final = re.compile(
     r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}"
     r"(?:\.[A-Za-z0-9-]{1,63}){1,8}"
 )
-_BEARER: Final = re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]+")
+# A VAPID Authorization value is "vapid t=<JWT>, k=<public key>".
+_BEARER: Final = re.compile(r"(?i)\b(bearer|basic|token|vapid)\s+[A-Za-z0-9._~+/=-]+")
 _NAMED_SECRET: Final = re.compile(
     r"(?i)\b([\w.-]{0,64}(?:password|passwd|secret|token|key|code|session|csrf|"
     r"signature|email|dsn)[\w.-]{0,64})=([^&\s;,'\"]+)"
@@ -189,10 +204,14 @@ _MAX_TEXT: Final = 16384
 
 
 def scrub_text(text: str) -> str:
-    """Replace emails, tokens, named secrets, and IP addresses in text."""
+    """Replace emails, tokens, named secrets, IP addresses, Log in with OPEN
+    consent handles, and rating card tokens in text."""
     if len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + " [truncated]"
-    # Emails first: an address on an IP host goes whole. IPv4 before
+    # Before every other rule: one that changed part of a path or a token
+    # would hide the rest of it from this one.
+    text = without_path_tokens(text)
+    # Then emails: an address on an IP host goes whole. IPv4 before
     # IPv6, so a mapped address loses every octet.
     text = _EMAIL.sub(FILTERED, text)
     text = _IPV4.sub(FILTERED, text)
@@ -245,15 +264,45 @@ def _scrub(value: Any) -> Any:
     return f"<{type(value).__name__}>"
 
 
+# A value Django's TimestampSigner signed (value:time:signature), such as the
+# token in a rating card's address (#717, ADR 0149). Whoever holds a live one
+# can use it, and a client can send it in any path, so it is known by its own
+# shape and not by where it stands. Without the lookbehind, long text would
+# take quadratic time.
+_SIGNED_VALUE: Final = re.compile(
+    r"(?<![\w-])[\w-]{8,}(?::|%3A)[0-9A-Z]{4,10}(?::|%3A)[\w-]{43}",
+    re.ASCII | re.IGNORECASE,
+)
+# The start of a Log in with OPEN consent path (#75), whose handle is as good
+# as a token while it lives but has no shape of its own, and of a rating
+# card's address. Nothing after it is trusted to end the secret.
+_SECRET_PATH: Final = re.compile(
+    r"(/me/+link-requests|/embed/+v2/+cards).+", re.IGNORECASE | re.DOTALL
+)
+
+
+def without_path_tokens(text: str) -> str:
+    """``text`` without any signed value, and with everything after the start
+    of a consent path (``/api/v1/me/link-requests/<handle>``) or a rating
+    card address (``/embed/v2/cards/<token>``) replaced, to the end of the
+    text. What follows the address is lost with it."""
+    text = _SIGNED_VALUE.sub(FILTERED, text)
+    return _SECRET_PATH.sub(lambda match: f"{match.group(1)}/{FILTERED}", text)
+
+
 def _without_query(url: str) -> str:
     try:
         parts = urlsplit(url)
     except ValueError:
         return FILTERED
-    return f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.scheme else url
+    if not parts.scheme:
+        return without_path_tokens(url)
+    return without_path_tokens(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
-def _origin(url: str) -> str:
+def _origin(url: object) -> str:
+    if not isinstance(url, str):
+        return FILTERED
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -320,7 +369,17 @@ def _span_attribute(
         if str(attributes.get("sentry.op") or "").startswith("http.client"):
             return True, _origin(value)
         return True, _without_query(value)
+    if key == "url.path" and isinstance(value, str):
+        return True, without_path_tokens(value)
     return True, _scrub(value)
+
+
+# What the SDK's HTTP integrations call the URL and its parts in a
+# breadcrumb: sentry-sdk 3's names and the older ones.
+_URL_KEYS: Final = frozenset({"url", "url.full"})
+_URL_PART_KEYS: Final = frozenset(
+    {"http.query", "http.fragment", "url.path", "url.query", "url.fragment"}
+)
 
 
 def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
@@ -331,9 +390,9 @@ def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
     elif category in {"httplib", "http"} and isinstance(crumb.get("data"), dict):
         data = crumb["data"]
         crumb["data"] = {
-            key: (_origin(value) if key == "url" and isinstance(value, str) else value)
+            key: (_origin(value) if key in _URL_KEYS else value)
             for key, value in data.items()
-            if key not in {"http.query", "http.fragment"}
+            if key not in _URL_PART_KEYS
         }
     return cast(dict[str, Any], _scrub(crumb))
 
@@ -469,6 +528,10 @@ def init_sentry(
         before_send_span=before_send_span,
         before_send_log=before_send_log,
         before_send_check_in=before_send_check_in,
+        # boto3's spans name the profile picture bucket's URL and object
+        # keys (#169), so its integration, which sentry-sdk turns on by
+        # itself when boto3 is installed, stays off.
+        disabled_integrations=[Boto3Integration()],
         integrations=[
             # Transactions are named by URL pattern, never the path with
             # its codes. Cache spans stay off: cache keys can hold a
@@ -476,7 +539,10 @@ def init_sentry(
             DjangoIntegration(cache_spans=False),
             CeleryIntegration(
                 monitor_beat_tasks=True,
-                exclude_beat_tasks=[f"^{re.escape(REPLAY_MONITOR_SLUG)}$"],
+                exclude_beat_tasks=[
+                    f"^{re.escape(name)}$"
+                    for name in (REPLAY_MONITOR_SLUG, STATUS_PAGE_BEAT_ENTRY)
+                ],
             ),
             # sentry-sdk 3 no longer turns this on by itself. Error records
             # become events, as before; records become Sentry logs only
@@ -496,6 +562,17 @@ def init_sentry(
     # urllib3's records name request targets, hosts, and addresses, where
     # webhook secrets live (#120, ADR 0065). The outbound client also drops
     # them for its own requests (apps/outbound_http/client.py).
-    for name in ("urllib3", "urllib3.*"):
+    # boto3's records name the profile picture bucket's URL and object
+    # keys (#169).
+    for name in (
+        "urllib3",
+        "urllib3.*",
+        "boto3",
+        "boto3.*",
+        "botocore",
+        "botocore.*",
+        "s3transfer",
+        "s3transfer.*",
+    ):
         ignore_logger_for_events(name)
         ignore_logger(name)

@@ -94,10 +94,11 @@ def trial_matches(organizer: Organizer) -> "QuerySet[Match]":
 
 @dataclass(frozen=True)
 class TrialProgress:
-    """Where an Organizer's trial stands, for its members and moderators.
+    """Where a trial stands, for an Organizer's members and for moderators
+    (an application's too, ``apps.partners.trials``, #557).
 
     ``earliest_end`` is the soonest time the trial can end on its days
-    alone, None when the Organizer is not in its trial.
+    alone, None when the Organizer or application is not in its trial.
     """
 
     in_trial: bool
@@ -122,7 +123,7 @@ def trial_progress(organizer: Organizer) -> TrialProgress:
             matches_required=required,
             earliest_end=None,
         )
-    assert organizer.verified_at is not None
+    assert organizer.verified_at is not None  # noqa: S101 - for mypy: in_trial requires it
     return TrialProgress(
         in_trial=True,
         confirmed_matches=_confirmed_count(organizer),
@@ -132,38 +133,44 @@ def trial_progress(organizer: Organizer) -> TrialProgress:
     )
 
 
+def unsettled(matches: "QuerySet[Match]") -> bool:
+    """True when one of ``matches`` is disputed, or is a side of an open
+    ``possible_duplicate`` flag (unresolved, neither side voided). Either
+    one keeps a trial going: an Organizer's (#371) or a Partner
+    Application's (``apps.partners.trials``, #557)."""
+    from apps.matches.models import FlagReason, MatchFlag, MatchStatus
+
+    if matches.filter(status=MatchStatus.DISPUTED).exists():
+        return True
+    ids = matches.order_by().values("pk")
+    return (
+        MatchFlag.objects.filter(
+            reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
+        )
+        .exclude(match__status=MatchStatus.VOIDED)
+        .exclude(duplicate_of__status=MatchStatus.VOIDED)
+        .filter(Q(match__in=ids) | Q(duplicate_of__in=ids))
+        .exists()
+    )
+
+
 def trial_complete(organizer: Organizer, *, now: datetime | None = None) -> bool:
     """True when every condition to end the trial holds (module docstring).
 
     Reads the values on ``organizer`` and the stored matches and flags.
     False for an Organizer that is not in its trial.
     """
-    from apps.matches.models import FlagReason, Match, MatchFlag, MatchStatus
+    from apps.matches.models import Match
 
     if not organizer.in_trial:
         return False
-    assert organizer.verified_at is not None
+    assert organizer.verified_at is not None  # noqa: S101 - for mypy: in_trial requires it
     now = now or timezone.now()
     if now < organizer.verified_at + timedelta(days=trial_length_days(organizer)):
         return False
     if _confirmed_count(organizer) < settings.ORGANIZER_TRIAL_MATCHES:
         return False
-    if Match.objects.filter(
-        event__organizer_id=organizer.pk, status=MatchStatus.DISPUTED
-    ).exists():
-        return False
-    open_holds = (
-        MatchFlag.objects.filter(
-            reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-        )
-        .exclude(match__status=MatchStatus.VOIDED)
-        .exclude(duplicate_of__status=MatchStatus.VOIDED)
-        .filter(
-            Q(match__event__organizer_id=organizer.pk)
-            | Q(duplicate_of__event__organizer_id=organizer.pk)
-        )
-    )
-    return not open_holds.exists()
+    return not unsettled(Match.objects.filter(event__organizer_id=organizer.pk))
 
 
 def end_organizer_trials(now: datetime | None = None) -> int:

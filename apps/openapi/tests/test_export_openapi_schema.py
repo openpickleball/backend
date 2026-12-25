@@ -12,6 +12,7 @@ from pytest_django.fixtures import Settings
 
 from apps.openapi.schema import render_schema, schema_path
 from config.api import api
+from config.api_docs import PUBLISHED_API_ORIGIN
 
 COMMAND = "export_openapi_schema"
 
@@ -123,7 +124,11 @@ def test_committed_schema_is_current() -> None:
     _export("--check")
 
 
-def test_served_document_matches_committed_file(client: Client) -> None:
+def test_served_document_matches_committed_file(
+    client: Client, settings: Settings
+) -> None:
+    # The committed document names production's server (#578).
+    settings.BACKEND_URL = PUBLISHED_API_ORIGIN
     response = client.get("/api/v1/openapi.json")
 
     assert response.status_code == 200

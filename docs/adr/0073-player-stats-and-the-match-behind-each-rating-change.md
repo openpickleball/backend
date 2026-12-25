@@ -1,8 +1,13 @@
 # 0073. Player stats, and the match behind each rating change
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Amended by: issue #405, 2026-11-29 (each rating in the rating lookup carries `matches_played` and `last_played`; another Account gets them only on `singles` and `doubles`)
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: the rating means in stats count every partner and opponent whose Account is active, shown to another Account under `stats_visibility` alone; a history item's match code no longer depends on any history or rating setting)
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the stats and the rating history shows a player their own as another signed-in Account sees them)
+- Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: the category entries of the ratings and stats are category stats, not official OPEN ratings)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; partner sharing of stats still needs its own decision)
+- Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: each match on a player's match list shows every signed-in Account the change it made to that player's rating, doubles included, so a viewer can tie a doubles change to its match and work out the match's category, and with it its players' gender divisions; the history's own match codes do not change)
 
 This answers issue #359.
 
@@ -38,7 +43,7 @@ The first version of this change named the match on every live update row and ke
 - Stats show what a match did once it counts: comparing stats before and after a new match shows its result and points, whoever may see them.
 - `matches_played` in stats counts every counted match. A rating's own `matches_played` is the engine's count, which can be lower (a match the engine does not count, or one not yet in a replay). The two can differ.
 - A player aged 13 to 17 starts with stats private, like every other setting (`create_player()`); one who widens them shows other Accounts only `singles` and `doubles`, so not their division.
-- No partner operation exists yet. Partner sharing of stats, and its exclusion of players aged 13 to 17, needs its own decision with the partner API (#32, #96).
+- Partner sharing of stats, and its exclusion of players aged 13 to 17, needs its own decision (#96). The partner match operations (#32, ADR 0085) share no stats.
 
 ## Alternatives considered
 

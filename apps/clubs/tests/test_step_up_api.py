@@ -1,6 +1,7 @@
-"""Step-up for Organizer and Club admin changes and results uploads (#232).
+"""Step-up for Organizer and Club admin changes, results uploads, and their
+previews (#232, #760).
 
-The nine operations need a second factor step within
+The twelve operations need a second factor step within
 ``ORGANIZER_STEP_UP_SECONDS`` in the session behind the request. A
 session whose latest step is older gets 403 ``reauthentication_required``
 with fixed text, before any lookup of the path's records, so an unknown
@@ -31,7 +32,13 @@ from apps.accounts.tests.factories import (
     totp_secret,
 )
 from apps.accounts.tests.headless import APP, PASSWORD, HeadlessSession
-from apps.clubs.models import Club, ClubRole, MemberRole, Organizer
+from apps.clubs.models import (
+    Club,
+    ClubRole,
+    MemberRole,
+    Organizer,
+    OrganizerVerificationQuestion,
+)
 from apps.clubs.tests.factories import (
     ClubFactory,
     ClubOrganizerGrantFactory,
@@ -39,6 +46,7 @@ from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
     request_form_body,
+    verification_request,
     verified_organizer,
 )
 from apps.events.tests.factories import EventFactory
@@ -124,6 +132,19 @@ def _organizer_setup() -> dict[str, Any]:
     return {"actor": admin, "organizer": organizer, "other": other}
 
 
+def _question_setup() -> dict[str, Any]:
+    """An admin of an Organizer whose open request has an open Moderator
+    Question (#394), and the body that answers it."""
+    setup = _organizer_setup()
+    club: Club = ClubFactory.create()
+    request = verification_request(setup["organizer"], clubs=[club])
+    OrganizerVerificationQuestion.objects.create(
+        request=request, note="Made-up question."
+    )
+    setup["body"] = request_form_body(clubs=[club.public_code])
+    return setup
+
+
 def _club_setup() -> dict[str, Any]:
     club: Club = ClubFactory.create()
     admin = _account()
@@ -206,6 +227,22 @@ CASES = [
         201,
     ),
     Case(
+        "update_organizer_verification_request",
+        "patch",
+        lambda s: f"{ORG}/{s['organizer'].public_code}/verification-request",
+        lambda s: f"{ORG}/{_unknown(CodeType.ORGANIZER)}/verification-request",
+        lambda s: s["body"],
+        200,
+    ),
+    Case(
+        "withdraw_organizer_verification_request",
+        "delete",
+        lambda s: f"{ORG}/{s['organizer'].public_code}/verification-request",
+        lambda s: f"{ORG}/{_unknown(CodeType.ORGANIZER)}/verification-request",
+        lambda s: None,
+        204,
+    ),
+    Case(
         "invite_club_admin",
         "post",
         lambda s: f"/clubs/{s['club'].public_code}/invites",
@@ -244,13 +281,23 @@ CASES = [
         204,
     ),
     Case(
+        "preview_results_file",
+        "post",
+        lambda s: f"/organizer/events/{s['event'].public_code}/results-files/preview",
+        lambda s: f"/organizer/events/{_unknown(CodeType.EVENT)}/results-files/preview",
+        lambda s: {
+            "file": SimpleUploadedFile("results.csv", _csv(), "text/csv"),
+        },
+        200,
+        multipart=True,
+    ),
+    Case(
         "create_results_file",
         "post",
         lambda s: f"/organizer/events/{s['event'].public_code}/results-files",
         lambda s: f"/organizer/events/{_unknown(CodeType.EVENT)}/results-files",
         lambda s: {
             "file": SimpleUploadedFile("results.csv", _csv(), "text/csv"),
-            "players_13_or_older": "true",
         },
         202,
         multipart=True,
@@ -261,10 +308,13 @@ SETUPS: dict[str, Callable[[], dict[str, Any]]] = {
     "change_organizer_member_role": _organizer_setup,
     "remove_organizer_member": _organizer_setup,
     "request_organizer_verification": _organizer_setup,
+    "update_organizer_verification_request": _question_setup,
+    "withdraw_organizer_verification_request": _question_setup,
     "invite_club_admin": _club_setup,
     "remove_club_admin": _club_setup,
     "grant_club_organizer": _club_setup,
     "remove_club_organizer_grant": _club_setup,
+    "preview_results_file": _event_setup,
     "create_results_file": _event_setup,
 }
 
@@ -356,8 +406,8 @@ def test_a_password_reauthentication_does_not_count_for_an_account_with_mfa() ->
 
 
 def test_an_account_without_mfa_counts_a_recent_login_on_the_upload() -> None:
-    """The upload is the one operation an Account without MFA reaches: a
-    recent login counts, and it then gets the lookup's 404."""
+    """The upload and its preview are the only operations an Account without
+    MFA reaches: a recent login counts, and it then gets the lookup's 404."""
     setup = _event_setup()
     account = _account()
     client = _signed_in(account)

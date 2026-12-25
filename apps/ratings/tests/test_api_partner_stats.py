@@ -2,14 +2,17 @@
 (issue #56).
 
 Sign-in is required. The player's own Account always sees them. Another
-Account sees them only while both the player's ``stats_visibility`` and
-``match_history_visibility`` show it the player (the list names every
-partner, as the match history does). A viewer they are hidden from gets
+Account sees them only while the player's ``stats_visibility`` shows it
+the player (the list names every partner, as the match history does,
+which has no setting, ADR 0097). A viewer they are hidden from gets
 the same 404 as an unknown or malformed code.
 
 Only counted doubles matches count, with no split by rating format. A
-partner whose Account is inactive is a Private player, and every such
-partner is merged into one item, last. Made-up data only.
+partner whose Account is inactive has no code, and every such partner is
+merged into one item, last: "Deleted player" when every one of their
+Accounts was deleted, else "Inactive player" (ADR 0139). Only the player's
+own answer has ``versus_expected`` (issue #732,
+``test_partner_versus_expected.py``). Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -22,6 +25,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from pytest_django import DjangoAssertNumQueries
 
+from apps.accounts.deletion import DELETED_EMAIL_DOMAIN, delete_account
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import (
     FlagReason,
@@ -31,8 +35,7 @@ from apps.matches.models import (
     RatingFormat,
     Team,
 )
-from apps.matches.schemas import PRIVATE_PLAYER_NAME
-from apps.players.models import Player, Visibility
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -104,6 +107,23 @@ def item(partner: Player, played: int, wins: int, losses: int) -> dict[str, Any]
     }
 
 
+def own_item(partner: Player, played: int, wins: int, losses: int) -> dict[str, Any]:
+    """The player's own item, with no stored match values to compare
+    (``test_partner_versus_expected.py`` has the rest)."""
+    return {
+        **item(partner, played, wins, losses),
+        "versus_expected": {
+            "matches_compared": 0,
+            "matches_left_out": played,
+            "minimum": 5,
+            "needed": 5,
+            "average_difference": None,
+            "provisional": False,
+            "demonstration": True,
+        },
+    }
+
+
 @pytest.fixture
 def player() -> Player:
     return PlayerFactory.create()
@@ -124,14 +144,13 @@ def test_a_signed_out_request_gets_401(player: Player) -> None:
     assert response.json()["code"] == "unauthorized"
 
 
-def test_the_player_sees_their_own_with_both_settings_private(
+def test_the_player_sees_their_own_with_stats_private(
     player: Player, partner: Player
 ) -> None:
     doubles(player, partner)
-    set_privacy(
-        player,
-        stats_visibility=Visibility.PRIVATE,
-        match_history_visibility=Visibility.PRIVATE,
+    set_privacy(player, stats_visibility=Visibility.PRIVATE)
+    PlayerPrivacy.objects.filter(player=player).update(
+        match_history_visibility=Visibility.PRIVATE
     )
 
     response = partners(signed_in(player.account), player.public_code)
@@ -139,34 +158,29 @@ def test_the_player_sees_their_own_with_both_settings_private(
     assert response.status_code == 200
     assert response.json() == {
         "code": player.public_code,
-        "partners": [item(partner, 1, 1, 0)],
+        "partners": [own_item(partner, 1, 1, 0)],
     }
 
 
-def test_another_account_sees_them_with_both_settings_signed_in(
+def test_another_account_sees_them_with_stats_signed_in(
     player: Player, partner: Player
 ) -> None:
     doubles(player, partner)
 
-    own = partners(signed_in(player.account), player.public_code).json()
     other = partners(signed_in(UserFactory.create()), player.public_code)
 
     assert other.status_code == 200
-    assert other.json() == own
+    assert other.json() == {
+        "code": player.public_code,
+        "partners": [item(partner, 1, 1, 0)],
+    }
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"stats_visibility": Visibility.PRIVATE},
-        {"match_history_visibility": Visibility.PRIVATE},
-    ],
-)
-def test_either_setting_private_hides_them_with_the_same_404(
-    player: Player, partner: Player, changes: dict[str, str]
+def test_private_stats_hide_them_with_the_same_404(
+    player: Player, partner: Player
 ) -> None:
     doubles(player, partner)
-    set_privacy(player, **changes)
+    set_privacy(player, stats_visibility=Visibility.PRIVATE)
     viewer = signed_in(UserFactory.create())
 
     response = partners(viewer, player.public_code)
@@ -224,7 +238,7 @@ def test_wins_losses_and_a_tie_from_either_team(
 
     body = partners(signed_in(player.account), player.public_code).json()
 
-    assert body["partners"] == [item(partner, 5, 2, 1)]
+    assert body["partners"] == [own_item(partner, 5, 2, 1)]
 
 
 @pytest.mark.parametrize(
@@ -269,7 +283,7 @@ def test_singles_and_opponents_are_not_partners(
 
     body = partners(signed_in(player.account), player.public_code).json()
 
-    assert body["partners"] == [item(partner, 1, 1, 0)]
+    assert body["partners"] == [own_item(partner, 1, 1, 0)]
 
 
 @pytest.mark.parametrize("viewer_is_player", [True, False])
@@ -284,7 +298,8 @@ def test_every_rating_format_folds_into_one_record(
 
     response = partners(signed_in(viewer), player.public_code)
 
-    assert response.json()["partners"] == [item(partner, 4, 4, 0)]
+    expected = own_item if viewer_is_player else item
+    assert response.json()["partners"] == [expected(partner, 4, 4, 0)]
     text = response.content.decode()
     for rating_format in RatingFormat:
         assert rating_format.value not in text
@@ -311,18 +326,18 @@ def test_partners_are_ordered_by_matches_then_wins_then_code(
     body = partners(signed_in(player.account), player.public_code).json()
 
     assert body["partners"] == [
-        item(most, 3, 1, 2),
-        item(more_wins, 2, 2, 0),
-        item(fewer_wins, 2, 1, 1),
-        item(tie_low, 1, 1, 0),
-        item(tie_high, 1, 1, 0),
+        own_item(most, 3, 1, 2),
+        own_item(more_wins, 2, 2, 0),
+        own_item(fewer_wins, 2, 1, 1),
+        own_item(tie_low, 1, 1, 0),
+        own_item(tie_high, 1, 1, 0),
     ]
 
 
-# Private players
+# Hidden players
 
 
-def test_inactive_partners_merge_into_one_private_player_last(
+def test_inactive_partners_merge_into_one_inactive_player_last(
     player: Player, partner: Player
 ) -> None:
     first, second = PlayerFactory.create(), PlayerFactory.create()
@@ -338,7 +353,7 @@ def test_inactive_partners_merge_into_one_private_player_last(
     assert response.json()["partners"] == [
         item(partner, 1, 0, 1),
         {
-            "partner": {"code": None, "display_name": PRIVATE_PLAYER_NAME},
+            "partner": {"code": None, "display_name": "Inactive player"},
             "matches_played": 4,
             "wins": 2,
             "losses": 1,
@@ -349,7 +364,64 @@ def test_inactive_partners_merge_into_one_private_player_last(
         assert hidden.public_code not in text
 
 
-def test_the_private_player_item_is_last_even_with_more_matches(
+def test_deleted_partners_merge_into_one_deleted_player_last(
+    player: Player, partner: Player
+) -> None:
+    first, second = PlayerFactory.create(), PlayerFactory.create()
+    hidden = [
+        value
+        for gone in (first, second)
+        for value in (gone.public_code, gone.display_name, gone.account.email)
+    ]
+    for games in (WON, LOST, TIED):
+        doubles(player, first, games)
+    doubles(player, second, WON)
+    doubles(player, partner, LOST)
+    for gone in (first, second):
+        delete_account(gone.account, actor=gone.account)
+
+    response = partners(signed_in(UserFactory.create()), player.public_code)
+
+    assert response.json()["partners"] == [
+        item(partner, 1, 0, 1),
+        {
+            "partner": {"code": None, "display_name": "Deleted player"},
+            "matches_played": 4,
+            "wins": 2,
+            "losses": 1,
+        },
+    ]
+    text = response.content.decode()
+    for value in (*hidden, DELETED_EMAIL_DOMAIN):
+        assert value not in text
+
+
+@pytest.mark.parametrize(("deleted_matches", "inactive_matches"), [(2, 1), (1, 2)])
+def test_deleted_and_inactive_partners_merge_into_one_inactive_player(
+    player: Player, deleted_matches: int, inactive_matches: int
+) -> None:
+    deleted, inactive = PlayerFactory.create(), PlayerFactory.create()
+    for _ in range(deleted_matches):
+        doubles(player, deleted, WON)
+    for _ in range(inactive_matches):
+        doubles(player, inactive, LOST)
+    delete_account(deleted.account, actor=deleted.account)
+    deactivate(inactive)
+
+    response = partners(signed_in(UserFactory.create()), player.public_code)
+
+    assert response.json()["partners"] == [
+        {
+            "partner": {"code": None, "display_name": "Inactive player"},
+            "matches_played": 3,
+            "wins": deleted_matches,
+            "losses": inactive_matches,
+        },
+    ]
+    assert DELETED_EMAIL_DOMAIN not in response.content.decode()
+
+
+def test_the_hidden_player_item_is_last_even_with_more_matches(
     player: Player, partner: Player
 ) -> None:
     hidden = PlayerFactory.create()

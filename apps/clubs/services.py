@@ -21,9 +21,12 @@ A verify needs evidence from the Organizer's open Verification Request
 they accept (``strong`` or ``basic``), and the request must meet it
 (``apps.clubs.verification_requests.evidence_problem``). Without an open
 request, or with too little evidence, the verify raises
-``VerificationEvidenceRefused`` and writes nothing. The accepted level is
-stored on the Organizer (``evidence_level``, cleared on unverify), in the
-verify Audit Event, and on the request it closes.
+``VerificationEvidenceRefused`` and writes nothing. An admin member can
+withdraw a request and send another (#687), so the moderator may name the
+request they read (``reviewed_request``): one that is not the open request
+is refused, and after a withdrawal naming it is required. The accepted
+level is stored on the Organizer (``evidence_level``, cleared on
+unverify), in the verify Audit Event, and on the request it closes.
 
 A verify that changes the status starts the Organizer's trial (#371,
 ADR 0064): ``trial_ended_at`` is cleared and ``trial_days`` holds the
@@ -38,8 +41,10 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.functions import Now
 from django.utils import timezone
+from oauth2_provider.models import get_application_model
 
 from apps.audit.access import save_access_row
 from apps.audit.admin_actions import REASON_MAX_LENGTH
@@ -64,9 +69,11 @@ from apps.clubs.reports import (
     close_open_reports,
     may_close,
 )
+from apps.clubs.rereviews import close_open_rereviews
 from apps.clubs.verification_requests import (
     close_open_verification_requests,
     evidence_problem,
+    withdrawn_before,
 )
 
 if TYPE_CHECKING:
@@ -92,6 +99,14 @@ MAX_TRIAL_DAYS = 36500
 NO_OPEN_REQUEST_MESSAGE = (
     "This organizer has no open verification request. Verify only on one."
 )
+REQUEST_NUMBER_NEEDED_MESSAGE = (
+    "This organizer withdrew an earlier request. Read the open request and "
+    "give its request number."
+)
+REQUEST_NUMBER_WRONG_MESSAGE = (
+    "The open request is not the one with this request number. Read the open "
+    "request again."
+)
 INVALID_LEVEL_MESSAGE = "Choose an evidence level: strong or basic."
 TRIAL_DAYS_MESSAGE = (
     "A longer trial is a whole number of days, at least the shortest trial "
@@ -104,9 +119,9 @@ class NotAllowedToVerify(PermissionError):
 
 
 class VerificationEvidenceRefused(ValueError):
-    """The Organizer has no open Verification Request, or it does not meet
-    the evidence level the moderator named (#372). Fixed text naming what
-    is missing."""
+    """The Organizer has no open Verification Request, it is not the one
+    the moderator read (#687), or it does not meet the evidence level the
+    moderator named (#372). Fixed text naming what is missing."""
 
 
 class NotAllowedToEndHolds(PermissionError):
@@ -155,6 +170,7 @@ def verify_organizer(
     reason: str = "",
     evidence_level: str,
     trial_days: int | None = None,
+    reviewed_request: int | None = None,
 ) -> Organizer:
     """Mark ``organizer`` verified by ``actor`` on ``evidence_level`` and
     return it.
@@ -167,6 +183,12 @@ def verify_organizer(
     lock, the open Verification Request is locked and must meet the level
     (``VerificationEvidenceRefused`` when there is none or it does not),
     for staff too (#372). A grant removed after this check is accepted.
+
+    ``reviewed_request`` is the row id of the request the moderator read,
+    the "Request number" on its admin page (#687). An admin member can
+    withdraw that request and send another, so a number that is not the open
+    request's is refused, and so is no number once the Organizer withdrew
+    an earlier request (``VerificationEvidenceRefused``).
 
     A verification that changes the status starts a new trial (#371, ADR
     0064). ``trial_days`` gives a longer trial than the shortest for the
@@ -182,6 +204,7 @@ def verify_organizer(
         verified=True,
         trial_days=trial_days,
         evidence_level=evidence_level,
+        reviewed_request=reviewed_request,
     )
 
 
@@ -214,9 +237,12 @@ def _check_trial_days(trial_days: int | None, evidence_level: str) -> None:
         raise ValueError(TRIAL_DAYS_MESSAGE)
 
 
-def _check_evidence(locked: Organizer, evidence_level: str) -> None:
-    """Lock the open request and refuse unless it meets the level. Under
-    the Organizer lock, before any write."""
+def _check_evidence(
+    locked: Organizer, evidence_level: str, reviewed_request: int | None
+) -> None:
+    """Lock the open request and refuse unless it is the one the moderator
+    read (#687) and it meets the level. Under the Organizer lock, which a
+    withdrawal and a new request also take, before any write."""
     request = (
         OrganizerVerificationRequest.objects.select_for_update()
         .filter(organizer_id=locked.pk, closed_at__isnull=True)
@@ -224,6 +250,11 @@ def _check_evidence(locked: Organizer, evidence_level: str) -> None:
     )
     if request is None:
         raise VerificationEvidenceRefused(NO_OPEN_REQUEST_MESSAGE)
+    if reviewed_request is None:
+        if withdrawn_before(request):
+            raise VerificationEvidenceRefused(REQUEST_NUMBER_NEEDED_MESSAGE)
+    elif reviewed_request != request.pk:
+        raise VerificationEvidenceRefused(REQUEST_NUMBER_WRONG_MESSAGE)
     problem = evidence_problem(request, evidence_level)
     if problem is not None:
         raise VerificationEvidenceRefused(problem)
@@ -235,12 +266,27 @@ def unverify_organizer(
     """Remove ``organizer``'s verification and return it.
 
     Raises ``NotAllowedToVerify`` for an actor who may not. A change also
-    closes every open Organizer Report on it in the same transaction, one
-    ``organizer_report.close`` Audit Event each, with ``actor`` and
-    ``reason``. Does nothing and records nothing when the Organizer is not
+    closes every open Organizer Report on it and its open Re-review (#394)
+    in the same transaction, one ``organizer_report.close`` or
+    ``organizer_rereview.close`` Audit Event each, with ``actor`` and
+    ``reason``, and turns a listed Organizer's public listing off with
+    one ``organizer.change`` event (#539). Does nothing and records nothing when the Organizer is not
     verified.
     """
     return _set_verified(organizer, actor=actor, reason=reason, verified=False)
+
+
+def _owns_acting_application(organizer: Organizer, account: "_User") -> bool:
+    """True when ``account`` owns an application ``organizer`` owns or
+    granted an Organizer Application Grant. Read from the database."""
+    application_model = get_application_model()
+    return bool(
+        application_model._default_manager.filter(
+            Q(organizer_id=organizer.pk)
+            | Q(organizer_grants__organizer_id=organizer.pk),
+            user_id=account.pk,
+        ).exists()
+    )
 
 
 def _set_verified(
@@ -251,6 +297,7 @@ def _set_verified(
     verified: bool,
     trial_days: int | None = None,
     evidence_level: str = "",
+    reviewed_request: int | None = None,
 ) -> Organizer:
     organizer.verification_changed = False
     if not (
@@ -267,6 +314,15 @@ def _set_verified(
             raise NotAllowedToVerify(
                 "A member of an organizer cannot verify or unverify it."
             )
+        if verified and _owns_acting_application(locked, actor):
+            # The verifier never acts for the Organizer through an
+            # application it owns (#231, ADR 0118). Only verify: an admin
+            # grants any approved application without its owner's
+            # consent, so an unverify by its owner is never refused.
+            raise NotAllowedToVerify(
+                "The owner of an application that acts for an organizer "
+                "cannot verify it."
+            )
         # After every actor check, before any write.
         if verified:
             evidence_level = _check_evidence_level(evidence_level)
@@ -274,7 +330,7 @@ def _set_verified(
         changed = locked.is_verified != verified
         if changed and verified:
             # Evidence comes only from an open request (#372).
-            _check_evidence(locked, evidence_level)
+            _check_evidence(locked, evidence_level, reviewed_request)
         if changed:
             before = snapshot(locked, _FIELDS)
             # Each verification starts a new trial (#371); an unverify
@@ -293,7 +349,13 @@ def _set_verified(
                 locked.verified_by = None
                 locked.trial_days = None
                 locked.evidence_level = ""
-            locked.save(update_fields=_FIELDS)
+            # An unverify takes the Organizer off the public listing (#539,
+            # the owner's decision of 2026-12-10): after a new verification
+            # an adult admin opts in again.
+            unlisted = not verified and locked.listed
+            if unlisted:
+                locked.listed = False
+            locked.save(update_fields=[*_FIELDS, "listed"] if unlisted else _FIELDS)
             record_event(
                 action=(
                     AuditAction.ORGANIZER_VERIFY
@@ -306,6 +368,14 @@ def _set_verified(
                 after=snapshot(locked, _FIELDS),
                 reason=reason,
             )
+            if unlisted:
+                record_event(
+                    action=AuditAction.ORGANIZER_CHANGE,
+                    target=locked,
+                    actor=actor,
+                    before={"listed": True},
+                    after={"listed": False},
+                )
             # The admins hear of it once the change commits (#232).
             schedule_notice(
                 SecurityNotice(
@@ -338,6 +408,8 @@ def _set_verified(
                     reason=reason,
                     rule=RULE_ORGANIZER_UNVERIFIED,
                 )
+                # And its open re-review (#394), under the same lock.
+                close_open_rereviews(locked, actor=actor, reason=reason)
     organizer.verified_at = locked.verified_at
     organizer.verification_changed = changed
     organizer.verified_by_id = locked.verified_by_id

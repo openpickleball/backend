@@ -3,6 +3,10 @@
 - Status: Proposed
 - Date: 2026-11-14
 - Amended by: [ADR 0031](0031-rating-lookup-and-history.md) (current Ratings follow a privacy setting: a player created aged 13 to 17 starts hidden and cannot widen it before 18; nobody can narrow it), [ADR 0048](0048-account-deletion.md) (a deleted Account's Player is kept, cleared, and hidden as an inactive Account's Player, and no new Match names it)
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: current Ratings, rating history, and confirmed matches are shown to every signed-in Account again, players aged 13 to 17 included; no setting hides them)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partners see players aged 13 to 17 like adults)
+- Amended by: [ADR 0140](0140-public-rating-card.md) (#96: decides the embeddable rating card, which an adult can turn on and which needs no sign-in)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: no setting decides the rating card; the card of a player who linked an app, aged 13 to 17 as well as an adult, shows on that app's registered sites without an OPEN sign-in, to whoever the app lets see it)
 
 ## Context
 

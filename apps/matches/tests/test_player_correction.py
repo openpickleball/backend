@@ -7,6 +7,7 @@ only once a player on the other team confirms it. Made-up data only.
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.audit.models import AuditAction, AuditEvent
@@ -90,7 +91,9 @@ def test_a_player_corrects_a_pending_match(
     assert signals.confirmed == []
     assert signals.changed == []
     [event] = AuditEvent.objects.filter(
-        action=AuditAction.MATCH_EDIT, target_object_id=str(pending.pk)
+        action=AuditAction.MATCH_EDIT,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(pending.pk),
     )
     assert event.before == {"status": MatchStatus.PENDING}
     assert event.after == {

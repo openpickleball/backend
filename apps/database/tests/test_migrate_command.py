@@ -1,8 +1,8 @@
-"""migrate runs on the direct connection in pooled mode (ADR 0038).
+"""migrate runs on the direct connection when DIRECT_DATABASE_URL is set (ADR 0038).
 
-With --database not given, the command points the default connection at
-the direct database for its own process, then migrates default. An
-explicit --database is honored as given.
+With a direct alias and --database not given, the command points the
+default connection at the direct database for its own process, then
+migrates default. An explicit --database is honored as given.
 """
 
 from argparse import Namespace
@@ -86,8 +86,11 @@ def _run(databases: dict[str, Any], *argv: str) -> tuple[list[str], int]:
     def fake_execute(self: BaseCommand, *args: Any, **options: Any) -> None:
         calls.append(options["database"])
 
+    # Pooled mode matches the databases given, never the outer test run's
+    # environment, so a pooled .env cannot turn on migrate's refusal.
+    pooled = "direct" in databases
     with (
-        override_settings(DATABASES=databases),
+        override_settings(DATABASES=databases, DATABASE_POOLED=pooled),
         mock.patch.object(BaseCommand, "execute", fake_execute),
         mock.patch(
             "apps.database.management.commands.migrate.point_default_at_direct"

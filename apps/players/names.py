@@ -32,7 +32,7 @@ def last_initial(last_name: str) -> str:
 
 
 def full_name(first_name: str, last_name: str) -> str:
-    """The legal name, "First Last", which is also the ``full`` display name."""
+    """The full name, "First Last", which is also the ``full`` display name."""
     return f"{first_name} {last_name}"
 
 

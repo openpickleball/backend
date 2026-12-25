@@ -1,9 +1,12 @@
-"""Partner application tasks (#52), on the default queue."""
+"""Partner application tasks (#52, #557), on the default queue."""
 
 import logging
 
 from celery import shared_task
 from oauth2_provider.models import clear_expired
+
+from apps.partners.linking import delete_expired_link_requests
+from apps.partners.trials import end_direct_trials as end_trials
 
 logger = logging.getLogger(__name__)
 
@@ -35,14 +38,38 @@ def clear_expired_tokens() -> None:
     that still have a refresh token stay, and so do revoked refresh
     tokens while ``REFRESH_TOKEN_REUSE_PROTECTION`` is on and no refresh
     token lifetime is set, since they let a reused token revoke its
-    family. Beat runs it daily. Takes no arguments and
+    family. It also deletes expired Log in with OPEN link requests
+    (``apps.partners.linking``, #75), even when ``clear_expired()``
+    failed. Beat runs it daily. Takes no arguments and
     returns nothing, so nothing personal reaches the worker log. Safe to
     run twice. An error is logged by class only and replaced by a
     fixed-text ``ClearTokensFailed``; the next daily run tries again.
     """
+    failed: str | None = None
     try:
         clear_expired()
     except Exception as exc:
-        error_class = type(exc).__name__
-        logger.error("Clearing expired tokens failed (%s).", error_class)
-        raise ClearTokensFailed(error_class) from None
+        failed = type(exc).__name__
+    try:
+        delete_expired_link_requests()
+    except Exception as exc:
+        failed = failed or type(exc).__name__
+    if failed is not None:
+        logger.error("Clearing expired tokens failed (%s).", failed)
+        raise ClearTokensFailed(failed) from None
+
+
+@shared_task(
+    name="apps.partners.tasks.end_direct_trials",
+    soft_time_limit=240,
+    time_limit=300,
+)
+def end_direct_trials() -> int:
+    """End the trial of each Partner Application with direct authority
+    that meets every condition (#557, ADR 0128).
+
+    Beat runs it daily. Takes no arguments and returns only the count
+    ended. Safe to run twice: each end is checked again under the
+    application's row lock.
+    """
+    return end_trials()

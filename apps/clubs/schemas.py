@@ -12,10 +12,10 @@ Validation messages are fixed text and never repeat the submitted value.
 import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Final
+from typing import Any, Final
 
 from ninja import Field, Schema
-from pydantic import ConfigDict, ValidationInfo, field_validator
+from pydantic import ConfigDict, StrictBool, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from apps.accounts.validators import EMAIL_MAX_LENGTH
@@ -181,7 +181,9 @@ class OrganizerMembershipOut(Schema):
     ``in_trial`` says whether the verified Organizer is in its trial
     (#371, ADR 0064): its matches count only once a player on each team
     confirms them. ``trial`` is the trial's progress while it lasts, else
-    null. It names no other member.
+    null. ``listed`` says whether an admin has listed the Organizer on
+    the public listing on openpb.org (#539); the listing shows it only
+    while it is also verified. It names no other member.
     """
 
     organizer: str
@@ -191,6 +193,30 @@ class OrganizerMembershipOut(Schema):
     role: MemberRole
     in_trial: bool
     trial: OrganizerTrialOut | None
+    listed: bool
+
+
+class OrganizerListingIn(Schema):
+    """Turn the Organizer's public listing on openpb.org on or off (#539).
+
+    ``listed`` is a JSON boolean. Turning it on shows the Organizer's
+    name and OPEN Code to anyone while it is verified.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    listed: StrictBool
+
+
+class ListedOrganizerOut(Schema):
+    """One Organizer on the public listing (#539, ADR 0124).
+
+    ``organizer`` is its OPEN Code and ``name`` its name. It holds nothing
+    else: no member, match count, verification evidence, or trial.
+    """
+
+    organizer: str
+    name: str
 
 
 class OrganizerCreateIn(Schema):
@@ -309,7 +335,8 @@ _matches_per_month = _whole_number(MATCHES_PER_MONTH_MAX)
 
 class OrganizerVerificationRequestIn(Schema):
     """A request that moderators verify the Organizer (#372, ADR 0064).
-    Moderators see it, and the submitting admin gets it in their own data
+    Moderators see it, the Organizer's admins read the open request's
+    form back (#470), and the submitting admin gets it in their own data
     export; no one else does. It never asks for a phone number, a street
     address, an ID document, or payment.
 
@@ -330,8 +357,10 @@ class OrganizerVerificationRequestIn(Schema):
       Organizer is evidence for verification.
     - ``note``: optional, at most 1000 characters, line breaks and tabs
       allowed.
-    - ``attests_honest_results``, ``attests_no_players_under_13``,
-      ``attests_void_and_unverify``: each must be ``true``.
+    - ``attests_honest_results``, ``attests_void_and_unverify``: each must
+      be ``true``.
+    - ``attests_no_players_under_13``: deprecated and ignored (#674).
+      Leave it out.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -345,8 +374,15 @@ class OrganizerVerificationRequestIn(Schema):
     clubs: list[str] = Field(default_factory=list)
     note: str = ""
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
+    # No longer asked (#674). Declared only so that an app that still sends
+    # it is not refused by extra="forbid". Any value is accepted, and nothing
+    # may read it.
+    attests_no_players_under_13: Any = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated and ignored, whatever its value. Leave it out.",
+    )
 
     @field_validator("website", mode="before")
     @classmethod
@@ -376,7 +412,7 @@ class OrganizerVerificationRequestIn(Schema):
     @classmethod
     def _method(cls, value: object) -> SubmissionMethod:
         if not isinstance(value, str) or value not in SubmissionMethod.values:
-            raise PydanticCustomError("submission_method", _METHOD)
+            raise PydanticCustomError("invalid_choice", _METHOD)
         return SubmissionMethod(value)
 
     @field_validator("platform_name", mode="before")
@@ -436,7 +472,6 @@ class OrganizerVerificationRequestIn(Schema):
 
     @field_validator(
         "attests_honest_results",
-        "attests_no_players_under_13",
         "attests_void_and_unverify",
         mode="before",
     )
@@ -455,19 +490,64 @@ class OrganizerVerificationRequestOut(Schema):
     created_at: datetime
 
 
+class OrganizerVerificationQuestionOut(Schema):
+    """A moderator's open question about the request (#394): the note the
+    moderator wrote, when it was asked, and when the time to answer ends
+    (``answer_by``). To answer, update the request's form with
+    ``update_organizer_verification_request`` before ``answer_by``;
+    otherwise the request closes."""
+
+    note: str
+    asked_at: datetime
+    answer_by: datetime
+
+
+class OrganizerVerificationFormOut(Schema):
+    """The open request's form as it stands now (#470). The field names
+    are ``OrganizerVerificationRequestIn``'s, so the app can send it back
+    with ``update_organizer_verification_request``. ``website`` is empty
+    when there is none, and ``clubs`` holds the OPEN Codes of the named
+    Clubs that exist now, in the order given (a Club deleted since is
+    left out, so the form sent back unchanged passes the Club check).
+    ``events_per_month``, ``matches_per_month``, and ``submission_method``
+    are null only on a request stored without them (none made through
+    this API)."""
+
+    website: str
+    event_links: list[str]
+    events_per_month: int | None
+    matches_per_month: int | None
+    submission_method: SubmissionMethod | None
+    platform_name: str
+    clubs: list[str]
+    note: str
+    attests_honest_results: bool
+    attests_void_and_unverify: bool
+
+
 class OrganizerVerificationChecksOut(Schema):
-    """The open request's domain token and its automated check states
-    (#373), for the Organizer's admins. To prove it controls its website's
-    domain, the Organizer publishes ``expected_value`` either as a DNS TXT
-    record named ``dns_record_name`` in front of its website's host (for
-    ``https://example.com``, the record ``_open-verification.example.com``)
-    or as a line of the file at ``well_known_path`` on that host. Each
-    check is ``not_run``, ``passed``, or ``failed``, with when it last ran
-    (null until then). No check verifies the Organizer: a moderator
-    decides. Nothing of the form or the per-link results is shown."""
+    """The open request's form, its domain token, and its automated check
+    states (#373, #470), for the Organizer's admins. To prove it controls
+    its website's domain, the Organizer publishes ``expected_value``
+    either as a DNS TXT record named ``dns_record_name`` in front of its
+    website's host (``website_host``: for ``https://example.com``, the
+    record ``_open-verification.example.com``) or as a line of the file
+    at ``well_known_path`` on that host. ``has_website`` says whether the
+    form names a website: without one the domain check never runs.
+    ``website_host`` is the stored website's host, lowercased and without
+    a trailing dot, null when there is no website, the scheme is not
+    https, or the host is an IP address; it is not a promise that the
+    domain check accepts it. Each check is ``not_run``,
+    ``passed``, or ``failed``, with when it last ran (null until then).
+    No check verifies the Organizer: a moderator decides. The per-link
+    results are never shown. ``question`` is a moderator's open question
+    (#394), null when none is open."""
 
     organizer: str
     created_at: datetime
+    form: OrganizerVerificationFormOut
+    has_website: bool
+    website_host: str | None
     domain_token: str
     dns_record_name: str
     well_known_path: str
@@ -476,6 +556,7 @@ class OrganizerVerificationChecksOut(Schema):
     domain_checked_at: datetime | None
     listing_check: CheckState
     listings_checked_at: datetime | None
+    question: OrganizerVerificationQuestionOut | None
 
 
 class ClubOut(Schema):
@@ -605,7 +686,7 @@ class ClubOrganizerGrantOut(Schema):
 
 class OrganizerClubGrantOut(Schema):
     """A Club that allows the Organizer to name it, as the Organizer's
-    admin members see it: the Club's OPEN Code, name, city, and region,
+    members see it: the Club's OPEN Code, name, city, and region,
     and when it allowed it."""
 
     club: str

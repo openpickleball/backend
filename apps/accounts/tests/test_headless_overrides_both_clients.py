@@ -28,6 +28,7 @@ from apps.accounts.tests.headless import (
     link_in_last_mail,
     login,
     post,
+    reauthenticate,
     signup,
     verify_from_last_mail,
 )
@@ -84,6 +85,7 @@ def test_verify_of_another_accounts_login_is_refused(base: str) -> None:
     signup(Client(), APP, "second.player@example.org")
     mail.outbox.clear()
     cache.clear()
+    assert reauthenticate(Client(), APP, **app_headers(token)).status_code == 200
     post(
         Client(),
         f"{APP}/account/email",

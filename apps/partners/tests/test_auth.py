@@ -1,7 +1,6 @@
 """PartnerAuth: OAuth2 bearer tokens with per-operation scopes (issue #27).
 
-No partner operation is mounted yet (#31, #32, and #83 add them), so
-these tests mount placeholder operations, one per scope, on their own
+These tests mount placeholder operations, one per scope, on their own
 API and URLconf. Requests go through Django's test client and the full
 middleware. Tokens are made up.
 """
@@ -28,9 +27,10 @@ from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approved_application,
+    linking_application,
 )
 from config.api import OpenNinjaAPI
-from config.auth import account_auth
+from config.auth import AGREEMENTS_REQUIRED_MESSAGE, account_auth
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse as Response
@@ -181,9 +181,10 @@ def test_the_bearer_scheme_is_case_insensitive() -> None:
 
 def test_a_token_with_an_active_account_sets_request_user() -> None:
     account = UserFactory.create()
-    raw, _ = _token(approved_application(), "matches:read", user=account)
+    # A token for a player holds the linking scopes only (#75).
+    raw, _ = _token(linking_application(), "ratings:read", user=account)
 
-    response = _get(READ, raw)
+    response = _get("/partner-test/ratings-read", raw)
 
     assert response.status_code == 200
     assert response.json()["anonymous"] is False
@@ -489,6 +490,34 @@ def test_with_account_auth_a_session_is_accepted_without_a_challenge() -> None:
     assert response.status_code == 200
     assert response.json() == {"kind": "account"}
     assert "WWW-Authenticate" not in response
+
+
+def test_with_account_auth_a_held_session_gets_agreements_required() -> None:
+    """An Account that must accept new agreement versions is held on an
+    operation that also takes a partner token (#237, ADR 0082)."""
+    client = Client()
+    client.force_login(UserFactory.create(agreements=False))
+
+    response = client.get(EITHER)
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "code": "agreements_required",
+        "message": AGREEMENTS_REQUIRED_MESSAGE,
+        "errors": [],
+    }
+
+
+def test_with_account_auth_a_token_is_not_held_for_agreements() -> None:
+    """A partner token is not an Account session, so the hold does not
+    apply, even when the token names an Account that is held."""
+    held = UserFactory.create(agreements=False)
+    raw, _ = _token(linking_application(), "ratings:read", user=held)
+
+    response = _get(EITHER, raw)
+
+    assert response.status_code == 200
+    assert response.json() == {"kind": "token"}
 
 
 def test_with_account_auth_nothing_is_401_with_the_challenge() -> None:

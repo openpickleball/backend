@@ -4,7 +4,8 @@ The admin is read-only except the under-13 removal (ADR 0059), tested in
 ``test_admin_underage_removal.py``.
 
 Staff see a Player's OPEN Code, display name, place, and Account. The
-legal name, birth year and month, and gender division show as "Hidden".
+first and last name, birth year and month, and gender division show as
+"Hidden".
 An Account with ``players.view_personal_data`` reveals them with a POST,
 which records one Audit Event naming the fields, never a value, and
 shows the values in that response only. Made-up data only.
@@ -29,9 +30,15 @@ from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
-LEGAL_NAME = "Thessaly Made-up Legalname"
+FIRST_NAME, LAST_NAME = "Thessaly", "Made-up Lastname"
 BIRTH_YEAR = 1937
-REVEALED_FIELDS = ["birth_month", "birth_year", "gender_division", "legal_name"]
+REVEALED_FIELDS = [
+    "birth_month",
+    "birth_year",
+    "first_name",
+    "gender_division",
+    "last_name",
+]
 REVEAL_BUTTON = "Reveal personal data"
 
 
@@ -46,11 +53,10 @@ def _staff(*codenames: str) -> User:
 
 
 def _player() -> Player:
-    first, last = LEGAL_NAME.split(" ", 1)
     player: Player = PlayerFactory.create(
-        first_name=first,
-        last_name=last,
-        # Shown on the pages, so not the legal name.
+        first_name=FIRST_NAME,
+        last_name=LAST_NAME,
+        # Shown on the pages, so not the last name.
         display_name="Thessaly M.",
         birth_year=BIRTH_YEAR,
         birth_month=8,
@@ -73,7 +79,9 @@ def _events() -> list[AuditEvent]:
 
 
 def _assert_no_values(text: str) -> None:
-    assert LEGAL_NAME not in text
+    # The display name holds the first name, so only the last name is
+    # looked for.
+    assert LAST_NAME not in text
     assert str(BIRTH_YEAR) not in text
     assert "Women's" not in text
     assert escape("Women's") not in text
@@ -101,7 +109,7 @@ def test_the_detail_page_hides_the_values(client: Client) -> None:
     assert player.public_code in text
     assert player.display_name in text
     assert "Madeupville" in text
-    assert text.count("Hidden") >= 4
+    assert text.count("Hidden") >= 5
     assert REVEAL_BUTTON in text
     assert not _events()
 
@@ -152,7 +160,12 @@ def test_a_reveal_records_one_event_and_shows_the_values(client: Client) -> None
 
     assert response.status_code == 200
     text = response.content.decode()
-    assert LEGAL_NAME in text
+    assert response.context["values"][:2] == [
+        ("First name", FIRST_NAME),
+        ("Last name", LAST_NAME),
+    ]
+    assert LAST_NAME in text
+    assert "Legal name" not in text
     assert str(BIRTH_YEAR) in text
     assert escape("Women's") in text
     assert "no-store" in response["Cache-Control"]

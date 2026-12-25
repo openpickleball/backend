@@ -1,2 +1,3 @@
-# --check compares bytes, so a checkout with autocrlf must still get LF.
+# Each --check compares bytes, so a checkout with autocrlf must still get LF.
 openapi/openapi.json text eol=lf
+docs/partners/error-codes.md text eol=lf

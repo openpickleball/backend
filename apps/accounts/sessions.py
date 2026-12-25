@@ -51,12 +51,14 @@ from django.contrib.auth import SESSION_KEY
 from django.contrib.sessions.backends.base import SessionBase
 from django.contrib.sessions.models import Session
 from django.utils import timezone
-from django.utils.crypto import salted_hmac
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.notifications.subscriptions import delete_for_sessions
 
 if TYPE_CHECKING:
+    from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import _User
     from django.http import HttpRequest
 
@@ -168,6 +170,20 @@ def check_lifetime(session: SessionBase) -> bool:
     return True
 
 
+def auth_hash_matches(account: "AbstractBaseUser", held: object) -> bool:
+    """Whether ``held`` is ``account``'s session auth hash, so its password
+    has not changed since ``held`` was noted. As in
+    ``django.contrib.auth.get_user``, the fallback keys' hashes count."""
+    if not isinstance(held, str) or not held:
+        return False
+    if constant_time_compare(held, account.get_session_auth_hash()):
+        return True
+    return any(
+        constant_time_compare(held, fallback)
+        for fallback in account.get_session_auth_fallback_hash()
+    )
+
+
 def end_session(session: SessionBase) -> None:
     """Delete an ended session and its ``UserSession`` row."""
     key = session.session_key
@@ -203,9 +219,15 @@ def end_sessions_by_player(
     One ``session.end`` Audit Event per session, actor and target the
     Account, ``after`` only whether it was the current session: never
     its IP address, user agent, or key. Call it inside the change's
-    ``transaction.atomic()``. Ending the current session logs it out.
+    ``transaction.atomic()``, with the Account's row locked first
+    (``apps.accounts.social_adapter.lock_account``): a request that holds
+    the Account may be about to delete the same sessions (#833). Ending the
+    current session logs it out.
+    The push subscriptions those sessions registered are deleted too
+    (ADR 0075).
     """
     chosen = list(sessions)
+    session_pks = [row.pk for row in chosen]
     for row in chosen:
         record_event(
             action=AuditAction.SESSION_END,
@@ -214,23 +236,52 @@ def end_sessions_by_player(
             after={"current": row.is_current()},
         )
     allauth_sessions.end_sessions(request, chosen)
+    # After the sessions' rows are gone, in the same transaction (ADR 0075).
+    delete_for_sessions(session_pks)
 
 
 def end_other_sessions(request: "HttpRequest", account: "_User") -> None:
-    """End every session of ``account`` but the request's (allauth's flow).
+    """End every session of ``account`` but the request's.
+
+    Ends them through allauth's ``end_sessions``, then deletes the push
+    subscriptions those sessions registered (ADR 0075).
 
     Only sessions with a ``UserSession`` row: one made before user
     sessions were installed has none. A password change also ends those,
-    through Django's session auth hash.
+    through Django's session auth hash. Only a timeout keeps a push
+    subscription.
     """
-    allauth_sessions.end_other_sessions(request, account)
+    others = [
+        row
+        for row in UserSession.objects.filter(user_id=account.pk)
+        if not row.is_current()
+    ]
+    # Ending a session clears its instance's pk, so take the ids first.
+    session_pks = [row.pk for row in others]
+    allauth_sessions.end_sessions(request, others)
+    # Not a timeout, so the push subscriptions they registered go too,
+    # after the sessions' rows (ADR 0075).
+    delete_for_sessions(session_pks)
 
 
 def end_all_sessions(request: "HttpRequest", account: "_User") -> None:
-    """End every session of ``account`` that has a ``UserSession`` row."""
-    allauth_sessions.end_sessions(
-        request, list(UserSession.objects.filter(user_id=account.pk))
-    )
+    """End every session of ``account`` that has a ``UserSession`` row, and
+    delete the push subscriptions they registered (ADR 0075)."""
+    rows = list(UserSession.objects.filter(user_id=account.pk))
+    session_pks = [row.pk for row in rows]
+    allauth_sessions.end_sessions(request, rows)
+    delete_for_sessions(session_pks)
+
+
+def end_sessions_from_console(account_id: int) -> None:
+    """``end_all_sessions`` with no request, for a person at the console
+    (``apps.accounts.passkeys.remove_lost_method``)."""
+    rows = list(UserSession.objects.filter(user_id=account_id))
+    session_pks = [row.pk for row in rows]
+    for row in rows:
+        # Deletes the Django session and the row.
+        row.end()
+    delete_for_sessions(session_pks)
 
 
 def end_sessions_after_password_change(
@@ -258,9 +309,15 @@ def end_sessions_after_password_change(
 
 
 def forget_session(session_key: str | None) -> None:
-    """Delete the ``UserSession`` row of a session that ended, if any."""
+    """Delete the ``UserSession`` row of a session that ended, if any.
+
+    The row is deleted as an instance (its key is unique, so at most one),
+    which never touches a push subscription: their link to it is soft.
+    """
     if session_key:
-        UserSession.objects.filter(session_key=session_key).delete()
+        row = UserSession.objects.filter(session_key=session_key).first()
+        if row is not None:
+            row.delete()
 
 
 def sweep_user_sessions() -> int:

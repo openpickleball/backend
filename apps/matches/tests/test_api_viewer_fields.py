@@ -36,11 +36,19 @@ MATCH_KEYS = {
     "best_of",
     "scoring_type",
     "game_target",
+    "win_by",
+    "score_cap",
+    "another_match",
     "team_a",
     "team_b",
     "games",
     "event",
     "club",
+    "sent_by_app",
+    "viewer_state",
+    "void_dispute",
+    "can_dispute",
+    "can_withdraw_dispute",
 } | VIEWER_KEYS
 
 
@@ -180,7 +188,7 @@ def test_history_read_by_another_account_has_no_viewer_fields(
 
     assert response.status_code == 200
     [item] = response.json()["items"]
-    assert set(item) == MATCH_KEYS
+    assert set(item) == MATCH_KEYS | {"rating_change"}
     assert viewer_fields(item) == {
         "my_team": None,
         "my_decision": "none",

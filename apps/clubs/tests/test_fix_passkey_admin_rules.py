@@ -29,6 +29,7 @@ from apps.accounts.tests.passkey_flows import (
     changes,
     new_passkey,
     passkeys,
+    reauthenticate_with,
     request_options,
     use_passkey_settings,
     verified_account,
@@ -68,9 +69,11 @@ def _passkey_admin(
     organizer: Organizer, passkey: SoftwarePasskey
 ) -> tuple[User, HeadlessSession]:
     """An admin whose only method is ``passkey``, with a session that just
-    added it (a recent reauthentication and an MFA step)."""
+    added it and reauthenticated with it (the two-factor step its MFA
+    changes need, #464, ADR 0105)."""
     account = verified_account()
     session = added(BROWSER, account, passkey)
+    reauthenticate_with(session, passkey)
     _admin(organizer, account, mfa=False)
     return account, session
 

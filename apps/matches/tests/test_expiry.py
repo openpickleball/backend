@@ -38,13 +38,23 @@ def _expire_events() -> list[AuditEvent]:
     return list(AuditEvent.objects.filter(action=AuditAction.MATCH_EXPIRE))
 
 
-def test_unset_does_nothing() -> None:
-    old = _match()
+@override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=30)
+def test_a_30_day_period_voids_only_matches_older_than_30_days() -> None:
+    now = timezone.now()
+    old = MatchFactory.create()
+    raw_update(old, created_at=now - timedelta(days=30, seconds=1))
+    boundary = MatchFactory.create()
+    raw_update(boundary, created_at=now - timedelta(days=30))
+    young = MatchFactory.create()
+    raw_update(young, created_at=now - timedelta(days=29))
 
-    assert expire_unconfirmed_matches() == 0
+    assert expire_unconfirmed_matches(now=now) == 1
 
-    assert _status(old) == MatchStatus.PENDING
-    assert _expire_events() == []
+    assert _status(old) == MatchStatus.VOIDED
+    assert _status(boundary) == MatchStatus.PENDING
+    assert _status(young) == MatchStatus.PENDING
+    [event] = _expire_events()
+    assert event.target_object_id == str(old.pk)
 
 
 @override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=DAYS)

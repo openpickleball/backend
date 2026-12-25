@@ -12,6 +12,10 @@ ADR 0051).
   builds only a pending row: the JSON (encrypted by its field), the
   download key's SHA-256, the build and expiry times, and one email with
   the link, in one transaction. Run twice, it builds and mails once.
+  In a savepoint of that transaction it also makes the Account's
+  ``data_export_ready`` notification (ADR 0075), which points at the
+  export row and is deleted with it; a failure there is logged and never
+  fails the build.
 - ``download_export(account, key)`` holds the Account (``FOR KEY
   SHARE``, checking it is active), finds a ready, unexpired export of
   that Account by the key's hash under ``FOR UPDATE``, records one
@@ -34,6 +38,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -47,6 +52,8 @@ from apps.emails.rendering import render_email
 from apps.emails.services import queue_email
 from apps.exports.builder import build_export
 from apps.exports.models import DataExport, ExportStatus
+from apps.notifications import services as notification_services
+from apps.notifications.models import NotificationKind
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -149,7 +156,35 @@ def build_data_export(export_id: int, *, now: datetime | None = None) -> bool:
             render_export_ready(account, key=key, expires_at=export.expires_at),
             template=DATA_EXPORT_READY,
         )
+        _notify_ready(account, export)
     return True
+
+
+def _notify_ready(account: "_User", export: DataExport) -> None:
+    """Make the in-app notice (ADR 0075) and queue its push after commit.
+
+    No key, just a pointer to the row, so it goes when the export does.
+    It runs in a savepoint: a failure is logged with the row id and the
+    error class only and never fails the build or its email, as a failed
+    match notification never stops a notice email.
+    """
+    # The broad catch is safe: the savepoint rolls the notice back, and the
+    # export and its email are worth more than it.
+    try:
+        with transaction.atomic():
+            made = notification_services.notify(
+                account, NotificationKind.DATA_EXPORT_READY, data_export=export
+            )
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Could not make the notification for data export %s (%s).",
+            export.pk,
+            type(exc).__name__,
+        )
+        return
+    notification_services.queue_push(made)
 
 
 def render_export_ready(

@@ -11,12 +11,12 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
+import pytest
 from cryptography.fernet import Fernet
-from django.test import SimpleTestCase
 
+from config.test_runner import generate_vapid_private_key
 from config.tests.test_settings import SETTINGS_VARS, TEST_SECRET_KEY
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -40,8 +40,8 @@ DOT_ENV = """\
 DJANGO_SECRET_KEY=
 DJANGO_DEBUG=True
 DJANGO_ALLOWED_HOSTS=dotenv.example
-DATABASE_URL=postgres://open@dotenv-db.example:5432/open
-REDIS_URL=redis://dotenv-cache.example:6379/0
+DATABASE_URL=postgres://open:made-up-pw@dotenv-db.example:5432/open?sslmode=require
+REDIS_URL=rediss://default:made-up-pw@dotenv-cache.example:6379/0
 CSRF_TRUSTED_ORIGINS=
 FRONTEND_URL=https://dotenv-app.example
 EMAIL_BACKEND=anymail.backends.resend.EmailBackend
@@ -51,116 +51,132 @@ ADMIN_URL=dotenv-staff-x7/
 """
 # Generated at test time: no key is ever committed (ADR 0046).
 DOT_ENV += f"FIELD_ENCRYPTION_KEYS={Fernet.generate_key().decode()}\n"
+# And the VAPID key (ADR 0075), with a made-up subject.
+DOT_ENV += f"VAPID_PRIVATE_KEY={generate_vapid_private_key()}\n"
+DOT_ENV += "VAPID_SUBJECT=mailto:push@dotenv.example\n"
 
 
-class EnvFileTests(SimpleTestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.project = Path(tmp.name)
-        shutil.copy2(BASE_DIR / "manage.py", self.project / "manage.py")
-        shutil.copytree(
-            BASE_DIR / "config",
-            self.project / "config",
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-        (self.project / "apps").symlink_to(BASE_DIR / "apps")
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """A project directory of its own, with no .env until a test writes one."""
+    shutil.copy2(BASE_DIR / "manage.py", tmp_path / "manage.py")
+    shutil.copytree(
+        BASE_DIR / "config",
+        tmp_path / "config",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (tmp_path / "apps").symlink_to(BASE_DIR / "apps")
+    return tmp_path
 
-    def _write_env(self, content: str) -> None:
-        (self.project / ".env").write_text(content)
 
-    def _run(
-        self, args: list[str], values: dict[str, str]
-    ) -> subprocess.CompletedProcess[str]:
-        """Run with only the given settings variables set; others are unset."""
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "DJANGO_SETTINGS_MODULE": "config.settings",
-        }
-        if "HOME" in os.environ:
-            env["HOME"] = os.environ["HOME"]
-        for name, value in values.items():
-            assert name in SETTINGS_VARS, name
-            env[name] = value
-        return subprocess.run(
-            [sys.executable, *args],
-            cwd=self.project,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+def _write_env(project: Path, content: str) -> None:
+    (project / ".env").write_text(content)
 
-    def _settings(self, values: dict[str, str]) -> dict[str, object]:
-        result = self._run(["-c", PRINT_SETTINGS], values)
-        if result.returncode != 0:
-            raise AssertionError(f"settings failed to load:\n{result.stderr}")
-        settings: dict[str, object] = json.loads(result.stdout)
-        return settings
 
-    def test_env_file_is_read_when_present(self) -> None:
-        self._write_env(DOT_ENV)
-        values = self._settings({})
-        self.assertIs(values["DEBUG"], True)
-        self.assertEqual(values["ALLOWED_HOSTS"], ["dotenv.example"])
-        self.assertEqual(values["DB_HOST"], "dotenv-db.example")
-        self.assertEqual(values["REDIS_URL"], "redis://dotenv-cache.example:6379/0")
+def _run(
+    project: Path, args: list[str], values: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run with only the given settings variables set; others are unset."""
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "DJANGO_SETTINGS_MODULE": "config.settings",
+    }
+    if "HOME" in os.environ:
+        env["HOME"] = os.environ["HOME"]
+    for name, value in values.items():
+        assert name in SETTINGS_VARS, name
+        env[name] = value
+    return subprocess.run(
+        [sys.executable, *args],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
 
-    def test_process_env_wins_over_env_file(self) -> None:
-        self._write_env(DOT_ENV)
-        values = self._settings(
-            {
-                "DJANGO_DEBUG": "False",
-                "DJANGO_SECRET_KEY": TEST_SECRET_KEY,
-                "DJANGO_ALLOWED_HOSTS": "process.example",
-            }
-        )
-        self.assertIs(values["DEBUG"], False)
-        self.assertEqual(values["SECRET_KEY"], TEST_SECRET_KEY)
-        self.assertEqual(values["ALLOWED_HOSTS"], ["process.example"])
-        self.assertEqual(values["DB_HOST"], "dotenv-db.example")
 
-    def test_starts_without_env_file_from_process_env(self) -> None:
-        values = self._settings(
-            {
-                "DJANGO_DEBUG": "True",
-                "DATABASE_URL": "postgres://open@process-db.example:5432/open",
-                "REDIS_URL": "redis://process-cache.example:6379/0",
-                "FRONTEND_URL": "http://localhost:8081",
-            }
-        )
-        self.assertIs(values["DEBUG"], True)
-        self.assertEqual(values["ALLOWED_HOSTS"], [])
-        self.assertEqual(values["DB_HOST"], "process-db.example")
+def _settings(project: Path, values: dict[str, str]) -> dict[str, object]:
+    result = _run(project, ["-c", PRINT_SETTINGS], values)
+    if result.returncode != 0:
+        raise AssertionError(f"settings failed to load:\n{result.stderr}")
+    settings: dict[str, object] = json.loads(result.stdout)
+    return settings
 
-    def test_unset_variables_without_env_file_fail(self) -> None:
-        result = self._run(["manage.py", "check"], {})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("ImproperlyConfigured", result.stderr)
-        self.assertIn("DJANGO_SECRET_KEY", result.stderr)
 
-    def test_unset_database_url_fails(self) -> None:
-        values = {
+def test_env_file_is_read_when_present(project: Path) -> None:
+    _write_env(project, DOT_ENV)
+    values = _settings(project, {})
+    assert values["DEBUG"] is True
+    assert values["ALLOWED_HOSTS"] == ["dotenv.example"]
+    assert values["DB_HOST"] == "dotenv-db.example"
+    assert (
+        values["REDIS_URL"] == "rediss://default:made-up-pw@dotenv-cache.example:6379/0"
+    )
+
+
+def test_process_env_wins_over_env_file(project: Path) -> None:
+    _write_env(project, DOT_ENV)
+    values = _settings(
+        project,
+        {
+            "DJANGO_DEBUG": "False",
+            "DJANGO_SECRET_KEY": TEST_SECRET_KEY,
+            "DJANGO_ALLOWED_HOSTS": "process.example",
+        },
+    )
+    assert values["DEBUG"] is False
+    assert values["SECRET_KEY"] == TEST_SECRET_KEY
+    assert values["ALLOWED_HOSTS"] == ["process.example"]
+    assert values["DB_HOST"] == "dotenv-db.example"
+
+
+def test_starts_without_env_file_from_process_env(project: Path) -> None:
+    values = _settings(
+        project,
+        {
             "DJANGO_DEBUG": "True",
+            "DATABASE_URL": "postgres://open@process-db.example:5432/open",
             "REDIS_URL": "redis://process-cache.example:6379/0",
-        }
-        result = self._run(["manage.py", "check"], values)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("DATABASE_URL", result.stderr)
+            "FRONTEND_URL": "http://localhost:8081",
+        },
+    )
+    assert values["DEBUG"] is True
+    assert values["ALLOWED_HOSTS"] == []
+    assert values["DB_HOST"] == "process-db.example"
 
-    def test_dollar_values_in_env_file_stay_literal(self) -> None:
-        key = "$" + TEST_SECRET_KEY
-        # A valid Redis URL, so settings load, with a $ in the password.
-        redis_url = "redis://u:$HOME@dotenv-cache.example:6379/0"
-        self._write_env(
-            DOT_ENV.replace("DJANGO_SECRET_KEY=\n", f"DJANGO_SECRET_KEY={key}\n")
-            .replace("DJANGO_DEBUG=True", "DJANGO_DEBUG=False")
-            .replace(
-                "REDIS_URL=redis://dotenv-cache.example:6379/0",
-                f"REDIS_URL={redis_url}",
-            )
-        )
-        values = self._settings({})
-        self.assertIs(values["DEBUG"], False)
-        self.assertEqual(values["SECRET_KEY"], key)
-        self.assertEqual(values["REDIS_URL"], redis_url)
+
+def test_unset_variables_without_env_file_fail(project: Path) -> None:
+    result = _run(project, ["manage.py", "check"], {})
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert "DJANGO_SECRET_KEY" in result.stderr
+
+
+def test_unset_database_url_fails(project: Path) -> None:
+    values = {
+        "DJANGO_DEBUG": "True",
+        "REDIS_URL": "redis://process-cache.example:6379/0",
+    }
+    result = _run(project, ["manage.py", "check"], values)
+    assert result.returncode != 0
+    assert "DATABASE_URL" in result.stderr
+
+
+def test_dollar_values_in_env_file_stay_literal(project: Path) -> None:
+    key = "$" + TEST_SECRET_KEY
+    # A valid Redis URL, so settings load, with a $ in the password.
+    redis_url = "rediss://u:$HOME@dotenv-cache.example:6379/0"
+    _write_env(
+        project,
+        DOT_ENV.replace("DJANGO_SECRET_KEY=\n", f"DJANGO_SECRET_KEY={key}\n")
+        .replace("DJANGO_DEBUG=True", "DJANGO_DEBUG=False")
+        .replace(
+            "REDIS_URL=rediss://default:made-up-pw@dotenv-cache.example:6379/0",
+            f"REDIS_URL={redis_url}",
+        ),
+    )
+    values = _settings(project, {})
+    assert values["DEBUG"] is False
+    assert values["SECRET_KEY"] == key
+    assert values["REDIS_URL"] == redis_url

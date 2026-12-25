@@ -2,7 +2,7 @@
 
 Browsers on the origins in CORS_ALLOWED_ORIGINS may call /api/ and
 /_allauth/ (issue #30). Every other origin, and every other path, gets no
-CORS headers. Credentials are never allowed cross-origin. Settings refuse an entry that is not an
+CORS headers from it. Credentials are never allowed cross-origin. Settings refuse an entry that is not an
 exact http or https origin, without echoing it, because gunicorn runs no
 system checks.
 """

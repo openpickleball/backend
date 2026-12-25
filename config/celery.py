@@ -15,6 +15,9 @@ name, id, and queue on every record logged inside it.
 Worker liveness (#66): beat sends ``config.heartbeat`` every 5 minutes,
 and the task stores the time in the cache, where the staff Operations
 page (#141) reads it.
+
+Status page checks (#544): beat sends ``config.check_status_page_runs``
+every 15 minutes, and config/status_page_alert.py does the work.
 """
 
 import os
@@ -91,3 +94,25 @@ def heartbeat() -> None:
     (a redelivery) is harmless.
     """
     cache.set(HEARTBEAT_CACHE_KEY, datetime.now(UTC), HEARTBEAT_CACHE_SECONDS)
+
+
+@app.task(
+    name="config.check_status_page_runs",
+    # The request itself ends within 15 seconds, apart from its name lookup.
+    soft_time_limit=45,
+    time_limit=60,
+)
+def check_status_page_runs() -> None:
+    """Log an error when the public status page's checks have stopped.
+
+    Off unless ``STATUS_CHECKS_ALERT_ENABLED`` is on (#544, ADR 0112). It
+    reads one public URL, writes one of two cache keys, and may delete the
+    other, so a second run (a redelivery) is harmless.
+    """
+    from django.conf import settings
+
+    if not settings.STATUS_CHECKS_ALERT_ENABLED:
+        return
+    from config.status_page_alert import check_runs
+
+    check_runs(datetime.now(UTC))

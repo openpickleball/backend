@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0019](0019-gender-division-required-at-signup.md) (signup also takes the gender division, held with the age as `open_signup_details`), [ADR 0020](0020-signup-age-check.md) (the app asks for the email and password first, then checks the age with `POST /_allauth/{client}/v1/auth/signup/age-check` before the rest of signup), [ADR 0022](0022-name-and-place-at-signup.md) (signup also takes the name and place, held with the age), [ADR 0023](0023-birth-and-division-set-once.md) (the player cannot change the birth year and month once the Player exists), [ADR 0026](0026-legal-agreements-at-signup.md) (signup also requires accepting the legal agreements, whose versions are held with the age), [ADR 0045](0045-harden-the-admin.md) (the admin login is allauth's, so it no longer flushes another Account's session)
+- Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (the age is also kept in a `players.SignupHold` row for the new Account, and the Player is made when the login address is verified, so the app usually does not ask for the age again: after a password change it shows the stored details to confirm or replace, and a sign-up from before ADR 0094, held only in the session, falls back to the create body once that session is gone)
 - Date: 2026-11-17
 
 ## Context
@@ -44,7 +45,7 @@ Signup creates an Account (allauth's headless API, ADR 0014), but the Player com
 - A session refused once stays flagged even after a login to an existing Account in it, until the session ends.
 - An age held for a taken address can never be taken. It stays in the session until the session ends.
 - `SignupView` skips allauth's own decorated `handle` to count each signup once against the rate limit. Logic a future allauth version adds to that method would be skipped too. Check this when upgrading allauth.
-- ADR 0009 gave the removal of an under-13 player's personal data to #114. It moves to #190, which builds on Account deletion (#116). Organizer CSV uploads carry the organizer's 13-and-older confirmation (#70, #71).
+- ADR 0009 gave the removal of an under-13 player's personal data to #114. It moves to #190, which builds on Account deletion (#116). Organizer CSV uploads carry the organizer's 13-and-older confirmation (#70, #71; dropped since by #565, ADR 0009 as amended).
 
 ## Alternatives considered
 

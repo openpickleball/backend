@@ -112,7 +112,7 @@ def test_the_mfa_stage_refuses_deep_extensions(depth: str) -> None:
     passkey = new_passkey()
     adder = HeadlessSession(BROWSER)
     adder.mfa_login(account.email, totp_code(enrollment.secret))
-    adder.reauthenticate()
+    adder.mfa_reauthenticate(totp_code(enrollment.secret, 1))
     assert add(adder, passkey).status_code == 200
     session = HeadlessSession(BROWSER)
     session.login(account.email)

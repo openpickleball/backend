@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-17
+- Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (every email is counted against a daily budget)
 
 ## Context
 

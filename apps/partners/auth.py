@@ -9,15 +9,20 @@ operation's or router's ``auth``. It accepts a request only when:
 - django-oauth-toolkit finds the token and it has not expired (a revoked
   token is deleted, so it is not found),
 - the token belongs to a Partner Application, and that application is
-  approved (``PartnerApplication.is_approved``),
-- the token's Account, when it has one, is active, and
-- the token holds every scope the operation declares, and the
-  application's Scope Set (``apps.partners.scopes.scopes_for``) still
-  holds each of them, so a token issued before the set narrowed reaches
-  nothing the application lost (#28).
-
-It checks nothing about how the token was issued, so it works the same
-for client credentials tokens (#28) and authorization code tokens (#75).
+  approved and neither suspended nor revoked, and not marked
+  ``is_sandbox`` outside a sandbox deployment
+  (``PartnerApplication.is_approved``, #29, #74),
+- the token's Account, when it has one, is active, and its application is
+  still a confidential client (#75), and
+- the token holds every scope the operation declares, and its application
+  still holds each of them, so a token issued before the application lost
+  a scope reaches nothing it lost. For a token without an Account (client
+  credentials, #28) that is the Scope Set
+  (``apps.partners.scopes.scopes_for``); for a token issued for a player
+  (Log in with OPEN, #75) it is the linking scopes
+  (``apps.partners.scopes.linking_scopes_for``), so a player token never
+  reaches a write or webhook scope, and stops at once when the linking
+  approval is withdrawn.
 The scopes are ``apps.partners.scopes.Scope`` names. An operation must
 declare at least one, and a name that is not a ``Scope`` is refused when
 the operation is defined, so no operation is reachable with a token for
@@ -35,20 +40,30 @@ token:
   realm="OPEN"``;
 - a token that fails any check but the scope check: the same 401, with
   ``error="invalid_token"`` in the header, whatever the reason;
-- a valid token without a declared scope, or whose application's Scope
-  Set no longer holds one: 403 ``insufficient_scope``,
+- a valid token without a declared scope, or whose application no
+  longer holds one (its Scope Set, or for a player's token its linking
+  scopes): 403 ``insufficient_scope``,
   with ``error="insufficient_scope"`` and the operation's scopes in the
   header (RFC 6750, section 3.1);
-- a query string oauthlib cannot parse: 400 ``bad_request``.
+- a query string oauthlib cannot parse: 400 ``bad_request``;
+- on an operation about the token's player (#75), a token without an
+  Account (client credentials, ``token_account``) or whose Account has
+  no Player OPEN shares with partners: 403 ``player_token_required``
+  (``PlayerTokenRequired``), one answer whatever the reason, never an
+  age. The operation raises it, not ``PartnerAuth``.
 
-The declared scopes are all required. A request with no bearer token
+The declared scopes are all required. ``PartnerAuth(any_of=[[a], [b]])``
+instead accepts a token that holds every scope of at least one
+alternative (#231, ADR 0118), with every other check the same; its 403
+names every scope of every alternative, and the OpenAPI document lists
+one security requirement per alternative. A request with no bearer token
 returns None, and so does an invalid token, so ``PartnerAuth`` can share
 an auth list with ``config.auth.account_auth`` and the other methods
 still get their turn. The challenge is left on the request and added only
 to the 401 that ninja raises when every method in the list refused. A
 missing scope raises at once, which ends the list: put ``PartnerAuth``
 last, after ``account_auth``, so a signed-in session is tried first, and
-never list two ``PartnerAuth`` to mean "either scope".
+never list two ``PartnerAuth`` to mean "either scope": use ``any_of``.
 
 Pass ``throttle=config.throttling.partner_throttle`` with it, which
 counts per Partner Application (#119). Never pass
@@ -57,7 +72,7 @@ counts per Partner Application (#119). Never pass
 """
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
@@ -66,9 +81,11 @@ from ninja.errors import HttpError
 from oauth2_provider.contrib.ninja.security import HttpOAuth2
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
-from apps.partners.scopes import Scope, scopes_for
+from apps.partners.scopes import Scope, linking_scopes_for, scopes_for
 
 if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
     from apps.partners.models import PartnerApplication
 
 REALM = "OPEN"
@@ -118,6 +135,23 @@ class InsufficientScope(HttpError):
         self.challenge = bearer_challenge("insufficient_scope", scopes)
 
 
+PLAYER_TOKEN_REQUIRED_MESSAGE = (
+    "This operation needs an access token a player issued to your"  # noqa: S105 - an error message
+    " application through Log in with OPEN."
+)
+
+
+class PlayerTokenRequired(Exception):
+    """403 ``player_token_required``: the token has no player this
+    operation can name, or (the player's own link, #77) the player removed
+    the application while the request ran. Fixed text: never which of
+    these (no Account, no Player, a Player OPEN does not share with
+    partners, or a removed app), and never an age."""
+
+    def __init__(self) -> None:
+        super().__init__(PLAYER_TOKEN_REQUIRED_MESSAGE)
+
+
 def _declared_scopes(scopes: Iterable[Scope | str]) -> tuple[Scope, ...]:
     """``scopes`` as ``Scope`` members, or ImproperlyConfigured.
 
@@ -159,19 +193,49 @@ class PartnerAuth(HttpOAuth2):
 
     The OpenAPI security scheme is named ``PartnerAuth`` (HTTP bearer), and
     each operation's security requirement lists its scopes
-    (``config.api``).
+    (``config.api``). It stays ``http`` bearer rather than ``oauth2``
+    flows: oasdiff reports a scheme type change as breaking for the
+    partner contract (ADR 0129), so the description says how to get a
+    token instead.
     """
 
     openapi_description = (
-        "An OAuth 2.0 access token from /oauth/token/, issued to an approved "
-        "Partner Application, sent as `Authorization: Bearer <token>`. Each "
-        "operation lists the scopes its token must hold."
+        "An OAuth 2.0 access token issued to an approved Partner Application, "
+        "sent as `Authorization: Bearer <token>`. Get one with POST "
+        "/oauth/token/: the `client_credentials` grant with your client ID, "
+        "client secret, and the `scope` you need, or, for Log in with OPEN, the "
+        "authorization code grant with PKCE from /oauth/authorize/. Each "
+        "operation lists the scopes its token must hold. On the API reference "
+        "page (/api/v1/docs), choose Authorize and paste only the token; the "
+        "page keeps it in memory, never in storage. Step by step: "
+        "https://partner.openpb.org/guides/integration/#2-get-an-access-token"
     )
 
-    def __init__(self, *, scopes: Iterable[Scope | str]) -> None:
-        declared = _declared_scopes(scopes)
+    def __init__(
+        self,
+        *,
+        scopes: Iterable[Scope | str] | None = None,
+        any_of: Iterable[Iterable[Scope | str]] | None = None,
+    ) -> None:
+        if scopes is None and any_of is None:
+            raise ImproperlyConfigured("PartnerAuth needs scopes or any_of.")
+        if scopes is not None and any_of is not None:
+            raise ImproperlyConfigured("PartnerAuth takes scopes or any_of, not both.")
+        if scopes is not None:
+            alternatives: tuple[tuple[Scope, ...], ...] = (_declared_scopes(scopes),)
+        else:
+            assert any_of is not None  # noqa: S101 - for mypy: both None was refused above
+            alternatives = tuple(_declared_scopes(each) for each in any_of)
+            if not alternatives:
+                raise ImproperlyConfigured("PartnerAuth needs at least one scope.")
+        declared = tuple(
+            dict.fromkeys(scope for each in alternatives for scope in each)
+        )
         super().__init__(scopes=[str(scope) for scope in declared])
+        # Every scope any alternative names, for the 403's challenge.
         self.declared_scopes = declared
+        # A token passes with every scope of at least one of these.
+        self.alternatives = alternatives
 
     def __call__(self, request: HttpRequest) -> Any | None:
         token = _bearer_token(request)
@@ -202,11 +266,23 @@ class PartnerAuth(HttpOAuth2):
         if application is None or not application.is_approved:
             return self._refuse(request, "invalid_token")
         account = access_token.user
-        if account is not None and not account.is_active:
+        if account is not None and (
+            not account.is_active
+            or application.client_type != application.CLIENT_CONFIDENTIAL
+        ):
             return self._refuse(request, "invalid_token")
-        # The token's scopes, capped by what the application holds now.
-        granted = set(access_token.scope.split()) & scopes_for(application)
-        if not set(self.scopes) <= granted:
+        # The token's scopes, capped by what the application holds now: the
+        # linking scopes for a player's token, the Scope Set otherwise.
+        held = (
+            scopes_for(application)
+            if account is None
+            else linking_scopes_for(application)
+        )
+        granted = set(access_token.scope.split()) & held
+        if not any(
+            {str(scope) for scope in alternative} <= granted
+            for alternative in self.alternatives
+        ):
             raise InsufficientScope(self.scopes)
         request.user = account if account is not None else AnonymousUser()
         return access_token
@@ -214,6 +290,16 @@ class PartnerAuth(HttpOAuth2):
     @staticmethod
     def _refuse(request: HttpRequest, error: str | None) -> None:
         setattr(request, _CHALLENGE_ATTRIBUTE, bearer_challenge(error))
+
+
+def token_account(request: HttpRequest) -> "_User":
+    """The Account a request's ``PartnerAuth`` token was issued for, or
+    ``PlayerTokenRequired`` for a token without one (client
+    credentials)."""
+    account = request.auth.user  # type: ignore[attr-defined]
+    if account is None:
+        raise PlayerTokenRequired
+    return cast("_User", account)
 
 
 def partner_application(request: HttpRequest) -> "PartnerApplication":

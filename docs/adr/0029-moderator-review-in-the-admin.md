@@ -2,10 +2,13 @@
 
 - Status: Proposed
 - Amended by: [ADR 0034](0034-lowest-level-resolution.md) (moderators no longer review matches: disputes and holds are settled by players and Organizers or expire, and moderators keep organizer verification and the bulk void; #273 removed the approve, void, dismiss flags, and edit actions, `approve_match`, and `resolve_flags`, so nothing writes the `dismissed` flag resolution any more, and the admin now lists every match by default, with an optional disputed or held filter; #327 removed `void_match`)
+- Amended by: [ADR 0090](0090-partner-match-correction-and-void.md) (`void_match` is back under `can_void_match`, with the partner DELETE as its only caller; it gives moderators no single-match void)
 - Amended by: [ADR 0037](0037-organizer-reports.md) (the `Moderator` group also views Organizer Reports, and moderators close them from the admin)
 - Amended by: [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (every staff Account, moderators included, needs MFA to use the admin)
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (the `Moderator` group also views Organizer Verification Requests, `clubs.view_organizerverificationrequest`, and moderators close them from the admin with a typed reason)
 - Amended by: [ADR 0059](0059-moderator-removal-of-an-under-13-player.md) (the `Moderator` group also holds `players.view_player`, the read-only Player admin with the encrypted fields hidden, and `players.remove_underage_player`, the removal of an under-13 player's personal data)
+- Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (the `Moderator` group also holds `players.remove_picture` and `players.view_picturereport`: moderators see open Picture Reports and the reported player's current picture in the admin, remove it, optionally block further uploads, and close reports with a reason)
+- Amended by: [ADR 0137](0137-failing-webhook-endpoints-are-turned-off.md) (the `Moderator` group also holds `webhooks.view_webhookdelivery`, the read-only log of tries to send webhook events)
 - Date: 2026-11-24
 
 ## Context

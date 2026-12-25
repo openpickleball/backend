@@ -7,11 +7,11 @@ Start with what players see, then narrow down. Each step below says where to loo
 ### 1. Is the API up?
 
 - `GET https://api.openpb.org/api/v1/health/live` answers `{"status": "ok"}` while the web process serves requests. It checks nothing else.
-- `GET https://api.openpb.org/api/v1/health/ready` answers 200 when the database and the cache both work, and 503 with the check that failed (`"database": "fail"` or `"cache": "fail"`). It never says why: the reason is in the logs, as the exception class only.
+- `GET https://api.openpb.org/api/v1/health/ready` answers 200 with `{"status": "ok"}` when the database and the cache both work, and 503 with `{"status": "unavailable"}` when either fails. The body never names the check. To find it, search the runtime logs for `Readiness check`: each line names the failed check (`database` or `cache`) and the exception class only.
 
 App Platform uses the same two checks on the `web` component (`.do/production.yaml`). A failing readiness check stops traffic to that container. A failing liveness check restarts it.
 
-The public status page is pending (#139). Until it lands, these two URLs are the outside view.
+The public status page, [status.openpb.org](https://status.openpb.org) (ADR 0112), shows each public component as up, degraded, or down from checks GitHub Actions runs about every 5 minutes, outside DigitalOcean, so it loads while OPEN is down. Its source, incident issues, and how to post an incident or a maintenance notice are in [openpickleball/status](https://github.com/openpickleball/status) (`docs/operations.md`). Post an incident there when players are affected, in plain words, with no hostnames, versions, or error details. The page does not show when it last checked. If it seems to miss an outage, look at the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml) in the status repository. GitHub starts some runs late, so one gap can reach 50 minutes. If no run has succeeded for more than an hour, the check timer may have stopped: see [The status page checks stopped](#the-status-page-checks-stopped). Rating updates, Email, or Webhooks degraded (`/api/v1/status/ratings`, `/status/email`, `/status/webhooks` answer `delayed`) usually means the worker stopped or is held by a long task, or beat stopped: start at step 2 for the `worker` and `beat` components, then Sentry Crons. For Webhooks, also see "Webhook events arrive late" below.
 
 ### 2. App Platform: insights and runtime logs
 
@@ -34,7 +34,9 @@ To follow one task, search the worker logs for its `task_id` the same way. To fi
 Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
 
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
-- Crons: one monitor per beat entry. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
+- Crons: one monitor per beat entry, except `check-status-page-runs`, which has none. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
+
+  The `send-due-webhook-events` monitor runs every minute, and its message expires after 55 seconds. While one long task (a rating replay, for example) holds the one worker, its runs are dropped and their check-ins time out. That is harmless if it ends with the long task: the next run finds the same events. If it goes on, treat it as a worker that stopped.
 
 ### 4. The staff Operations page
 
@@ -42,18 +44,230 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 006
 
 - Ratings: the latest rating change, the oldest match not rated yet, and provisional ratings per format.
 - Replays: the ten most recent, with their versions and durations.
-- Moderation: disputed or held matches.
+- Moderation: disputed or held matches, open moderator questions, overdue moderator questions (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)).
 - Background work: tasks waiting in each queue and whether a worker consumes it, the email outbox, and the last worker heartbeat. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear.
 
 A check that fails shows "unavailable". The reason is in the web logs as `Operations check <name> failed: <exception class>`.
 
 ### 5. Alerts
 
-Alerts on App Platform metrics and failed deploys are pending (#63). Until they land, nobody is paged: check Sentry's Crons and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+App Platform alerts (`.do/production.yaml`, ADR 0088):
+
+- `DEPLOYMENT_FAILED`: a deploy did not go live. Read the deploy's logs on the Activity tab, then see [Roll back a deploy](#roll-back-a-deploy).
+- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider (README, [Domains](../README.md#domains)).
+- `CPU_UTILIZATION` or `MEM_UTILIZATION` above 80% for five minutes on `web`, `worker`, or `beat`: check that component's Insights and runtime logs (step 2). Memory that climbs and stays high is the usual cause of a restart.
+- `RESTART_COUNT` above 0.5 in five minutes (at least one restart): the component restarted. On `web` that can be a failed liveness check. On any component it can be an out-of-memory kill. Repeated restarts mean a loop.
+
+The alerts go to the destinations the owner set with doctl (README, [After the app exists](../README.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: set alerts for the cron monitors in Sentry, and check the Operations page after each deploy.
+
+Database alerts are DigitalOcean Insights alert rules, not part of the app spec, so they are not in the repository. They were created on 2026-12-08. Each rule sends to one email notification channel, `open-maintainers-email`, which holds the same maintainer address as the app alerts. The address is set only in DigitalOcean, never in the repository.
+
+| Rule | Cluster | Metric |
+| --- | --- | --- |
+| `open-production-pg CPU above 80%` | `open-production-pg` | `do.databases.cpu_utilization` |
+| `open-production-pg memory above 80%` | `open-production-pg` | `do.databases.memory_utilization` |
+| `open-production-pg disk above 80%` | `open-production-pg` | `do.databases.disk_utilization` |
+| `open-production-valkey memory above 80%` | `open-production-valkey` | `do.databases.memory_utilization` |
+
+Every rule has the same settings: a metric threshold, critical at 80, operator `GREATER_THAN`, an evaluation window of 5 minutes (like the app alerts), re-alert every 1 hour, notify on critical, the `open-maintainers-email` channel, and status active. The metric values are percent (0 to 100). Each rule is scoped to its cluster by the resource URN `do:dbaas:<cluster-id>`.
+
+- CPU or memory high on `open-production-pg`: check Insights for a busy component (step 2) and slow requests in Sentry. The pool queues requests when every connection is busy.
+- Disk high on `open-production-pg`: the database is filling up. Add storage to the cluster in the console before it fills.
+- Memory high on `open-production-valkey`: Valkey holds the cache and the Celery queues. Check the Operations page's queue lengths (step 4): a stopped worker lets the queues grow.
+
+A cluster created again (after a restore into a new cluster, for example) has a new id, so the rules scoped to the old cluster's URN do not cover it. Recreate the rules for it with the settings above, using the new cluster's id from `doctl databases list` in the URN, and bind each to the existing `open-maintainers-email` channel (create the channel again only if it was deleted). Do it in the console (Monitoring, Insights alert rules) or through DigitalOcean's API (the Insights alert rules and notification channels under `/v2/insights`). doctl 1.146.0, checked on 2026-12-08, has no command for Insights alert rules; a newer doctl may add one (`doctl --help`). Do not use `doctl monitoring alert`: it makes the older, deprecated alert policies, not Insights alert rules. Delete the rules for a cluster that no longer exists. As with the app alerts, the first real alert confirms delivery.
+
+### Log retention
+
+ADR 0009 keeps runtime logs at most 30 days, and OPEN does not forward them to an outside provider. So App Platform keeps a component's runtime logs only until the next deployment: a deploy, a rollback, or a spec or environment variable change that redeploys starts a new one, and the earlier logs are gone. Build and deploy logs, on the Activity tab, are kept 90 days (DigitalOcean's retention). Logs hold no personal data either way (ADR 0009, step 2).
+
+For an incident, the evidence beyond the current deployment's runtime logs is the audit log (staff admin) and Sentry's issues (step 3). Forwarding logs would need a processor review first (ADR 0009); revisit it only if real traffic or an incident shows the need.
+
+### Data store access
+
+Who may reach the Postgres and Valkey clusters, TLS, the three database users (`open`, `open_app`, and the backup user `open_backup`) and their grants, two-factor authentication on the DigitalOcean team, and the secret scan are in [Data store access](runbooks/data-store-access.md), with a check for each. Repeat those checks after any change to a cluster or the app.
+
+### Backups and restore
+
+Managed backups (seven days, point-in-time recovery) and the daily encrypted off-platform copy on a Droplet in the separate backup account (ADR 0089, deferred until real player data exists), how to restore either into a new cluster, the checks a restore must pass (`manage.py check_restore`), and the drill are in [Restore](runbooks/restore.md). Never restore over the live database.
+
+The one-time reset of production's database just before the pilot opens (#711, ADR 0152) is in [Pilot reset](runbooks/pilot-reset.md).
+
+When the backup cron monitor in Sentry alerts, the off-platform backup failed or did not run. Open SSH to the backup Droplet from your address only (its cloud firewall has no inbound rule otherwise), and read `journalctl -u open-backup.service`: the job's lines name the step that failed, never a value. `systemctl list-timers open-backup.timer` shows whether the timer is on. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the Droplet's address, a settings file the wrapper refuses (missing, or readable by group or others), a missing `open-backup:current` image, a leftover `open-backup` container that holds the name (`docker ps -a --filter name=open-backup`; remove it with `docker rm -f open-backup`; the service also removes one before each run), `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
+
+### Roll back a deploy
+
+What a failed Deploy run means depends on where it failed (README, [Releases and deploys](../README.md#releases-and-deploys)):
+
+- The deployment ended `ERROR` (a failed `migrate`) or `CANCELED`: the previous version keeps serving, but the live spec names the failed image, so any later deployment would ship it without approval. Roll back with Deploy from the previous tag, or fix forward, before anything else redeploys.
+- The deployment ended `SUPERSEDED`: a newer deployment took over. Check the Activity tab for what is live.
+- The readiness check failed, or the wait timed out: the new version may be live. Check the Activity tab and the runtime logs, and roll back if needed.
+
+To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
+
+A rollback to a release before #674 (ADR 0064) breaks Organizer verification requests until a release with #674 runs again. The old release still expects a column that migration `clubs.0017` dropped, so every query that loads or adds a request fails:
+
+- An Organizer's admins cannot send, read, check, or update a request. Moderators cannot open one, ask a question about it, or verify the Organizer.
+- The data export of an Account that submitted a request fails to build. OPEN tries it again about hourly, so it is built after rolling forward, unless 24 hours have passed since the player asked. Then the player asks again.
+- The daily close of unanswered requests fails for each one due, and tries again on its next daily run.
+
+Roll forward to recover, rather than reverse the migration. A reversal sets the dropped attestation to false on every request, so the old release refuses to verify an Organizer on any request sent before it.
+
+A release before #678 (ADR 0068) does not know the `results_only` Scope Set. After a rollback to one, until a release with #678 runs again:
+
+- An application approved with it gets no client credentials token, and the ones it has reach nothing. Log in with OPEN does not depend on the Scope Set, so players' tokens keep working.
+- The owner's list of partner applications fails while one of them holds or asked for that set.
+- Do not approve an application that holds it, or run the "Set Scope Set of selected" admin action on one. The old release reads the set it holds as empty. One moderator could give it every scope it asked for, without the review a wider set needs, or an approval could keep a direct submission approval that should have ended. Either would stay after rolling forward.
+
+Rolling forward fixes the first two.
+
+A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
+
+- No webhook event is sent. The events wait in the database, and are sent after rolling forward unless they are 72 hours old by then.
+- The old release does not know the record of each try (`webhooks.WebhookDelivery`), so the database refuses its delete of an event or an endpoint that has one. The daily `sweep-webhook-events` task, a partner's delete of an endpoint, and the Account deletion of a player with such a rating event fail with an `IntegrityError`.
+- An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
+- Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
+
+For webhooks, a rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not know `failing_since` and `disabled_by_open`, so nothing clears them while it runs: not a success, not a new URL, and not turning an endpoint on. After rolling forward:
+
+- An endpoint that works again can still count as failing, until its next success. If it also lost 5 events on 3 different days since then, its next failed try turns it off.
+- An endpoint that OPEN had turned off, and the partner turned on during the rollback, can be turned off again at once by its next failed try, with another email, unless a success comes first. The partner can turn it on again, and that clears both.
+- If the partner turned such an endpoint on and then off again during the rollback, it shows as turned off by OPEN until it is turned on again.
+
+A rollback to a release before #717 (ADR 0149) breaks each player's own profile until a release with #717 runs again. The old release still expects a column that the players migration `0032_remove_public_card` dropped, so every query that loads a player's privacy settings fails: the player's own profile and its changes, sign-up, other players' profiles and search, a data export (tried again about hourly), and an Account deletion (nothing is deleted, so it can be tried again). Roll forward to recover, rather than reverse the migration.
+
+### A bulk void stopped partway
+
+A moderator's bulk void runs in the background (ADR 0125). The match's admin page lists its run under "Bulk void runs". Its parts take about a minute each and queue the next one, and the `sweep-bulk-void-runs` beat entry queues again any run with no progress for 15 minutes, so a run that stopped (a worker restart, a time limit, a broker error) finishes on its own within about 15 minutes. The matches it voided stay voided, and the run keeps its progress and counts.
+
+Revoking a Partner Application stores such a run too, for its trial matches still waiting for confirmation (ADR 0128). It shows as "application revoked" on the admin page of each match the application sent, and "left alone" counts the trial matches it reached and did not void, such as confirmed ones. It stops at the last match that was pending or disputed at the revocation, so later confirmed ones are not counted. A confirmed one on hold counts if its hold ends. Until it has finished, no player can confirm one of the matches it will void.
+
+A member of an Event's organizer can void a whole results file, which stores such a run too (ADR 0154). It shows as "upload voided by its organizer". A refused match there is one the member may not void: during the organizer's trial that is every confirmed or disputed match, so a high number is not a fault. The players get their void notice only when the run finishes.
+
+A run that still shows "queued or running" after that keeps failing. Look in the worker's runtime logs for "Bulk void run N failed" or "Bulk void run N could not be queued", with the run's number and the error class, and check that the worker and beat are running and the worker reads the `default` queue. Once the cause is fixed, the next sweep finishes the run. To queue it at once, run this from a console on the `worker` component, with the run's number for `N`:
+
+`python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`
+
+### An app review is open
+
+The daily task opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Nothing has changed for the application or its matches.
+
+1. In the admin, open Application reviews, filter by open, and open the review. A moderator who owns the application, or is a member of its organizer, does not see the review: another moderator takes it.
+2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch (each match's page shows both), and for players with many matches on one date. A large league day can be real.
+3. If the matches look right, go back to the list, select the review, type a reason, and run "Clear selected app reviews". The same flags do not open it again.
+4. If they do not, act on the application's page: suspend it while you find out more (the review stays open), withdraw direct submission, or revoke it for good. The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
+
+### Email budget warnings
+
+The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day, and "Rating change emails deferred: N accounts waiting" the same for the daily rating change emails (ADR 0145); nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change its Production column in the README's settings table to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests and rating change emails wait until it is back.
+
+### A partner says webhook events do not arrive
+
+OPEN keeps each try to send an event for 30 days (ADR 0136). Look at them in the admin under "Webhook deliveries" (ADR 0137): search for the endpoint's OPEN Code or an event ID, which the partner can give you, or filter by application. A try's own page says whether the endpoint is on, resting, off, or turned off by OPEN. A moderator can see this page, and nobody can change it. An event shown as "Dropped" was deleted before a try, because the application could no longer have it or the endpoint was off. The worker logs one line per try: `Webhook event <row id> try <n>: <outcome> (<status code or kind of error>).` The outcome is `delivered`, `retry`, or `failed`. No line names the partner or its URL.
+
+The admin shows an endpoint only through its tries. For one with none, or for since when it fails, read its state in a Django shell (`manage.py shell`) on the app's console. This shows no URL, secret, or body:
+
+```python
+from apps.webhooks.models import WebhookEndpoint
+
+endpoint = WebhookEndpoint.objects.get(public_code="W-XXXX-XXXX")
+print(endpoint.disabled_at, endpoint.is_off_by_open, endpoint.failing_since)
+print(endpoint.failures_in_a_row, endpoint.resting_until)
+```
+
+- No tries at all: the endpoint rests after failures (`resting_until` is in the future), or the worker is busy or the application used its 30 seconds of the minute, and the event goes later. If nothing comes for longer, check that the worker runs (step 4). Otherwise the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
+- `timeout`, `connection`, `tls`, `dns`, or a 5xx: the partner's server. OPEN tries again for about a day and lets the endpoint rest meanwhile.
+- `refused`: the URL now leads to an address that is not public. The partner changes the URL or its DNS.
+- 408, 425, or 429: the partner's server asked to wait. OPEN tries again, like after a 5xx.
+- A 3xx or any other 4xx: the partner's server refused the event, and OPEN does not send it again.
+- `interrupted`: the worker was killed during the try. A few after a deploy are normal. Many mean the worker restarts again and again (step 2).
+- The endpoint was turned off by OPEN: it took nothing for 72 hours and lost at least 5 events, on 3 different days. The worker logged `Webhook event <row id> try <n>: OPEN turned its endpoint off.`, an Audit Event `webhook.disable` says how many events were lost and since when, and the owner got an email. The partner fixes its server and turns the endpoint on through the API (`docs/partners/webhooks.md`, "When OPEN turns an endpoint off"). Staff cannot do it for them.
+
+### Many webhook endpoints were turned off at once
+
+Then the cause is probably OPEN's: its worker could not reach the internet for three days or more. Fix that first. Each partner got an email and turns its own endpoint on through the API. Staff cannot do it for them.
+
+### Webhook events arrive late
+
+One worker sends every event, beside all other tasks. The endpoints of one application share 30 seconds of each minute (ADR 0136), so one slow partner cannot hold the worker. Two or more slow applications together still can. Then every event waits its turn: a retry goes in turns, the application tried longest ago first, and the first try of a new event goes when its own message reaches the front of the queue. Nothing is lost before the 72 hour limit. To see who is slow, sum `duration_ms` of the last hour's `WebhookDelivery` rows by `endpoint__application`.
+
+### A community chart is wrong or unsafe
+
+The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
+
+1. Note the chart's `released_on` in the answer. It decides when the chart comes back (step 4), and it is gone once the chart is withdrawn.
+2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month` (a chart of ratings, such as `rating_spread`, covers both singles and doubles):
+
+   `python manage.py withdraw_community_chart matches_by_month`
+
+   It deletes the chart's stored values. "No release has that chart." means there is nothing to withdraw.
+3. Check that the chart is gone from the answer. If the log says "Could not clear a cached scope", the old answer can stay for up to 5 minutes, then it expires.
+4. Fix the cause and deploy the fix before the next release, or the same chart comes back with it. When that is depends on the `released_on` from step 1:
+   - A weekly chart from this week (from Monday, in UTC): next Monday at 05:05 UTC.
+   - A monthly chart from this month (in UTC): the first of next month at 05:20 UTC.
+   - A chart from before this week, or this month for a monthly one, because the run has not come yet or failed: the next daily run, at 05:05 UTC, or 05:20 UTC for a monthly one.
+
+   If the fix is not ready, withdraw the chart again after that release.
+
+The other charts stay, and a week or a month that has a release gets no second one. A chart that shows a hidden group is a security bug: also follow [incident response](security/incident-response.md).
+
+If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
+
+### A staff member lost their two-factor method
+
+A password reset never removes the TOTP or the passkeys of a staff member or a superuser (ADR 0158), so that someone with only their mailbox cannot open the admin. Most need nothing from you:
+
+- With another method, such as a second passkey: they sign in with it and remove the lost one in the app.
+- With a recovery code and the password: they sign in with both and set up a new method in the app.
+- With a security key that has no PIN: they set a PIN on the key, or use a code.
+
+Someone who lost the method and the recovery codes is locked out. A person with console access then removes the lost method. This leaves the Account protected by its password alone until a new method is set up, so an attacker would ask for the same thing.
+
+1. Check who is asking, on a call where you see and know the person, or face to face. Never act on an email or a message alone. If you are not sure, or the device was stolen rather than lost, first have a superuser turn off `is_active` on the Account.
+2. Stay on the call, so they can set up the new method at once.
+3. In a console on the `web` component, run `python manage.py shell` and type these lines one at a time, giving the staff member's address at the prompt. Use `"totp"` instead for an authenticator app. Write a reason that names nobody: it is stored in the audit log.
+
+```python
+from django.contrib.auth import get_user_model
+from apps.accounts.passkeys import remove_lost_method
+account = get_user_model().objects.get_by_natural_key(input("address: "))
+remove_lost_method(account.pk, "webauthn", "Lost phone, checked on a video call")
+```
+
+It removes every passkey (or the authenticator app), and the recovery codes when no method is left, and ends every session of the Account. If it was the last method, the other admins of the person's organizers and clubs get a security notice. An error means that nothing changed, and says why.
+
+4. Have the person sign in to the app with their password, set up a new method, and save the new recovery codes. If they lost the password too, they reset it by email first. If you turned off `is_active`, turn it on just before this step.
+5. Check in the audit log that the Account has the `mfa.change` events you expect: `removed` with no actor and your reason, then `added` by the Account a moment later. If someone else added a method first, turn off `is_active` at once and follow [incident response](security/incident-response.md).
+
+Two passkeys on different devices, or a passkey and an authenticator app, avoid all of this. Before `ADMIN_WEBAUTHN_ORIGIN` is cleared, make sure that a superuser has an authenticator app: the admin then takes only codes.
+
+### The status page checks stopped
+
+The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of three things:
+
+- There was no successful check of the public status page for over an hour, so the page may show old results.
+- OPEN could not read GitHub's public API for over an hour, so it does not know.
+- One read failed when the last successful check OPEN knew of was already over 60 minutes old. For example, GitHub started a check nearly 50 minutes late, and then OPEN's next read failed. The page may be fine.
+
+The end of the message says how the last read went. `ok` means the first of the three. `no successful run in the answer` usually means the newest runs all failed. Anything else, such as `status 403` (GitHub's request limit) or a timeout, means OPEN could not read it that time. "May have stopped" means OPEN has read no successful check at all since the time it names. That time is its own first failed read, not the time of a check.
+
+1. Open the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml). If a run succeeded in the last few minutes, the page is fine. Look at [GitHub's own status](https://www.githubstatus.com), and wait for the next run of the task.
+2. If the runs stopped, start the timer by hand: see ["The check timer"](https://github.com/openpickleball/status/blob/main/docs/operations.md#the-check-timer) in the status repository's `docs/operations.md`.
+3. If runs start but fail, read the newest run's log. Only a run that succeeds counts.
+4. Resolve the issue in Sentry once a new check has succeeded. One stoppage can open two issues (see below): resolve both.
+
+Each run of the task that names the same last check adds an event to the same issue, and a later stoppage opens its own. One stoppage can open two issues when OPEN could not read GitHub for part of it: the first names the last check OPEN knew of (or says "may have stopped" when it knew of none), and the second, once a read works, names the real last check. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
 
 ### Common causes
 
 - Readiness fails on `database`: the managed Postgres cluster or its pool (`open-pool`) is down or full. Check the cluster in the DigitalOcean console.
+- Readiness fails on `database` with `QueryCanceled` in the log: the check's query ran past its 2 second bound (ADR 0088), so Postgres is up but slow. Check the cluster's CPU, connections, and long-running queries.
+- The app does not start, and the log names `DATABASE_URL`, `DIRECT_DATABASE_URL`, or `REDIS_URL` with "does not require TLS", "does not use TLS", or "has no password": the URL lost its `sslmode=require`, its `rediss://`, or its password (ADR 0087). Check the variable in the App Platform console; the bound values meet the rules. `DIRECT_DATABASE_URL` is set on the `migrate` job only, so its errors appear in that job's log and fail the deploy.
+- The app does not start, and the log names `DATABASE_URL` or `DIRECT_DATABASE_URL` with "sets host" (or `hostaddr`, `service`) or "query option whose name is not a plain lowercase option name": the URL's query reroutes the connection or has a padded option name (ADR 0087). Remove it from the query.
+- The `migrate` job fails, and the log says `DATABASE_POOLED` is on but `DIRECT_DATABASE_URL` is empty: the job lost its `DIRECT_DATABASE_URL`, so it would have migrated through the pool (#103). Set it on the `migrate` job as `${pg.DATABASE_URL}` (README, "App Platform"), then deploy again. In a web console, which has no `DIRECT_DATABASE_URL`, the read-only `migrate --check` and `migrate --plan` are refused the same way: add `--database default`.
+- The app does not start, and the log says `DATABASE_POOLED` is false but `DIRECT_DATABASE_URL` is set: the two contradict each other (ADR 0038). Set `DATABASE_POOLED` to `true` or leave it empty.
+- The app does not start, and the log says to unset `PGHOSTADDR`, `PGSERVICE`, or `PGSERVICEFILE`: one of libpq's variables is set, which could reroute the connection (ADR 0087). Remove it from the environment.
+- Requests fail with `permission denied for table`: most likely the grants file has not been run (or not since the first migrate), it was run by a role other than the database's owner `open` (it now refuses that), or a table was created by a role other than `open`, so `open`'s default privileges did not cover it. See [Data store access](runbooks/data-store-access.md), section 3.
 - Readiness fails on `cache`: the managed Valkey cluster is down. The broker is the same Valkey, so tasks stop too.
 - The heartbeat is late but the web is fine: the `worker` or `beat` component stopped or is restarting. Check its Insights and runtime logs.
 - Tasks wait in a queue with "no worker": the worker runs without that queue in its `-Q` list, or is not running.

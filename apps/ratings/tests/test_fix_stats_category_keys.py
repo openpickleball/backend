@@ -75,10 +75,7 @@ def test_a_minor_who_shows_stats_shows_no_category() -> None:
     update_privacy(
         player=minor,
         actor=minor.account,
-        changes={
-            "stats_visibility": Visibility.SIGNED_IN,
-            "match_history_visibility": Visibility.SIGNED_IN,
-        },
+        changes={"stats_visibility": Visibility.SIGNED_IN},
     )
     play(minor, RatingFormat.DOUBLES_WOMEN)
 

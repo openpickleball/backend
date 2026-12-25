@@ -3,6 +3,9 @@
 - Status: Proposed
 - Amended by: [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (the verified Organizer is the only trusted submitter: club authority and the Club Application Grant are gone, an application also acts for an Organizer that granted it an Organizer Application Grant, a match with a Club needs an Event and the Club's Club Organizer Grant to its Organizer, and a Club admin no longer changes matches)
 - Amended by: [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a member's event authority also needs MFA on the member's Account)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md), amendment for issue #29 (an application counts only while approved and neither suspended nor revoked)
+- Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: an application with `is_sandbox` true counts only in a sandbox deployment)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: an app with direct authority submits a match with no Event, with or without a Club, so a match with no Event and no Club is no longer only a player's self-submission)
 - Date: 2026-11-15
 
 ## Context
@@ -11,7 +14,7 @@ Once #26 lands, a match that a permitted Organizer, Club, or application submits
 
 ## Decision
 
-- The rules live in `apps.matches.permissions`: `can_create_match(actor, submission)` and `can_change_match(actor, match)`. An actor is an Account or a Partner Application. An Account counts only when it is saved and active. An application counts only when it is approved. Sandbox status and scopes are not checked here: #74 and #28 own them.
+- The rules live in `apps.matches.permissions`: `can_create_match(actor, submission)` and `can_change_match(actor, match)`. An actor is an Account or a Partner Application. An Account counts only when it is saved and active. An application counts only when it is approved. Scopes are not checked here: #28 owns them. Sandbox status is checked here (ADR 0114): an application with `is_sandbox` true counts only in a sandbox deployment.
 - Event authority: a member, with either role, of the Event's Organizer while that Organizer is verified, or an approved application that verified Organizer owns (`PartnerApplication.organizer`).
 - Club authority: any Club Role at the Club, or an approved application with a Club Application Grant from it.
 - A match with an Event needs event authority. A match with a Club needs club authority. A match with both needs both, so an Organizer cannot file matches under a Club that has not given it a role or a grant.
@@ -29,7 +32,7 @@ Once #26 lands, a match that a permitted Organizer, Club, or application submits
 - A near duplicate is not tied to the submitter's own Club or Event. Any permitted submitter, for example a match manager at one Club, can send the players and date of another Club's or Event's match with other scores. That match is then held from counting until moderator review (ADR 0011). This narrows the risk ADR 0011 left to #79 to permitted submitters but does not remove it. #40 (review) and #26 or #44 (refining the hold) carry the rest.
 - Any permitted submitter can still learn from a 409 that a match with given players, date, and scores exists (ADR 0011). A refused submitter cannot.
 - Changing a match needs only one authority (Event or Club), while creating one with both needs both. #26 must call `can_change_match` from its change service.
-- Only #29's service will write approval. Until it lands, tests approve an application through a test-only helper.
+- Only #29's service will write approval. Until it lands, tests approve an application through a test-only helper. (It has landed: `apps.partners.approval` writes approval, and an application counts only while approved and neither suspended nor revoked. Tests still use the helper where approval is not what they test.)
 
 ## Alternatives considered
 

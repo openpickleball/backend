@@ -16,7 +16,11 @@ from django.contrib.sessions.models import Session
 from django.core.cache import cache
 
 from apps.accounts.models import User
-from apps.accounts.tests.factories import UserFactory, totp_code, totp_secret
+from apps.accounts.tests.factories import (
+    UserFactory,
+    totp_code,
+    totp_secret,
+)
 from apps.accounts.tests.headless import APP, BROWSER, PASSWORD, HeadlessSession
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
@@ -73,7 +77,8 @@ def test_removing_totp_ends_authority_and_the_other_session(
     assert other.mfa_login(member.email, totp_code(secret, 1)).status_code == 200
     other_key = other.store().session_key
     assert UserSession.objects.filter(session_key=other_key).exists()
-    assert current.reauthenticate().status_code == 200
+    # Removing TOTP needs a code reauthentication (#464, ADR 0105).
+    assert current.mfa_reauthenticate(totp_code(secret, -1)).status_code == 200
 
     response = current.delete("account/authenticators/totp")
 

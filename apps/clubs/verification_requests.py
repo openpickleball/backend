@@ -3,7 +3,7 @@
 An admin member asks moderators to verify an Organizer through
 ``apps.clubs.self_service.request_verification``. A request changes
 nothing about verification: only ``verify_organizer`` verifies. A request
-is closed in one of three ways, each with one
+is closed in one of five ways, each with one
 ``organizer_verification_request.close`` Audit Event in the same
 transaction:
 
@@ -14,18 +14,30 @@ transaction:
   ``clubs.verify_organizer``, not a member of the Organizer), with a
   required reason, and rule ``moderator``. It locks only the request
   row, never the Organizer, like ``close_report``.
+- ``apps.clubs.self_service.withdraw_verification_request`` (#687), by an
+  admin member of the Organizer: a fixed reason and rule ``withdrawn``,
+  under its Organizer lock, through ``close_locked_request``.
 - Once, by migration ``0012_close_statement_only_requests`` (#372):
   every open request on the old statement-only form, with no actor and
   rule ``form_changed``.
+- ``apps.clubs.verification_questions.close_stale_requests`` (#394), the
+  daily task, when the request's moderator question went unanswered for
+  ``ORGANIZER_VERIFICATION_REQUEST_DAYS``: no actor, rule ``unanswered``,
+  through ``close_locked_request``.
+
+``withdrawn_before()`` counts an Organizer's earlier withdrawals for the
+moderator checklist and ``verify_organizer``, which after one needs the
+number of the request the moderator read (#687). It changes no evidence
+level.
 
 ``evidence_level_met()`` says which evidence level a request meets now
 (#372, ADR 0064). ``verify_organizer`` and the request admin's moderator
 checklist both use it, so they cannot disagree.
 
 ``blank_free_text()`` clears the free text (the old statement, the
-website, the event links, the platform name, the note, and the listing
-check results) of an Organizer whose only member deletes their Account
-(ADR 0048).
+website, the event links, the platform name, the note, the listing
+check results, and the notes of its Moderator Questions, #394) of an
+Organizer whose only member deletes their Account (ADR 0048).
 """
 
 import secrets
@@ -33,12 +45,13 @@ import unicodedata
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
 from django.utils import timezone
 
-from apps.audit.models import AuditAction
+from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import (
     CheckState,
@@ -47,6 +60,7 @@ from apps.clubs.models import (
     EvidenceLevel,
     Organizer,
     OrganizerMember,
+    OrganizerVerificationQuestion,
     OrganizerVerificationRequest,
 )
 from apps.clubs.reports import may_close
@@ -56,6 +70,10 @@ if TYPE_CHECKING:
 
 RULE_VERIFIED = "verified"
 RULE_MODERATOR = "moderator"
+# A moderator's question went unanswered (#394).
+RULE_UNANSWERED = "unanswered"
+# An admin member of the Organizer withdrew it (#687).
+RULE_WITHDRAWN = "withdrawn"
 
 # Fixed texts, never a submitted value.
 _NOT_ALLOWED = "Only a moderator who is not a member of the organizer may close it."
@@ -245,17 +263,13 @@ def evidence_problem(
     """What ``request`` lacks for ``evidence_level``, as fixed text, or
     None when it meets it.
 
-    Basic: at least one event link, all three attestations, and a current
+    Basic: at least one event link, both attestations, and a current
     grant from a Club the request names. Strong: basic, plus a passed
     domain check (#373, ``apps.clubs.verification_checks``).
     """
     if not request.event_links:
         return NO_LISTING_MESSAGE
-    if not (
-        request.attests_honest_results
-        and request.attests_no_players_under_13
-        and request.attests_void_and_unverify
-    ):
+    if not (request.attests_honest_results and request.attests_void_and_unverify):
         return NO_ATTESTATIONS_MESSAGE
     if not granted_club_codes(request):
         return NO_GRANT_MESSAGE
@@ -276,17 +290,56 @@ def evidence_level_met(request: OrganizerVerificationRequest) -> EvidenceLevel |
     return None
 
 
+def withdrawn_before(request: OrganizerVerificationRequest) -> int:
+    """How many earlier requests of ``request``'s Organizer an admin member
+    withdrew (#687), from their close events. Above 0,
+    ``verify_organizer`` needs the number of the request the moderator
+    read. It changes no evidence level."""
+    earlier = OrganizerVerificationRequest.objects.filter(
+        organizer_id=request.organizer_id,
+        pk__lt=request.pk,
+        closed_at__isnull=False,
+    ).values_list("pk", flat=True)
+    return AuditEvent.objects.filter(
+        action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CLOSE,
+        target_content_type=ContentType.objects.get_for_model(
+            OrganizerVerificationRequest
+        ),
+        target_object_id__in=[str(pk) for pk in earlier],
+        after__rule=RULE_WITHDRAWN,
+    ).count()
+
+
 def blank_free_text(organizer_id: int) -> None:
     """Clear the free text of every request on the Organizer (Account
     deletion, under its Organizer lock): the old statement, the website,
-    the event links, the platform name, the note, and the listing check
-    results. Each may describe or name the person."""
+    the event links, the platform name, the note, the listing check
+    results, and its Moderator Questions' notes (#394). Each may describe
+    or name the person."""
     requests = OrganizerVerificationRequest.objects.filter(organizer_id=organizer_id)
     for name in FREE_TEXT_FIELDS:
         requests.exclude(**{name: ""}).update(**{name: ""})
     # The listing check results may hold the links (#373).
     for name in ("event_links", "listing_results"):
         requests.exclude(**{name: []}).update(**{name: []})
+    # A moderator's question may name the person too.
+    OrganizerVerificationQuestion.objects.filter(
+        request__organizer_id=organizer_id
+    ).exclude(note="").update(note="")
+
+
+def close_locked_request(
+    locked: OrganizerVerificationRequest,
+    *,
+    actor: "_User | AnonymousUser | None",
+    reason: str,
+    rule: str,
+) -> None:
+    """Close ``locked``, an open request the caller holds ``FOR UPDATE``,
+    with one ``organizer_verification_request.close`` Audit Event naming
+    ``rule``. For ``apps.clubs.verification_questions`` (#394) and
+    ``apps.clubs.self_service`` (#687)."""
+    _close(locked, actor=actor, reason=reason, rule=rule)
 
 
 def _close(

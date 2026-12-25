@@ -124,7 +124,7 @@ def test_removing_totp_records_both_removals(
 ) -> None:
     enrollment = enroll_totp(account)
     session.mfa_login(account.email, totp_code(enrollment.secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(enrollment.secret, 1))
 
     assert session.delete(TOTP_PATH).status_code == 200
     assert _changes(account) == [
@@ -160,7 +160,7 @@ def test_regenerating_codes_records_one_event(
 ) -> None:
     enrollment = enroll_totp(account)
     session.mfa_login(account.email, totp_code(enrollment.secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(enrollment.secret, 1))
 
     response = session.post(CODES_PATH, {})
 

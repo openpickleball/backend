@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 
@@ -24,6 +25,7 @@ from celery import beat
 from celery.schedules import crontab
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.handlers.wsgi import WSGIHandler
 from django.core.management import CommandError, call_command
 from django.test import Client, override_settings
@@ -32,9 +34,11 @@ from sentry_sdk.transport import Transport
 from sentry_sdk.types import Event, Log, SpanJSON
 
 from apps.accounts.tests.headless import APP, BROWSER
+from apps.outbound_http.client import OutboundResponse, ResponseHeaders
 from apps.ratings import services, tasks
 from apps.ratings.tasks import replay_ratings
 from config import sentry as open_sentry
+from config import status_page_alert
 from config.celery import app as celery_app
 from config.tests.test_settings import BASE_DIR, LOCAL_DEBUG, PRODUCTION_LIKE, _env
 
@@ -870,6 +874,46 @@ def test_the_replay_entry_is_left_to_the_task(sentry_on: None) -> None:
     assert _check_ins() == []
 
 
+def test_the_status_page_entry_has_no_cron_monitor(sentry_on: None) -> None:
+    options = _apply_beat_entry(open_sentry.STATUS_PAGE_BEAT_ENTRY)
+    sentry_sdk.flush()
+
+    assert "sentry-monitor-slug" not in options.get("headers", {})
+    assert _check_ins() == []
+
+
+def test_a_late_status_page_check_sends_one_error_event_per_run(
+    sentry_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #544: one Sentry issue per incident, so the scrub hooks must keep
+    # the fingerprint exactly.
+    last = datetime(2026, 12, 21, 12, 34, 56, tzinfo=UTC)
+    run = {
+        "status": "completed",
+        "conclusion": "success",
+        "updated_at": "2026-12-21T12:34:56Z",
+    }
+    body = json.dumps({"workflow_runs": [run]}).encode()
+    response = OutboundResponse(200, ResponseHeaders({}), body)
+    monkeypatch.setattr(status_page_alert, "_get", lambda url: response)
+    cache.delete(status_page_alert.LAST_CHECK_CACHE_KEY)
+
+    status_page_alert.check_runs(last + timedelta(minutes=61))
+    status_page_alert.check_runs(last + timedelta(minutes=76))
+    cache.delete(status_page_alert.LAST_CHECK_CACHE_KEY)
+    sentry_sdk.flush()
+
+    events = _items("event")
+    assert [e["level"] for e in events] == ["error", "error"]
+    assert [e["fingerprint"] for e in events] == [
+        ["status-page-checks-late", "2026-12-21T12:34:56+00:00"]
+    ] * 2
+    assert events[0]["logentry"]["formatted"] == (
+        "The status page checks look stopped: no finished check since "
+        "2026-12-21 12:34 UTC has succeeded (last read of GitHub: ok)."
+    )
+
+
 @pytest.mark.django_db
 def test_the_replay_task_checks_in_with_a_maximum_runtime(sentry_on: None) -> None:
     replay_ratings.apply(headers=BEAT_HEADERS).get()
@@ -1013,3 +1057,27 @@ def test_trace_headers_go_to_no_outbound_host(sentry_on: None) -> None:
         "https://api.openpb.org/",
     ):
         assert should_propagate_trace(sentry_client, url) is False
+
+
+# The profile picture storage (#169): boto3's records and spans name the
+# bucket's URL and the object key, which must stay out of every report.
+
+BOTO_LOGGERS = ["boto3", "botocore", "botocore.endpoint", "s3transfer"]
+
+
+@pytest.mark.parametrize("name", BOTO_LOGGERS)
+def test_boto_records_are_not_sent(sentry_on: None, name: str) -> None:
+    logging.getLogger(name).error("Request to https://%s/pictures/key", MARKER)
+    logging.getLogger(name).warning("Retrying pictures/%s/512.webp", MARKER)
+    sentry_sdk.get_client().flush()
+
+    assert _items("event") == []
+    assert _items("log") == []
+    assert MARKER not in _everything_sent()
+
+
+def test_the_boto3_integration_is_off(sentry_on: None) -> None:
+    from sentry_sdk.integrations.boto3 import Boto3Integration
+
+    client = sentry_sdk.get_client()
+    assert client.get_integration(Boto3Integration) is None

@@ -46,23 +46,21 @@ SET_ONCE_MESSAGES = {
     "display_name": "Your display name can't be changed.",
     "birth_year": "Your birth year and month can't be changed.",
     "birth_month": "Your birth year and month can't be changed.",
-    "gender_division": "Your gender division can't be changed.",
+    "gender_division": "Your gender can't be changed.",
 }
 SET_ONCE_FIELDS: tuple[str, ...] = tuple(SET_ONCE_MESSAGES)
 SET_ONCE_CODE = "set_once"
-# The legal name is not stored: it is "First Last" from the stored names
-# (``Player.legal_name``, ADR 0070). The PATCH body still refuses it.
-LEGAL_NAME_SET_ONCE_MESSAGE = "Your legal name can't be changed."
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
 _CHOICE_MESSAGES = {"invalid_choice": "Choose one of the listed options."}
-_GENDER_DIVISION_REQUIRED = "Choose a gender division."
+_GENDER_DIVISION_REQUIRED = "Choose a gender."
 _GENDER_DIVISION_MESSAGES = {
     **_CHOICE_MESSAGES,
     "blank": _GENDER_DIVISION_REQUIRED,
     "null": _GENDER_DIVISION_REQUIRED,
 }
 _WHOLE_NUMBER = "Enter a whole number."
+_ON_OR_OFF = "Choose on or off."
 _INTEGER_MESSAGES = {"invalid": _WHOLE_NUMBER}
 _BIRTH_REQUIRED = "This field is required."
 CONTROL_CHARACTER_MESSAGE = "Remove control or invalid characters."
@@ -87,8 +85,7 @@ TEXT_FIELDS = (
 )
 # The first and last name given at signup (issue #354, ADR 0062). Required
 # for every new Player; NULL only for a Player stored before them whose
-# legal name did not split, or after a removal (#190, #116). The legal
-# name is derived from them (ADR 0070).
+# old legal name did not split, or after a removal (#190, #116).
 NAME_FIELDS = ("first_name", "last_name")
 # Optional text fields where None means cleared, stored as "".
 OPTIONAL_TEXT_FIELDS = ("city", "region")
@@ -115,19 +112,55 @@ ENCRYPTED_TEXT_FIELDS = ("first_name", "last_name", "gender_division")
 ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 
 # One setting per profile detail other than the display name, which has
-# none (ADR 0002). ``rating_visibility`` covers current Ratings (#53): it
-# is last so the earlier order is kept.
+# none (ADR 0002). Confirmed match history, rating history, and current
+# Ratings have none either: every signed-in Account sees them (ADR 0097).
+# ``gender_division_visibility`` and ``age_group_visibility`` cover the
+# gender division, and the age and age group, on the profile (#404, #563).
+# They also decide who the community ratings by division and by age count
+# (#733, ADR 0153).
+# ``search_visibility`` decides whether the player appears in player
+# search at all (#323): it hides no detail, but is a visibility level like
+# the rest. The two ranking settings (#322, ADR 0077, ADR 0103) decide
+# which rankings the player appears in: ``ranking_visibility`` is the main
+# switch for every ranking, and ``area_ranking_visibility`` covers rankings
+# with an area filter. ``ranking_visibility`` also decides whether the
+# player has a rating percentile and whether their rating counts in other
+# players' percentiles (#57, ADR 0109), and whether the player counts in any
+# community chart about players (#723, #733, ADR 0153). Each later setting is
+# added at the end, so the earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
-    "match_history_visibility",
-    "rating_history_visibility",
     "stats_visibility",
     "home_club_visibility",
-    "rating_visibility",
+    "gender_division_visibility",
+    "age_group_visibility",
+    "search_visibility",
+    "ranking_visibility",
+    "area_ranking_visibility",
+    "picture_visibility",
 )
-# Every field ``update_privacy()`` changes: the visibility settings, and
-# how the last name is shown in the display name (issue #354, ADR 0062).
+# Every field ``update_privacy()`` changes: the visibility settings, and how
+# the last name is shown in the display name (issue #354, ADR 0062).
 PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "name_format")
+# Settings ADR 0097 retired. They are not in ``PRIVACY_SETTINGS`` or
+# ``PRIVACY_FIELDS``, so the API never offers them and ``update_privacy()``
+# refuses them as unknown. ``match_history_visibility`` is read by nothing.
+# Since ADR 0123 nothing reads ``rating_visibility`` or
+# ``rating_history_visibility`` either, partner sharing included.
+# ``create_player()`` still writes all three as before, so the previous
+# release behaves the same during a deploy. A follow-up migration drops
+# ``match_history_visibility``; a later change may drop the other two.
+# ``division_ranking_visibility`` joined them with ADR 0103: rankings exist
+# only for singles and doubles, so no men's or women's doubles ranking is
+# left for it to control. It is read by nothing, and ``create_player()``
+# and Account deletion still write it, for code running during the deploy.
+# A later release drops its column.
+DEPRECATED_PRIVACY_SETTINGS = (
+    "match_history_visibility",
+    "rating_history_visibility",
+    "rating_visibility",
+    "division_ranking_visibility",
+)
 
 
 class Visibility(models.TextChoices):
@@ -189,9 +222,8 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     # save() applies their rules (_check_encrypted_fields).
     # The first and last name given at signup (issue #354, ADR 0062), set
     # once, when the Player is created: the display name is built from them
-    # and ``PlayerPrivacy.name_format``, and the legal name is derived from
-    # them (``legal_name``, ADR 0070). NULL only for a Player stored before
-    # them whose legal name did not split at a space, or after a removal
+    # and ``PlayerPrivacy.name_format``. NULL only for a Player stored before
+    # them whose old legal name did not split at a space, or after a removal
     # (#190, #116): the column then needs no key to add.
     first_name = EncryptedCharField(
         max_length=DISPLAY_NAME_MAX_LENGTH,
@@ -239,6 +271,36 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         related_name="home_players",
         error_messages={"invalid": "Choose an existing club."},
     )
+    # The profile picture (#169, ADR 0107): the random token of its storage
+    # key (``pictures/<token>/<size>.webp``) and a random version token for
+    # its URL, both new on every upload and "" when there is none. Only
+    # ``apps.players.pictures`` writes them. The key is never returned,
+    # logged, or put in an Audit Event, a task argument, or an error.
+    # ``db_default`` lets the release before this one insert rows during a
+    # deploy.
+    picture_key = models.CharField(max_length=32, blank=True, default="", db_default="")
+    picture_version = models.CharField(
+        max_length=32, blank=True, default="", db_default=""
+    )
+    # Set by a moderator's removal (ADR 0107): the player cannot upload
+    # again.
+    picture_upload_blocked = models.BooleanField(default=False, db_default=False)
+    # The player's own choice (issue #303, ADR 0041): whether OPEN emails
+    # them about a match a trusted submitter recorded. Not a privacy
+    # setting: it hides nothing from anyone, and no other email or any
+    # in-app notification follows it. ``db_default`` as for the picture.
+    recorded_match_emails = models.BooleanField(
+        default=True,
+        db_default=True,
+        error_messages={"invalid": _ON_OR_OFF, "null": _ON_OR_OFF},
+    )
+    # The same choice for the daily rating change email (issue #58, ADR
+    # 0145).
+    rating_change_emails = models.BooleanField(
+        default=True,
+        db_default=True,
+        error_messages={"invalid": _ON_OR_OFF, "null": _ON_OR_OFF},
+    )
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -251,33 +313,22 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         permissions = (
             (
                 "view_personal_data",
-                "Can view a player's legal name, birth year and month, "
-                "and gender division",
+                "Can view a player's first and last name, birth year and "
+                "month, and gender division",
             ),
             (
                 "remove_underage_player",
                 "Can remove the personal data of a player found to be under 13",
+            ),
+            (
+                "remove_picture",
+                "Can remove a player's profile picture and close picture reports",
             ),
         )
 
     def __str__(self) -> str:
         # The OPEN Code, never a name (ADR 0009).
         return self.public_code
-
-    @property
-    def legal_name(self) -> str:
-        """The legal name, "First Last", from the stored names (ADR 0070).
-
-        Not stored. Empty when either name is NULL or empty: a Player
-        stored before the names whose legal name did not split, or after
-        a removal (#190, #116).
-        """
-        # apps.players.names imports this module, so import it here.
-        from apps.players.names import full_name
-
-        if not self.first_name or not self.last_name:
-            return ""
-        return full_name(self.first_name, self.last_name)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Check the encrypted fields, then save.
@@ -337,7 +388,7 @@ class Player(_LinkMessagesModel, PublicCodeModel):
                     errors[name] = [ValidationError(_CHOICE_MESSAGES["invalid_choice"])]
                 continue
             field = self._meta.get_field(name)
-            assert isinstance(field, models.Field)
+            assert isinstance(field, models.Field)  # noqa: S101 - for mypy: the names are the model's own fields
             try:
                 field.run_validators(value)
             except ValidationError as error:
@@ -513,13 +564,20 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     """Who may see each of a Player's other profile details.
 
     There is no setting for the display name: once Ratings are published,
-    every signed-in Account sees it (ADR 0002). ``rating_visibility``
-    covers current Ratings (#53): a player created at 13 to 17 starts
-    private and stays private at 18 until the player widens it, and an
-    adult's is always signed-in (``apps.players.services.update_privacy``
-    enforces both). Its model default is private, so a row made outside
-    ``create_player()`` fails closed; ``create_player()`` sets it for an
-    adult.
+    every signed-in Account sees it (ADR 0002). Nor for confirmed match
+    history, rating history, or current Ratings: every signed-in, active
+    Account sees them while the player's Account is active
+    (``shown_to_signed_in``, ADR 0097). Their old settings stay as
+    deprecated columns (``DEPRECATED_PRIVACY_SETTINGS``), outside
+    ``SETTINGS`` and ``FIELDS``. The rating card has none either: it shows
+    only on an app the player linked (ADR 0149). ``search_visibility`` (#323)
+    decides whether the player appears in player search; it,
+    ``city_region_visibility``, ``ranking_visibility``, and
+    ``gender_division_visibility`` cannot be widened while the player is
+    13 to 17 (``update_privacy``). The two
+    ranking settings (#322, ADR 0077, ADR 0103) are read only by
+    ``apps.ratings.rankings.ranking_candidates``; the deprecated
+    ``division_ranking_visibility`` is read by nothing (ADR 0103).
     """
 
     SETTINGS: ClassVar[tuple[str, ...]] = PRIVACY_SETTINGS
@@ -540,12 +598,19 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0097): read by nothing, no longer in the API or
+    # ``SETTINGS``. ``create_player()`` still writes it for code running
+    # during the deploy. A follow-up migration drops it.
     match_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``, and read
+    # by nothing since ADR 0123. ``create_player()`` still writes it, so the
+    # previous release behaves the same during a deploy. A later change may
+    # drop it.
     rating_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -564,10 +629,102 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``, and read
+    # by nothing since ADR 0123. ``create_player()`` still writes it (private
+    # for a player created at 13 to 17, signed-in for an adult), so the
+    # previous release behaves the same during a deploy. A later change may
+    # drop it.
     rating_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
         default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # The gender division, and the age with its group, on the profile
+    # (issues #404 and #563). ``age_group_visibility`` covers both. Each
+    # also decides whether the community ratings by that detail count the
+    # player, from the next release (#733, ADR 0153).
+    # The gender division setting also covers the doubles category stats
+    # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
+    # widen it (``update_privacy``, PR #487); the age is an ordinary
+    # setting. Their model default is private, so a row made outside
+    # ``create_player()`` fails closed; ``create_player()`` sets them for an
+    # adult.
+    gender_division_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    age_group_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # Whether the player appears in player search (issue #323, ADR 0018):
+    # ``SIGNED_IN`` for found, ``PRIVATE`` for left out, to every viewer,
+    # the player included. It hides nothing else: the player can still be
+    # named in a match by OPEN Code. A player aged 13 to 17 cannot widen it
+    # (``update_privacy()``), and nothing changes it at 18. Its model
+    # default is private, so a row made outside ``create_player()`` fails
+    # closed; ``create_player()`` sets it for an adult.
+    search_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # Which rankings the player appears in (issue #322, ADR 0077). Read
+    # only by ``apps.ratings.rankings.ranking_candidates``.
+    # ``ranking_visibility`` is the main switch: at ``PRIVATE`` the player
+    # is in no ranking, whatever the other says. ``area_ranking_visibility``
+    # covers rankings with a region or city filter. ``ranking_visibility``
+    # cannot be widened while the player is 13 to 17 (``update_privacy()``,
+    # ADR 0097), so it keeps them out of every ranking; the area setting has
+    # no effect while it is private, and has no lock. Leaving a ranking changes no rating
+    # and hides no match. ``ranking_visibility`` also decides the rating
+    # percentile (#57, ADR 0109): at ``PRIVATE`` the player has none and
+    # their rating counts in nobody else's, read through
+    # ``ranking_candidates`` too. It also decides whether the player counts
+    # in any community chart about players (#723, #733, ADR 0153), from its
+    # next release. Their model default is private, so a row made
+    # outside ``create_player()`` (and every row that existed before them)
+    # starts out of every ranking; ``create_player()`` sets them for an
+    # adult.
+    ranking_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    area_ranking_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # Deprecated (ADR 0103, ``DEPRECATED_PRIVACY_SETTINGS``): it covered the
+    # men's and women's doubles rankings, which no longer exist. Read by
+    # nothing; written by ``create_player()`` and Account deletion only. A
+    # later release drops the column.
+    division_ranking_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # Who sees the player's profile picture (#169, ADR 0107). A player
+    # aged 13 to 17 cannot widen it (``update_privacy()``), and nothing
+    # changes it at 18. Its model and database default is private, so a row
+    # made outside ``create_player()``, or by the release before this one
+    # during a deploy, fails closed; ``create_player()`` sets it for an
+    # adult.
+    picture_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        db_default=Visibility.PRIVATE,
         error_messages=_CHOICE_MESSAGES,
     )
     # How the display name shows the last name (issue #354, ADR 0062).
@@ -591,7 +748,7 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
                     condition=Q(**{f"{name}__in": Visibility.values}),
                     name=f"players_playerprivacy_{name}_valid",
                 )
-                for name in PRIVACY_SETTINGS
+                for name in (*PRIVACY_SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
             ),
             models.CheckConstraint(
                 condition=Q(name_format__in=NameFormat.values),
@@ -603,20 +760,183 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         # The OPEN Code, never a name (ADR 0009).
         return self.player.public_code
 
-    def visible_to(self, setting: str, viewer: "_User | AnonymousUser | None") -> bool:
-        """True when ``viewer`` may see the detail ``setting`` covers.
+    def shown_to_signed_in(self, viewer: "_User | AnonymousUser | None") -> bool:
+        """True when ``viewer`` may see what every signed-in Account sees.
 
-        Nobody signed out or inactive sees anything. The player's own
-        Account always does. Another Account does only at ``SIGNED_IN``,
-        and only while the player's Account is active: ADR 0002 shows a
-        Player's name only then, so its other details must not outlast it.
+        That is the player's confirmed match history, rating history, and
+        current Ratings (ADR 0097), with no setting. Nobody signed out or
+        inactive sees them. The player's own Account always does. Another
+        Account does only while the player's Account is active: ADR 0002
+        shows a Player's name only then, so its other details must not
+        outlast it. Reads no age.
         """
-        if setting not in self.SETTINGS:
-            raise ValueError(f"{setting} is not a privacy setting.")
         if viewer is None or not viewer.is_authenticated or not viewer.is_active:
             return False
         if viewer.pk == self.player.account_id:
             return True
-        if not self.player.account.is_active:
+        return bool(self.player.account.is_active)
+
+    def visible_to(self, setting: str, viewer: "_User | AnonymousUser | None") -> bool:
+        """True when ``viewer`` may see the detail ``setting`` covers.
+
+        ``shown_to_signed_in`` must hold, and another Account than the
+        player's own needs the setting at ``SIGNED_IN``. A deprecated
+        setting (``DEPRECATED_PRIVACY_SETTINGS``) is refused like an
+        unknown one.
+        """
+        if setting not in self.SETTINGS:
+            raise ValueError(f"{setting} is not a privacy setting.")
+        if not self.shown_to_signed_in(viewer):
             return False
+        if viewer is not None and viewer.pk == self.player.account_id:
+            return True
         return bool(getattr(self, setting) == Visibility.SIGNED_IN)
+
+
+class SignupHold(_LinkMessagesModel, models.Model):
+    """The details a new Account gave at signup, until its Player exists
+    (issue #476, ADR 0094).
+
+    Signup writes one row for the new Account, in the transaction that
+    creates it, so the Player can be made on any device: when the login
+    address is verified while the signup password stands, or by the
+    Player create endpoint. The row is
+    deleted once the Player exists, by Account deletion, and by a daily
+    sweep ``SIGNUP_HOLD_DAYS`` after signup, whether or not the Account
+    verified. No admin shows it. ``GET /api/v1/me/signup-details`` returns
+    its details, never the password marker, to its own Account once the
+    login address is verified.
+    """
+
+    account = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="signup_hold",
+        error_messages={"invalid": "Choose an existing account."},
+    )
+    # Encrypted as on Player (ADR 0046). Signup already checked them.
+    first_name = EncryptedCharField(max_length=DISPLAY_NAME_MAX_LENGTH)
+    last_name = EncryptedCharField(max_length=DISPLAY_NAME_MAX_LENGTH)
+    birth_year = EncryptedPositiveSmallIntegerField()
+    # Never the day (ADR 0009).
+    birth_month = EncryptedPositiveSmallIntegerField()
+    gender_division = EncryptedCharField(max_length=8, choices=GenderDivision)
+    # Plain, as on Player.
+    city = models.CharField(max_length=100, blank=True)
+    region = models.CharField(max_length=100, blank=True)
+    # The Account's ``get_session_auth_hash()`` at signup: an HMAC of the
+    # password hash, never the password. Verification makes the Player
+    # only while it still matches, so details a stranger gave for someone
+    # else's address are never applied after the owner resets the
+    # password (ADR 0094). Not personal data.
+    password_marker = models.CharField(max_length=128)
+    # The sweep deletes rows by this time.
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self) -> str:
+        # The row id only, never a value (ADR 0009).
+        return f"Signup hold {self.pk}"
+
+
+class PictureReportReason(models.TextChoices):
+    """Why an Account reports a player's profile picture (#169, ADR 0107).
+
+    No free text: a report holds one of these and nothing the reporter
+    wrote (ADR 0037's pattern).
+    """
+
+    SEXUAL_CONTENT = "sexual_content", "Sexual content"
+    VIOLENCE_OR_HATE = "violence_or_hate", "Violence or hate"
+    NOT_THIS_PLAYER = "not_this_player", "Not a picture of this player"
+    OTHER = "other", "Other"
+
+
+class PictureReport(_LinkMessagesModel):
+    """An Account's report of a player's profile picture to OPEN Moderators.
+
+    Create and close it only through ``apps.players.picture_reports``,
+    which checks the actor and records an Audit Event. A report is open
+    while ``closed_at`` is empty; an Account has at most one open report
+    per player (a partial unique constraint). It stores the version of the
+    picture it was about, never the picture or its key. A replace or the
+    player's own removal leaves open reports open (ADR 0107); a
+    moderator's removal or block closes every open report on the player,
+    and so do Account deletion and the under-13 removal.
+
+    The reporter is held here and in the Audit Event's actor only. No API
+    response or email names them; the admin shows them to moderators as
+    their Player's OPEN Code.
+    """
+
+    # CASCADE: Account deletion keeps a Player it cannot delete, and
+    # deletes a Player nothing protects; its reports go with it.
+    player = models.ForeignKey(
+        Player,
+        on_delete=models.CASCADE,
+        related_name="picture_reports",
+        error_messages={"invalid": "Choose an existing player."},
+    )
+    # CASCADE: the row follows the Account's retention (ADR 0009). The
+    # Audit Event's actor (PROTECT) keeps the Account row while it exists,
+    # so Account deletion deletes these rows itself.
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        error_messages={"invalid": "Choose an existing account."},
+    )
+    reason = models.CharField(
+        max_length=32,
+        choices=PictureReportReason,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # The version token of the reported picture, so a moderator sees it
+    # only while it is still the player's current picture.
+    picture_version = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["player", "reporter"],
+                condition=Q(closed_at__isnull=True),
+                name="players_one_open_picture_report_per_account",
+                violation_error_message=(
+                    "This account already has an open report on this picture."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(reason__in=PictureReportReason.values),
+                name="players_picturereport_reason_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: never the player or the reporter.
+        return f"Picture report {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
+class PictureDeletion(models.Model):
+    """A stored picture whose objects are still to be deleted (ADR 0107).
+
+    ``apps.players.pictures`` adds one in the transaction that replaces or
+    removes a picture; the ``delete_removed_pictures`` task deletes every
+    size under ``key`` after commit and then the row, and the daily sweep
+    retries what is left. No link to a Player or Account: the key holds no
+    row id, code, or name, and the row outlives Account deletion only
+    until the task runs.
+    """
+
+    key = models.CharField(max_length=32, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    attempts = models.PositiveIntegerField(default=0, db_default=0)
+
+    def __str__(self) -> str:
+        # The row id only, never the key.
+        return f"Picture deletion {self.pk}"

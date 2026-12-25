@@ -6,10 +6,9 @@ and the player can no longer change them (ADR 0023). ``PATCH
 whatever the value: a new one, the stored one, or null. The OpenAPI
 document no longer lists them for PATCH. ``update_profile()`` refuses
 them too. Nothing changes and no Audit Event is recorded. PATCH refuses
-the display name and the legal name the same way, with the same code,
-since they are built from the names given at signup (ADR 0062).
-``update_profile()`` refuses the display name as set once; the legal name
-is derived, not a field, so it refuses it as an unknown key (ADR 0070).
+the display name the same way, with the same code, since it is built
+from the names given at signup (ADR 0062). ``update_profile()`` refuses
+it as set once too.
 Made-up data only.
 """
 
@@ -37,13 +36,14 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.django_db,
-    pytest.mark.usefixtures("commit_after_each_request"),
+    # Sign-up as before #476: these tests drive the session hold.
+    pytest.mark.usefixtures("commit_after_each_request", "session_hold_only"),
 ]
 
 CLIENTS = [APP, BROWSER]
 ME_PLAYER = "/api/v1/me/player"
 BIRTH_MESSAGE = "Your birth year and month can't be changed."
-DIVISION_MESSAGE = "Your gender division can't be changed."
+DIVISION_MESSAGE = "Your gender can't be changed."
 MESSAGES = {
     "birth_year": BIRTH_MESSAGE,
     "birth_month": BIRTH_MESSAGE,
@@ -206,7 +206,14 @@ def test_the_openapi_document_lists_no_set_once_field_for_patch() -> None:
     document = json.loads(schema_path().read_text(encoding="utf-8"))
     properties = document["components"]["schemas"]["PlayerUpdateIn"]["properties"]
 
-    assert set(properties) == {"city", "region", "home_club", "privacy"}
+    assert set(properties) == {
+        "city",
+        "region",
+        "home_club",
+        "recorded_match_emails",
+        "rating_change_emails",
+        "privacy",
+    }
 
 
 # update_profile()

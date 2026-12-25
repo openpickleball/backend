@@ -56,8 +56,7 @@ def _events() -> list[AuditEvent]:
 # create_player
 
 
-def test_profile_fields_are_the_planned_seven() -> None:
-    # The legal name is derived, not a field (ADR 0070).
+def test_profile_fields_are_the_planned_nine() -> None:
     assert set(PROFILE_FIELDS) == {
         "display_name",
         "birth_year",
@@ -66,6 +65,8 @@ def test_profile_fields_are_the_planned_seven() -> None:
         "city",
         "region",
         "home_club",
+        "recorded_match_emails",
+        "rating_change_emails",
     }
 
 
@@ -120,9 +121,7 @@ def test_create_player_with_an_empty_gender_division_fails() -> None:
             gender_division="",
         )
 
-    assert caught.value.message_dict == {
-        "gender_division": ["Choose a gender division."]
-    }
+    assert caught.value.message_dict == {"gender_division": ["Choose a gender."]}
     assert not Player.objects.exists()
 
 
@@ -183,10 +182,8 @@ def test_owner_updates_profile(player: Player, owner: "_User") -> None:
 
 
 def test_create_player_builds_the_names(player: Player) -> None:
-    # ADR 0062, ADR 0070: "First Last" is the legal name, derived, and an
-    # adult's display name.
+    # ADR 0062: "First Last" is an adult's display name.
     assert (player.first_name, player.last_name) == ("Made-up", "Player")
-    assert player.legal_name == "Made-up Player"
     assert player.display_name == "Made-up Player"
     assert player.privacy.name_format == NameFormat.FULL
 

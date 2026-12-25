@@ -210,7 +210,7 @@ def test_no_player_is_named() -> None:
         for part in _parts(message):
             for player in everyone:
                 assert player.display_name not in part
-                assert player.legal_name not in part
+                assert f"{player.first_name} {player.last_name}" not in part
                 assert player.account.email not in part
 
 
@@ -230,8 +230,10 @@ def test_messages_are_clean_and_queueable() -> None:
 def test_template_files_are_clean() -> None:
     files = sorted(TEMPLATES_DIR.glob("*_notice_*"))
 
-    # The dispute, hold, and recorded match notices (#208), three files each.
-    assert len(files) == 9
+    # The dispute, hold, recorded match (#208), void (#566), and void
+    # dispute (#586) notices,
+    # three files each.
+    assert len(files) == 15
     for path in files:
         assert_clean_template(path)
 

@@ -8,3 +8,9 @@
 # package = "example-package"  # the exception covers this package only
 # reason = "Why the vulnerability does not affect OPEN, or why it cannot be fixed yet."
 # expires = 2027-01-31          # a date, no quotes
+
+[[exception]]
+id = "GHSA-rr9w-vmjp-9cg9"   # CVE-2026-137940
+package = "pillow"
+reason = "Only ImageMath's integer divide and modulo can crash, and neither OPEN nor its dependencies call ImageMath. Uploads are also limited to JPEG, PNG, and WebP, and the advisory's example needs a TIFF. No fixed release exists yet: upgrade Pillow when one does."
+expires = 2027-01-31

@@ -31,10 +31,18 @@ class AuditAction(models.TextChoices):
     RATING_CHANGE = "rating.change", "Rating change"
     MATCH_EDIT = "match.edit", "Manual match edit"
     MATCH_CONFIRM = "match.confirm", "Match confirmed"
+    MATCH_TRIAL_RECORD = "match.trial_record", "Trial match recorded"
     MATCH_DISPUTE = "match.dispute", "Match disputed"
     MATCH_DISPUTE_WITHDRAW = "match.dispute_withdraw", "Match dispute withdrawn"
     MATCH_VOID = "match.void", "Match voided"
     MATCH_EXPIRE = "match.expire", "Match expired"
+    MATCH_VOID_DISPUTE = "match.void_dispute", "Organizer void disputed"
+    MATCH_VOID_DISPUTE_WITHDRAW = (
+        "match.void_dispute_withdraw",
+        "Void dispute withdrawn",
+    )
+    MATCH_VOID_DISPUTE_OUTCOME = "match.void_dispute_outcome", "Void dispute outcome"
+    MATCH_VOID_DISPUTE_EXPIRE = "match.void_dispute_expire", "Void dispute expired"
     DISPUTE_OUTCOME = "dispute.outcome", "Dispute outcome"
     MATCH_FLAG_RESOLVE = "match.flag_resolve", "Match flag resolved"
     MATCH_VOUCH = "match.vouch", "Match vouched for"
@@ -47,13 +55,73 @@ class AuditAction(models.TextChoices):
     MFA_CHANGE = "mfa.change", "MFA change"
     PASSWORD_CHANGE = "password.change", "Password change"
     SESSION_END = "session.end", "Session ended by the player"
+    SOCIAL_SIGNUP = "social.signup", "Signed up with a provider account"
+    SOCIAL_CONNECT = "social.connect", "Provider account connected"
+    SOCIAL_DISCONNECT = "social.disconnect", "Provider account disconnected"
     ACCOUNT_DELETE = "account.delete", "Account deleted"
     DATA_EXPORT_REQUEST = "data_export.request", "Data export requested"
     DATA_EXPORT_DOWNLOAD = "data_export.download", "Data export downloaded"
+    OAUTH_APP_REGISTER = "oauth_app.register", "OAuth application registration"
     OAUTH_APP_REQUEST = "oauth_app.request", "OAuth application request"
     OAUTH_APP_APPROVE = "oauth_app.approve", "OAuth application approval"
     OAUTH_APP_REJECT = "oauth_app.reject", "OAuth application rejection"
     OAUTH_APP_REVOKE = "oauth_app.revoke", "OAuth application revocation"
+    OAUTH_APP_SUSPEND = "oauth_app.suspend", "OAuth application suspension"
+    OAUTH_APP_UNSUSPEND = "oauth_app.unsuspend", "OAuth application unsuspension"
+    OAUTH_APP_SCOPE_SET = "oauth_app.scope_set", "OAuth application Scope Set change"
+    OAUTH_APP_LINKING_APPROVE = (
+        "oauth_app.linking_approve",
+        "OAuth application Log in with OPEN approval",
+    )
+    OAUTH_APP_LINKING_WITHDRAW = (
+        "oauth_app.linking_withdraw",
+        "OAuth application Log in with OPEN approval withdrawn",
+    )
+    OAUTH_APP_DIRECT_APPROVE = (
+        "oauth_app.direct_approve",
+        "OAuth application direct submission approval",
+    )
+    OAUTH_APP_DIRECT_WITHDRAW = (
+        "oauth_app.direct_withdraw",
+        "OAuth application direct submission approval withdrawn",
+    )
+    OAUTH_APP_DIRECT_TRIAL_END = (
+        "oauth_app.direct_trial_end",
+        "OAuth application direct submission trial ended",
+    )
+    OAUTH_LINK_AUTHORIZE = (
+        "oauth_link.authorize",
+        "Log in with OPEN request approved by the player",
+    )
+    OAUTH_LINK_REVOKE = (
+        "oauth_link.revoke",
+        "Log in with OPEN app removed by the player",
+    )
+    OAUTH_APP_SECRET_ROTATE = (
+        "oauth_app.secret_rotate",
+        "OAuth application client secret rotated",
+    )
+    OAUTH_APP_SECRET_REVOKE = (
+        "oauth_app.secret_revoke",
+        "OAuth application previous client secret revoked",
+    )
+    OAUTH_APP_CARD_ORIGINS = (
+        "oauth_app.card_origins",
+        "OAuth application card origins changed",
+    )
+    WEBHOOK_CREATE = "webhook.create", "Webhook endpoint created"
+    WEBHOOK_UPDATE = "webhook.update", "Webhook endpoint changed"
+    WEBHOOK_DISABLE = "webhook.disable", "Webhook endpoint turned off by OPEN"
+    WEBHOOK_DELETE = "webhook.delete", "Webhook endpoint deleted"
+    WEBHOOK_SECRET_ROTATE = (
+        "webhook.secret_rotate",
+        "Webhook endpoint signing secret rotated",
+    )
+    ENGINE_DATASET_EXPORT = (
+        "engine_dataset.export",
+        "De-identified match dataset exported",
+    )
+    EVALUATION_EXPORT = "evaluation.export", "Evaluation export made"
     PRIVACY_CHANGE = "privacy.change", "Privacy setting change"
     PLAYER_PROFILE_CHANGE = "player.profile_change", "Player profile change"
     PLAYER_PERSONAL_DATA_VIEW = (
@@ -86,8 +154,26 @@ class AuditAction(models.TextChoices):
         "organizer_verification_request.check",
         "Organizer verification request checked",
     )
+    ORGANIZER_VERIFICATION_REQUEST_QUESTION = (
+        "organizer_verification_request.question",
+        "Organizer verification request question asked",
+    )
+    ORGANIZER_VERIFICATION_REQUEST_CHANGE = (
+        "organizer_verification_request.change",
+        "Organizer verification request changed",
+    )
+    ORGANIZER_REREVIEW_OPEN = "organizer_rereview.open", "Organizer re-review opened"
+    ORGANIZER_REREVIEW_CLOSE = (
+        "organizer_rereview.close",
+        "Organizer re-review closed",
+    )
     ORGANIZER_REPORT_CREATE = "organizer_report.create", "Organizer reported"
     ORGANIZER_REPORT_CLOSE = "organizer_report.close", "Organizer report closed"
+    PLAYER_PICTURE_SET = "player.picture_set", "Profile picture set"
+    PLAYER_PICTURE_REMOVE = "player.picture_remove", "Profile picture removed"
+    PLAYER_PICTURE_BLOCK = "player.picture_block", "Profile picture uploads blocked"
+    PICTURE_REPORT_CREATE = "picture_report.create", "Profile picture reported"
+    PICTURE_REPORT_CLOSE = "picture_report.close", "Picture report closed"
     ORGANIZER_MEMBER_ADD = "organizer_member.add", "Organizer member added"
     ORGANIZER_MEMBER_CHANGE = "organizer_member.change", "Organizer member changed"
     ORGANIZER_MEMBER_REMOVE = "organizer_member.remove", "Organizer member removed"
@@ -120,6 +206,39 @@ class AuditAction(models.TextChoices):
     ORGANIZER_APPLICATION_GRANT_REMOVE = (
         "organizer_application_grant.remove",
         "Organizer application grant removed",
+    )
+    CLUB_APPLICATION_GRANT_ADD = (
+        "club_application_grant.add",
+        "Club application grant added",
+    )
+    CLUB_APPLICATION_GRANT_CHANGE = (
+        "club_application_grant.change",
+        "Club application grant changed",
+    )
+    CLUB_APPLICATION_GRANT_REMOVE = (
+        "club_application_grant.remove",
+        "Club application grant removed",
+    )
+    APPLICATION_REVIEW_OPEN = "application_review.open", "Application review opened"
+    APPLICATION_REVIEW_CLOSE = (
+        "application_review.close",
+        "Application review closed",
+    )
+    PLATFORM_PLAYER_LINK_CREATE = (
+        "platform_player_link.create",
+        "Platform player link created",
+    )
+    PLATFORM_PLAYER_LINK_CONFIRM = (
+        "platform_player_link.confirm",
+        "Platform player link confirmed",
+    )
+    PLATFORM_PLAYER_LINK_REMOVE = (
+        "platform_player_link.remove",
+        "Platform player link removed",
+    )
+    PLATFORM_PLAYER_LINK_SUPERSEDE = (
+        "platform_player_link.supersede",
+        "Platform player link superseded by the player's own link",
     )
 
 

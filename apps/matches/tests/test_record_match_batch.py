@@ -37,8 +37,6 @@ from apps.matches.models import (
 from apps.matches.permissions import MatchPermissionDenied
 from apps.matches.services import (
     BATCH_REFUSED,
-    DuplicateKind,
-    DuplicateMatchError,
     record_match,
 )
 from apps.matches.tests.conftest import SignalLog
@@ -418,22 +416,19 @@ def _pending_self_submission(players: Sequence[Player]) -> Match:
     return _record(players, submitted_by_user=players[0].account)
 
 
-def test_a_batch_exact_duplicate_of_a_pending_match_is_refused(
+def test_a_batch_records_its_match_beside_a_pending_report(
     players: list[Player], event: Event, member: User, signals: SignalLog
 ) -> None:
     pending = _pending_self_submission(players)
     batch = SubmissionBatch.objects.create(submitted_by_user=member, event=event)
-    before = _counts()
 
-    with pytest.raises(DuplicateMatchError) as caught:
-        _record(players, event=event, submitted_by_user=member, submission_batch=batch)
+    recorded = _record(
+        players, event=event, submitted_by_user=member, submission_batch=batch
+    )
 
-    assert caught.value.kind == DuplicateKind.DUPLICATE_MATCH
-    # The organizer did not submit it and plays in none of it.
-    assert caught.value.existing_code is None
     assert Match.objects.get(pk=pending.pk).status == MatchStatus.PENDING
-    assert _counts() == before
-    assert signals.confirmed == []
+    assert set(Match.objects.counted()) == {recorded}
+    assert signals.confirmed == [recorded.pk]
 
 
 def test_an_application_batch_never_confirms_a_pending_match(
@@ -444,19 +439,16 @@ def test_an_application_batch_never_confirms_a_pending_match(
 ) -> None:
     pending = _pending_self_submission(players)
     batch = SubmissionBatch.objects.create(submitted_by_application=application)
-    before = _counts()
 
-    with pytest.raises(DuplicateMatchError):
-        _record(
-            players,
-            event=event,
-            submitted_by_application=application,
-            submission_batch=batch,
-        )
+    recorded = _record(
+        players,
+        event=event,
+        submitted_by_application=application,
+        submission_batch=batch,
+    )
 
     assert Match.objects.get(pk=pending.pk).status == MatchStatus.PENDING
-    assert _counts() == before
-    assert signals.confirmed == []
+    assert signals.confirmed == [recorded.pk]
 
 
 def test_without_a_batch_the_same_duplicate_still_confirms(

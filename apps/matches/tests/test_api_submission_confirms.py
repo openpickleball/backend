@@ -9,6 +9,7 @@ data only.
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from apps.audit.models import AuditAction, AuditEvent
@@ -53,7 +54,9 @@ def confirm(player: Player, code: str) -> Any:
 
 def confirm_events(match: Match) -> int:
     return AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_CONFIRM,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     ).count()
 
 
@@ -176,6 +179,7 @@ def test_failed_confirmation_rolls_back_the_match(
     response = submit(players[0], players[:2], players[2:])
 
     assert response.status_code == 409
+    assert response.json()["code"] == "conflict"
     assert not Match.objects.exists()
     assert not MatchConfirmation.objects.exists()
 

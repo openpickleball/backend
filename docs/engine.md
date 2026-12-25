@@ -7,25 +7,24 @@ the math (hard rule 2 in `CLAUDE.md`).
 
 ## The pin
 
-The engine is a git dependency pinned to a release tag (decision Q4 in
-issue #1). `pyproject.toml` names the tag:
+The engine is installed from PyPI
+([openpickleball-engine](https://pypi.org/project/openpickleball-engine/)),
+pinned to one exact version from the default index (ADR 0095, which replaces
+decision Q4's git pin in issue #1). Never install it from a git tag or from
+TestPyPI. `pyproject.toml` names the version:
 
 ```toml
-"openpickleball-engine @ git+https://github.com/openpickleball/engine@v1.0.0",
+"openpickleball-engine==1.1.0",
 ```
 
-`uv.lock` records the same tag and the full commit it pointed to when it was
-locked:
+Since version 1.1.0, a player with only self-reported matches stays below 60
+reliability, however many they play. 60 or more needs at least 3 tournament,
+league, or rec verified matches in the same rating format (ADR 0161). The
+engine applies this rule, never the backend.
 
-```toml
-source = { git = "https://github.com/openpickleball/engine?rev=v1.0.0#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c" }
-```
-
-`uv sync` installs that commit, even if someone later moves the tag. The
+`uv.lock` records the PyPI source and the sha256 hash of each artifact, the
+wheel and the sdist, so `uv sync` refuses a file that does not match. The
 distribution is `openpickleball-engine`. The import name is `open_engine`.
-
-Installing the engine from its git tag needs git wherever `uv sync` runs: the
-host, the compose containers, and any deploy build.
 
 `apps/ratings/engine_adapter.py` is the only application module that imports
 `open_engine` (tests aside, and a test checks it). Other code goes through that
@@ -57,65 +56,230 @@ plain data. It does no rating math.
 - `rating_update()`, `replay_provenance()`, and `rating_summary()` turn an
   engine `MatchResult`, `ReplayInfo`, and `PlayerSummary` into plain
   dataclasses. `replay_provenance()` adds the installed engine version (hard
-  rule 4). `rating_summary()` keeps imported reliability apart from
-  OPEN-earned reliability (hard rule 5), and `apps.ratings.services` stores
-  its values (ADR 0025).
+  rule 4). `rating_summary()` leaves out the engine's imported reliability,
+  since OPEN takes no external rating (hard rule 5, ADR 0150), and
+  `apps.ratings.services` stores its values (ADR 0025).
+- `reliability_path()` turns the engine's `ReliabilityPath`, its estimate of
+  what would raise a player's reliability, into a plain dataclass inside each
+  `RatingSummary` (#567, ADR 0163). Both come from the engine at the same
+  reference date. It leaves out `contacts_for_full_variety`, which OPEN does
+  not store.
+- `run_replay()` replays the whole ledger with the engine's
+  `replay_with_updates` (#55, ADR 0162). It returns the ratings and the
+  snapshot `replay` would give, plus what the engine reported for each match
+  that counted: `match_update_values()` turns each `MatchUpdate` into a plain
+  dataclass. `record_live()` gives the same values for one live match, through
+  the engine's public calls. A test compares the two, so an upgrade that
+  changes one of them fails it.
+- `predict_match_win()` answers a match prediction (#261, ADR 0146). It
+  builds an empty engine, adds only the players in the match, each a
+  provisional seed of their stored rating, and returns the engine's own win
+  probability. It never loads the engine snapshot. A test checks that a full
+  engine gives the same answer for the same ratings, so an upgrade that
+  changes this fails it.
+
+## New players and their opponents
+
+A new player's rating is uncertain. This is what engine 1.1.0 does with a
+match between a new player and an established one (issue #51):
+
+- **The result counts the same.** It counts as much as one against an
+  established player with the same rating. It is neither discounted nor
+  enlarged because an opponent or a partner is new.
+- **Each player moves by their own uncertainty.** In the same match, a new
+  player's rating moves far and an established player's moves little. The
+  established player's change is exactly what it would be if the new player
+  had the same rating and a long record.
+- **The other players' ratings do matter.** The engine judges a result
+  against the ratings each side holds. A new player starts at the default
+  rating, so the first opponents of a strong newcomer are judged as if they
+  had played someone at the default.
+- **A replay does not look back.** It takes the matches in date order and
+  uses the ratings held at each match. It does not judge an early match again
+  from what later matches show about the new player.
+
+This section says "new player", not "provisional", because that word has two
+other meanings here: a rating from a live update between replays, and the
+label shown to players on a rating that is not established. See `CONTEXT.md`.
+
+In the engine's code, the step is in
+[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_engine.py#L1401)
+and the uncertainty it reads is in
+[`player_k`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_math.py#L172).
+The model document says the same under
+["K"](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#k).
+[openpickleball/engine#14](https://github.com/openpickleball/engine/issues/14)
+is where this came from: before it, a new opponent made an established player
+move more.
+
+`apps/ratings/tests/test_uncertain_opponents.py` checks the first three
+points against the installed engine (for the third, that an opponent's rating
+changes the step), so an upgrade that changes them fails it. Whether new
+players need more than this is still open in issue #51.
 
 ## The rating spec version
 
 `OPEN_RATING_SPEC_VERSION` in `config/settings.py` names the
-openpickleball/rating-spec tag the ratings follow: tag `v1.0.0rc1`, stored as
-`1.0.0rc1`. Every rating
+openpickleball/rating-spec version the ratings follow. It is `1.0.0rc1`, a
+placeholder label: rating-spec has no tag or release yet. Every rating
 state, history row, and replay stores a spec version, by default this one (ADR
-0025). Bump it when rating-spec
-tags v1.0.0, deploy, then run the recompute (`recompute_ratings`, below).
+0025). When rating-spec publishes its first tag, set the setting to that
+version, deploy, then run the recompute (`recompute_ratings`, below).
 
 ## The engine version
 
 `apps.ratings.engine_adapter.engine_version()` returns the installed engine's
-version, such as `1.0.0`:
+version, such as `1.1.0`:
 
 ```bash
 uv run python manage.py shell -c "from apps.ratings.engine_adapter import engine_version; print(engine_version())"
 ```
 
-The tests in `apps/ratings/tests/test_engine_adapter.py` check that the tag in
-`pyproject.toml`, the tag in `uv.lock`, and the installed version agree. A
+The public rating status (`GET /api/v1/status/ratings`, ADR 0069) reports it
+as `engine_version` (ADR 0096).
+
+The tests in `apps/ratings/tests/test_engine_adapter.py` check that the
+version in `pyproject.toml` (an exact `==` pin), the version in `uv.lock` (from
+PyPI, with hashes), and the installed version agree. A
 stale lock is caught earlier: CI's `uv sync --locked` fails when `uv.lock` does
 not match `pyproject.toml`, and so does `uv lock --check`.
 
 The dependency audit (`scripts/audit_dependencies.py`, see CONTRIBUTING.md)
-leaves the engine out of pip-audit, since no vulnerability database tracks it,
-and fails instead unless `uv.lock` pins it to a version tag and a full commit
-SHA. Dependabot is set to leave it alone (`.github/dependabot.yml`): follow the
-steps below.
+fails unless every package in `uv.lock`, the engine included, comes from PyPI
+(the PyPI index as its source, and every file on PyPI's file host), and
+pip-audit checks the engine like any other package. Dependabot is set to
+leave it alone (`.github/dependabot.yml`): follow the steps below.
 
 ## Upgrading the engine
 
-1. Read the engine's `CHANGELOG.md` for every version between the current tag
-   and the new one. Note each breaking change, each changed default, and each
-   new or changed parameter set. If the release publishes a new set,
+1. Read the engine's `CHANGELOG.md` for every version between the current
+   version and the new one. Note each breaking change, each changed default,
+   and each new or changed parameter set. If the release publishes a new set,
    decide whether `OPEN_ENGINE_PARAMETER_SET` moves to it (a full replay follows).
    A new set can change `replay_interval_days`, and with it how often the
    scheduled replay for reliability decay runs (ADR 0060).
-2. Bump the tag with uv. Never edit `pyproject.toml` or `uv.lock` by hand:
+2. Check that the PyPI release is the engine's tagged release before you
+   install it. Each artifact on PyPI carries a publish attestation from the
+   engine's release workflow; verify both against the engine repository:
 
    ```bash
-   uv add --raw "openpickleball-engine @ git+https://github.com/openpickleball/engine@vX.Y.Z"
+   uvx pypi-attestations verify pypi --repository https://github.com/openpickleball/engine pypi:openpickleball_engine-X.Y.Z-py3-none-any.whl
+   uvx pypi-attestations verify pypi --repository https://github.com/openpickleball/engine pypi:openpickleball_engine-X.Y.Z.tar.gz
    ```
 
-   `--raw` keeps the git URL in `pyproject.toml`, where the tests look for it.
-   Check that `uv.lock` names the new tag and a new commit.
-3. Run the full test suite (`uv run pytest -n auto`) and fix what the new
+   Then check that the attestation's commit (the signing certificate's source
+   repository digest) is the commit the `vX.Y.Z` tag names. Comparing the
+   wheel's `open_engine/` with the tag's `src/open_engine/` is a further check.
+3. Bump the pin with uv. Never edit `pyproject.toml` or `uv.lock` by hand:
+
+   ```bash
+   uv add "openpickleball-engine==X.Y.Z"
+   ```
+
+   Keep the exact `==` pin, so each new release is a deliberate upgrade. Check
+   that `uv.lock` names the new version, from `https://pypi.org/simple`, with
+   the hashes PyPI lists, and update `EXPECTED_ENGINE_VERSION` in
+   `apps/ratings/tests/test_engine_adapter.py`.
+4. Run the full test suite (`uv run pytest -n auto`) and fix what the new
    version breaks in the adapter, never by copying engine code.
-4. Run the backtest once under each version, each in its own environment.
+5. Run the backtest once under each version, each in its own environment.
    Score the same ledger matches with the engine's evaluation (`evaluate`),
    then compare the two reports. A change that makes predictions worse needs
    a reason before it ships. The backend has no backtest command yet.
-5. Open one pull request with the bump, the changelog notes from step 1, and
-   the backtest result.
-6. Once it is merged and deployed, run the recompute (below), so every
-   published rating comes from it (hard rule 3).
+6. Open one pull request with the bump, the changelog notes from step 1, what
+   you checked in step 2, and the backtest result.
+7. Once it is merged and deployed, follow "Between the deploy and the
+   recompute" below, so every published rating comes from it (hard rule 3).
+
+## Between the deploy and the recompute
+
+The engine puts its own version in the config version. So after every engine
+release, the stored ratings and the stored snapshot belong to the old release
+until a full replay runs (ADR 0161). Until then:
+
+- Stored ratings and reliability stay the old release's values. So does each
+  rating's reliability path (ADR 0163), whose `engine_version` names the old
+  release.
+- When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
+  0146). When it is off, they answer 404 as always.
+- The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
+  release's too, and so is every answer that reads them, such as a player's
+  results against what their rating predicted and their highlights. They match
+  the ratings beside them.
+- A match that is confirmed changes no rating by itself. It asks for a full
+  replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
+  and moves every rating to the new engine in one transaction. The match list
+  shows no rating change for that match (ADR 0101). No rating change email
+  goes out for it either, or for any other match that replay is the first to
+  rate, unless it gives the player a first rating.
+- The weekly scheduled replay moves every rating too, if no match comes first.
+
+The recompute does the same without waiting for a match. Run it by hand:
+
+1. Deploy the release that holds the new pin. Wait until the deployment is
+   Active, so no process with the old engine still runs.
+2. Open `GET /api/v1/status/ratings`. `engine_version` must name the new
+   version. If `last_replay_config_version` still names the old one, or is
+   null (no replay has run yet), go on. If it names the new one, a replay
+   already moved every rating, and you are done.
+3. From a console on the `worker` component, run the dry run:
+
+   `python manage.py recompute_ratings --dry-run --verbosity 2`
+
+   Expect every rating under "changed", because the engine version is stored
+   with each one. Created and removed should be 0. If they are not, find out
+   why before you go on: read the engine's changelog, and look for a match
+   that was confirmed, voided, or held since the last replay. In the move to
+   1.1.0, removed can be above 0: the same two teams now share one limit
+   across the doubles formats, so a player loses a category rating when every
+   match behind it is over that limit.
+4. Run the recompute:
+
+   `python manage.py recompute_ratings`
+5. Run the dry run again. Every rating is now under "unchanged". A rating
+   still counts as changed if a match was rated since step 4, or if the date
+   in UTC is a new one, because each rating stores its replay's date.
+6. Open the status again. The recompute worked when
+   `last_replay_config_version` names the new version. When
+   `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer again too.
+
+Each rating gets one history row and one Audit Event from the first replay.
+When rating change emails are on, none goes out for a rating the player
+already had (ADR 0145). A `rating.updated` webhook
+goes out only where a value it shows changed.
+
+Running the recompute again is safe. If you go back to the old release, the
+same gap opens the other way, so run these steps on it too. Going back from
+1.1.0, created can be above 0 in the dry run: the category ratings that the
+shared limit removed come back.
+
+### The first release with match updates and reliability paths
+
+The first release that stores match updates (#55, ADR 0162) and reliability
+paths (#567, ADR 0163) needs one replay, even when production already ran its
+engine version. The same replay fills both. Until one runs:
+
+- The table of match updates is empty. Every answer that reads it, such as
+  `GET /api/v1/players/{code}/stats/performance`, `versus_expected` in
+  `GET /api/v1/players/{code}/stats/partners`, and
+  `GET /api/v1/me/insights/highlights`, only counts a player's matches as left
+  out, apart from those a live update has rated since.
+- A rating's `reliability_path` is null, until a match updates that rating.
+
+Any full replay fills them: the one an engine upgrade in the same release
+needs, the weekly scheduled one, or step 4 above. When the engine did not
+change, a confirmed match asks for no replay. It adds only its own match
+updates and its own players' paths. Neither the status nor the dry run shows
+whether they are filled (a rating counts as unchanged when only its path would
+change), so run step 4 whatever steps 2 and 3 say. Run it only when every
+process of the old release has stopped, because an old worker can still change
+a rating and leave its path as it was.
+
+If you go back to a release without them, its live updates and replays do not
+change the match updates and paths that are already stored. After you go
+forward again, run the recompute in the same way. Until then a path can be
+older than its rating, and a live update can fail when an old match update is
+in its way. The failed task asks for a replay, which repairs both.
 
 ## The recompute
 
@@ -132,7 +296,8 @@ uv run python manage.py recompute_ratings
 ```
 
 It writes in one transaction, like the regular replay, so live updates wait
-for it, and it is safe to run again. It clears the replay requests that were
+for it, and it is safe to run again. It also replaces every match update
+(ADR 0162). It clears the replay requests that were
 pending when it took the engine snapshot lock. `--dry-run` writes nothing and prints how many
 ratings would be created, changed, removed, or left alone (at verbosity 2,
 per rating format). It names no player. Only a dry run takes `--format`, an

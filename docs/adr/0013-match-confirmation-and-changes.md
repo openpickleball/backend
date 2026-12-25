@@ -2,10 +2,18 @@
 
 - Status: Proposed
 - Amended by: [ADR 0034](0034-lowest-level-resolution.md) (a disputer can withdraw a dispute, players correct a self-reported match, with the correcting player as the correction's submitter, the Event's Organizer resolves a dispute on its match, an unsettled dispute voids the match after a fixed period, and moderators no longer resolve, void, or edit single matches; #327 removed `void_match`, so a disputed match is voided only by `resolve_dispute`, `edit_match`, expiry, or the bulk void)
+- Amended by: [ADR 0090](0090-partner-match-correction-and-void.md) (the submitting Partner Application corrects or voids its own match while it acts for the Event's verified Organizer; `void_match` is back under `can_void_match`, and a disputed match it voids goes through `resolve_dispute`, which records `dispute.outcome`, not `match.void`)
 - Amended by: [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (every confirmed-on-creation match has an Event, and the duplicate path confirms a pending match only for a submitter with Event authority)
 - Amended by: [ADR 0036](0036-csv-results-files.md) (a batch submission never confirms a pending exact duplicate)
 - Date: 2026-11-16
+- Amended: 2026-12-15, by issue #646 (pending matches expire after 30 days by default; see the expiry Decision bullet and Consequences)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (a match from an Organizer in its trial is created pending and counts once a player on each team confirms it)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: out of its trial, an app's direct match is confirmed on creation with no Event, and the app's identical direct submission confirms a pending self-reported match through the duplicate path, with no Event authority)
+- Amended by: [ADR 0130](0130-organizer-members-change-matches-they-played-in.md) (issue #596: a member's exact duplicate does not confirm a pending match they play in when a dispute on its correction chain was settled or corrected away)
+- Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: a new match may correct a voided one, only to settle a player's dispute of the Organizer's void)
+- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (issue #85: two more signals, `match_corrected` and `match_voided`, are sent for every `edit_match()` correction and every other void, whether or not the match counted, with the same timing)
+- Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: a submission with an external ID no longer confirms a pending report: it is recorded beside it; only an organizer member's single match still confirms one)
+- Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: an expired or voided match can be sent again only within 30 days of the date it was played, and a late submission does not confirm a pending match)
 
 ## Context
 
@@ -22,7 +30,7 @@ A match should move ratings only once both teams agree on it, or once someone tr
 - A match counts when it is confirmed and no `possible_duplicate` flag links it to a match that is not voided (`Match.objects.counted()`). This applies ADR 0011's hold and refines it in one way: a voided match no longer holds the other one.
 - `match_confirmed` is sent once each time a match becomes confirmed, except a correction of a counting match, which sends `match_changed` with `change=edit` instead. `match_changed` is sent when a counting match is voided, corrected, disputed, or held, and when a held match counts again, with the earliest affected date. Both are sent synchronously inside the transaction, after the rows and the Audit Event, so a receiver can write an outbox row in that transaction and must enqueue other work with `transaction.on_commit`.
 - Every status change writes one Audit Event: `match.confirm`, `match.dispute`, `match.void`, `match.expire`, `match.edit`, or `dispute.outcome`. A refused or repeated action writes none.
-- With `MATCH_CONFIRMATION_EXPIRY_DAYS` set (1 to 36500), a daily task voids pending matches submitted (`created_at`) more than that many days ago. Unset, the task does nothing.
+- A daily task (03:00 UTC) voids pending matches submitted (`created_at`) more than `MATCH_CONFIRMATION_EXPIRY_DAYS` days ago, 30 by default (issue #646). A value from 1 to 36500 overrides the default. No value turns expiry off, the same as the dispute and hold periods (ADR 0034). Production leaves the variable unset.
 - Every status change takes the match's lineup advisory lock (the key `record_match()` uses) before its row lock, so whether flag-linked matches count is read and changed one transaction at a time.
 
 ## Consequences
@@ -39,6 +47,13 @@ A match should move ratings only once both teams agree on it, or once someone tr
 - An active superuser is a moderator.
 - Dispute text is not stored in the audit log, which cannot be erased. #31 decided that a dispute takes no text, so none is stored (ADR 0015).
 - `MatchFlag` rows are not guarded. #40 adds flag resolution, and must send `match_changed` when it releases a hold.
+- Pending matches expire after 30 days (issue #646). Before that, they never expired, so an old pending report could hold a real match out of ratings with no end (ADR 0034). 30 days matches the dispute period, gives the players a month to confirm, and keeps a forgotten report from lingering. Expiry counts from when OPEN recorded the match, not the date it was played.
+- The players of a trial match (an Organizer's or an application's, ADR 0064, ADR 0128) get a confirmation request when it is recorded. The other team of a player's self-reported match, or of a player's correction, is not told: no email, notification, or push. They see it only in their awaiting-confirmation list (the "Needs you" filter). Nobody is told before a pending match expires, or when it expires. This is about recording and expiry only: the other team still gets a hold notice or a dispute notice when one of those applies. This change adds no reminder, because OPEN has no real players yet, so no one is affected today. The pilot will show whether players miss pending matches, and a confirmation request for self-reported matches or a reminder before expiry can be added then. Whether to add one is the maintainer's choice, asked on #646.
+- An expired match is usually more than 30 days past the date it was played, so the players cannot send it again (ADR 0133).
+- Expiry ends a possible duplicate hold (ADR 0034) by a pending match that nobody corrects. A known limit: each player correction of a pending self-report is a new pending match with its own `created_at`, so it starts its own 30 days, and it keeps the original's place for the hold rule. A player who corrects the match every 29 days keeps the hold going.
+- Trial matches, an Organizer's or an application's, expire like any pending match. A moderator's release (`release_organizer_matches`, `release_application_matches`, `release_submission_batch`, which take only pending matches) must come within 30 days of the match being recorded. An expired trial match cannot be released, is usually past ADR 0133's 30 day limit so it cannot be sent again, and does not count toward ending the trial.
+- A dispute on a pending match, withdrawn more than 30 days after the match was recorded, returns it to pending with its original `created_at`, so the next daily run voids it. The time a match spends disputed counts toward its 30 days, so it is in the players' awaiting-confirmation list for at most the rest of that time.
+- The first daily run after the deploy voids, at once, every pending match recorded more than 30 days earlier. Each gets a `match.expire` Audit Event, and a match an application submitted also gets a `match.deleted` webhook event. There are no real players in production yet, so only made-up test matches are affected. Before the deploy, a maintainer can count them from `manage.py shell`: `from datetime import timedelta; from django.utils import timezone; from apps.matches.models import Match; Match.objects.filter(status="pending", created_at__lt=timezone.now() - timedelta(days=30)).count()`. A large backlog is safe: the task stops at its soft time limit, keeps the matches already expired, and the next run continues.
 
 ## Alternatives considered
 

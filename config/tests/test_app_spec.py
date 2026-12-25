@@ -28,7 +28,9 @@ VALKEY_HOST = "open-production-valkey-do-user-1-0.f.db.ondigitalocean.example.or
 # The shapes DigitalOcean binds: the cluster's own connection string, the
 # pool's (the pool name in place of the database), and Valkey's (TLS).
 DO_DIRECT_URL = f"postgresql://open:{DO_MARKER}@{PG_HOST}:25060/open?sslmode=require"
-DO_POOL_URL = f"postgresql://open:{DO_MARKER}@{PG_HOST}:25061/open-pool?sslmode=require"
+DO_POOL_URL = (
+    f"postgresql://open_app:{DO_MARKER}@{PG_HOST}:25061/open-pool?sslmode=require"
+)
 DO_VALKEY_URL = f"rediss://default:{DO_MARKER}@{VALKEY_HOST}:25061"
 
 PRINT_DEPLOYED = """
@@ -57,24 +59,51 @@ def _deployed(values: dict[str, str]) -> dict[str, Any]:
     return out
 
 
-DO_VALUES = {
+# What web, worker, and beat get: the pool, pooled mode, and no direct
+# URL, so they never hold the owner's credentials (#103, ADR 0087).
+DO_RUNTIME_VALUES = {
     **PRODUCTION_LIKE,
     "DATABASE_URL": DO_POOL_URL,
-    "DIRECT_DATABASE_URL": DO_DIRECT_URL,
+    "DATABASE_POOLED": "true",
     "REDIS_URL": DO_VALKEY_URL,
 }
+# What the migrate job gets: the same, plus the database itself.
+DO_VALUES = {
+    **DO_RUNTIME_VALUES,
+    "DIRECT_DATABASE_URL": DO_DIRECT_URL,
+}
+
+POOLED_DEFAULT = {
+    "NAME": "open-pool",
+    "PORT": "25061",
+    "SSLMODE": "require",
+    "CONN_MAX_AGE": 0,
+}
+
+
+def test_runtime_settings_are_pooled_without_the_direct_alias() -> None:
+    out = _deployed(DO_RUNTIME_VALUES)
+
+    assert out["REDIS_URL_OK"] is True
+    assert out["default"] == POOLED_DEFAULT
+    assert "direct" not in out
+
+
+def test_runtime_settings_pass_the_deploy_check() -> None:
+    result = _run(
+        ["manage.py", "check", "--deploy", "--fail-level", "WARNING"],
+        DO_RUNTIME_VALUES,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert DO_MARKER not in result.stdout + result.stderr
 
 
 def test_settings_accept_digitalocean_connection_strings() -> None:
     out = _deployed(DO_VALUES)
 
     assert out["REDIS_URL_OK"] is True
-    assert out["default"] == {
-        "NAME": "open-pool",
-        "PORT": "25061",
-        "SSLMODE": "require",
-        "CONN_MAX_AGE": 0,
-    }
+    assert out["default"] == POOLED_DEFAULT
     assert out["direct"] == {
         "NAME": "open",
         "PORT": "25060",
@@ -102,7 +131,8 @@ IMAGE = {
     "tag": "main",
 }
 WORKER_COMMAND = (
-    "celery -A config worker -Q ratings,email,webhooks,default -l info --concurrency 2"
+    "celery -A config worker -Q ratings,email,webhooks,default -l info "
+    "--concurrency 1 --max-memory-per-child 150000"
 )
 BEAT_COMMAND = (
     "celery -A config beat -l info "
@@ -111,23 +141,49 @@ BEAT_COMMAND = (
 MIGRATE_COMMAND = "python manage.py migrate"
 
 SECRETS = {
+    # The pool's own connection string: the pool binding did not resolve
+    # on production (#62).
+    "DATABASE_URL",
     "DJANGO_SECRET_KEY",
     "FIELD_ENCRYPTION_KEYS",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_SUBJECT",
     "RESEND_API_KEY",
     "ADMIN_URL",
     "SENTRY_DSN",
+    # A Spaces key limited to the pictures bucket (ADR 0107).
+    "PROFILE_PICTURES_ACCESS_KEY_ID",
+    "PROFILE_PICTURES_SECRET_ACCESS_KEY",
+    # The Google OAuth client's secret (#177, ADR 0151).
+    "GOOGLE_SECRET",
 }
 BINDINGS = {
-    "DATABASE_URL": "${pg.open-pool.DATABASE_URL}",
-    "DIRECT_DATABASE_URL": "${pg.DATABASE_URL}",
     "REDIS_URL": "${valkey.DATABASE_URL}",
 }
+# Only the migrate job holds the owner's URL (#103, ADR 0087).
+MIGRATE_ENVS = [
+    {"key": "DIRECT_DATABASE_URL", "value": "${pg.DATABASE_URL}", "scope": "RUN_TIME"},
+]
 LITERALS = {
     "DJANGO_DEBUG": "false",
+    # Pooled mode without the direct URL (#103, ADR 0038).
+    "DATABASE_POOLED": "true",
     "EMAIL_BACKEND": "anymail.backends.resend.EmailBackend",
     "DEFAULT_FROM_EMAIL": "OPEN <noreply@mail.openpb.org>",
     # The two hosts (#183, ADR 0063), never ${APP_DOMAIN}.
     "DJANGO_ALLOWED_HOSTS": "api.openpb.org,app.openpb.org",
+    # Profile pictures on, in the private Space (ADR 0107).
+    "PROFILE_PICTURES_ENABLED": "true",
+    "PROFILE_PICTURES_BUCKET": "open-storage",
+    "PROFILE_PICTURES_REGION": "sfo3",
+    "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
+    # The alert for a stopped status page check timer (#544, ADR 0112).
+    "STATUS_CHECKS_ALERT_ENABLED": "true",
+    # Sign in with Google (#177, ADR 0151). The client id is public.
+    "GOOGLE_LOGIN_ENABLED": "true",
+    "GOOGLE_CLIENT_ID": (
+        "910879873028-tco204basfarsn8fhssc7csejuage3jk.apps.googleusercontent.com"
+    ),
 }
 FRONTEND_URL = "https://app.openpb.org"
 API_HOST = "api.openpb.org"
@@ -157,7 +213,6 @@ PWA_BUILD_ENVS = {
 
 # Made-up values for the bindable variables, as App Platform fills them.
 BOUND = {
-    "${pg.open-pool.DATABASE_URL}": DO_POOL_URL,
     "${pg.DATABASE_URL}": DO_DIRECT_URL,
     "${valkey.DATABASE_URL}": DO_VALKEY_URL,
 }
@@ -205,6 +260,7 @@ def test_spec_has_exactly_the_components() -> None:
         "databases",
         "domains",
         "ingress",
+        "alerts",
     }
 
 
@@ -271,8 +327,21 @@ def test_every_component_uses_the_smallest_slug_and_one_image() -> None:
     for component in _components(_spec()):
         assert component["instance_size_slug"] == SLUG, component["name"]
         assert component["image"] == IMAGE, component["name"]
-        # Shared values are set once, at app level.
-        assert "envs" not in component, component["name"]
+        # Shared values are set once, at app level. Only migrate has its
+        # own, the owner's URL (#103, ADR 0087).
+        if component["name"] != "migrate":
+            assert "envs" not in component, component["name"]
+
+
+def test_only_the_migrate_job_holds_the_direct_url() -> None:
+    spec = _spec()
+    migrate = _one(spec["jobs"], "migrate")
+
+    assert migrate["envs"] == MIGRATE_ENVS
+    assert "DIRECT_DATABASE_URL" not in _envs(spec)
+    for component in _components(spec):
+        if component["name"] != "migrate":
+            assert "envs" not in component, component["name"]
 
 
 def test_connection_strings_are_bound_at_app_level() -> None:
@@ -313,6 +382,7 @@ def test_env_values_are_exactly_the_planned_ones() -> None:
         **BINDINGS,
         **LITERALS,
         "FRONTEND_URL": FRONTEND_URL,
+        "BACKEND_URL": f"https://{API_HOST}",
         **dict.fromkeys(SECRETS),
     }
 
@@ -372,25 +442,39 @@ def test_the_spec_binds_only_the_planned_variables() -> None:
         for found in re.findall(r"\$\{[^}]*\}", value)
     }
 
-    assert bound == {*BINDINGS.values(), PWA_BUILD_ENVS["APP_COMMIT"]}
+    assert bound == {
+        *BINDINGS.values(),
+        *(env["value"] for env in MIGRATE_ENVS),
+        PWA_BUILD_ENVS["APP_COMMIT"],
+    }
 
 
 def test_no_region_is_set() -> None:
     assert "region" not in _spec()
 
 
-def _bound_env() -> dict[str, str]:
-    envs = _envs(_spec())
+def _bound_env(envs: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
+    if envs is None:
+        envs = _envs(_spec())
     values: dict[str, str] = {}
     for key, env in envs.items():
         value = env.get("value")
         if value is None:
             continue
         values[key] = BOUND.get(value, value)
+    # Set in the console from doctl databases pool get (#62).
+    values["DATABASE_URL"] = DO_POOL_URL
     values["DJANGO_SECRET_KEY"] = TEST_SECRET_KEY
     values["FIELD_ENCRYPTION_KEYS"] = PRODUCTION_LIKE["FIELD_ENCRYPTION_KEYS"]
+    values["VAPID_PRIVATE_KEY"] = PRODUCTION_LIKE["VAPID_PRIVATE_KEY"]
+    values["VAPID_SUBJECT"] = PRODUCTION_LIKE["VAPID_SUBJECT"]
     values["RESEND_API_KEY"] = PRODUCTION_LIKE["RESEND_API_KEY"]
     values["ADMIN_URL"] = PRODUCTION_LIKE["ADMIN_URL"]
+    # Made up: the real Spaces key is set in the console (ADR 0107).
+    values["PROFILE_PICTURES_ACCESS_KEY_ID"] = "made-up-spaces-key-id"
+    values["PROFILE_PICTURES_SECRET_ACCESS_KEY"] = "made-up-spaces-secret"
+    # Made up: the real secret is set in the console (#177).
+    values["GOOGLE_SECRET"] = "made-up-google-secret"
     return values
 
 
@@ -401,8 +485,26 @@ def test_settings_start_from_the_spec_values() -> None:
     assert result.returncode == 0, result.stderr
     assert "System check identified no issues (0 silenced)." in output
     assert DO_MARKER not in output
-    for key in ("DATABASE_URL", "REDIS_URL"):
-        assert BOUND[BINDINGS[key]] not in output
+    assert DO_POOL_URL not in output
+    assert BOUND[BINDINGS["REDIS_URL"]] not in output
+
+
+def test_runtime_components_start_pooled_without_the_direct_alias() -> None:
+    out = _deployed(_bound_env())
+
+    assert out["default"] == POOLED_DEFAULT
+    assert "direct" not in out
+
+
+def test_the_migrate_job_gets_the_direct_alias() -> None:
+    spec = _spec()
+    # Component variables are added to the app-level ones.
+    envs = {**_envs(spec), **_envs(_one(spec["jobs"], "migrate"))}
+    out = _deployed(_bound_env(envs))
+
+    assert out["default"] == POOLED_DEFAULT
+    assert out["direct"]["NAME"] == "open"
+    assert out["direct"]["PORT"] == "25060"
 
 
 # Hosts and routes (#183, ADR 0063) ---------------------------------------
@@ -500,6 +602,106 @@ def test_allowed_hosts_are_the_two_hosts_and_no_origin_is_trusted() -> None:
 
     assert hosts == domains
     assert envs["FRONTEND_URL"]["value"] == f"https://{APP_HOST}"
+    # Emails load the logo from the API's host, where /static/ reaches
+    # Django (ADR 0063, ADR 0104).
+    assert envs["BACKEND_URL"]["value"] == f"https://{API_HOST}"
     # Same-origin requests need no trusted origin, and a listed host
     # would pass the origin check on the other host (ADR 0063).
     assert "CSRF_TRUSTED_ORIGINS" not in envs
+
+
+# Alerts (issue #66, ADR 0088)
+
+COMPONENT_ALERTS = [
+    {
+        "rule": "CPU_UTILIZATION",
+        "operator": "GREATER_THAN",
+        "value": 80,
+        "window": "FIVE_MINUTES",
+    },
+    {
+        "rule": "MEM_UTILIZATION",
+        "operator": "GREATER_THAN",
+        "value": 80,
+        "window": "FIVE_MINUTES",
+    },
+    {
+        "rule": "RESTART_COUNT",
+        "operator": "GREATER_THAN",
+        "value": 0.5,
+        "window": "FIVE_MINUTES",
+    },
+]
+
+
+def test_a_failed_deploy_or_domain_raises_an_app_alert() -> None:
+    # DigitalOcean documents both as a new app's defaults. A list in the
+    # spec is expected, unchecked, to replace them, so both are listed.
+    assert _spec()["alerts"] == [
+        {"rule": "DEPLOYMENT_FAILED"},
+        {"rule": "DOMAIN_FAILED"},
+    ]
+
+
+def test_web_worker_and_beat_alert_on_cpu_memory_and_restarts() -> None:
+    spec = _spec()
+
+    for name in ("web", "worker", "beat"):
+        component = _one(_components(spec), name)
+        assert component["alerts"] == COMPONENT_ALERTS, name
+    assert "alerts" not in _one(spec["jobs"], "migrate")
+
+
+def _all_alerts(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        *spec.get("alerts", []),
+        *(alert for c in _components(spec) for alert in c.get("alerts", [])),
+    ]
+
+
+def test_no_alert_names_a_destination() -> None:
+    # Emails and webhook URLs never go in this public file. The owner
+    # sets destinations with doctl (README, "After the app exists").
+    alerts = _all_alerts(_spec())
+
+    assert alerts
+    for alert in alerts:
+        assert "destinations" not in alert, alert
+    for value in _strings(alerts):
+        assert "@" not in value, value
+        assert "://" not in value, value
+
+
+def test_no_alert_has_a_zero_value() -> None:
+    # DigitalOcean treats a value of 0 as no value, so doctl apps spec
+    # validate rejects a threshold alert with one (issue #66).
+    alerts = _all_alerts(_spec())
+
+    assert alerts
+    for alert in alerts:
+        if "value" in alert:
+            assert alert["value"] != 0, (
+                f"{alert}: DigitalOcean treats a value of 0 as missing"
+            )
+
+
+DESTINATION_KEYS = {"destinations", "emails", "slack_webhooks"}
+
+
+def _keys(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [*node, *(k for value in node.values() for k in _keys(value))]
+    if isinstance(node, list):
+        return [k for item in node for k in _keys(item)]
+    return []
+
+
+def test_the_spec_names_no_alert_destination_at_any_depth() -> None:
+    assert not DESTINATION_KEYS & set(_keys(_spec()))
+
+
+def test_the_only_email_in_the_spec_is_the_sender() -> None:
+    text = SPEC_PATH.read_text()
+
+    emails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)
+    assert emails == ["noreply@mail.openpb.org"]

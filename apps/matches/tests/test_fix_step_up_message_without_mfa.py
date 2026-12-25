@@ -1,7 +1,8 @@
 """The step-up asks an Account without MFA for its password, not a code
 (#232 review).
 
-An Account without MFA reaches the step-up only on the results upload.
+An Account without MFA reaches the step-up only on the results upload
+and its preview.
 It has no code to give, so its 403 ``reauthentication_required`` carries
 the general reauthentication text. Made-up data only.
 """
@@ -31,7 +32,6 @@ def test_an_account_without_mfa_is_asked_to_reauthenticate() -> None:
         f"/api/v1/organizer/events/{event.public_code}/results-files",
         {
             "file": SimpleUploadedFile("results.csv", b"made-up", "text/csv"),
-            "players_13_or_older": "true",
         },
     )
 

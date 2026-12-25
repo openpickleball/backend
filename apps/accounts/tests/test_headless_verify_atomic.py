@@ -24,6 +24,7 @@ from apps.accounts.tests.headless import (
     link_in_last_mail,
     login,
     post,
+    reauthenticate,
     signup,
     verify_from_last_mail,
 )
@@ -50,6 +51,7 @@ def test_a_failed_verify_changes_no_row(monkeypatch: pytest.MonkeyPatch) -> None
     signup(Client(), APP, B_EMAIL)
     mail.outbox.clear()
     cache.clear()
+    assert reauthenticate(Client(), APP, **app_headers(token)).status_code == 200
     post(Client(), f"{APP}/account/email", {"email": B_EMAIL}, **app_headers(token))
     key = key_from_link(link_in_last_mail(VERIFY_PREFIX), VERIFY_PREFIX)
     before = _state()

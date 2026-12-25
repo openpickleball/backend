@@ -1,69 +1,97 @@
 """Player endpoints at /api/v1/players/ (issue #31).
 
 A player's match history: the player's own Account sees every match they
-played, in every status. Another signed-in Account sees only confirmed
-matches, and only while the player's ``match_history_visibility`` lets it
-(``PlayerPrivacy.visible_to``, which also hides the history while the
-player's Account is inactive). A viewer it hides the history from gets
-the same 404 as an unknown or malformed code, so the response never
-reveals that the player exists (ADR 0008). The status filter is in the query, so the
-page's ``count`` never counts a match the viewer may not see.
+played, in every status, unless it asks for a preview with ``view_as``
+(below). Another signed-in, active Account sees only confirmed matches,
+with no setting, players aged 13 to 17 included, and only while the
+player's Account is active (``PlayerPrivacy.shown_to_signed_in``, ADR
+0097). A player whose Account
+is inactive gets the same 404 as an unknown or malformed code, so the
+response never reveals that the player exists (ADR 0008). The status
+filter is in the query, so the page's ``count`` never counts a match the
+viewer may not see. Each match carries the change it made to the listed
+player's rating, never the viewer's (issue #787, ADR 0156,
+``apps.matches.player_matches``).
 
 Player search (issue #191): a signed-in Account finds players to pick as
 opponents or partners by the start of a word in their display name (the
 name starts with ``q``, or a word after a space or a hyphen does), case
-insensitive. It returns only each player's OPEN Code and display name,
-and never a player whose Account is inactive. ADR 0002 shows a Display
-Name to every signed-in Account once Ratings are published; ADR 0018
-allows this search before then. A query of at least three characters, at
-most ``SEARCH_MAX_LIMIT`` results, and a per-Account throttle
-(``SearchThrottle``) keep it from listing every player. ninja checks
+insensitive. It returns each player's OPEN Code and display name, and
+never a player whose Account is inactive or whose ``search_visibility``
+is private (issue #323: a player who left search, and every player aged
+13 to 17 by default). ADR 0002 shows a Display Name to every signed-in
+Account once Ratings are published; ADR 0018 allows this search before
+then. Each result also carries the player's city and region (issue #383,
+ADR 0018 as amended) while the player's ``city_region_visibility`` lets
+the viewer (``PlayerPrivacy.visible_to``), and current Ratings
+(``PlayerPrivacy.shown_to_signed_in``, ADR 0097), so a result never shows
+more than the profile and the rating lookup would.
+A query of at least three characters, at most ``SEARCH_MAX_LIMIT``
+results, and a per-Account throttle (``SearchThrottle``) keep it from
+listing every player. ninja checks
 throttles after auth and before it parses the query, so a refused query
 counts toward the limit and an unauthenticated request does not.
 
 A player's profile (issue #124): any signed-in Account sees a player's
-OPEN Code and display name, what search already shows, and their city
-and region while the player's ``city_region_visibility`` lets the viewer.
-A player whose Account is inactive gets the same 404 as an unknown or
-malformed code (ADR 0008, ADR 0015). The profile shows the player's home
+OPEN Code and display name, and their city and region while the
+player's ``city_region_visibility`` lets the viewer. A player whose
+Account is inactive gets the same 404 as an unknown or malformed code
+(ADR 0008, ADR 0015). The profile shows the player's home
 club (issue #157) while ``home_club_visibility`` lets the viewer. That
-setting covers the home club only: a match history the player shows
-still names each match's Club.
+setting covers the home club only: the match history still names each
+match's Club. It shows the gender division while
+``gender_division_visibility`` lets the viewer, and the age in whole years
+and the age group (``50+`` or none) while ``age_group_visibility`` does,
+never before 18 (issues #404 and #563, ADR 0132); a Player whose birth year
+and month or gender division were removed shows none of them.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
-issue #124). POST creates it, once per Account, only for an Account whose
-own login address is verified. The birth year and month, the gender
-division, the name, and the city and region come from the details the
-signup held in the session (ADR 0017, ADR 0019, ADR 0022, ``auth_session``
-for either headless client): the held first and last name make the legal
-name ("First Last") and the display name, "First Last" for an adult and
-"First L." for a player aged 13 to 17 (ADR 0062). The body is read only
-when the session holds none, where the first and last name, birth year
-and month, and gender division are required, and the names get signup's
-checks.
+issue #124). Verifying the login address usually makes it from the
+details stored at signup (ADR 0094). POST creates it, once per Account,
+only for an Account whose own login address is verified, and answers 200
+with the existing Player when there is one (only a sent ``home_club``
+changes). The birth year and month, the gender division, the name, and
+the city and region come from the stored details when the body sends no
+profile field (``GET /api/v1/me/signup-details`` shows them), from the
+body when it sends one, and, without stored details, from the details
+the signup held in the session (ADR 0017, ADR 0019, ADR 0022,
+``auth_session`` for either headless client), then the body. The first
+and last name make the display name,
+"First Last" for an adult and "First L." for a player aged 13 to 17 (ADR
+0062). Read from the body, the first and last name, birth year and month,
+and gender division are required, and the names get signup's checks.
 An under-13 or future age refuses the session as signup does (issues
 #220 and #225): the create sets the signup refusal flag, and every later
 create in that session gets the same fixed 422, whatever its body. PATCH
 refuses the birth year and month and the gender division: they are set
 once, when the Player is created (ADR 0023). It refuses the display name
-and the legal name too: they are built from the names given at signup,
+too: it is built from the names given at signup,
 and the player chooses only ``privacy.name_format`` (ADR 0062).
+
+The profile and the match history take ``view_as=signed_in``: with the
+caller's own Player's code, each answers as it answers another signed-in
+Account that played none of the matches, through the same code
+(``apps.players.preview``, #440).
 """
 
 import contextlib
 import unicodedata
-from typing import TYPE_CHECKING, Annotated, ClassVar, TypedDict
+from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
 
+from django.conf import settings
 from django.contrib.sessions.backends.base import SessionBase, UpdateError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
 from django.db.models.functions import Lower
-from django.http import Http404, HttpRequest
-from ninja import Field, Query, Router, Schema, Status
+from django.http import Http404, HttpRequest, HttpResponse
+from django.utils.crypto import constant_time_compare
+from django.utils.http import parse_etags
+from ninja import Field, File, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
+from ninja.params.functions import Query as QueryParam
 from pydantic import BeforeValidator
 from pydantic_core import PydanticCustomError
 
@@ -71,22 +99,32 @@ from apps.accounts.addresses import has_verified_login_address
 from apps.accounts.forms import PlayerNamesForm
 from apps.clubs.models import Club
 from apps.matches.api import request_account
-from apps.matches.models import Match, MatchStatus
+from apps.matches.models import Match, MatchStatus, RatingFormat
 from apps.matches.pagination import (
-    MatchHistoryPagination,
+    READ_PLAYER_ATTRIBUTE,
+    READ_VIEWER_ATTRIBUTE,
 )
-from apps.matches.schemas import MatchOut, with_match_details
+from apps.matches.player_matches import PlayerMatchOut, PlayerMatchPagination
+from apps.matches.schemas import with_match_details
+from apps.players import pictures
 from apps.players.models import (
     BIRTH_FIELDS,
     FUTURE_BIRTH_MONTH_MESSAGE,
     UNDER_MINIMUM_AGE_MESSAGE,
+    PictureReportReason,
     Player,
+    Visibility,
 )
+from apps.players.picture_reports import ReportExists, ReportRefused, report_picture
+from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.schemas import (
     MyPlayerOut,
+    PictureReportIn,
+    PictureReportOut,
     PlayerCreateIn,
     PlayerProfileOut,
     PlayerUpdateIn,
+    SignupDetailsOut,
     my_player_out,
     player_profile_out,
 )
@@ -98,16 +136,24 @@ from apps.players.services import (
     update_profile,
 )
 from apps.players.signup import (
-    SignupDetails,
+    NewProfile,
+    delete_signup_hold,
     drop_signup_details,
+    has_signup_hold,
     is_signup_refused,
     peek_signup_details,
+    profile_from_details,
+    readable_signup_details,
     refuse_signup,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
+from apps.ratings.models import RatingState
+from apps.ratings.schemas import RatingOut, rating_out
+from apps.ratings.stats import SHARED_KEYS
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, auth_session
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
     MINUTE,
@@ -125,6 +171,8 @@ router = Router(tags=["players"], auth=account_auth, throttle=account_throttle)
 me_router = Router(tags=["players"], auth=account_auth, throttle=account_throttle)
 
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
+# A player read's preview option (``apps.players.preview``).
+_VIEW_AS_QUERY = QueryParam(None, description=VIEW_AS_DESCRIPTION)
 
 SEARCH_MIN_LENGTH = 3
 SEARCH_MAX_LENGTH = 64
@@ -134,13 +182,25 @@ SEARCH_MINUTE_LIMIT = 30
 SEARCH_DAY_LIMIT = 300
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
-ALREADY_HAS_PLAYER_MESSAGE = "This account already has a player."
+# One answer for no stored details and an unverified login address
+# (#476, ADR 0094).
+SIGNUP_DETAILS_NOT_FOUND_MESSAGE = "No signup details are waiting for this account."
+# The create body's fields that replace the stored signup details.
+_PROFILE_FIELDS = (
+    "first_name",
+    "last_name",
+    "birth_year",
+    "birth_month",
+    "gender_division",
+    "city",
+    "region",
+)
 _MISSING_DETAIL_MESSAGES = {
     "first_name": "Enter your first name.",
     "last_name": "Enter your last name.",
     "birth_year": "Enter your birth year.",
     "birth_month": "Enter your birth month.",
-    "gender_division": "Choose a gender division.",
+    "gender_division": "Choose a gender.",
 }
 # Control characters and lone surrogates. Postgres refuses a NUL in a
 # query parameter, which would be a 500.
@@ -149,27 +209,48 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
 
 @router.get(
     "/{code}/matches",
-    response={200: list[MatchOut], 404: ErrorResponse},
+    response={200: list[PlayerMatchOut], 404: ErrorResponse},
     operation_id="list_player_matches",
 )
-@paginate(MatchHistoryPagination)
-def list_player_matches(request: HttpRequest, code: PlayerCode) -> QuerySet[Match]:
+@paginate(PlayerMatchPagination)
+def list_player_matches(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> QuerySet[Match]:
     """The matches a player played, newest first.
 
     The player sees every status. Anyone else signed in sees confirmed
-    matches only, and gets 404, as for an unknown code, when the player
-    keeps their match history private or their Account is inactive.
+    matches only, and gets 404, as for an unknown code, when the player's
+    Account is inactive. With ``view_as=signed_in``, the player sees their
+    own list as another signed-in player sees it.
+
+    Each match's rating_change is the change it made to the rating of the
+    player whose list this is, not to yours: the change stored in their
+    singles rating for a singles match, and in their overall doubles rating
+    for every doubles match. A match that left the rating the same has a
+    delta of 0. Null never means that: it means no change can be shown. It
+    is null while the match does not count (pending, disputed, voided, or on
+    hold), and until a live update has rated it. A match rated only by a
+    replay of the ledger sends null for now, since a replay does not record
+    the change of each match. For anyone but the player, it is also null
+    while another player in the match has an inactive Account. Every rating
+    is a demonstration rating while the engine is a demonstration package.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
+    # The page's matches are shown as this viewer too.
+    setattr(request, READ_VIEWER_ATTRIBUTE, viewer)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
+    # Whose rating changes the page's matches carry.
+    setattr(request, READ_PLAYER_ATTRIBUTE, player)
     matches = Match.objects.filter(participants__player=player)
     if viewer.pk != player.account_id:
-        if not player.privacy.visible_to("match_history_visibility", viewer):
+        if not player.privacy.shown_to_signed_in(viewer):
             raise Http404
         matches = matches.filter(status=MatchStatus.CONFIRMED)
-    return with_match_details(matches).order_by("-played_on", "-created_at", "-pk")
+    return with_match_details(matches, viewer).order_by(
+        "-played_on", "-created_at", "-pk"
+    )
 
 
 class SearchThrottle(FixedWindowThrottle):
@@ -257,10 +338,37 @@ class PlayerSearchQuery(Schema):
 
 
 class PlayerSearchResult(Schema):
-    """One player found: their OPEN Code and display name, nothing else."""
+    """One player found, with what a result row shows.
+
+    The city and region follow the player's own setting for them, as on
+    the profile. The current singles and doubles Ratings are shown as the
+    rating lookup shows them.
+    """
 
     code: str
     display_name: str
+    city: str | None = Field(
+        description=(
+            "Null when the player's city and region setting hides it from "
+            "you, or when the player gave none."
+        )
+    )
+    region: str | None = Field(
+        description=(
+            "Null when the player's city and region setting hides it from "
+            "you, or when the player gave none."
+        )
+    )
+    ratings: dict[RatingFormat, RatingOut] = Field(
+        description=(
+            "The player's current singles and doubles ratings keyed by "
+            "rating format, as the rating lookup gives them without the "
+            "lookup's percentile, each with its "
+            "reliability. Your own result also has your mixed, men's, and "
+            "women's doubles category stats, which are not official OPEN "
+            "ratings (official is false). Empty when the player has none."
+        )
+    )
 
 
 class PlayerSearchOut(Schema):
@@ -274,7 +382,10 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
 
     Case insensitive. Django escapes LIKE wildcards, so ``%``, ``_``, and
     ``\\`` match literally. Names that start with ``text`` come first,
-    then by name (case insensitive), then by OPEN Code. One query.
+    then by name (case insensitive), then by OPEN Code. Only players whose
+    ``search_visibility`` is ``SIGNED_IN`` (issue #323), so a player who
+    left search, every player aged 13 to 17 by default, and a Player with
+    no privacy row never appear, to any viewer. One query.
     """
     matches = (
         Q(display_name__istartswith=text)
@@ -282,7 +393,9 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
         | Q(display_name__icontains=f"-{text}")
     )
     return list(
-        Player.objects.filter(account__is_active=True)
+        Player.objects.filter(
+            account__is_active=True, privacy__search_visibility=Visibility.SIGNED_IN
+        )
         .filter(matches)
         .annotate(
             later_word=Case(
@@ -292,8 +405,78 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
             )
         )
         .order_by("later_word", Lower("display_name"), "public_code")
-        .only("public_code", "display_name")[:limit]
+        # The account and privacy columns ``PlayerPrivacy.visible_to`` and
+        # ``shown_to_signed_in`` read, and no encrypted field.
+        .select_related("account", "privacy")
+        .only(
+            "public_code",
+            "display_name",
+            "city",
+            "region",
+            "account__id",
+            "account__is_active",
+            "privacy__player",
+            "privacy__city_region_visibility",
+        )[:limit]
     )
+
+
+def _search_result(
+    player: Player, viewer: "_User", states: list[RatingState]
+) -> PlayerSearchResult:
+    """``player`` as ``viewer`` may see it in search.
+
+    The city and region as ``player_profile_out`` shows them, through
+    ``PlayerPrivacy.visible_to``, and the ratings as ``get_player_ratings``
+    shows them, through ``PlayerPrivacy.shown_to_signed_in``. ``states``
+    holds the player's states only when their ratings are shown to the
+    viewer.
+    """
+    privacy = player.privacy
+    shown = privacy.visible_to("city_region_visibility", viewer)
+    own = viewer.pk == player.account_id
+    return PlayerSearchResult(
+        code=player.public_code,
+        display_name=player.display_name,
+        city=(player.city or None) if shown else None,
+        region=(player.region or None) if shown else None,
+        ratings={
+            RatingFormat(state.rating_format): rating_out(state, own=own)
+            for state in states
+        },
+    )
+
+
+def _shown_ratings(
+    players: list[Player], viewer: "_User"
+) -> dict[int, list[RatingState]]:
+    """The current ratings of each player whose ratings ``viewer`` may see.
+
+    Another player's ``singles`` and ``doubles`` ratings only
+    (``SHARED_KEYS``): a doubles category names the player's gender
+    division (ADR 0024), and search lists players by name, so a category
+    stat here would list divisions in bulk, which nothing does: no ranking
+    lists a doubles category (ADR 0103). The viewer's own Player shows every
+    format, as the rating
+    lookup does. At most one query for the whole page (none when no rating
+    is shown), keyed by the Player's row id, each list in rating format
+    order.
+    """
+    own = [player.pk for player in players if player.account_id == viewer.pk]
+    others = [
+        player.pk
+        for player in players
+        if player.account_id != viewer.pk and player.privacy.shown_to_signed_in(viewer)
+    ]
+    states: dict[int, list[RatingState]] = {pk: [] for pk in own + others}
+    if states:
+        rows = RatingState.objects.filter(
+            Q(player_id__in=own)
+            | Q(player_id__in=others, rating_format__in=SHARED_KEYS)
+        ).order_by("player_id", "rating_format")
+        for state in rows:
+            states[state.player_id].append(state)
+    return states
 
 
 @router.get(
@@ -308,15 +491,34 @@ def search_players(
     """Find players by the start of a word in their display name.
 
     For picking an opponent or partner. Players whose Account is inactive
-    never appear. Limited per Account to 30 searches a minute and 300 a
+    never appear, nor does a player whose privacy.search_visibility is
+    private, to anyone, the player included. Every player aged 13 to 17
+    starts private. A player left out can still be named in a match by
+    OPEN Code. Limited per Account to 30 searches a minute and 300 a
     day; past that the answer is 429 with a Retry-After header.
+
+    Each result carries the player's city and region only while the player's
+    own setting shows them to you, exactly as their profile does, and their
+    current singles and doubles ratings, exactly as the rating lookup does
+    without the lookup's percentile (your own result also has your doubles
+    category stats). A player who joined at 13 to 17 shows no city or
+    region, at 18 too, until they change that setting. Each rating comes
+    with its reliability: the OPEN standard requires any app that shows an
+    OPEN rating to show its reliability next to it. A rating that is not
+    established is shown as provisional. Confirmed self-reported matches
+    count, but less than matches from an organized event. Reliability for a
+    player with only self-reported matches stays below 60, however many they
+    play: 60 or more needs at least 3 matches from a tournament, a league,
+    or verified rec play in the same rating format. A value stored before
+    this rule started can show more. Every rating is a demonstration rating
+    while the engine is a demonstration package.
     """
+    viewer = request_account(request)
     players = search_players_by_name(query.q, query.limit)
+    states = _shown_ratings(players, viewer)
     return PlayerSearchOut(
         items=[
-            PlayerSearchResult(
-                code=player.public_code, display_name=player.display_name
-            )
+            _search_result(player, viewer, states.get(player.pk, []))
             for player in players
         ]
     )
@@ -328,14 +530,19 @@ def search_players(
     response={200: PlayerProfileOut, 404: ErrorResponse},
     operation_id="get_player",
 )
-def get_player(request: HttpRequest, code: PlayerCode) -> PlayerProfileOut:
-    """A player's OPEN Code and display name, and their city and region
-    when the player's privacy settings let the viewer see them.
+def get_player(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> PlayerProfileOut:
+    """A player's OPEN Code and display name, and their city and region,
+    home club, gender division, age, and age group when the player's
+    privacy settings let the viewer see them. The age and the age group
+    are never shown before 18, not even to the player.
 
     A player whose Account is inactive gets the same 404 as an unknown or
-    malformed code.
+    malformed code. With ``view_as=signed_in``, the player sees their own
+    profile as another signed-in player sees it.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy", "home_club"), code
     )
@@ -379,36 +586,6 @@ def _is_duplicate_player(error: DjangoValidationError) -> bool:
     """Whether ``create_player`` refused a second Player for the Account."""
     found = getattr(error, "error_dict", {}).get("account", [])
     return any(item.code == "unique" for item in found)
-
-
-class _NewProfile(TypedDict):
-    """``create_player``'s values besides the Account."""
-
-    first_name: str
-    last_name: str
-    birth_year: int
-    birth_month: int
-    gender_division: str
-    city: str | None
-    region: str | None
-
-
-def _profile_from_hold(details: SignupDetails) -> _NewProfile:
-    """``create_player``'s values from the details held at signup.
-
-    ``create_player`` builds the display name from the held first and last
-    name (the legal name is derived from them, ADR 0070): "First Last" for an adult,
-    "First L." for a player aged 13 to 17 (ADR 0062).
-    """
-    return {
-        "first_name": details.first_name,
-        "last_name": details.last_name,
-        "birth_year": details.birth_year,
-        "birth_month": details.birth_month,
-        "gender_division": details.gender_division,
-        "city": details.city,
-        "region": details.region,
-    }
 
 
 class _BodyNameError(Exception):
@@ -457,7 +634,7 @@ def _body_names(payload: PlayerCreateIn) -> tuple[str, str]:
     return form.cleaned_data["first_name"], form.cleaned_data["last_name"]
 
 
-def _profile_from_body(payload: PlayerCreateIn) -> _NewProfile:
+def _profile_from_body(payload: PlayerCreateIn) -> NewProfile:
     """``create_player``'s values from the body, when nothing is held.
 
     A 422 names each required value missing (left out or null), then each
@@ -500,11 +677,13 @@ def _save_token_session(request: HttpRequest, session: SessionBase) -> None:
 
 
 def _take_hold(request: HttpRequest, session: SessionBase, account: "_User") -> None:
-    """Remove the signup details held for ``account`` from ``session``.
+    """Remove the signup details kept for ``account``: its stored row
+    (#476, ADR 0094) and its hold in ``session``.
 
     A hold the create could not use (the old shape, ADR 0070, or
     malformed) is removed too, so no plain-text value outlives the Player.
     """
+    delete_signup_hold(account)
     if drop_signup_details(session, account):
         _save_token_session(request, session)
 
@@ -544,29 +723,45 @@ def _refuse(request: HttpRequest, session: SessionBase) -> NinjaValidationError:
 
 @me_router.post(
     "/player",
-    response={201: MyPlayerOut, 403: ErrorResponse, 409: ErrorResponse},
+    response={
+        200: MyPlayerOut,
+        201: MyPlayerOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+    },
     operation_id="create_my_player",
 )
 def create_my_player(
-    request: HttpRequest, payload: PlayerCreateIn
+    request: HttpRequest, payload: PlayerCreateIn | None = None
 ) -> Status[MyPlayerOut]:
-    """Create the signed-in Account's Player.
+    """Create the signed-in Account's Player, or return the one it has.
 
-    The Account's own email address must be verified (403 otherwise), and
-    an Account has one Player (409 for a second). Every value comes from
-    the details held at signup in this session (ADR 0017, ADR 0019, ADR
-    0022); the body is used only when the session holds none, and its
-    first and last name, birth year and month, and gender division are
-    then required, the names with signup's checks. ``home_club``, an
-    optional Club OPEN Code, is read from the body either way. The legal name is
-    "First Last", and the display name is built from the names: "First
-    Last" for an adult, "First L." for a player aged 13 to 17 (ADR 0062). The held details are
-    removed once the Player exists (on a 409 too), so a create refused for
-    any other reason can be retried. A player under 13, or a birth year
-    and month in the future, is refused with a fixed 422, and the refusal
-    holds for the session, as at signup: every later create in it gets the
-    same 422, and so does a signup after logout (ADR 0017).
+    The Account's own email address must be verified (403 otherwise). 201
+    with the new Player. An Account has one Player: when it already has
+    one, the answer is 200 with that Player, and only ``home_club``, when
+    sent, changes, as PATCH changes it (a bad code is PATCH's 422, and an
+    Account deactivated meanwhile gets 404); every other value in the body
+    is never applied, though the body still gets the schema's checks
+    first, so a malformed field is a 422 (ADR 0094). Verifying the login address usually makes the
+    Player already. Otherwise the values come from the details stored at
+    signup (``GET /api/v1/me/signup-details``) when the body sends no
+    profile field (``{}``, or no body at all), which confirms them; a body with profile fields
+    replaces them. Without stored details, they come from the details
+    held at signup in this session, then the body (ADR 0017, ADR 0019,
+    ADR 0022). Read from the body, the first and last name, birth year
+    and month, and gender division are required, the names with signup's
+    checks. ``home_club``, an optional Club OPEN Code, is read from the
+    body either way. The display name
+    is built from the names: "First Last" for an adult, "First L." for a
+    player aged 13 to 17 (ADR 0062). The stored and held details are
+    removed once the Player exists (on a 200 too), so a create refused
+    for any other reason can be retried. A player under 13, or a birth
+    year and month in the future, is refused with a fixed 422, and the
+    refusal holds for the session, as at signup: every later create in it
+    gets the same 422, and so does a signup after logout (ADR 0017).
     """
+    # No body at all is the same as ``{}``: it confirms stored details.
+    payload = payload or PlayerCreateIn(home_club=None)
     account = request_account(request)
     if not has_verified_login_address(account):
         raise HttpError(403, EMAIL_NOT_VERIFIED_MESSAGE)
@@ -574,13 +769,21 @@ def create_my_player(
     if _has_player(account):
         # The hold lives only until the Player exists (ADR 0017).
         _take_hold(request, session, account)
-        raise HttpError(409, ALREADY_HAS_PLAYER_MESSAGE)
+        return _existing_player(account, payload)
     if is_signup_refused(session):
         # Never reads the body's age: the answer depends on nothing sent.
         raise _refuse(request, session)
-    held = peek_signup_details(session, account)
+    # The stored row first (#476, ADR 0094): an empty body (no profile
+    # field) confirms it, a body with profile fields replaces it. Without
+    # a row, the session hold of a signup from before it, then the body.
+    # An undecryptable row counts as absent; it is still deleted once the
+    # Player exists.
+    if _sends_profile(payload) and has_signup_hold(account):
+        held = None
+    else:
+        held = readable_signup_details(account) or peek_signup_details(session, account)
     if held:
-        profile = _profile_from_hold(held)
+        profile = profile_from_details(held)
     else:
         try:
             profile = _profile_from_body(payload)
@@ -605,12 +808,76 @@ def create_my_player(
         # lands here.
         if _is_duplicate_player(error):
             _take_hold(request, session, account)
-            raise HttpError(409, ALREADY_HAS_PLAYER_MESSAGE) from None
+            return _existing_player(account, payload)
         if _is_refused_age(error):
             raise _refuse(request, session) from None
         raise model_validation_error(error) from None
     _take_hold(request, session, account)
     return Status(201, my_player_out(player, player.privacy))
+
+
+def _existing_player(account: "_User", payload: PlayerCreateIn) -> Status[MyPlayerOut]:
+    """200 with the Account's existing Player (#476, ADR 0094).
+
+    Only ``home_club``, when sent, changes, through ``update_profile`` as
+    PATCH changes it (an unknown or malformed code is the same 422). The
+    set-once fields and every other value in the body are ignored.
+    """
+    if payload.home_club is not None:
+        club = _home_club(payload.home_club)
+        try:
+            with transaction.atomic():
+                update_profile(
+                    player=_own_player(account),
+                    actor=account,
+                    changes={"home_club": club},
+                )
+        except DjangoValidationError as error:
+            raise model_validation_error(error) from None
+        except NotOwnPlayer:
+            # The Account was deactivated meanwhile: as if it had no Player.
+            raise Http404 from None
+    player = _own_player(account)
+    return Status(200, my_player_out(player, player.privacy))
+
+
+def _sends_profile(payload: PlayerCreateIn) -> bool:
+    """Whether the create body sends any profile field (null is unsent)."""
+    return any(getattr(payload, name) is not None for name in _PROFILE_FIELDS)
+
+
+@me_router.get(
+    "/signup-details",
+    response={200: SignupDetailsOut, 404: ErrorResponse},
+    operation_id="get_my_signup_details",
+)
+def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
+    """The details the signed-in Account gave at signup, while they wait.
+
+    They wait when verifying the login address made no Player: the
+    password changed after signup, so the details may not be the
+    player's own (ADR 0094). The app shows them for the player to confirm
+    (an empty ``POST /api/v1/me/player``) or replace (a create body with
+    profile fields). 404, with one fixed message, when the Account's
+    login address is not verified or no details wait.
+    """
+    account = request_account(request)
+    details = (
+        readable_signup_details(account)
+        if has_verified_login_address(account)
+        else None
+    )
+    if details is None:
+        raise HttpError(404, SIGNUP_DETAILS_NOT_FOUND_MESSAGE)
+    return SignupDetailsOut(
+        first_name=details.first_name,
+        last_name=details.last_name,
+        birth_year=details.birth_year,
+        birth_month=details.birth_month,
+        gender_division=details.gender_division,
+        city=details.city,
+        region=details.region,
+    )
 
 
 def _own_player(account: "_User") -> Player:
@@ -647,13 +914,16 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
 
     Only the fields sent change. The birth year and month and the gender
     division are set once, when the Player is created: sending any of
-    them gets a 422, whatever the value (ADR 0023). So do the display name
-    and the legal name, which are built from the first and last name given
+    them gets a 422, whatever the value (ADR 0023). So does the display name,
+    which is built from the first and last name given
     at signup: ``privacy.name_format`` chooses "First Last" or "First L."
     and rebuilds the display name, and ``full`` is refused while the
     player is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``
     takes a Club OPEN Code, or null to remove it; an unknown or malformed
-    code gets a 422. Both kinds of change
+    code gets a 422. ``recorded_match_emails`` takes only true or false, at
+    any age, and turns off one email, never an in-app notification (issue
+    #303). ``rating_change_emails`` works the same way for the daily rating
+    change email (issue #58). Both kinds of change
     apply together or not at all: a 422 on either changes nothing. Each kind
     that changes records one Audit Event (profile changes by field name
     only). 404 when the Account has no Player.
@@ -682,3 +952,232 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
         raise Http404 from None
     player = _own_player(account)
     return my_player_out(player, player.privacy)
+
+
+# Profile pictures (#169, ADR 0107).
+
+PictureSize = Literal["128", "512"]
+PICTURE_REPORT_EXISTS_MESSAGE = "You already have an open report on this picture."
+_PICTURE_CACHE_CONTROL = "private, no-cache"
+_WEBP_RESPONSE = {
+    "responses": {
+        200: {
+            "description": "The picture, a square WebP image.",
+            "content": {
+                "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    }
+}
+
+
+class ProfilePictureThrottle(FixedWindowThrottle):
+    """Per-Account picture uploads per day, from
+    ``API_PROFILE_PICTURE_THROTTLE_PER_DAY``.
+
+    One day window, counted by the Account's primary key, never its
+    email. The rate is read on each request.
+    """
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_PROFILE_PICTURE_THROTTLE_PER_DAY, DAY),)
+
+
+class PictureReportThrottle(FixedWindowThrottle):
+    """Per-Account picture reports per day, from
+    ``API_PICTURE_REPORT_THROTTLE_PER_DAY``."""
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_PICTURE_REPORT_THROTTLE_PER_DAY, DAY),)
+
+
+@me_router.post(
+    "/player/picture",
+    response={
+        200: MyPlayerOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        413: ErrorResponse,
+        503: ErrorResponse,
+    },
+    operation_id="upload_my_player_picture",
+    throttle=ProfilePictureThrottle("profile_picture"),
+)
+def upload_my_player_picture(
+    request: HttpRequest, file: File[UploadedFile]
+) -> MyPlayerOut:
+    """Set the signed-in Account's own profile picture, replacing any.
+
+    ``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB
+    and 25 megapixels; anything else gets 422, and a larger body 413.
+    OPEN stores it as two square WebP sizes with no metadata (no location
+    or camera details), never the file as sent. 403 while pictures are
+    off, while the player is 13 to 17 or their birth year and month are
+    not known, and after a moderator blocked uploads
+    (``picture_upload_allowed`` is false then). 404 when the Account has
+    no Player. 503 when the picture storage fails; nothing is kept then.
+    Limited per Account to a few uploads a day; past that the answer is
+    429 with a Retry-After header.
+    """
+    account = request_account(request)
+    player = _own_player(account)
+    refusal = pictures.upload_refusal(player)
+    if refusal is not None:
+        raise HttpError(403, refusal)
+    try:
+        pictures.set_picture(player=player, actor=account, file=file)
+    except pictures.PictureTooLarge:
+        raise HttpError(413, pictures.PICTURE_TOO_LARGE_MESSAGE) from None
+    except pictures.PictureRefused:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("file", "file"),
+                    "type": "invalid",
+                    "msg": pictures.NOT_A_PICTURE_MESSAGE,
+                }
+            ]
+        ) from None
+    except (pictures.PicturesDisabled, pictures.UploadNotAllowed) as error:
+        raise HttpError(403, str(error)) from None
+    except pictures.PictureStorageError:
+        raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
+    except NotOwnPlayer:
+        raise Http404 from None
+    player = _own_player(account)
+    return my_player_out(player, player.privacy)
+
+
+@me_router.delete(
+    "/player/picture",
+    response={204: None, 404: ErrorResponse},
+    operation_id="delete_my_player_picture",
+)
+def delete_my_player_picture(request: HttpRequest) -> Status[None]:
+    """Remove the signed-in Account's own profile picture.
+
+    204 whether or not there was one. Works while pictures are off too.
+    The stored picture is deleted. 404 when the Account has no Player.
+    """
+    account = request_account(request)
+    player = _own_player(account)
+    try:
+        pictures.remove_picture(player=player, actor=account)
+    except NotOwnPlayer:
+        raise Http404 from None
+    return Status(204, None)
+
+
+@router.get(
+    "/{code}/picture/{version}/{size}",
+    response={304: None, 404: ErrorResponse, 503: ErrorResponse},
+    operation_id="get_player_picture",
+    openapi_extra=_WEBP_RESPONSE,
+)
+def get_player_picture(
+    request: HttpRequest, code: PlayerCode, version: str, size: PictureSize
+) -> HttpResponse:
+    """One size of a player's profile picture, as WebP.
+
+    Use the URLs in a profile's ``picture``. The same 404 answers an
+    unknown player, a version that is not the current picture's (replaced
+    or removed), a picture the player's privacy settings hide from the
+    viewer, an inactive player, and pictures being off. The answer may be
+    kept only by the viewer's own browser, which must check it again each
+    time: send its ETag back in ``If-None-Match`` to get 304. 503 when
+    the picture storage fails.
+    """
+    viewer = request_account(request)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if (
+        not player.picture_version
+        or not constant_time_compare(version, player.picture_version)
+        or not pictures.picture_shown_to(player, viewer)
+    ):
+        raise Http404
+    etag = f'"{player.picture_version}-{size}"'
+    headers = {"Cache-Control": _PICTURE_CACHE_CONTROL, "ETag": etag}
+    if _matches_etag(request, etag):
+        response = HttpResponse(status=304)
+    else:
+        try:
+            data = pictures.read_object(player.picture_key, int(size))
+        except FileNotFoundError:
+            raise Http404 from None
+        except pictures.PictureStorageError:
+            raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
+        response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
+    for name, value in headers.items():
+        response[name] = value
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _matches_etag(request: HttpRequest, etag: str) -> bool:
+    """Whether ``If-None-Match`` names ``etag``, by weak comparison over
+    the whole list (RFC 9110 13.1.2), or is ``*``."""
+    tags = parse_etags(request.headers.get("If-None-Match", ""))
+    if "*" in tags:
+        return True
+
+    def opaque(tag: str) -> str:
+        return tag.removeprefix("W/")
+
+    return opaque(etag) in {opaque(tag) for tag in tags}
+
+
+@router.post(
+    "/{code}/picture/reports",
+    response={
+        201: PictureReportOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="report_player_picture",
+    openapi_extra=conflict_responses(ConflictCode.PICTURE_REPORT_EXISTS),
+    throttle=PictureReportThrottle("picture_report"),
+)
+def report_player_picture(
+    request: HttpRequest, code: PlayerCode, payload: PictureReportIn
+) -> Status[PictureReportOut]:
+    """Report a player's profile picture to OPEN Moderators.
+
+    For a signed-in Account with a Player, about a picture it can see now.
+    The same 404 answers an unknown player, one with no picture or one
+    hidden from the Account, the Account's own picture, and an Account
+    with no Player. 409 while the Account's earlier report on this
+    player's picture is open. 403 while pictures are off. Limited per
+    Account to a few reports a day; past that the answer is 429 with a
+    Retry-After header. The player never learns who reported them.
+    """
+    account = request_account(request)
+    player = get_by_public_code(Player.objects.only("pk"), code)
+    try:
+        report = report_picture(
+            player.pk, actor=account, reason=PictureReportReason(payload.reason)
+        )
+    except pictures.PicturesDisabled as error:
+        raise HttpError(403, str(error)) from None
+    except ReportRefused:
+        raise Http404 from None
+    except ReportExists:
+        raise Conflict(
+            ConflictCode.PICTURE_REPORT_EXISTS, PICTURE_REPORT_EXISTS_MESSAGE
+        ) from None
+    return Status(
+        201,
+        PictureReportOut(
+            player=code,
+            reason=PictureReportReason(report.reason),
+            created_at=report.created_at,
+        ),
+    )

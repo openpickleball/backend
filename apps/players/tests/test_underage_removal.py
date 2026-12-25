@@ -46,6 +46,7 @@ from apps.exports.services import request_export
 from apps.matches.models import Match, MatchParticipant, Team
 from apps.matches.permissions import MODERATOR_GROUP, MODERATOR_PERMISSIONS
 from apps.players.models import Player, PlayerPrivacy, Visibility
+from apps.players.sharing import shared_with_partners
 from apps.players.tests.factories import PlayerFactory
 from apps.players.underage import (
     REMOVE_UNDERAGE_PERMISSION,
@@ -66,8 +67,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.django_db
 
-FIRST_NAME, LAST_NAME = "Quillon", "Made-up Legalname"
-LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
+FIRST_NAME, LAST_NAME = "Quillon", "Made-up Lastname"
 DISPLAY_NAME = "Quill Madeup"
 CITY = "Madeupton"
 REGION = "Madeup Region"
@@ -80,6 +80,8 @@ CLEARED_FIELDS = [
     "gender_division",
     "home_club",
     "last_name",
+    "rating_change_emails",
+    "recorded_match_emails",
     "region",
 ]
 
@@ -186,7 +188,6 @@ def test_a_player_in_the_ledger_is_kept_and_shown_as_after_account_deletion() ->
     assert kept.public_code == code
     assert kept.display_name == DELETED_PLAYER_NAME
     assert (kept.first_name, kept.last_name) == (None, None)
-    assert kept.legal_name == ""
     assert (kept.birth_year, kept.birth_month) == (None, None)
     assert kept.gender_division == ""
     assert (kept.city, kept.region) == ("", "")
@@ -195,6 +196,15 @@ def test_a_player_in_the_ledger_is_kept_and_shown_as_after_account_deletion() ->
         Visibility.PRIVATE
     }
     assert privacy.rating_visibility == Visibility.PRIVATE
+    # The age group and gender division settings too (issue #404).
+    assert privacy.gender_division_visibility == Visibility.PRIVATE
+    assert privacy.age_group_visibility == Visibility.PRIVATE
+    # Out of player search (issue #323).
+    assert privacy.search_visibility == Visibility.PRIVATE
+    # Out of every ranking (issue #322).
+    assert privacy.ranking_visibility == Visibility.PRIVATE
+    assert privacy.area_ranking_visibility == Visibility.PRIVATE
+    assert privacy.division_ranking_visibility == Visibility.PRIVATE
     assert MatchParticipant.objects.filter(match=match, player=kept).exists()
     account = get_user_model().objects.get(pk=pk)
     assert account.email.endswith(f"@{DELETED_EMAIL_DOMAIN}")
@@ -224,7 +234,7 @@ def test_one_removal_event_names_the_moderator_and_no_value() -> None:
     player = _player()
     _played(player)
     moderator = _moderator()
-    values = [player.account.email, DISPLAY_NAME, LEGAL_NAME, CITY, REGION]
+    values = [player.account.email, DISPLAY_NAME, LAST_NAME, CITY, REGION]
     before = set(AuditEvent.objects.values_list("pk", flat=True))
 
     remove_underage_player(player, moderator=moderator)
@@ -286,8 +296,9 @@ def test_the_removed_account_cannot_sign_in_again() -> None:
 
 
 def test_the_removed_player_has_no_birth_year_or_month_for_partner_sharing() -> None:
-    # No partner sharing helper exists yet: a Player whose birth year and
-    # month were removed is excluded from all partner sharing (ADR 0048).
+    # A Player whose birth year and month were removed is excluded from all
+    # partner sharing (ADR 0048): partner responses (#32) name it by
+    # neither OPEN Code nor platform player ID.
     player = _player()
     _played(player)
 
@@ -295,6 +306,8 @@ def test_the_removed_player_has_no_birth_year_or_month_for_partner_sharing() -> 
 
     assert Player.objects.filter(pk=player.pk, birth_year__isnull=True).exists()
     assert Player.objects.filter(pk=player.pk, birth_month__isnull=True).exists()
+    removed = Player.objects.select_related("account").get(pk=player.pk)
+    assert shared_with_partners(removed) is False
 
 
 def test_a_full_recompute_gives_every_player_the_same_ratings() -> None:
@@ -431,7 +444,7 @@ def test_the_refusal_message_names_nobody() -> None:
         remove_underage_player(player, moderator=UserFactory.create())
 
     text = str(raised.value)
-    for value in (player.account.email, DISPLAY_NAME, LEGAL_NAME, player.public_code):
+    for value in (player.account.email, DISPLAY_NAME, LAST_NAME, player.public_code):
         assert value not in text
 
 
@@ -499,7 +512,7 @@ def test_an_account_staff_deactivated_is_removed_as_any_other() -> None:
     assert (result.account_kept, result.player_kept) == (True, True)
     kept = Player.objects.get(pk=player.pk)
     assert kept.display_name == DELETED_PLAYER_NAME
-    assert kept.legal_name == ""
+    assert (kept.first_name, kept.last_name) == (None, None)
     stored = get_user_model().objects.get(pk=account.pk)
     assert stored.email.endswith(f"@{DELETED_EMAIL_DOMAIN}")
     assert not EmailAddress.objects.filter(user_id=account.pk).exists()

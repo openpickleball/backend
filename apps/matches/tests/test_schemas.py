@@ -1,19 +1,23 @@
-"""The API's Match schema and the Private player rule (issue #31).
+"""The API's Match schema and the hidden player rule (issues #31, #659).
 
 A participant shows by display name and OPEN Code, whatever their own
 Privacy Settings, except while their Account is inactive: then they show
-as "Private player" with no code (ADR 0002), unless the viewer is that
-participant's own Account. Made-up data only.
+with no code, as "Deleted player" when Account deletion cleared the
+Account and as "Inactive player" otherwise (ADR 0139), unless the viewer
+is that participant's own Account. Made-up data only.
 """
+
+from typing import TYPE_CHECKING
 
 import pytest
 from django.contrib.auth import get_user_model
 from pytest_django import DjangoAssertNumQueries
 
+from apps.accounts.deletion import delete_account, deleted_email
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import Match
 from apps.matches.schemas import (
-    PRIVATE_PLAYER_NAME,
+    MatchAppOut,
     MatchClubOut,
     MatchEventOut,
     MatchOut,
@@ -26,17 +30,20 @@ from apps.matches.workflow import confirm_match, dispute_match
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
 pytestmark = pytest.mark.django_db
 
 
-def _loaded(match: Match) -> Match:
-    return with_match_details(Match.objects.filter(pk=match.pk)).get()
+def _loaded(match: Match, viewer: "_User | None") -> Match:
+    return with_match_details(Match.objects.filter(pk=match.pk), viewer).get()
 
 
 def test_match_out_lists_teams_games_and_settings(
     pending: Match, players: list[Player]
 ) -> None:
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.model_dump() == {
         "code": pending.public_code,
@@ -46,6 +53,9 @@ def test_match_out_lists_teams_games_and_settings(
         "best_of": 3,
         "scoring_type": "side_out",
         "game_target": 11,
+        "win_by": 2,
+        "score_cap": None,
+        "another_match": False,
         "team_a": [
             {"code": p.public_code, "display_name": p.display_name} for p in players[:2]
         ],
@@ -61,26 +71,81 @@ def test_match_out_lists_teams_games_and_settings(
         "confirmed_by_team": {"a": False, "b": False},
         "event": None,
         "club": None,
+        "sent_by_app": None,
         "created_at": pending.created_at,
+        "viewer_state": "needs-you",
+        "void_dispute": None,
+        "can_dispute": True,
+        "can_withdraw_dispute": False,
     }
 
 
-def test_inactive_participant_shows_as_private_player_to_others(
+def test_inactive_participant_shows_as_inactive_player_to_others(
     pending: Match, players: list[Player]
 ) -> None:
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
 
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.team_b[1].model_dump() == {
         "code": None,
-        "display_name": PRIVATE_PLAYER_NAME,
+        "display_name": "Inactive player",
     }
-    assert PRIVATE_PLAYER_NAME == "Private player"
     assert players[3].display_name not in out.model_dump_json()
     assert players[3].public_code not in out.model_dump_json()
     # Everyone else still shows by name.
     assert out.team_b[0].display_name == players[2].display_name
+
+
+def test_deleted_participant_shows_as_deleted_player_to_others(
+    pending: Match, players: list[Player]
+) -> None:
+    gone = players[3]
+    old_email, old_name = gone.account.email, gone.display_name
+    delete_account(gone.account, actor=gone.account)
+    kept = get_user_model().objects.get(pk=gone.account_id)
+
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
+
+    assert out.team_b[1].model_dump() == {
+        "code": None,
+        "display_name": "Deleted player",
+    }
+    text = out.model_dump_json()
+    for hidden in (old_email, old_name, gone.public_code, kept.email):
+        assert hidden not in text
+
+
+def test_the_label_never_depends_on_the_stored_display_name(
+    pending: Match, players: list[Player]
+) -> None:
+    deleted, inactive = players[2], players[3]
+    delete_account(deleted.account, actor=deleted.account)
+    Player.objects.filter(pk=deleted.pk).update(display_name="Made-up Leftover")
+    get_user_model().objects.filter(pk=inactive.account_id).update(is_active=False)
+    Player.objects.filter(pk=inactive.pk).update(display_name="Deleted player")
+
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
+
+    assert [shown.display_name for shown in out.team_b] == [
+        "Deleted player",
+        "Inactive player",
+    ]
+
+
+def test_an_active_participant_is_never_relabeled(
+    pending: Match, players: list[Player]
+) -> None:
+    active = players[3]
+    get_user_model().objects.filter(pk=active.account_id).update(email=deleted_email())
+    Player.objects.filter(pk=active.pk).update(display_name="Inactive player")
+
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
+
+    assert out.team_b[1].model_dump() == {
+        "code": active.public_code,
+        "display_name": "Inactive player",
+    }
 
 
 def test_inactive_participant_sees_their_own_name(
@@ -89,7 +154,7 @@ def test_inactive_participant_sees_their_own_name(
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
     viewer = get_user_model().objects.get(pk=players[3].account_id)
 
-    out = match_out(_loaded(pending), viewer)
+    out = match_out(_loaded(pending, viewer), viewer)
 
     assert out.team_b[1].model_dump() == {
         "code": players[3].public_code,
@@ -104,7 +169,7 @@ def test_private_privacy_settings_do_not_hide_a_participant(
         match_history_visibility=Visibility.PRIVATE
     )
 
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.team_b[0].code == players[2].public_code
     assert out.team_b[0].display_name == players[2].display_name
@@ -117,7 +182,7 @@ def test_match_out_reads_only_prefetched_rows(
 ) -> None:
     confirm_match(pending, actor=players[0].account)
     dispute_match(pending, actor=players[2].account)
-    loaded = _loaded(pending)
+    loaded = _loaded(pending, players[2].account)
 
     with django_assert_num_queries(0):
         out = match_out(loaded, players[2].account)
@@ -135,7 +200,7 @@ def test_match_out_reads_only_prefetched_rows(
 def test_participant_sees_their_own_team(
     pending: Match, players: list[Player], index: int, team: str
 ) -> None:
-    out = match_out(_loaded(pending), players[index].account)
+    out = match_out(_loaded(pending, players[index].account), players[index].account)
 
     assert out.my_team == team
     assert out.my_decision == "none"
@@ -148,9 +213,9 @@ def test_confirmation_shows_for_the_confirming_team_only(
 ) -> None:
     confirm_match(pending, actor=players[3].account)
 
-    for_confirmer = match_out(_loaded(pending), players[3].account)
-    for_teammate = match_out(_loaded(pending), players[2].account)
-    for_opponent = match_out(_loaded(pending), players[0].account)
+    for_confirmer = match_out(_loaded(pending, players[3].account), players[3].account)
+    for_teammate = match_out(_loaded(pending, players[2].account), players[2].account)
+    for_opponent = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert for_confirmer.my_decision == "confirm"
     assert for_teammate.my_decision == "none"
@@ -161,7 +226,7 @@ def test_confirmation_shows_for_the_confirming_team_only(
 
 
 def test_both_teams_confirmed(confirmed: Match, players: list[Player]) -> None:
-    out = match_out(_loaded(confirmed), players[1].account)
+    out = match_out(_loaded(confirmed, players[1].account), players[1].account)
 
     assert out.status == "confirmed"
     assert out.my_decision == "none"
@@ -172,7 +237,7 @@ def test_both_teams_confirmed(confirmed: Match, players: list[Player]) -> None:
 def test_latest_decision_wins(confirmed: Match, players: list[Player]) -> None:
     dispute_match(confirmed, actor=players[0].account)
 
-    out = match_out(_loaded(confirmed), players[0].account)
+    out = match_out(_loaded(confirmed, players[0].account), players[0].account)
 
     assert out.my_decision == "dispute"
     # The earlier confirmation still counts for the team.
@@ -185,7 +250,7 @@ def test_dispute_does_not_count_as_confirmation(
 ) -> None:
     dispute_match(pending, actor=players[0].account)
 
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.my_decision == "dispute"
     assert out.confirmed_by_team is not None
@@ -195,7 +260,7 @@ def test_dispute_does_not_count_as_confirmation(
 def test_non_participant_gets_no_viewer_fields(confirmed: Match) -> None:
     outsider = PlayerFactory.create()
 
-    out = match_out(_loaded(confirmed), outsider.account)
+    out = match_out(_loaded(confirmed, outsider.account), outsider.account)
 
     assert out.my_team is None
     assert out.my_decision == "none"
@@ -204,7 +269,8 @@ def test_non_participant_gets_no_viewer_fields(confirmed: Match) -> None:
 
 
 def test_account_without_a_player_gets_no_viewer_fields(confirmed: Match) -> None:
-    out = match_out(_loaded(confirmed), UserFactory.create())
+    account = UserFactory.create()
+    out = match_out(_loaded(confirmed, account), account)
 
     assert out.my_team is None
     assert out.my_decision == "none"
@@ -212,7 +278,7 @@ def test_account_without_a_player_gets_no_viewer_fields(confirmed: Match) -> Non
 
 
 def test_no_viewer_gets_no_viewer_fields(confirmed: Match) -> None:
-    out = match_out(_loaded(confirmed), None)
+    out = match_out(_loaded(confirmed, None), None)
 
     assert out.my_team is None
     assert out.my_decision == "none"
@@ -228,6 +294,9 @@ def test_match_out_has_only_the_documented_fields() -> None:
         "best_of",
         "scoring_type",
         "game_target",
+        "win_by",
+        "score_cap",
+        "another_match",
         "team_a",
         "team_b",
         "games",
@@ -236,8 +305,14 @@ def test_match_out_has_only_the_documented_fields() -> None:
         "confirmed_by_team",
         "event",
         "club",
+        "sent_by_app",
         "created_at",
+        "viewer_state",
+        "void_dispute",
+        "can_dispute",
+        "can_withdraw_dispute",
     }
     assert set(TeamConfirmationsOut.model_fields) == {"a", "b"}
     assert set(MatchEventOut.model_fields) == {"code", "name", "organizer"}
     assert set(MatchClubOut.model_fields) == {"code", "name"}
+    assert set(MatchAppOut.model_fields) == {"name"}

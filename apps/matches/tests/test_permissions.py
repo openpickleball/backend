@@ -3,8 +3,10 @@
 Table-driven: every actor kind against every match shape (event only,
 club only, event and club, neither), for both functions. Only a verified
 Organizer is trusted (ADR 0021): a Club Role gives nothing, a match with a
-Club and no Event is refused, and a match with a Club needs that Club's
-grant to the Event's Organizer. Made-up data only.
+Club and no Event is refused, except an application's with direct
+authority and that Club's grant (#556, ``test_direct_club_matches``), and
+an Event match with a Club needs that Club's grant to the Event's
+Organizer. Made-up data only.
 """
 
 import dataclasses
@@ -29,7 +31,7 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match
+from apps.matches.models import Match, MatchType
 from apps.matches.permissions import (
     Actor,
     MatchPermissionDenied,
@@ -38,7 +40,7 @@ from apps.matches.permissions import (
     can_create_match,
     check_can_create_match,
 )
-from apps.matches.tests.factories import MatchFactory
+from apps.matches.tests.factories import MatchFactory, direct_application
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -207,6 +209,8 @@ def _with_club_role(scene: Scene, account: User) -> User:
 @pytest.mark.parametrize("kind", sorted(CREATE_TABLE))
 def test_a_club_only_match_is_refused_for_every_actor(scene: Scene, kind: str) -> None:
     # ADR 0021: a match with a Club and no Event has no Organizer behind it.
+    # The one exception, an application with direct authority that the Club
+    # grants (#556), is not in this table.
     build, _permitted = CREATE_TABLE[kind]
 
     assert not can_create_match(build(scene), scene.submission(CLUB))
@@ -374,7 +378,11 @@ def test_submitting_application_changes_its_match_only_while_approved(
         shape, submitted_by_user=None, submitted_by_application=application
     )
 
-    assert can_change_match(application, match) is approved
+    # ADR 0118: only while it acts for the Event's verified Organizer, so
+    # never for a match with no Event.
+    assert can_change_match(application, match) is (
+        approved and shape in (EVENT, EVENT_CLUB)
+    )
 
 
 @pytest.mark.parametrize("shape", SHAPES)
@@ -400,6 +408,30 @@ def test_an_application_never_changes_a_match_it_did_not_submit(
     application = _application(scene, owned=owned, granted=granted, approved=approved)
 
     assert not can_change_match(application, match)
+
+
+# ADR 0128, #555: direct authority adds only the match with no Event.
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_direct_authority_adds_only_a_match_with_no_event(
+    scene: Scene, shape: str
+) -> None:
+    application = direct_application()
+
+    # It acts for no Organizer, so Event shapes stay refused, and a Club
+    # with no Event needs that Club's grant (#556), which none gave.
+    assert can_create_match(application, scene.submission(shape)) is (shape == NEITHER)
+    # Its stored match with no Event is its direct match, with its label,
+    # also with a Club: the void needs no grant (#556). An app match with
+    # no Event and the self_reported type is never its to change (#555).
+    match = scene.match(
+        shape,
+        submitted_by_user=None,
+        submitted_by_application=application,
+        match_type=MatchType.TOURNAMENT if shape in (NEITHER, CLUB) else None,
+    )
+    assert can_change_match(application, match) is (shape in (NEITHER, CLUB))
 
 
 def test_an_unexpected_actor_type_cannot_change(scene: Scene) -> None:

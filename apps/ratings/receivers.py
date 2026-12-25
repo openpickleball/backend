@@ -1,4 +1,5 @@
-"""Signal receivers that queue rating work (#46, #47, ADR 0027).
+"""Signal receivers that queue rating work (#46, #47, ADR 0027) and store
+Rating Notices (#58, ADR 0145).
 
 ``RatingsConfig.ready()`` imports this module, which connects them.
 """
@@ -11,15 +12,41 @@ from django.db import transaction
 from django.dispatch import receiver
 
 from apps.matches.models import Match
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
-from apps.ratings.models import ReplayReason
+from apps.matches.signals import (
+    MatchChange,
+    match_changed,
+    match_confirmed,
+    match_teams_confirmed,
+)
+from apps.ratings.models import RatingHistory, RatingState, ReplayReason
+from apps.ratings.notices import note_rating_change
 from apps.ratings.services import _BROKER_ERRORS, request_replay
+from apps.ratings.signals import rating_changed
 
 logger = logging.getLogger(__name__)
 
 
 @receiver(match_confirmed, sender=Match, dispatch_uid="ratings.queue_rating_update")
 def queue_rating_update(sender: type[Match], match: Match, **kwargs: Any) -> None:
+    """Queue the live rating update for a confirmed ``match``."""
+    _queue_live_update(match)
+
+
+@receiver(
+    match_teams_confirmed,
+    sender=Match,
+    dispatch_uid="ratings.queue_rating_update_teams_confirmed",
+)
+def queue_rating_update_teams_confirmed(
+    sender: type[Match], match: Match, **kwargs: Any
+) -> None:
+    """Queue the live rating update for a confirmed self-reported ``match``
+    whose last team just confirmed it (#647): the engine refused it until
+    then."""
+    _queue_live_update(match)
+
+
+def _queue_live_update(match: Match) -> None:
     """Queue the live rating update for ``match`` once the transaction commits.
 
     Only the row id goes to the broker. Nothing is queued if the
@@ -82,3 +109,15 @@ def request_rating_replay(
     before a Match, so locking the snapshot row here could deadlock.
     """
     request_replay(earliest_date, ReplayReason(change))
+
+
+@receiver(rating_changed, sender=RatingHistory, dispatch_uid="ratings.rating_notice")
+def store_rating_notice(
+    sender: type[RatingHistory],
+    history: RatingHistory,
+    previous: RatingState | None,
+    state: RatingState | None,
+    **kwargs: Any,
+) -> None:
+    """Mark the player's Rating Notice, in the rating change's transaction."""
+    note_rating_change(history, previous, state)

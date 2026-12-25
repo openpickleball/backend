@@ -3,6 +3,8 @@
 import pytest
 from django.contrib.auth import get_user_model
 
+from apps.accounts.agreements import current_versions
+from apps.accounts.models import AgreementAcceptance
 from apps.accounts.tests.factories import DEFAULT_PASSWORD, UserFactory
 from apps.accounts.validators import (
     normalize_email_address,
@@ -109,3 +111,20 @@ def test_create_uses_the_factory_model_manager() -> None:
 
     assert created is manager.created
     assert manager.calls == [("made.up@example.com", "pw", {"is_staff": True})]
+
+
+def test_records_acceptance_of_the_current_agreement_versions() -> None:
+    account = UserFactory.create()
+
+    accepted = set(
+        AgreementAcceptance.objects.filter(account=account).values_list(
+            "agreement", "version"
+        )
+    )
+    assert accepted == set(current_versions().items())
+
+
+def test_agreements_false_records_no_acceptance() -> None:
+    account = UserFactory.create(agreements=False)
+
+    assert not AgreementAcceptance.objects.filter(account=account).exists()

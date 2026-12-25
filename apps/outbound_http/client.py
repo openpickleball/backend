@@ -29,6 +29,15 @@ service. The rules (ADR 0065):
   address: webhook URLs often hold secrets. urllib3's own log records for
   these requests, which name the target, host, and address, are dropped
   (``install_log_filter``, run from the app's ``ready()``).
+
+The one exception (#88, ADR 0138): in a partner's local sandbox
+(``in_sandbox()``), a caller that passes ``allow_sandbox_receiver=True``
+may also reach ``http://host.docker.internal:<port>``, the machine Docker
+runs on. The host is exactly that name, the port is given and is 1024 or
+more, and every address must pass ``is_sandbox_receiver_address`` (private
+IPv4). Only IPv4 is asked for. Every other rule above stays. The host, the
+ports, and the addresses are constants here, never settings, so no
+deployment can widen them. Only ``apps.webhooks`` passes the opt-in.
 """
 
 import contextlib
@@ -62,11 +71,16 @@ from urllib3.exceptions import (
     TimeoutError as Urllib3TimeoutError,
 )
 
-from .addresses import IPAddress, is_allowed_address
+from apps.sandbox.checks import in_sandbox
+
+from .addresses import IPAddress, is_allowed_address, is_sandbox_receiver_address
 
 logger = logging.getLogger(__name__)
 
 HTTPS_PORT = 443
+# Docker's name for the machine it runs on. See the module docstring.
+SANDBOX_RECEIVER_HOST = "host.docker.internal"
+SANDBOX_RECEIVER_PORTS = range(1024, 65536)
 ALLOWED_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"})
 _LABEL_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 _MAX_HOST_LENGTH = 253
@@ -154,6 +168,8 @@ class Destination:
     # Left out of the repr: webhook secrets live in the path and query.
     target: str = field(repr=False)
     ip_literal: IPAddress | None = None
+    # The partner's own machine, over plain http (ADR 0138).
+    sandbox_receiver: bool = field(default=False, repr=False)
 
     @property
     def host_header(self) -> str:
@@ -282,8 +298,22 @@ def _allowed_ports() -> frozenset[int]:
     return frozenset({HTTPS_PORT, *settings.OUTBOUND_HTTP_ALLOWED_PORTS})
 
 
-def validate_url(url: str) -> Destination:
-    """Check a URL's syntax and any IP literal in it. Resolves no names."""
+def _is_sandbox_receiver(scheme: str, authority: str) -> bool:
+    """Whether the URL names the partner's own machine, in a sandbox. The
+    name is compared as written: no other spelling of it is taken."""
+    return (
+        in_sandbox()
+        and scheme == "http"
+        and authority.partition(":")[0] == SANDBOX_RECEIVER_HOST
+    )
+
+
+def validate_url(url: str, *, allow_sandbox_receiver: bool = False) -> Destination:
+    """Check a URL's syntax and any IP literal in it. Resolves no names.
+
+    ``allow_sandbox_receiver`` also takes the partner's own machine, and
+    only in a sandbox (the module docstring).
+    """
     if not isinstance(url, str) or _has_bad_character(url):
         raise _refuse(RefusalReason.SYNTAX)
     try:
@@ -294,9 +324,12 @@ def validate_url(url: str) -> Destination:
         raise _refuse(RefusalReason.SYNTAX)
     if _BAD_ESCAPE.search(parts.path) or _BAD_ESCAPE.search(parts.query):
         raise _refuse(RefusalReason.SYNTAX)
-    if parts.scheme != "https":
-        raise _refuse(RefusalReason.SCHEME)
     authority = parts.netloc
+    sandbox_receiver = allow_sandbox_receiver and _is_sandbox_receiver(
+        parts.scheme, authority
+    )
+    if parts.scheme != "https" and not sandbox_receiver:
+        raise _refuse(RefusalReason.SCHEME)
     if "@" in authority:
         raise _refuse(RefusalReason.CREDENTIALS)
     if authority.startswith("["):
@@ -316,24 +349,37 @@ def validate_url(url: str) -> Destination:
         ):
             raise _refuse(RefusalReason.PORT)
         port = int(digits)
-    if port not in _allowed_ports():
+    # The receiver has no default port: without one, 443 is refused here.
+    if port not in (SANDBOX_RECEIVER_PORTS if sandbox_receiver else _allowed_ports()):
         raise _refuse(RefusalReason.PORT)
     host, literal = _check_host(host_part)
     target = parts.path or "/"
     if parts.query:
         target = f"{target}?{parts.query}"
-    return Destination(host=host, port=port, target=target, ip_literal=literal)
+    return Destination(
+        host=host,
+        port=port,
+        target=target,
+        ip_literal=literal,
+        sandbox_receiver=sandbox_receiver,
+    )
 
 
 def resolve(destination: Destination) -> tuple[IPAddress, ...]:
     """Resolve the host once and check every address it returns."""
+    family, is_allowed = 0, is_allowed_address
+    if destination.sandbox_receiver:
+        # Asked again: this is the last check before a connection.
+        if not in_sandbox():
+            raise _refuse(RefusalReason.SCHEME)
+        family, is_allowed = socket.AF_INET, is_sandbox_receiver_address
     if destination.ip_literal is not None:
         return (destination.ip_literal,)
     try:
         answer = socket.getaddrinfo(
             destination.host,
             destination.port,
-            0,
+            family,
             socket.SOCK_STREAM,
             socket.IPPROTO_TCP,
         )
@@ -347,7 +393,7 @@ def resolve(destination: Destination) -> tuple[IPAddress, ...]:
             address = _parse(str(sockaddr[0]))
         except ValueError:
             raise _refuse(RefusalReason.ADDRESS) from None
-        if not is_allowed_address(address):
+        if not is_allowed(address):
             raise _refuse(RefusalReason.ADDRESS)
         if address not in addresses:
             addresses.append(address)
@@ -360,13 +406,15 @@ def _parse(text: str) -> IPAddress:
     return IPv4Address(text)
 
 
-def validate_destination(url: str) -> Destination:
+def validate_destination(
+    url: str, *, allow_sandbox_receiver: bool = False
+) -> Destination:
     """Check a URL and every address its host resolves to now.
 
     For registration-time checks. A later ``request`` resolves and
     checks again, so this result is never trusted for a connection.
     """
-    destination = validate_url(url)
+    destination = validate_url(url, allow_sandbox_receiver=allow_sandbox_receiver)
     resolve(destination)
     return destination
 
@@ -492,7 +540,7 @@ def _shut(sock: socket.socket) -> None:
         sock.shutdown(socket.SHUT_RDWR)
 
 
-class _DeadlineHTTPSConnection(urllib3.connection.HTTPSConnection):
+class _DeadlineHTTPConnection(urllib3.connection.HTTPConnection):
     """urllib3's connection, with its socket handed to the request's deadline."""
 
     def _new_conn(self) -> socket.socket:
@@ -507,6 +555,12 @@ class _DeadlineHTTPSConnection(urllib3.connection.HTTPSConnection):
                 sock.close()
                 raise _failed(FailureReason.CONNECTION) from None
         return sock
+
+
+class _DeadlineHTTPSConnection(
+    _DeadlineHTTPConnection, urllib3.connection.HTTPSConnection
+):
+    """The same over TLS."""
 
 
 def _has_no_body(method: str, status: int) -> bool:
@@ -597,31 +651,67 @@ def request(
     *,
     headers: Mapping[str, str] | None = None,
     body: bytes | None = None,
+    read_body: bool = True,
+    allow_sandbox_receiver: bool = False,
 ) -> OutboundResponse:
     """Send one request under the rules above and return the response.
 
     A 3xx response is returned with its status and headers, never
     followed, and its body is not read. A HEAD, 1xx, 204, or 304 response
-    has no body. Raises ``DestinationRefused`` before
+    has no body. With ``read_body`` false no body is ever read: the
+    response comes back with an empty one once the headers are in, and the
+    connection is closed, so a body that is long, slow, or endless costs
+    nothing and raises nothing. Raises ``DestinationRefused`` before
     any connection, ``OutboundRequestFailed`` for a timeout (including the
     total deadline), TLS, or connection error, ``ResponseTooLarge``, and
     ``ValueError`` (with fixed text) for a bad method or header.
+    ``allow_sandbox_receiver`` is the exception the module docstring names.
     """
     if method not in ALLOWED_METHODS:
         raise ValueError("Unsupported method for the outbound client.")
     request_headers = _check_request_headers(headers)
-    destination = validate_url(url)
+    destination = validate_url(url, allow_sandbox_receiver=allow_sandbox_receiver)
     address = resolve(destination)[0]
     request_headers["Host"] = destination.host_header
     request_headers["Accept-Encoding"] = "identity"
+    pool = _new_pool(destination, address)
+    try:
+        # The request's context variables are set in a copy of the
+        # caller's context, so nothing (a thread that cannot start, a
+        # Celery soft time limit mid-cleanup) can leave them set in the
+        # caller's: a leaked flag would drop every later urllib3 record.
+        context = contextvars.copy_context()
+        return context.run(
+            _guarded, pool, method, destination, request_headers, body, read_body
+        )
+    finally:
+        pool.close()
+
+
+def _new_pool(
+    destination: Destination, address: IPAddress
+) -> urllib3.HTTPConnectionPool:
+    """A pool for one request, which connects to the checked ``address``."""
+    timeout = urllib3.Timeout(
+        connect=settings.OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS,
+        read=settings.OUTBOUND_HTTP_READ_TIMEOUT_SECONDS,
+    )
+    if destination.sandbox_receiver:
+        plain = urllib3.HTTPConnectionPool(
+            host=str(address),
+            port=destination.port,
+            timeout=timeout,
+            maxsize=1,
+            block=True,
+            retries=False,
+        )
+        plain.ConnectionCls = _DeadlineHTTPConnection
+        return plain
     is_literal = destination.ip_literal is not None
     pool = urllib3.HTTPSConnectionPool(
         host=str(address),
         port=destination.port,
-        timeout=urllib3.Timeout(
-            connect=settings.OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS,
-            read=settings.OUTBOUND_HTTP_READ_TIMEOUT_SECONDS,
-        ),
+        timeout=timeout,
         maxsize=1,
         block=True,
         retries=False,
@@ -630,24 +720,17 @@ def request(
         assert_hostname=destination.host,
         server_hostname=None if is_literal else destination.host,
     )
-    try:
-        pool.ConnectionCls = _DeadlineHTTPSConnection
-        # The request's context variables are set in a copy of the
-        # caller's context, so nothing (a thread that cannot start, a
-        # Celery soft time limit mid-cleanup) can leave them set in the
-        # caller's: a leaked flag would drop every later urllib3 record.
-        context = contextvars.copy_context()
-        return context.run(_guarded, pool, method, destination, request_headers, body)
-    finally:
-        pool.close()
+    pool.ConnectionCls = _DeadlineHTTPSConnection
+    return pool
 
 
 def _guarded(
-    pool: urllib3.HTTPSConnectionPool,
+    pool: urllib3.HTTPConnectionPool,
     method: str,
     destination: Destination,
     headers: dict[str, str],
     body: bytes | None,
+    read_body: bool,
 ) -> OutboundResponse:
     """Run one exchange under the total deadline. Called in a copied context."""
     _IN_REQUEST.set(True)
@@ -659,17 +742,18 @@ def _guarded(
         except RuntimeError:
             # No thread for the timer: never send without the deadline.
             raise _failed(FailureReason.CONNECTION) from None
-        return _exchange(pool, method, destination, headers, body, deadline)
+        return _exchange(pool, method, destination, headers, body, read_body, deadline)
     finally:
         deadline.cancel()
 
 
 def _exchange(
-    pool: urllib3.HTTPSConnectionPool,
+    pool: urllib3.HTTPConnectionPool,
     method: str,
     destination: Destination,
     headers: dict[str, str],
     body: bytes | None,
+    read_body: bool,
     deadline: _Deadline,
 ) -> OutboundResponse:
     try:
@@ -690,6 +774,12 @@ def _exchange(
             # The timer shut the socket while headers arrived, so they
             # may be cut short.
             raise _timed_out()
+        if not read_body:
+            return OutboundResponse(
+                status=response.status,
+                headers=ResponseHeaders(response.headers),
+                body=b"",
+            )
         if _has_no_body(method, response.status):
             content = b""
         else:
@@ -700,7 +790,11 @@ def _exchange(
             except _TRANSPORT_ERRORS as error:
                 raise _failure(error, deadline) from None
     finally:
-        response.release_conn()
+        if read_body:
+            response.release_conn()
+        else:
+            # Closes the connection too: the unread body may have no end.
+            response.close()
     if deadline.expired:
         # The timer shut the socket, so the body may be cut short.
         raise _timed_out()

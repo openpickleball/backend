@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by: [ADR 0036](0036-csv-results-files.md) (prefix `F`, length 8, for a Results File)
+- Amended by: [ADR 0134](0134-webhook-endpoint-registration.md) (prefix `W`, length 8, for a webhook endpoint)
 - Date: 2026-11-14
 
 ## Context
@@ -26,7 +27,7 @@ Players and organizers will read codes aloud and type them. A typo must be rejec
 - Collisions: on create, a new code is inserted into the registry inside a savepoint. A code that is already in the registry, or that a record of the same model already holds, is a collision. A collision is retried with a fresh code, up to 5 attempts, then `PublicCodeExhausted` is raised. The record insert runs in the same transaction, so a failed insert also rolls back its registry row.
 - A code never changes. `save()` refuses a changed code on an existing record, and refuses a code set by hand on a new one. Saving an existing record only ever updates its row: it raises if the record was deleted or its row is gone, and it compares the code with the one stored for the pk being written. If a create fails, even at commit, the instance is left new, so a retry issues a fresh code.
 - Input normalization, in order: refuse anything that is not ASCII or is longer than 64 characters; uppercase; drop spaces and hyphens; check the prefix (the endpoint's prefix may be omitted, any other prefix is refused); map I and L to 1 and O to 0; refuse characters outside the alphabet; verify the length and the check character. The result is the canonical form. A code typed without its prefix is checked as the endpoint's type. A code of another type typed that way fails the length check or the check character.
-- API: a path parameter is `Annotated[str, PublicCodePath(CodeType.X)]`. `PublicCodePath` is for path parameters only, not body or response fields. A code path parameter that fails returns 404, not 422. This narrows ADR 0005's rule that validation errors return 422, for this parameter only. When the operation's other inputs are valid, a malformed code and a well-formed code that matches no record get the same 404 `ErrorResponse`. When another input is invalid, a malformed code still gets 404, but a well-formed code gets the 422 for that input, whether or not a record has it. So no response reveals whether a record exists. A response can reveal only whether a code is well formed, which anyone can compute from the published check algorithm.
+- API: a path parameter is `Annotated[str, PublicCodePath(CodeType.X)]`. `PublicCodePath` is for path parameters only, not body or response fields. [ADR 0146](0146-match-prediction.md) adds one exception: the match prediction's `team` and `opponents` query lists, where a malformed code also gets the 404 first. A code path parameter that fails returns 404, not 422. This narrows ADR 0005's rule that validation errors return 422, for this parameter only. When the operation's other inputs are valid, a malformed code and a well-formed code that matches no record get the same 404 `ErrorResponse`. When another input is invalid, a malformed code still gets 404, but a well-formed code gets the 422 for that input, whether or not a record has it. So no response reveals whether a record exists. A response can reveal only whether a code is well formed, which anyone can compute from the published check algorithm.
 
 ### Collision math
 

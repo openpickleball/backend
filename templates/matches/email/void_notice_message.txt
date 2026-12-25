@@ -1,0 +1,11 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}The organizer that ran the event voided a match you played in on OPEN. A voided match no longer counts toward ratings. Scores show your team first.
+
+Match {{ code }}, played {{ played_on|date:"F j, Y" }}
+Scores: {{ scores }}
+View the match: {{ url }}
+
+{% if upheld %}A player disputed this void. The organizer reviewed it and kept the void.
+
+{% endif %}{% if dispute_until %}If you think the match should not have been voided, you can dispute the void from the match's page until {{ dispute_until|date:"F j, Y" }} (UTC). {% if organizer_settles %}The organizer then reviews it.{% else %}The organizer cannot bring this match back right now, but OPEN sees the dispute when it reviews the organizer. If the match should count, contact the organizer that ran the event.{% endif %} If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% else %}If you think the match should not have been voided, contact the organizer that ran the event. If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% endif %}{% endblock content %}
+{% block reason %}You received this email because an event organizer voided a match you played in on OPEN. These notices are always sent, so you can catch a wrong change.{% endblock reason %}

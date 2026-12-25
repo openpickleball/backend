@@ -1,7 +1,12 @@
 # 0078. Partner records and head-to-head records
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: partner records and a head-to-head record need only `stats_visibility`, no longer `match_history_visibility`)
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the partner records and a head-to-head record shows a player their own as a signed-in Account that played none of the matches sees them)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; partner sharing of these records still needs its own decision)
+- Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: the merged item is named "Deleted player" when every merged partner's Account was deleted, else "Inactive player", no longer "Private player")
+- Updated: 2026-12-25 (#732: the player's own partner records also have `versus_expected`, their team's results with each named partner against what the engine expected, from the values of [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) and labeled `demonstration`, with one more query; every other answer is unchanged)
 
 This answers issue #56.
 
@@ -33,7 +38,7 @@ Several existing rules limit what may be shown:
 - A player whose match history is private, but whose stats are shown, shows other Accounts their stats but not their partner records or head-to-head records.
 - Either player of a head-to-head sees the record even when the other hides their stats and match history. They learn nothing new: they played in every match counted.
 - Merging every inactive partner into one item loses the count per inactive partner. A player can still see each of those matches in their own match history.
-- Partner sharing of these records, and its exclusion of players aged 13 to 17, needs its own decision with the partner API (#32, #96), as ADR 0073 says for stats.
+- Partner sharing of these records, and its exclusion of players aged 13 to 17, needs its own decision (#96), as ADR 0073 says for stats.
 
 ## Alternatives considered
 

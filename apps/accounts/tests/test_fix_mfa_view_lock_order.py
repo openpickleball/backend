@@ -77,7 +77,7 @@ def test_totp_removal_locks_the_account_first(
 ) -> None:
     secret = enroll_totp(account).secret
     session.mfa_login(account.email, totp_code(secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(secret, 1))
 
     _call(session, "DELETE", TOTP_PATH)
 
@@ -87,7 +87,7 @@ def test_recovery_codes_lock_the_account_first(
 ) -> None:
     secret = enroll_totp(account).secret
     session.mfa_login(account.email, totp_code(secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(secret, 1))
 
     _call(session, "GET", CODES_PATH)
     _call(session, "POST", CODES_PATH)
@@ -140,7 +140,7 @@ def test_a_second_totp_removal_records_nothing(
 ) -> None:
     secret = enroll_totp(account).secret
     session.mfa_login(account.email, totp_code(secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(secret, 1))
     assert session.delete(TOTP_PATH).status_code == 200
     events = AuditEvent.objects.filter(action=AuditAction.MFA_CHANGE).count()
 

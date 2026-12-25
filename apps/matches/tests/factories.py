@@ -8,6 +8,7 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models import QuerySet
+from django.utils import timezone
 from factory.declarations import LazyFunction, SubFactory, Trait
 from factory.django import DjangoModelFactory
 from factory.helpers import post_generation
@@ -15,22 +16,31 @@ from faker import Faker
 
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction
+from apps.audit.services import record_event
 from apps.matches import workflow
 from apps.matches.models import (
     BestOf,
+    ConfirmationDecision,
     Game,
     GameTarget,
     Match,
+    MatchConfirmation,
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     ScoringType,
     Team,
     source_match_type,
 )
 from apps.matches.permissions import Actor
 from apps.matches.services import derive_rating_format, match_fingerprint
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ScopeSet
+from apps.partners.tests.factories import (
+    PartnerApplicationFactory,
+    approved_application,
+)
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -103,9 +113,12 @@ class MatchFactory(DjangoModelFactory[Match]):
     Its match type is the Event's kind, or ``rec_verified`` for a Club with
     no Event, or ``self_reported``, as ``record_match`` sets it.
     Traits: ``best_of_1``, ``best_of_3``, ``best_of_5``, ``side_out``,
-    ``rally``, and ``by_application`` (a Partner Application submitted it,
-    with an external ID). Pass ``games=False`` or ``participants=False``
-    to leave those out. A match with both gets the fingerprint
+    ``rally``, ``by_application`` (a Partner Application submitted it,
+    with an external ID), and ``direct`` (``by_application`` with no Event
+    and the app's label ``tournament``: a direct match, ADR 0128; pass
+    ``submitted_by_application`` an application from
+    ``direct_application`` when the test needs direct authority). Pass
+    ``games=False`` or ``participants=False`` to leave those out. A match with both gets the fingerprint
     ``record_match`` would give it, so it is found as a duplicate; one
     without either has a blank fingerprint.
 
@@ -129,6 +142,11 @@ class MatchFactory(DjangoModelFactory[Match]):
             submitted_by_user=None,
             submitted_by_application=SubFactory(PartnerApplicationFactory),  # type: ignore[no-untyped-call]
             external_id=LazyFunction(_external_id),  # type: ignore[no-untyped-call]
+        )
+        direct = Trait(  # type: ignore[no-untyped-call]
+            by_application=True,
+            event=None,
+            match_type=MatchType.TOURNAMENT,
         )
 
     format = MatchFormat.SINGLES
@@ -232,6 +250,63 @@ class DoublesMatchFactory(MatchFactory):
     format = MatchFormat.DOUBLES
 
 
+def grant_direct_authority(application: PartnerApplication) -> PartnerApplication:
+    """Give a saved, approved application a completed direct submission
+    approval (#554, ADR 0128), for tests only.
+
+    A test-only shortcut that skips ``apps.partners.approval.approve_direct``:
+    no actor check, no rules, no Audit Event. It writes the direct fields
+    through ``update_fields``, as the approval service does.
+    """
+    application.direct_approved_at = timezone.now()
+    application.direct_approved_by = UserFactory.create()
+    application.save(update_fields=["direct_approved_at", "direct_approved_by"])
+    return application
+
+
+def end_direct_trial_for_test(application: PartnerApplication) -> PartnerApplication:
+    """End a direct application's trial at once (#557), for tests only.
+
+    The daily task ``apps.partners.trials.end_direct_trials`` is the real
+    way, with its conditions and Audit Event.
+    """
+    application.direct_trial_ended_at = timezone.now()
+    application.save(update_fields=["direct_trial_ended_at"])
+    return application
+
+
+def direct_application(
+    scope_set: ScopeSet = ScopeSet.SUBMITTER, *, trial: bool = True, **kwargs: Any
+) -> PartnerApplication:
+    """A new approved application with direct authority
+    (``approved_application``, then ``grant_direct_authority``), in its
+    trial, as after a direct approval. Pass ``trial=False`` for one whose
+    trial has ended."""
+    application = grant_direct_authority(approved_application(scope_set, **kwargs))
+    return application if trial else end_direct_trial_for_test(application)
+
+
+def confirm_both_teams(match: Match) -> None:
+    """Add a confirm row from the first player of each team, as a
+    confirmed self-reported match has once both teams confirmed it.
+
+    Test setup only, for a Match built with a factory as confirmed: one
+    with no row from a team waits on that team (#647, ADR 0024).
+    """
+    for team in Team:
+        participant = (
+            MatchParticipant.objects.filter(match=match, team=team)
+            .order_by("pk")
+            .first()
+        )
+        assert participant is not None
+        MatchConfirmation.objects.create(
+            match=match,
+            player_id=participant.player_id,
+            decision=ConfirmationDecision.CONFIRM,
+        )
+
+
 def raw_update(match: Match, **values: Any) -> None:
     """Change a Match row as a raw write would, skipping the ledger guard.
 
@@ -241,11 +316,45 @@ def raw_update(match: Match, **values: Any) -> None:
     QuerySet(model=Match).filter(pk=match.pk).update(**values)
 
 
+def mark_confirmed(match: Match) -> Match:
+    """Confirm a stored match as a raw write would, and return it.
+
+    Test setup only: for a hold by a player's report, which holds a trusted
+    match only once it is confirmed (ADR 0148), when the test is not about
+    how it was confirmed. No signal, notice, or Audit Event.
+    """
+    raw_update(match, status=MatchStatus.CONFIRMED)
+    return match
+
+
+def confirmed_by_duplicate(
+    match: Match, application: PartnerApplication, *, rule: str | None = None
+) -> Match:
+    """Confirm a pending report as ``application``'s duplicate did before
+    #712, and return it.
+
+    Test setup only. A match with an external ID no longer confirms a
+    report (ADR 0148), but one confirmed that way stays the answer to the
+    application's retry. ``rule`` is ``direct_duplicate`` for a direct match.
+    """
+    raw_update(match, status=MatchStatus.CONFIRMED)
+    record_event(
+        action=AuditAction.MATCH_CONFIRM,
+        target=match,
+        before={"status": "pending"},
+        after={"status": "confirmed"} | ({} if rule is None else {"rule": rule}),
+        actor_application=application,
+    )
+    match.refresh_from_db()
+    return match
+
+
 def void_for_test(match: Match, *, actor: Actor | None = None) -> Match:
     """Void ``match`` as the workflow services do, without a permission check.
 
     Test setup only, not a service: no workflow function voids a single
-    Match without its own rule (#327). It takes the lineup and row locks
+    Match without its own rule (#327; ``workflow.void_match``, #33, checks
+    ``can_void_match``). It takes the lineup and row locks
     as the services do (``workflow._lock``) and voids through
     ``workflow._void``, so the Match gets one ``match.void`` Audit Event
     with ``actor`` and no reason, and sends the same signals. A voided

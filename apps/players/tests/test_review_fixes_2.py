@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.django_db
 
-# The display name and legal name are built from the first and last name
+# The display name is built from the first and last name
 # (ADR 0062), so create takes the names and a change takes only the place.
 CREATE_TEXT_FIELDS = ["first_name", "last_name", "city", "region"]
 UPDATE_TEXT_FIELDS = ["city", "region"]

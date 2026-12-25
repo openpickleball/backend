@@ -17,7 +17,6 @@ from unittest import mock
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core import mail
-from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.utils import timezone
 
@@ -44,6 +43,7 @@ from apps.matches.results_files import (
 )
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
+from apps.matches.tests.digest import run_hold_notices
 from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.matches.tests.results_file_builders import moderator as results_file_moderator
 from apps.matches.tests.results_file_builders import row, upload
@@ -201,7 +201,7 @@ def test_the_email_names_no_player(
         for part in (str(message.subject), str(message.body), _html(message)):
             for player in everyone:
                 assert player.display_name not in part
-                assert player.legal_name not in part
+                assert f"{player.first_name} {player.last_name}" not in part
                 assert player.account.email not in part
             assert member.email not in part
             assert event.name not in part
@@ -570,10 +570,11 @@ def test_the_soft_time_limit_stops_the_batch_notices(
     results_file = upload(member, event, [row(a, b, 5)])
     process_results_file(results_file.pk)
 
-    def out_of_time(player: Player, matches: list[Match]) -> None:
+    def out_of_time(notice: object) -> None:
         raise SoftTimeLimitExceeded
 
-    monkeypatch.setattr(notices, "render_recorded_notice", out_of_time)
+    # Storing the notice for the digest runs out of time (#37).
+    monkeypatch.setattr(notices, "_store", out_of_time)
 
     with pytest.raises(SoftTimeLimitExceeded):
         notices.send_batch_notices(results_file.submission_batch_id)
@@ -592,12 +593,15 @@ def test_a_failed_notice_is_logged_without_details_and_others_still_go(
 ) -> None:
     secret = players[0].account.email
 
-    def render(player: Player, matches: list[Match]) -> EmailMultiAlternatives:
-        if player.pk == players[0].pk:
-            raise RuntimeError(f"failed for {secret}")
-        return render_recorded_notice(player, matches)
+    store = notices._store
 
-    monkeypatch.setattr(notices, "render_recorded_notice", render)
+    def failing_store(notice: Any) -> bool:
+        if notice.account.pk == players[0].account.pk:
+            raise RuntimeError(f"failed for {secret}")
+        return store(notice)
+
+    # Storing the first player's notice for the digest fails (#37).
+    monkeypatch.setattr(notices, "_store", failing_store)
 
     with (
         caplog.at_level(logging.WARNING, logger=notices.__name__),
@@ -661,24 +665,28 @@ def test_a_disputed_match_is_still_listed(
 
 
 def test_the_soft_time_limit_stops_the_other_notices(
-    players: list[Player], confirmed: Match, monkeypatch: pytest.MonkeyPatch
+    players: list[Player],
+    confirmed: Match,
+    monkeypatch: pytest.MonkeyPatch,
+    django_capture_on_commit_callbacks: Callable[..., Any],
 ) -> None:
     def out_of_time(*args: object, **kwargs: object) -> None:
         raise SoftTimeLimitExceeded
 
-    monkeypatch.setattr(notices, "render_dispute_notice", out_of_time)
-    monkeypatch.setattr(notices, "render_hold_notice", out_of_time)
+    # Storing a notice for the digest runs out of time (#37).
+    monkeypatch.setattr(notices, "_store", out_of_time)
     dispute_match(confirmed, actor=players[0].account)
-    newer = record_match(
-        format=MatchFormat.DOUBLES,
-        team_a=players[:2],
-        team_b=players[2:],
-        games=((11, 2), (11, 3)),
-        played_on=WORKFLOW_PLAYED_ON,
-        submitted_by_user=players[1].account,
-    ).match
+    with django_capture_on_commit_callbacks() as callbacks:
+        record_match(
+            format=MatchFormat.DOUBLES,
+            team_a=players[:2],
+            team_b=players[2:],
+            games=((11, 2), (11, 3)),
+            played_on=WORKFLOW_PLAYED_ON,
+            submitted_by_user=players[1].account,
+        )
 
     with pytest.raises(SoftTimeLimitExceeded):
         notices.send_dispute_notices(confirmed.pk, Team.A)
     with pytest.raises(SoftTimeLimitExceeded):
-        notices.send_hold_notices(newer.pk)
+        run_hold_notices(callbacks)

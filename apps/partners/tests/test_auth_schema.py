@@ -1,6 +1,8 @@
 """The OpenAPI document of partner operations (issue #27, ADR 0067).
 
-A test-only API, since no partner operation is mounted yet.
+A test-only API, so each case has an operation of its own shape. The
+mounted partner match operations (#32) are tested in
+``apps/matches/tests/test_partner_api.py``.
 """
 
 import uuid

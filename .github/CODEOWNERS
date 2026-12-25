@@ -40,11 +40,23 @@
 # Application Grants, which decide which applications act for an Organizer.
 /apps/partners/ @openpickleball/maintainers
 
+# Interim platform player ID links (#82): which Player a partner's player
+# ID names in a submission. Identity linking (hard rule 8).
+/apps/platform_links/ @openpickleball/maintainers
+
+# Webhook endpoints (#84): signing secrets, and URLs a partner gives that
+# OPEN will send events to.
+/apps/webhooks/ @openpickleball/maintainers
+
 # The match ledger, append-only (hard rule 3).
 /apps/matches/ @openpickleball/maintainers
 
 # Ratings and the engine adapter: rating changes (hard rule 8).
 /apps/ratings/ @openpickleball/maintainers
+
+# Community stats: disclosure.py is the one way raw counts leave OPEN, so
+# a way around it could reveal a detail that a player hides (ADR 0153).
+/apps/insights/ @openpickleball/maintainers
 
 # The player data export: every personal data field of an Account, and
 # its single-use download key (ADR 0051).
@@ -53,6 +65,19 @@
 # The SSRF-safe outbound HTTP client: every request to a URL a partner
 # or organizer gives (ADR 0065).
 /apps/outbound_http/ @openpickleball/maintainers
+
+# In-app notifications and web push: subscriptions of player devices and
+# requests to URLs a browser gives, through the outbound client (ADR 0075).
+/apps/notifications/ @openpickleball/maintainers
+
+# The rating card: the one rating read without an OPEN sign-in, and the
+# only pages another website may frame (ADR 0140, ADR 0149).
+/apps/embed/ @openpickleball/maintainers
+
+# The partner sandbox (#74, ADR 0114): its seed approves an application
+# with no review, and its refusal keeps it out of production.
+/apps/sandbox/ @openpickleball/maintainers
+/sandbox/ @openpickleball/maintainers
 
 # CI, the DCO check, and this file.
 /.github/ @openpickleball/maintainers

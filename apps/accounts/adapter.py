@@ -2,9 +2,11 @@
 
 import ipaddress
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.core import context as allauth_context
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.sites.shortcuts import get_current_site
@@ -22,15 +24,23 @@ from apps.accounts.validators import (
     normalized_email_errors,
 )
 from apps.emails.services import queue_email
-from apps.players.signup import is_signup_refused, refuse_signup
+from apps.players.signup import (
+    create_player_from_hold,
+    drop_signup_details,
+    is_signup_refused,
+    refuse_signup,
+)
 from config.throttling import client_ip
 
 # The client IP allauth stores and counts when the request carries none:
 # every such request shares it, as the API throttles share one bucket.
-FALLBACK_CLIENT_IP = "0.0.0.0"
+FALLBACK_CLIENT_IP = "0.0.0.0"  # noqa: S104 - a stored placeholder, nothing binds it
 # Hashed in place of a password that is not UTF-8 text, so the refusal
 # takes as long as a wrong password.
-_TIMING_PASSWORD = "not-a-password-timing-stand-in"
+_TIMING_PASSWORD = "not-a-password-timing-stand-in"  # noqa: S105 - hashed only to take time, opens no account
+
+_ALLAUTH_MFA_STAGE = "allauth.mfa.stages.AuthenticateStage"
+_MFA_STAGE = "apps.accounts.stages.AuthenticateStage"
 
 if TYPE_CHECKING:
     from allauth.account.models import EmailAddress
@@ -60,6 +70,37 @@ class AccountAdapter(DefaultAccountAdapter):
         super().login(request, user)
         start_lifetime(request.session)
         note_sign_in(request, cast("_User", user), signed_in_before)
+
+    def get_login_stages(self) -> list[str]:
+        """allauth's login stages, with OPEN's MFA stage in place of its
+        own (#801)."""
+        return [
+            _MFA_STAGE if stage == _ALLAUTH_MFA_STAGE else stage
+            for stage in super().get_login_stages()
+        ]
+
+    def is_safe_url(self, url: object) -> bool:
+        """Whether allauth may send the browser to ``url`` (#176, ADR 0151).
+
+        allauth asks this for the ``callback_url`` of the social login
+        redirect form, where the browser lands after the provider. Only a
+        path on the same origin (starting with one ``/``) or a URL on
+        ``FRONTEND_URL``'s exact origin is safe; anything else, including
+        a URL with user info, a backslash, whitespace, or a control
+        character, is refused. The request's host is never consulted.
+        """
+        if not isinstance(url, str) or not url:
+            return False
+        if "\\" in url or any(char.isspace() or ord(char) < 32 for char in url):
+            return False
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            return False
+        if not parts.scheme and not parts.netloc:
+            return url.startswith("/") and not url.startswith("//")
+        frontend = urlsplit(settings.FRONTEND_URL)
+        return (parts.scheme, parts.netloc) == (frontend.scheme, frontend.netloc)
 
     def get_client_ip(self, request: HttpRequest) -> str:
         """OPEN's client IP, for allauth's rate limits and user sessions.
@@ -194,7 +235,26 @@ class AccountAdapter(DefaultAccountAdapter):
         then removes the other addresses. If any write fails (the database
         refuses a User.email that another Account took meanwhile), all of
         them roll back, so User.email and the EmailAddress rows never split.
+
+        Verifying the login address also creates the Account's Player from
+        the details stored at signup, in the same transaction (#476, ADR
+        0094). A create that fails keeps the details and never fails the
+        verification.
         """
         with transaction.atomic():
+            # The Account first, as Account deletion and create_player lock
+            # it, so the address rows never wait ahead of it.
+            list(
+                get_user_model()
+                ._default_manager.select_for_update()
+                .filter(pk=email_address.user_id)
+                .values_list("pk", flat=True)
+            )
             confirmed: bool = super().confirm_email(request, email_address)
+            if confirmed:
+                player = create_player_from_hold(email_address)
+                if player is not None:
+                    # The session's plain-text copy must not outlive the
+                    # Player (ADR 0017).
+                    drop_signup_details(request.session, player.account)
         return confirmed

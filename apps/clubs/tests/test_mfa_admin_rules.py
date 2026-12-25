@@ -126,7 +126,9 @@ def _signed_in(account: User, base: str) -> HeadlessSession:
     session = HeadlessSession(base)
     code = totp_code(totp_secret(account))
     assert session.mfa_login(account.email, code).status_code == 200
-    assert session.reauthenticate().status_code == 200
+    # Removing a method needs a code reauthentication (#464, ADR 0105).
+    again = totp_code(totp_secret(account), 1)
+    assert session.mfa_reauthenticate(again).status_code == 200
     return session
 
 

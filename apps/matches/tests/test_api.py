@@ -6,6 +6,7 @@ every refusal is fixed text that never repeats a submitted value. Made-up
 data only.
 """
 
+import json
 from datetime import datetime
 from typing import Any
 
@@ -31,7 +32,8 @@ from apps.public_ids.codes import CodeType, generate
 # Queued account email is sent when each request returns (ADR 0016).
 pytestmark = [
     pytest.mark.django_db,
-    pytest.mark.usefixtures("commit_after_each_request"),
+    # Sign-up as before #476: these tests drive the session hold.
+    pytest.mark.usefixtures("commit_after_each_request", "session_hold_only"),
 ]
 
 MATCHES = "/api/v1/matches/"
@@ -112,6 +114,9 @@ def test_participant_submits_a_pending_match_with_defaults(
         "best_of": 3,
         "scoring_type": "side_out",
         "game_target": 11,
+        "win_by": 2,
+        "score_cap": None,
+        "another_match": False,
         "team_a": _team(players[:2]),
         "team_b": _team(players[2:]),
         "games": [{"number": n, **game} for n, game in enumerate(GAMES, start=1)],
@@ -121,6 +126,11 @@ def test_participant_submits_a_pending_match_with_defaults(
         "confirmed_by_team": {"a": True, "b": False},
         "event": None,
         "club": None,
+        "sent_by_app": None,
+        "viewer_state": "waiting",
+        "void_dispute": None,
+        "can_dispute": True,
+        "can_withdraw_dispute": False,
     }
     assert match.status == MatchStatus.PENDING
     assert match.submitted_by_user_id == players[0].account_id
@@ -339,6 +349,20 @@ def test_invalid_choice_is_a_422(players: list[Player]) -> None:
     assert not Match.objects.exists()
 
 
+def test_a_bad_format_has_the_code_invalid_choice(players: list[Player]) -> None:
+    response = submit(signed_in(players[0].account), payload(players, format="quads"))
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [
+        {
+            "field": "body.format",
+            "code": "invalid_choice",
+            "message": "Input should be 'singles' or 'doubles'",
+        }
+    ]
+    assert not Match.objects.exists()
+
+
 def test_exact_duplicate_gets_409(players: list[Player]) -> None:
     first = submit(signed_in(players[0].account), payload(players))
     assert first.status_code == 201
@@ -372,6 +396,9 @@ def test_create_operation_documents_only_first_party_fields() -> None:
         "best_of",
         "scoring_type",
         "game_target",
+        "win_by",
+        "score_cap",
+        "separate_from",
     }
     assert set(operation["responses"]) >= {"201", "401", "403", "409", "422"}
 
@@ -516,7 +543,7 @@ def test_voided_match_gets_409(
     assert pending.status == MatchStatus.VOIDED
 
 
-def test_confirm_response_shows_inactive_participant_as_private(
+def test_confirm_response_shows_inactive_participant_as_inactive_player(
     pending: Match, players: list[Player]
 ) -> None:
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
@@ -526,9 +553,21 @@ def test_confirm_response_shows_inactive_participant_as_private(
     assert response.status_code == 200
     assert response.json()["team_b"][1] == {
         "code": None,
-        "display_name": "Private player",
+        "display_name": "Inactive player",
     }
     assert players[3].display_name not in response.content.decode()
+
+
+def test_the_api_document_names_no_private_player() -> None:
+    """No player can hide their name, so no text may say one did (#659).
+
+    Whitespace is joined first: a description wraps across lines."""
+    document = Client().get("/api/v1/openapi.json").json()
+    text = " ".join(json.dumps(document).replace("\\n", " ").split()).lower()
+
+    assert "private player" not in text
+    assert "deleted player" in text
+    assert "inactive player" in text
 
 
 def test_confirm_and_dispute_are_documented() -> None:

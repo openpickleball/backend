@@ -5,8 +5,15 @@
 
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
-  ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
-  OAuth tokens and grants issued to it, its data export (ADR 0051), the
+  ``EmailAddress`` rows, MFA authenticators, its provider accounts
+  (``SocialAccount``, #176), accepted agreement rows,
+  its stored signup details (``SignupHold``, #476), OAuth tokens and
+  grants issued to it, its pending Log in with OPEN requests
+  (``LinkRequest``, #75) and remembered consents (``LinkConsent``, #76),
+  the security contact address and purpose of each Partner Application
+  it owns (#29; the applications stay), its data export (ADR 0051), its
+  in-app notifications and push subscriptions (ADR 0075), its match
+  notices waiting for a digest email (``NoticeDigestEntry``, #37), the
   Organizer Reports it filed (an open one is closed first, with an Audit
   Event), the Organizer and Club Invites addressed to its addresses or
   sent by it (#229, #230), queued emails to its addresses, and the admin
@@ -16,16 +23,31 @@
   is this Account is treated as that person: its name becomes
   ``REMOVED_ORGANIZER_NAME``, with an ``organizer.name_remove`` event,
   and the free text of its verification requests (the old statement,
-  the website, the event links, the platform name, and the note) is
-  blanked;
+  the website, the event links, the platform name, the note, the listing
+  check results, and the notes of their Moderator Questions) is
+  blanked. An Organizer it leaves with no admin member (the only-member
+  case included) leaves the public Organizer listing (``listed``
+  cleared, with an ``organizer.change`` event, #539);
+- its Player's platform player ID links (#82, ``delete_links_for_player``),
+  with no event of their own;
+- its Player's stored rating percentiles (#57, ADR 0109,
+  ``delete_percentiles_for_player``), with no event of their own;
+- its Player's Rating Notice (#58, ADR 0145), which marks the rating
+  changes the daily email has not told them about, with no event;
+- its Player's webhook rating events, sent or not, with the record of
+  each try (#85, #86, ADR 0135, ADR 0136, ``delete_events_for_player``),
+  with no Audit Event of their own;
+- the Picture Reports it filed (an open one is closed first, with an
+  Audit Event), and its Player's profile picture (#169, ADR 0107): every
+  open report on it is closed with rule ``player_deleted``, its key and
+  version are cleared, and its stored objects are deleted after commit;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
-  name becomes ``DELETED_PLAYER_NAME``, its first and last name (so its
-  derived legal name, ADR 0070), birth year and month, gender division,
-  city and region, and home club are cleared
-  (the encrypted ones through their fields), and its privacy settings are reset to
-  private, so nothing the player chose is left;
+  name becomes ``DELETED_PLAYER_NAME``, its first and last name, birth
+  year and month, gender division, city and region, and home club are
+  cleared (the encrypted ones through their fields), and its privacy
+  settings are reset to private, so nothing the player chose is left;
 - the Account itself. It is hard-deleted when nothing protects it and it
   owns no Partner Application. Otherwise (it has acted, its Player stays,
   it submitted or vouched for a Match, it verified an Organizer, it owns
@@ -54,10 +76,29 @@ Lock order: the Account row (``FOR UPDATE``, as ``create_player`` takes
 it, and before ``report_organizer`` can take it ``FOR KEY SHARE``), then
 the Player row (``FOR UPDATE``, so ``record_match`` and ``edit_match``,
 which take the acting Account and then the Players ``FOR KEY SHARE``,
-wait and then see the Account inactive), then every Organizer of its memberships and
-of its reports by id (``FOR UPDATE``, as ``unverify_organizer`` and
-``apps.audit.access`` take an Organizer before its report or membership
-rows), then the membership and report rows.
+wait and then see the Account inactive, as does ``confirm_match`` of an
+application's trial match, which takes the acting Account the same way,
+#559), then every Organizer of its memberships and of its reports by id
+(``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
+take an Organizer before its report or membership rows), then the
+membership and report rows, then the Account's Partner Applications by
+id (``FOR UPDATE``). The Player's rating percentiles are deleted under
+the Player lock, locked by row id first. The percentile refresh (#57)
+takes each Player whose rows it writes ``FOR KEY SHARE`` before any
+write, so it never writes this Player's rows while deletion holds the
+Player. Its deletes take no Player lock and may hold this Player's rows
+while deletion waits on them; that is safe because both lock percentile
+rows in row id order and neither then needs the other's Player lock.
+The Player's Rating Notice (#58) is deleted under the Player lock: a
+rating change takes the Player before the notice, and the daily sender
+takes the Account before the notice and no Player lock after it.
+The Player's webhook events (#85) are deleted under the Player lock too,
+locked by row id first: a rating change takes the Player before it writes
+one. The record of each try to send one (#86) goes with it, and is only
+written under the event's lock. A webhook task and an endpoint's delete
+may hold some of these rows while deletion waits on them. The task holds
+one event, which it locks last, and then waits for no lock, an endpoint's
+delete locks them in row id order too, and the sweep skips a locked row.
 """
 
 import secrets
@@ -67,6 +108,7 @@ from typing import TYPE_CHECKING, Any
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
 from django.conf import settings
 from django.contrib.admin.models import LogEntry
@@ -85,6 +127,10 @@ from oauth2_provider.models import (
     get_refresh_token_model,
 )
 
+from apps.accounts.deleted import DELETED_EMAIL_DOMAIN as DELETED_EMAIL_DOMAIN
+from apps.accounts.deleted import DELETED_EMAIL_PREFIX as DELETED_EMAIL_PREFIX
+from apps.accounts.deleted import DELETED_PLAYER_NAME as DELETED_PLAYER_NAME
+from apps.accounts.deleted import is_deleted_email as is_deleted_email
 from apps.accounts.models import AgreementAcceptance
 from apps.audit.access import (
     delete_access_row,
@@ -95,6 +141,7 @@ from apps.audit.services import record_event
 from apps.clubs.models import (
     ClubInvite,
     ClubRole,
+    MemberRole,
     Organizer,
     OrganizerInvite,
     OrganizerMember,
@@ -104,20 +151,39 @@ from apps.clubs.reports import delete_reporter_reports
 from apps.clubs.verification_requests import blank_free_text
 from apps.emails.models import QueuedEmail
 from apps.exports.services import delete_exports_for
-from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
+from apps.matches.models import NoticeDigestEntry
+from apps.notifications.services import (
+    delete_for_account as delete_notifications_for,
+)
+from apps.partners.models import LinkConsent, LinkRequest
+from apps.platform_links.services import delete_links_for_player
+from apps.players.models import (
+    DEPRECATED_PRIVACY_SETTINGS,
+    NameFormat,
+    Player,
+    PlayerPrivacy,
+    SignupHold,
+    Visibility,
+)
+from apps.players.picture_reports import RULE_PLAYER_DELETED
+from apps.players.picture_reports import (
+    delete_reporter_reports as delete_picture_reporter_reports,
+)
+from apps.players.picture_reports import (
+    lock_for_deletion as lock_picture_reports,
+)
+from apps.players.pictures import clear_for_removal as clear_picture_for_removal
+from apps.players.pictures import close_open_reports as close_open_picture_reports
+from apps.ratings.cache import invalidate_on_commit, player_scope
+from apps.ratings.models import RatingNotice
+from apps.ratings.percentiles import delete_percentiles_for_player
+from apps.webhooks.outbox import delete_events_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
-# A Player kept in the Ledger shows this name; others never see it, since
-# an inactive Account's Player is shown as a private player (ADR 0015).
-DELETED_PLAYER_NAME = "Deleted player"
 # The name of an Organizer whose only member deleted their Account.
 REMOVED_ORGANIZER_NAME = "Removed organizer"
-# A kept Account's email: RFC 2606's reserved .invalid domain, so no mail
-# is ever sent to it and nobody can verify it at sign-up.
-DELETED_EMAIL_DOMAIN = "deleted.invalid"
-DELETED_EMAIL_PREFIX = "deleted-"
 
 # The Player fields Account deletion clears on a kept Player, and the
 # value each takes. Display name is required, so it takes a placeholder.
@@ -133,6 +199,10 @@ _CLEARED_PLAYER_FIELDS: dict[str, Any] = {
     "region": "",
     # The player's own choice (issue #157), like the city and region.
     "home_club": None,
+    # Back to the default (issue #303), so the kept row holds no choice.
+    "recorded_match_emails": True,
+    # The same, for the rating change email (issue #58).
+    "rating_change_emails": True,
 }
 _CLEARED_ACCOUNT_FIELDS = (
     "email",
@@ -213,21 +283,60 @@ def delete_account(
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
         delete_reporter_reports(locked, actor=event_actor)
+        # The Picture Reports it filed and the ones on its Player (#169,
+        # ADR 0107), after the Player lock, all in one query ordered by
+        # row id, so two deletions never wait on each other's rows.
+        lock_picture_reports(locked, player)
+        delete_picture_reporter_reports(locked, actor=event_actor)
         for role in ClubRole.objects.filter(account_id=locked.pk).order_by("pk"):
             delete_access_row(role, actor=event_actor)
         EmailAddress.objects.filter(user_id=locked.pk).delete()
         Authenticator.objects.filter(user_id=locked.pk).delete()
+        # Its provider accounts (#176, ADR 0151), on the kept-Account path
+        # too, so a kept Account never signs in through a provider again.
+        SocialAccount.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
+        # The details kept from signup until the Player exists (#476,
+        # ADR 0094), on the kept-Account path too.
+        SignupHold.objects.filter(account_id=locked.pk).delete()
         _delete_oauth_rows(locked)
+        _clear_application_contacts(locked)
         # A build holds the Account FOR KEY SHARE, so it committed before
         # the Account lock above; its email is deleted with the rest.
         delete_exports_for(locked.pk)
+        delete_notifications_for(locked.pk)
+        # Match notices waiting for the Account's digest email (#37, ADR
+        # 0127), on the kept-Account path too.
+        NoticeDigestEntry.objects.filter(account_id=locked.pk).delete()
         _delete_invites(locked, addresses)
         _delete_queued_emails(addresses)
         _delete_log_entries(locked, log_targets)
 
         player_kept: bool | None = None
+        picture_fields: list[str] = []
         if player is not None:
+            # Cached reads about the player (ADR 0108), once this commits.
+            invalidate_on_commit(player_scope(player.public_code))
+            # Platform player IDs are identifying (ADR 0009, #82). Under
+            # the Player lock, so no link lands on the Player meanwhile.
+            delete_links_for_player(player.pk)
+            # Rating percentiles (#57, ADR 0109), under the Player lock: a
+            # refresh that would write this Player's rows waits for it in
+            # its own Player lock, before any write, and its final delete
+            # then drops what it wrote.
+            delete_percentiles_for_player(player.pk)
+            # What the daily rating change email has not said yet (#58, ADR
+            # 0145), under the Player lock a rating change takes first.
+            RatingNotice.objects.filter(player_id=player.pk).delete()
+            # Rating events, sent or not, and their tries (#85, #86, ADR
+            # 0135, ADR 0136), under the Player lock a rating change takes
+            # first, so none is written after this.
+            delete_events_for_player(player.pk)
+            # The profile picture (#169, ADR 0107): open reports on it
+            # close, with no actor so no export shows them, and its
+            # objects are deleted after commit.
+            close_open_picture_reports(player, actor=None, rule=RULE_PLAYER_DELETED)
+            picture_fields = clear_picture_for_removal(player)
             player_kept = not _deletable(player)
             if player_kept:
                 _clear_player(player)
@@ -247,7 +356,7 @@ def delete_account(
         if action == AuditAction.PLAYER_UNDERAGE_REMOVE and player is not None:
             # The field names only, never a value (ADR 0009), and only
             # when there was a Player to clear.
-            after["fields"] = list(CLEARED_PLAYER_FIELD_NAMES)
+            after["fields"] = [*CLEARED_PLAYER_FIELD_NAMES, *picture_fields]
         record_event(action=action, target=locked, actor=event_actor, after=after)
         if account_kept:
             _clear_account(locked)
@@ -262,13 +371,6 @@ def delete_account(
 PLACEHOLDER_EMAIL_MESSAGE = (
     "This address is kept for deleted Accounts. Enter another address."
 )
-
-
-def is_deleted_email(email: str) -> bool:
-    """Whether ``email`` is a placeholder a deletion left on a kept row."""
-    return email.startswith(DELETED_EMAIL_PREFIX) and email.endswith(
-        f"@{DELETED_EMAIL_DOMAIN}"
-    )
 
 
 def _lock_organizers(account: "_User") -> None:
@@ -334,7 +436,10 @@ def _remove_memberships(
     """Remove each Organizer membership, naming no one afterwards.
 
     An Organizer whose only member is this Account is that person (the
-    maintainer's decision on #116): its name is replaced first.
+    maintainer's decision on #116): its name is replaced first. An
+    Organizer left with no admin member, the only-member case included,
+    leaves the public listing (#539, the owner's decision of 2026-12-10):
+    no admin remains who consents to it.
     """
     memberships = OrganizerMember.objects.filter(account_id=account.pk).order_by(
         "organizer_id", "pk"
@@ -361,12 +466,32 @@ def _remove_memberships(
                 actor=actor,
                 after={"fields": ["name"]},
             )
+        last_admin = (
+            not OrganizerMember.objects.filter(
+                organizer_id=organizer.pk, role=MemberRole.ADMIN
+            )
+            .exclude(account_id=account.pk)
+            .exists()
+        )
+        if last_admin and organizer.listed:
+            organizer.listed = False
+            organizer.save(update_fields=["listed"])
+            record_event(
+                action=AuditAction.ORGANIZER_CHANGE,
+                target=organizer,
+                actor=actor,
+                before={"listed": True},
+                after={"listed": False},
+            )
         delete_access_row(membership, actor=actor)
 
 
 def _delete_oauth_rows(account: "_User") -> None:
     """Delete the OAuth tokens and grants issued to the Account, device
-    grants included."""
+    grants included, its pending Log in with OPEN requests (#75), and its
+    remembered Link Consents (#76)."""
+    LinkRequest.objects.filter(account_id=account.pk).delete()
+    LinkConsent.objects.filter(account_id=account.pk).delete()
     for model in (
         get_refresh_token_model(),
         get_access_token_model(),
@@ -375,6 +500,41 @@ def _delete_oauth_rows(account: "_User") -> None:
         get_device_grant_model(),
     ):
         model.objects.filter(user_id=account.pk).delete()
+
+
+def _clear_application_contacts(account: "_User") -> None:
+    """Clear the security contact address and the purpose (personal data,
+    #29) of every Partner Application the Account owns, and close its open
+    production access request (#430: the owner can no longer ask). Clear
+    the name too of one that was never approved (#430, the owner's
+    decision of 2026-12-01); an approved one keeps it. The applications
+    stay (decision 4 on #116). Each row is locked ``FOR UPDATE`` by id,
+    after the Account, as the approval service locks an application."""
+    model: Any = get_application_model()
+    fields = ["security_contact_email", "purpose", "production_requested_at"]
+    for application in (
+        model._default_manager.select_for_update()
+        .filter(user_id=account.pk)
+        .only("pk", "name", "approved_at", "is_sandbox", *fields)
+        .order_by("pk")
+    ):
+        application.security_contact_email = ""
+        application.purpose = ""
+        application.production_requested_at = None
+        written = list(fields)
+        # "Ever approved" must survive a revocation, which clears
+        # approved_at. For an application created since #29, only a
+        # completed approval sets is_sandbox to False (a new row must
+        # start in the sandbox, a full save leaves it out, and the admin
+        # shows it read-only), and nothing sets it back, so either marker
+        # means it was approved. Known limit: a row from before #29, when
+        # is_sandbox was an editable admin checkbox, can be wrong both
+        # ways (approved and still in the sandbox, or never approved and
+        # out of it).
+        if application.approved_at is None and application.is_sandbox:
+            application.name = ""
+            written.append("name")
+        application.save(update_fields=written)
 
 
 def _delete_invites(account: "_User", addresses: set[str]) -> None:
@@ -450,8 +610,10 @@ def _clear_player(player: Player) -> None:
     for name, value in _CLEARED_PLAYER_FIELDS.items():
         setattr(player, name, value)
     player.save(update_fields=list(_CLEARED_PLAYER_FIELDS))
+    # The deprecated columns too (ADR 0097), as before they left SETTINGS.
+    private = (*PlayerPrivacy.SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
     PlayerPrivacy.objects.filter(player=player).update(
-        **dict.fromkeys(PlayerPrivacy.SETTINGS, Visibility.PRIVATE),
+        **dict.fromkeys(private, Visibility.PRIVATE),
         name_format=NameFormat.FIRST_LAST_INITIAL,
     )
 

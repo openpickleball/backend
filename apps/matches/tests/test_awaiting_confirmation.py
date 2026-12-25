@@ -1,8 +1,8 @@
 """Matches awaiting the signed-in player's confirmation (issue #192).
 
-A Match is listed for a Player while it is pending, the Player played in
-it, and no player on the Player's team has confirmed it. Made-up data
-only.
+A Match is listed for a Player while it is pending (or confirmed and
+self-reported, #647), the Player played in it, and no player on the
+Player's team has confirmed it. Made-up data only.
 """
 
 from typing import Any
@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
+from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchParticipant, MatchStatus, Team
 from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.matches.workflow import (
@@ -87,11 +88,26 @@ def test_voided_match_is_not_listed(pending: Match, players: list[Player]) -> No
         assert _codes(player) == set()
 
 
-def test_confirmed_status_without_confirmations_is_not_listed(
+def test_a_confirmed_self_reported_match_waits_on_each_unconfirmed_team(
     pending: Match, players: list[Player]
 ) -> None:
+    # The engine rates a self-reported match only once a player on each
+    # team confirmed it, so a confirmed one still waits on them (#647).
     raw_update(pending, status=MatchStatus.CONFIRMED)
+    for player in players:
+        assert _codes(player) == {pending.public_code}
+
+
+def test_a_confirmed_event_match_without_confirmations_is_not_listed(
+    players: list[Player],
+) -> None:
+    match = MatchFactory.create(
+        participants=False, event=EventFactory.create(), status=MatchStatus.CONFIRMED
+    )
+    MatchParticipant.objects.create(match=match, player=players[0], team=Team.A)
+    MatchParticipant.objects.create(match=match, player=players[2], team=Team.B)
     assert _codes(players[0]) == set()
+    assert _codes(players[2]) == set()
 
 
 def test_other_players_pending_match_is_not_listed(
