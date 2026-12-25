@@ -155,9 +155,10 @@ def lock_accounts(pks: Iterable[int]) -> None:
     never interleave. ``FOR UPDATE`` would also exclude the ``FOR KEY
     SHARE`` that an Audit Event's foreign key takes at commit: a request
     that deleted a session row would then wait for the Account while a
-    callback that holds the Account waits for that row (#177). A password
-    reset still takes ``FOR UPDATE`` later (``remove_passkeys_after_reset``),
-    so it can still clash with such a request.
+    callback that holds the Account waits for that row (#177). The MFA views
+    and a password reset (``remove_passkeys_after_reset``) do take ``FOR
+    UPDATE`` before they end sessions, so ending a session from the session
+    list takes this lock first too (#833).
     """
     list(
         get_user_model()

@@ -7,7 +7,8 @@ clients, ahead of allauth's URLconf.
 - ``SessionsView`` (``auth/sessions``): lists the player's sessions with
   an opaque id (``public_session_id``), never the row id, and ends the
   sessions the player names by those ids, recording one ``session.end``
-  Audit Event per session in the transaction that ends them.
+  Audit Event per session in the transaction that ends them. That
+  transaction locks the Account before any session's row (#833).
 - ``ChangePasswordView`` (``account/password/change``): allauth's change
   or first set, then one ``password.change`` Audit Event (``method``
   ``change`` or ``set``) and the end of the Account's
@@ -131,11 +132,27 @@ class SessionsView(BaseSessionsView):
     def delete(
         self, request: "HttpRequest", *args: Any, **kwargs: Any
     ) -> "HttpResponseBase":
+        """End the chosen sessions, with the Account locked first.
+
+        An MFA method removal and a password reset hold the Account while
+        they end its sessions, so taking a session's row before the Account
+        could deadlock with them (#833). This request may wait for one of
+        them, so what it read before the lock is read again: if its own
+        session has ended it ends nothing and answers signed out, and a
+        chosen session that has ended is not recorded again.
+        """
         account = _account(request.user)
         with transaction.atomic():
-            end_sessions_by_player(
-                request, account, self.input.cleaned_data["sessions"]
-            )
+            lock_account(account.pk)
+            key = request.session.session_key
+            if key and request.session.exists(key):
+                chosen = [row.pk for row in self.input.cleaned_data["sessions"]]
+                left = UserSession.objects.filter(user_id=account.pk).in_bulk(chosen)
+                end_sessions_by_player(
+                    request, account, [left[pk] for pk in chosen if pk in left]
+                )
+            else:
+                logout(request)
         if request.user.is_authenticated:
             return self._respond_session_list()
         ended: HttpResponseBase = AuthenticationResponse(request)
