@@ -8,9 +8,10 @@ rule 8).
 The values stored are the engine's (``engine_adapter.RatingSummary``):
 nothing here computes or rounds a rating (hard rule 2). Every change
 records one ``rating.change`` Audit Event in the same transaction, with no
-actor (the system). Applying the values already stored, or a live update
-a Match already made, changes nothing, so a repeated live update task is
-harmless. A redelivered replay change is not caught that way: ordering
+actor (the system). Applying the values already stored changes no rating
+(at most it saves a reliability path that differs, ADR 0163), and a live
+update a Match already made changes nothing, so a repeated live update task
+is harmless. A redelivered replay change is not caught that way: ordering
 replay changes against live updates, a redelivered replay task included,
 is the replay caller's job, ``replay_ratings()``.
 
@@ -29,6 +30,10 @@ updates: both lock the engine snapshot row first, so they serialize, and
 it runs only while a request is pending, so a redelivered or repeated
 replay task writes nothing.
 
+Both writers also store what the engine reported for each Match
+(``MatchUpdate``, #55, ADR 0162): a live update adds its Match's rows, and
+a replay replaces all of them, so they always belong to the current ledger.
+
 ``recompute_ratings()`` is the recompute (#48, ADR 0058), behind
 ``manage.py recompute_ratings``: the same full replay without a request,
 with a dry run that writes nothing.
@@ -36,7 +41,7 @@ with a dry run that writes nothing.
 
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from enum import StrEnum
 from time import monotonic
@@ -61,7 +66,9 @@ from apps.ratings.cache import invalidate_on_commit, player_scope
 from apps.ratings.engine_adapter import (
     LiveConfig,
     LiveUpdate,
+    MatchUpdateValues,
     RatingSummary,
+    ReliabilityPath,
     ReplayProvenance,
     ReplayRun,
     counted_engine_matches,
@@ -76,6 +83,7 @@ from apps.ratings.engine_adapter import (
 from apps.ratings.models import (
     EngineSnapshot,
     LiveUpdateRefusal,
+    MatchUpdate,
     RatingChangeKind,
     RatingHistory,
     RatingReplay,
@@ -93,7 +101,8 @@ _BROKER_ERRORS = (OperationalError, OSError)
 
 # The stored summary fields and the versions that produced them. They
 # decide whether an apply changes anything, and they are what the Audit
-# Event records before and after.
+# Event records before and after. The reliability path is not one of them
+# (ADR 0163): it is guidance about the rating, not a value of it.
 SUMMARY_FIELDS: tuple[str, ...] = (
     "rating",
     "rd",
@@ -108,6 +117,9 @@ SUMMARY_FIELDS: tuple[str, ...] = (
     "parameter_fingerprint",
 )
 VALUE_FIELDS: tuple[str, ...] = (*SUMMARY_FIELDS, "engine_version", "spec_version")
+
+# How many match updates a replay stores in one insert.
+_MATCH_UPDATE_BATCH = 2000
 
 
 class RatingApplyError(ValueError):
@@ -223,6 +235,15 @@ def record_replay(
     return replay
 
 
+def _stored_path(path: ReliabilityPath | None) -> dict[str, Any] | None:
+    """``path`` as the plain JSON data ``RatingState`` stores."""
+    if path is None:
+        return None
+    stored = asdict(path)
+    stored["assumed_match"]["played_on"] = path.assumed_match.played_on.isoformat()
+    return stored
+
+
 def apply_rating(
     *,
     player: Player,
@@ -242,13 +263,21 @@ def apply_rating(
 
     Creates or changes the ``RatingState``, appends one ``RatingHistory``
     row, and records one ``rating.change`` Audit Event, in one transaction,
-    and returns the history row. It writes nothing and returns None when
-    every value equals the stored state, and for a live update when this
-    Match already updated this player in this format (a redelivery, even
-    after a version change). A redelivered replay change after a newer live
+    and returns the history row. It returns None when every value equals the
+    stored state, and then writes nothing but a reliability path that
+    differs (below). It writes nothing and returns None for a live update
+    when this Match already updated this player in this format (a
+    redelivery, even after a version change). A redelivered replay change after a newer live
     update is not caught here: it writes another history row and replaces
     the live update's values. Ordering replay changes against live updates,
     a redelivered replay task included, is the replay caller's job (#47).
+
+    The summary's reliability path (#567, ADR 0163) is stored on the
+    ``RatingState`` in the same save as the values, never in the history
+    row or the Audit Event. When every value equals the stored state and
+    only the path differs (as for a rating stored before the path), it saves the
+    path alone, clears the player's cached answers, and still returns None:
+    ``updated_at`` does not move and ``rating_changed`` is not sent.
 
     Raises ``RatingApplyError`` (fixed text) before any write for input
     that names the wrong player, format, or cause: a live update needs a
@@ -281,6 +310,7 @@ def apply_rating(
     else:
         values["engine_version"] = engine_version()
         values["spec_version"] = settings.OPEN_RATING_SPEC_VERSION
+    path = _stored_path(summary.reliability_path)
 
     with transaction.atomic():
         # Serializes applies for one player, even when no state exists yet.
@@ -307,6 +337,11 @@ def apply_rating(
         if state is not None and all(
             getattr(state, name) == values[name] for name in VALUE_FIELDS
         ):
+            if state.reliability_path != path:
+                state.reliability_path = path
+                state.full_clean()
+                state.save(update_fields=["reliability_path"])
+                invalidate_on_commit(player_scope(player.public_code))
             return None
 
         before = None if state is None else snapshot(state, VALUE_FIELDS)
@@ -318,6 +353,7 @@ def apply_rating(
         else:
             for name, value in values.items():
                 setattr(state, name, value)
+        state.reliability_path = path
         history = RatingHistory(
             player=player,
             rating_format=summary.rating_format,
@@ -584,6 +620,21 @@ def _corrected_matches(match: Match) -> list[Match]:
     return chain
 
 
+def _match_update_row(
+    values: MatchUpdateValues, *, match_id: int, replay: RatingReplay | None
+) -> MatchUpdate:
+    """``values`` as an unsaved row, exactly as the engine gave them."""
+    return MatchUpdate(
+        match_id=match_id,
+        replay=replay,
+        rating_format=values.rating_format,
+        expected_a=values.expected_a,
+        actual_a=values.actual_a,
+        win_probability_a=values.win_probability_a,
+        players={code: asdict(player) for code, player in values.players.items()},
+    )
+
+
 def _record_and_apply(
     row: EngineSnapshot, match: Match, players: list[Player]
 ) -> LiveUpdateOutcome:
@@ -621,6 +672,10 @@ def _record_and_apply(
             match=match,
             delta=delta,
         )
+    MatchUpdate.objects.bulk_create(
+        _match_update_row(values, match_id=match.pk, replay=None)
+        for values in update.updates
+    )
     _save_engine_snapshot(row, update)
     return LiveUpdateOutcome.UPDATED
 
@@ -633,8 +688,9 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
     id order, then the Match row ``FOR SHARE`` (so a void, dispute, or
     edit waits until this update commits), check again that it counts,
     then record the Match on the engine the snapshot holds,
-    apply each changed rating through ``apply_rating()``, and save the new
-    snapshot. A failure anywhere rolls back the ratings and the snapshot
+    apply each changed rating through ``apply_rating()``, add the Match's
+    match updates with no replay, and save the new snapshot. A failure
+    anywhere rolls back the ratings, the match updates, and the snapshot
     together, so the task can run again.
 
     A new hold does not wait for these locks. One that commits while the
@@ -904,13 +960,33 @@ def _apply_replay(run: ReplayRun, replay: RatingReplay) -> list[RecomputeChange]
     return changes
 
 
+def _replace_match_updates(run: ReplayRun, replay: RatingReplay) -> None:
+    """Replace every stored match update with what ``run`` reported (#55).
+
+    Runs inside the caller's transaction, under the snapshot row's lock,
+    which every writer under the same parameter set takes first. It locks
+    no Match row.
+    """
+    ids: dict[str, int] = dict(Match.objects.values_list("public_code", "pk"))
+    try:
+        rows = [
+            _match_update_row(values, match_id=ids[values.match_code], replay=replay)
+            for values in run.updates
+        ]
+    except KeyError:
+        raise RatingApplyError("A replayed match has no match record.") from None
+    MatchUpdate.objects.delete_all_for_replay()
+    MatchUpdate.objects.bulk_create(rows, batch_size=_MATCH_UPDATE_BATCH)
+
+
 def _planned_changes(run: ReplayRun, spec_version: str) -> list[RecomputeChange]:
     """What ``_apply_replay()`` would do with ``run``, without any write or lock.
 
     A replayed rating is unchanged when every value ``apply_rating()``
     would store (the summary, the replay's engine version, and
     ``spec_version``) equals the stored one, exactly as ``apply_rating()``
-    decides. The same order as ``_apply_replay()``.
+    decides, so one whose reliability path alone differs is unchanged. The
+    same order as ``_apply_replay()``.
     """
     summaries = _replayed_by_player(run)
     players = list(
@@ -969,7 +1045,8 @@ def _replay_and_write(
 
     The shared body of ``replay_ratings()`` and ``recompute_ratings()``:
     runs the replay, stores its provenance, applies and removes ratings,
-    saves the snapshot on ``row``, and deletes exactly ``requests``. The
+    replaces the match updates, saves the snapshot on ``row``, and deletes
+    exactly ``requests``. The
     caller holds the transaction and has locked ``row`` first.
 
     The replay's ``duration`` (#141) runs from just before the ledger read
@@ -981,6 +1058,7 @@ def _replay_and_write(
     duration = timedelta(seconds=monotonic() - started)
     replay = record_replay(run.provenance, spec_version=spec_version, duration=duration)
     changes = _apply_replay(run, replay)
+    _replace_match_updates(run, replay)
     _save_engine_snapshot(row, run)
     RatingReplayRequest.objects.filter(
         pk__in=[request.pk for request in requests]
@@ -997,7 +1075,8 @@ def replay_ratings(*, as_of: date | None = None) -> ReplayOutcome:
     ``Match.objects.counted()`` as of ``as_of`` (default
     ``replay_as_of()``), store the replay's provenance (hard rule 4),
     apply each replayed rating through ``apply_rating()`` and remove each
-    stored rating the replay no longer produces, save the replayed
+    stored rating the replay no longer produces, replace every match update
+    with the replay's (``_replace_match_updates()``), save the replayed
     engine's snapshot on the row, and delete exactly the requests it took.
     The requests are read after the lock and before the ledger, so every
     change whose request was taken is in the ledger read. A request
@@ -1159,8 +1238,8 @@ def recompute_ratings(
     A write runs exactly like ``replay_ratings()``: one transaction that
     locks the engine snapshot row first, stores the replay's provenance
     with ``spec_version`` (hard rule 4), applies and removes ratings
-    through ``apply_rating()`` and ``_remove_rating()``, saves the
-    snapshot, and deletes the replay requests that existed when it took
+    through ``apply_rating()`` and ``_remove_rating()``, replaces the match
+    updates, saves the snapshot, and deletes the replay requests that existed when it took
     the lock (it covers them; later ones stay). Running it again writes a
     new ``RatingReplay`` but no rating change when nothing changed.
 

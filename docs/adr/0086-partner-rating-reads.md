@@ -8,6 +8,7 @@
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner rating reads follow the partner sharing rule alone, a player aged 13 to 17 like an adult, and no longer read the stored `rating_visibility` or `rating_history_visibility`)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a partner reads a player's gender division through `GET /api/v1/me/eligibility` with the player's token; rating reads still return only `singles` and `doubles` and never name it)
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no rating carries `imported_reliability`)
+- Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each current rating carries `reliability_path`; history items do not)
 
 This answers issue #83, with the project owner's decisions on it (2026-12-01). It amends ADR 0031 (a partner read of ratings) and ADR 0083 (a lookup by platform player ID for an Organizer the caller names).
 

@@ -263,6 +263,9 @@ A 0 to 100% score shown with every Rating, earned through OPEN matches, opponent
 The level an app shows for a Rating's Reliability: `new` below 30, `building` from 30, and `reliable` at 60 or more once the Rating is Established, so a Rating that is not Established is never `reliable`. It labels the engine's stored Reliability and Established flag, comparing the stored value as is (ADR 0110). Backend: `reliability_level` on every rating and rating history item the API serves, from `apps.ratings.reliability.reliability_level`.
 _Avoid_: provisional or established for a level (both mean something else).
 
+**Reliability Path**:
+The engine's estimate of what would raise a Rating's Reliability to the threshold for an Established Rating: how many more verified Matches, and about how many Matches with new people or with the same people. The counts assume that every Match is like one the engine describes (the assumed match), so an app shows them as estimates. All are 0 for an Established Rating, and either match count is null when it would take more than 1,000 such Matches or cannot be reached that way. It is guidance about the current Rating, not a value of it, so the Rating History does not have it (ADR 0163). Engine: `RatingEngine.reliability_path`. Backend: `reliability_path` on `ratings.RatingState` and on every current rating the API serves, except in a Ranking.
+
 **Established**:
 The engine's label for a Rating whose Reliability has reached the engine's threshold and whose Player has enough Matches of Match Type `tournament`, `league`, or `rec_verified` in the Rating Format. Self-reported Matches never make a Rating established on their own. Every Rating is shown with it, and a Rating that is not established is shown as provisional (a label for players, apart from a Live Update's provisional Rating). Only established Ratings appear in a Ranking. Engine: `PlayerSummary.established`. Backend: `established` on `ratings.RatingState` and `ratings.RatingHistory`.
 
@@ -301,6 +304,10 @@ The provenance stored with every Replay: as-of date, config version, config fing
 
 **Live Update**:
 A rating change applied when a Match arrives, between Replays. Live Updates are provisional and labeled with how many have occurred since the last Replay. Engine: `RatingEngine.record`, `RatingState.live_updates_since_replay`, `PlayerSummary.live_updates_since_recalculation`. Backend: `live_updates_since_recalculation` and the `provisional` property on `ratings.RatingState`; the `apps.ratings.tasks.update_ratings_for_match` task applies one when a Match is confirmed (ADR 0027). A Match played before a player's last match is late: it is not applied live and waits for a Replay.
+
+**Match Update**:
+What the engine reported for one Match in one Rating Format: the share of the points it expected team A to win, the share it rated team A on, team A's chance to win, and each Player's Rating before and after. A category doubles Match usually has two, its own and overall doubles. OPEN keeps them for the current Ledger only: every Replay replaces them all, and a Live Update adds those of its Match, provisional until the next Replay. They are worked out from the Ledger and are not part of it. A signed-in player sees their own results against what their Rating predicted from them. Engine: `MatchUpdate`, `replay_with_updates`. Backend: `ratings.MatchUpdate`, `apps.ratings.performance` (ADR 0162).
+_Avoid_: rating change (one Player's `delta`), Rating History (what OPEN showed over time).
 
 **Engine Snapshot**:
 The rating engine's whole state, saved after each Live Update that changes a Rating and after each Replay, so the next Live Update continues from it: every rated Player's state by OPEN Code, the processed match ids, and the history the engine's own rules need. One per parameter set. Engine: `RatingEngine.to_snapshot`, `RatingEngine.from_snapshot`. Backend: `ratings.EngineSnapshot` (ADR 0027).

@@ -14,7 +14,6 @@ from apps.insights.opponents import (
     FrequentOpponents,
 )
 from apps.insights.personal import (
-    ACTIVITY_MAX_DAYS,
     CLOSE_GAME_MARGIN,
     MatchResult,
     ShownState,
@@ -22,6 +21,7 @@ from apps.insights.personal import (
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
 from apps.insights.recap import EventRecap, MonthRecap, SeasonRecap
 from apps.matches.models import MatchFormat, OfficialRatingFormat
+from apps.matches.played_range import ACTIVITY_MAX_DAYS
 from apps.matches.schemas import ParticipantOut
 from apps.ratings.schemas import (
     MonthRatingOut,

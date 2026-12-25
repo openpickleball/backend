@@ -17,6 +17,7 @@
 - Date: 2026-11-26
 - Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: a match lists a kept Player as "Deleted player" with no code, no longer as a private player)
 - Amended by: [ADR 0145](0145-rating-change-emails.md) (#58: deletion also deletes the Player's Rating Notice, under the Player lock, and sets its rating change email setting back to on)
+- Amended by: [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) (#55: the match updates, `ratings.MatchUpdate`, stay after a deletion, like ratings, rating history, and the engine snapshot)
 
 ## Context
 

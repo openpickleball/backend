@@ -17,6 +17,13 @@ answer, carries ``demonstration: true``.
 Values are returned as stored, never rounded (hard rule 2). No row id or
 replay id is returned.
 
+``ReliabilityPathOut`` says what would raise a current rating's
+reliability (issue #567, ADR 0163): the engine's own estimate, stored with
+the rating and served as stored, with the engine version of that row. A
+current rating carries it; ranking entries, history items, recap ratings,
+and stats means do not. Its assumed match can hold the date of the
+player's last match, which a ranking never shows (ADR 0074).
+
 Singles and doubles are the only official OPEN ratings (ADR 0103). The
 mixed, men's, and women's doubles values are category stats: the engine
 computes them and the player's app still gets them, but every rating and
@@ -53,6 +60,11 @@ records and head-to-head record (issue #56): plain counts of counted
 matches, with no rating and no rating format. A player whose Account is
 inactive shows as ``ParticipantOut`` with no code, as in a match (ADR
 0015, ADR 0139).
+
+``PlayerPerformanceOut`` is the signed-in player's results against what
+their rating predicted (issue #55, ADR 0162): shares of points from the
+stored ``MatchUpdate`` rows, their differences, and the plain mean. It
+names no other player, no rating, and no doubles category.
 
 ``RankingQuery`` and ``RankingOut`` are a player ranking (issue #259,
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
@@ -96,16 +108,20 @@ from apps.matches.models import (
     OFFICIAL_RATING_FORMATS,
     BestOf,
     GameTarget,
+    MatchFormat,
+    MatchType,
     OfficialRatingFormat,
     RatingFormat,
     WinBy,
 )
+from apps.matches.played_range import ACTIVITY_MAX_DAYS, ActivityRange
 from apps.matches.schemas import ParticipantOut
 from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
 from apps.public_ids.api import PublicCodePath
 from apps.public_ids.codes import CodeType
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.performance import PERFORMANCE_MINIMUM, Performance
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.reliability import ReliabilityLevel, reliability_level
@@ -205,6 +221,89 @@ _LAST_PLAYED = (
     "The date of the player's latest match the engine counted in this rating "
     "format; null when there is none. " + _PLAY_DETAIL_SHOWN
 )
+# What would raise the reliability (#567, ADR 0163).
+_RELIABILITY_PATH = (
+    "What would raise this rating's reliability to the level the engine "
+    "needs for an established rating, as the engine estimated it together "
+    "with this rating. Null for a rating stored before OPEN kept this, until "
+    "the rating is next updated. " + _PLAY_DETAIL_SHOWN
+)
+_ESTIMATE = (
+    "An estimate, not a promise: it assumes that every match is like "
+    "assumed_match, that each one counts, and that nothing else changes. "
+    "Real matches can weigh more or less, so the real number can differ."
+)
+_NULL_COUNT = (
+    "Null when it would take more than 1,000 such matches, or when the target "
+    "cannot be reached this way. 0 when the rating is already there."
+)
+
+
+class AssumedMatchOut(Schema):
+    """The match every count in a reliability path assumes.
+
+    The engine picks it. Real matches differ, so show the counts as
+    estimates and say what they assume.
+    """
+
+    match_type: MatchType = Field(description="The kind of match assumed.")
+    best_of: int = Field(description="The most games the assumed match can have.")
+    games_played: int = Field(description="How many games it is taken to have had.")
+    game_target: int = Field(description="The points each game is played to.")
+    effective_weight: float = Field(
+        description="How much the engine counts the assumed match for. A real "
+        "match can weigh more or less."
+    )
+    played_on: date = Field(
+        description="The date the estimate was made for: every assumed match is "
+        "taken to be played on it. It is the date the reliability was measured "
+        "at."
+    )
+
+
+class ReliabilityPathOut(Schema):
+    """What would raise a rating's reliability, as the engine estimates it.
+
+    The counts are estimates, not promises: they assume that every match is
+    like assumed_match, and real matches differ. A null count means that it
+    would take more than 1,000 such matches, or that the target cannot be
+    reached that way. All three
+    counts are 0 for an established rating. The target is the engine's
+    threshold for an established rating.
+    """
+
+    target: float = Field(
+        description="The reliability to reach, 0 to 100: the engine's threshold "
+        "for an established rating."
+    )
+    verified_matches_needed: int = Field(
+        description="How many more matches from a tournament, a league, or "
+        "verified rec play the player needs in this rating format before the "
+        "rating can be established. Self-reported matches never count here. 0 "
+        "when the player has enough."
+    )
+    matches_needed_new_contacts: int | None = Field(
+        description="How many more matches would reach the target if every other "
+        "player in each match is someone new. " + _ESTIMATE + " " + _NULL_COUNT
+    )
+    matches_needed_same_contacts: int | None = Field(
+        description="How many more matches would reach the target if the player "
+        "keeps playing with and against the same people. "
+        + _ESTIMATE
+        + " "
+        + _NULL_COUNT
+    )
+    connectivity_capped: bool = Field(
+        description="True when the player's reliability is held below the target "
+        "because the people they play are not connected to the main network of "
+        "players. More matches alone do not reach the target then, so both "
+        "match counts are null."
+    )
+    assumed_match: AssumedMatchOut = Field(description="The match the counts assume.")
+    engine_version: str = Field(
+        description="The version of the rating engine that made this estimate, "
+        "the same one that produced the rating."
+    )
 
 
 class RatingOut(Schema):
@@ -218,6 +317,7 @@ class RatingOut(Schema):
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
+    reliability_path: ReliabilityPathOut | None = Field(description=_RELIABILITY_PATH)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
@@ -350,13 +450,26 @@ class RatingHistoryItemOut(Schema):
     )
 
 
+def reliability_path_out(state: RatingState) -> ReliabilityPathOut | None:
+    """``state``'s stored reliability path, with its own engine version.
+
+    None for a rating stored before the path (ADR 0163).
+    """
+    if state.reliability_path is None:
+        return None
+    return ReliabilityPathOut(
+        **state.reliability_path, engine_version=state.engine_version
+    )
+
+
 def rating_out(state: RatingState, *, own: bool) -> RatingOut:
     """``state`` as a rating. ``own`` is True when the viewer is the player.
 
-    Another viewer gets ``matches_played`` and ``last_played`` only on
-    ``SHARED_KEYS`` (singles and doubles): on a doubles category they could
-    be tied to the player's matches and reveal each match's category, so
-    the other players' gender divisions (ADR 0024, ADR 0073).
+    Another viewer gets ``matches_played``, ``last_played``, and
+    ``reliability_path`` only on ``SHARED_KEYS`` (singles and doubles): on a
+    doubles category they could be tied to the player's matches and reveal
+    each match's category, so the other players' gender divisions (ADR
+    0024, ADR 0073, ADR 0163).
     """
     shown = own or state.rating_format in SHARED_KEYS
     return RatingOut(
@@ -365,6 +478,7 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         reliability_level=reliability_level(
             state.reliability, established=state.established
         ),
+        reliability_path=reliability_path_out(state) if shown else None,
         provisional=state.provisional,
         established=state.established,
         spec_version=state.spec_version,
@@ -957,6 +1071,121 @@ def head_to_head_out(
         overall=record_out(found.overall),
         singles=record_out(found.singles),
         doubles=record_out(found.doubles),
+    )
+
+
+class PerformanceQuery(Schema):
+    """The match format, and the dates played, both included."""
+
+    format: MatchFormat = Field(
+        description="singles or doubles. Doubles covers every doubles match: "
+        "mixed, men's, and women's included, compared in overall doubles."
+    )
+    start_date: date | None = Field(
+        None,
+        description="The first day played. Left out, the range is the "
+        f"{ACTIVITY_MAX_DAYS} days up to end_date.",
+    )
+    end_date: date | None = Field(
+        None,
+        description="The last day played. Left out, it is the latest date it "
+        "is now anywhere on Earth, which can be a day ahead of yours.",
+    )
+
+
+class MatchPerformanceOut(Schema):
+    """One of your matches, with the expected and the actual share of points.
+
+    Every value is from your own team's side. They come from the rating
+    engine, which is a demonstration package.
+    """
+
+    code: str = Field(description="The match's OPEN Code.")
+    played_on: date = Field(description="The date played, as recorded.")
+    expected_share: float = Field(
+        ge=0,
+        le=1,
+        description="The share of the match's points the engine expected your "
+        "team to win, 0 to 1, from the ratings each player had just before "
+        "the match. Those are the ratings as the newest recalculation has "
+        "them, so this can change for a past match. A player new to OPEN "
+        "counts with the starting rating.",
+    )
+    actual_share: float = Field(
+        ge=0,
+        le=1,
+        description="The share of the match's points the engine rated your team "
+        "on, 0 to 1.",
+    )
+    difference: float = Field(
+        description="actual_share minus expected_share. Above 0, your team did "
+        "better than the ratings predicted."
+    )
+    provisional: bool = Field(
+        description="True when the values come from the update made when the "
+        "match was confirmed, not yet from a replay of the ledger. They can "
+        "change at the next replay."
+    )
+
+
+class PlayerPerformanceOut(Schema):
+    """Your results against what your rating predicted, in one format.
+
+    Every value rests on demonstration ratings while the engine is a
+    demonstration package.
+    """
+
+    code: str = Field(description="Your OPEN Code.")
+    format: MatchFormat = Field(description="The match format asked for.")
+    start_date: date = Field(description="The first day covered.")
+    end_date: date = Field(description="The last day covered.")
+    matches: list[MatchPerformanceOut] = Field(
+        description="Your matches that count toward ratings and can be "
+        "compared, oldest first, in the order they were played."
+    )
+    matches_compared: int = Field(ge=0, description="How many matches are listed.")
+    matches_left_out: int = Field(
+        ge=0,
+        description="Matches in the range that count toward ratings and are "
+        "not listed: the comparison is not worked out yet, the engine did "
+        "not count the match, or a player in it has an inactive account. It "
+        "does not say which.",
+    )
+    minimum: int = Field(
+        description="How many compared matches it takes for an average."
+    )
+    needed: int = Field(ge=0, description="How many more it takes: 0 once it is met.")
+    average_difference: float | None = Field(
+        description="The plain mean of the listed differences. Null under the minimum."
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
+def player_performance_out(
+    code: str, match_format: MatchFormat, asked: ActivityRange, found: Performance
+) -> PlayerPerformanceOut:
+    return PlayerPerformanceOut(
+        code=code,
+        format=match_format,
+        start_date=asked.start,
+        end_date=asked.end,
+        matches=[
+            MatchPerformanceOut(
+                code=match.code,
+                played_on=match.played_on,
+                expected_share=match.expected_share,
+                actual_share=match.actual_share,
+                difference=match.difference,
+                provisional=match.provisional,
+            )
+            for match in found.matches
+        ],
+        matches_compared=len(found.matches),
+        matches_left_out=found.left_out,
+        minimum=PERFORMANCE_MINIMUM,
+        needed=found.needed,
+        average_difference=found.average_difference,
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 

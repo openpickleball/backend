@@ -410,7 +410,8 @@ class _RatingDetail(Schema):
 class ExportRatingOut(RatingOut, _RatingDetail):
     """A current rating, with its reliability and ``demonstration: true``,
     plus the stored detail and versions. The player's own data, so
-    ``matches_played`` and ``last_played`` are given in every format."""
+    ``matches_played``, ``last_played``, and ``reliability_path`` are given
+    in every format (the path is null until the rating has one)."""
 
     matches_played: int
     last_played: date | None

@@ -18,6 +18,7 @@ LOOKUP = "/api/v1/players/{code}/ratings"
 HISTORY = "/api/v1/players/{code}/rating-history"
 STATS = "/api/v1/players/{code}/stats"
 PARTNERS = "/api/v1/players/{code}/stats/partners"
+PERFORMANCE = "/api/v1/players/{code}/stats/performance"
 HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
@@ -245,6 +246,7 @@ def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) ->
     [
         (PARTNERS, "list_player_partner_stats", "PlayerPartnerStatsOut"),
         (HEAD_TO_HEAD, "get_player_head_to_head", "HeadToHeadOut"),
+        (PERFORMANCE, "get_player_performance", "PlayerPerformanceOut"),
     ],
 )
 def test_the_records_are_documented_with_sign_in(
@@ -383,3 +385,33 @@ def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
 def test_nothing_says_the_rules_will_tighten_later(document: dict[str, Any]) -> None:
     """ADR 0161 ended the launch choice of ADR 0099, so nothing warns of it."""
     assert "tighten" not in json.dumps(document).lower()
+
+
+def test_the_performance_takes_singles_or_doubles_and_no_preview(
+    document: dict[str, Any],
+) -> None:
+    parameters = {
+        parameter["name"]: parameter
+        for parameter in document["paths"][PERFORMANCE]["get"]["parameters"]
+    }
+
+    assert set(parameters) == {"code", "format", "start_date", "end_date"}
+    assert parameters["format"]["required"] is True
+    assert _schema(document, "MatchFormat")["enum"] == ["singles", "doubles"]
+
+
+def test_the_performance_is_a_demonstration_and_says_values_can_change(
+    document: dict[str, Any],
+) -> None:
+    schema = _schema(document, "PlayerPerformanceOut")
+    match = _schema(document, "MatchPerformanceOut")
+    description = _flat(document["paths"][PERFORMANCE]["get"]["description"])
+
+    assert schema["properties"]["demonstration"]["const"] is True
+    assert set(schema["required"]) == set(schema["properties"])
+    assert set(match["required"]) == set(match["properties"])
+    assert "rating_format" not in match["properties"]
+    assert "demonstration rating" in description
+    assert "can change" in description
+    for name, found in {**schema["properties"], **match["properties"]}.items():
+        assert found.get("description"), name

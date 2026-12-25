@@ -59,6 +59,18 @@ plain data. It does no rating math.
   rule 4). `rating_summary()` leaves out the engine's imported reliability,
   since OPEN takes no external rating (hard rule 5, ADR 0150), and
   `apps.ratings.services` stores its values (ADR 0025).
+- `reliability_path()` turns the engine's `ReliabilityPath`, its estimate of
+  what would raise a player's reliability, into a plain dataclass inside each
+  `RatingSummary` (#567, ADR 0163). Both come from the engine at the same
+  reference date. It leaves out `contacts_for_full_variety`, which OPEN does
+  not store.
+- `run_replay()` replays the whole ledger with the engine's
+  `replay_with_updates` (#55, ADR 0162). It returns the ratings and the
+  snapshot `replay` would give, plus what the engine reported for each match
+  that counted: `match_update_values()` turns each `MatchUpdate` into a plain
+  dataclass. `record_live()` gives the same values for one live match, through
+  the engine's public calls. A test compares the two, so an upgrade that
+  changes one of them fails it.
 - `predict_match_win()` answers a match prediction (#261, ADR 0146). It
   builds an empty engine, adds only the players in the match, each a
   provisional seed of their stored rating, and returns the engine's own win
@@ -185,9 +197,14 @@ The engine puts its own version in the config version. So after every engine
 release, the stored ratings and the stored snapshot belong to the old release
 until a full replay runs (ADR 0161). Until then:
 
-- Stored ratings and reliability stay the old release's values.
+- Stored ratings and reliability stay the old release's values. So does each
+  rating's reliability path (ADR 0163), whose `engine_version` names the old
+  release.
 - When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
   0146). When it is off, they answer 404 as always.
+- The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
+  release's too, so a player's results against what their rating predicted
+  match the ratings beside them.
 - A match that is confirmed changes no rating by itself. It asks for a full
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
   and moves every rating to the new engine in one transaction. The match list
@@ -235,6 +252,32 @@ same gap opens the other way, so run these steps on it too. Going back from
 1.1.0, created can be above 0 in the dry run: the category ratings that the
 shared limit removed come back.
 
+### The first release with match updates and reliability paths
+
+The first release that stores match updates (#55, ADR 0162) and reliability
+paths (#567, ADR 0163) needs one replay, even when production already ran its
+engine version. The same replay fills both. Until one runs:
+
+- The table of match updates is empty, and
+  `GET /api/v1/players/{code}/stats/performance` only counts a player's
+  matches.
+- A rating's `reliability_path` is null, until a match updates that rating.
+
+Any full replay fills them: the one an engine upgrade in the same release
+needs, the weekly scheduled one, or step 4 above. When the engine did not
+change, a confirmed match asks for no replay. It adds only its own match
+updates and its own players' paths. Neither the status nor the dry run shows
+whether they are filled (a rating counts as unchanged when only its path would
+change), so run step 4 whatever steps 2 and 3 say. Run it only when every
+process of the old release has stopped, because an old worker can still change
+a rating and leave its path as it was.
+
+If you go back to a release without them, its live updates and replays do not
+change the match updates and paths that are already stored. After you go
+forward again, run the recompute in the same way. Until then a path can be
+older than its rating, and a live update can fail when an old match update is
+in its way. The failed task asks for a replay, which repairs both.
+
 ## The recompute
 
 `manage.py recompute_ratings` rebuilds every rating with a full replay of
@@ -250,7 +293,8 @@ uv run python manage.py recompute_ratings
 ```
 
 It writes in one transaction, like the regular replay, so live updates wait
-for it, and it is safe to run again. It clears the replay requests that were
+for it, and it is safe to run again. It also replaces every match update
+(ADR 0162). It clears the replay requests that were
 pending when it took the engine snapshot lock. `--dry-run` writes nothing and prints how many
 ratings would be created, changed, removed, or left alone (at verbosity 2,
 per rating format). It names no player. Only a dry run takes `--format`, an

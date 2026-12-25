@@ -6,6 +6,7 @@
 - Amended by: issue #383, 2026-11-30 (each result carries the player's city, region, and current singles and doubles ratings, each behind the player's own setting for it, by the project owner's decision; see "Amendment: what search results carry")
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: a search result carries the current singles and doubles ratings to another Account with no setting; `rating_visibility` is retired)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: no ranking lists a doubles category any more; search's own reason for showing another Account only `singles` and `doubles` is unchanged)
+- Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each rating in a result also carries `reliability_path`, under the same rule as `matches_played`)
 
 ## Context
 
