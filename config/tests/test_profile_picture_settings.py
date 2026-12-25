@@ -1,6 +1,6 @@
 """Profile picture settings (#169, ADR 0107).
 
-``PROFILE_PICTURES_ENABLED`` is off unless set. The ``profile_pictures``
+Unset, ``PROFILE_PICTURES_ENABLED`` is on with DEBUG on and off otherwise. The ``profile_pictures``
 storage is a private S3 bucket (a DigitalOcean Space) when
 ``PROFILE_PICTURES_BUCKET`` is set, and local files otherwise. With DEBUG
 off and the setting on, a missing bucket or credential stops startup,
@@ -55,13 +55,19 @@ def _failure(values: dict[str, str]) -> str:
     return result.stderr
 
 
-def test_off_by_default_with_local_files() -> None:
+def test_on_by_default_with_debug_on_and_local_files() -> None:
+    # Developers see finished features (#840).
     loaded = _load(LOCAL_DEBUG)
-    assert loaded["ENABLED"] is False
+    assert loaded["ENABLED"] is True
     storage = loaded["STORAGE"]
     assert isinstance(storage, dict)
     assert storage["BACKEND"] == "django.core.files.storage.FileSystemStorage"
     assert str(storage["OPTIONS"]["location"]).endswith("var/profile-pictures")
+
+
+def test_debug_can_turn_it_off() -> None:
+    values = {**LOCAL_DEBUG, "PROFILE_PICTURES_ENABLED": "false"}
+    assert _load(values)["ENABLED"] is False
 
 
 def test_off_by_default_with_debug_off() -> None:
