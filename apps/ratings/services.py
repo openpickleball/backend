@@ -937,7 +937,8 @@ def _replace_match_updates(run: ReplayRun, replay: RatingReplay) -> None:
     """Replace every stored match update with what ``run`` reported (#55).
 
     Runs inside the caller's transaction, under the snapshot row's lock,
-    which every writer of these rows takes first. It locks no Match row.
+    which every writer under the same parameter set takes first. It locks
+    no Match row.
     """
     ids: dict[str, int] = dict(Match.objects.values_list("public_code", "pk"))
     try:

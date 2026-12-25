@@ -247,17 +247,19 @@ shared limit removed come back.
 
 ### The first release with match updates
 
-The first release that stores match updates (#55, ADR 0162) needs one replay
-too, although the engine does not change. Until a replay runs, the table is
-empty, and `GET /api/v1/players/{code}/stats/performance` only counts a
-player's matches. The next confirmed match adds its own rows only. The weekly
-scheduled replay fills the table, and so does step 4 above. Neither the
-status nor the dry run shows whether the table is filled, so run step 4
-whatever steps 2 and 3 say.
+The first release that stores match updates (#55, ADR 0162) needs one replay,
+even when production already ran its engine version. Until a replay runs, the
+table is empty, and `GET /api/v1/players/{code}/stats/performance` only counts
+a player's matches. Any full replay fills the table: the one an engine upgrade
+in the same release needs, the weekly scheduled one, or step 4 above. When the
+engine did not change, a confirmed match asks for no replay and adds only its
+own rows. Neither the status nor the dry run shows whether the table is
+filled, so run step 4 whatever steps 2 and 3 say.
 
 If you go back to a release without match updates, its replays do not change
 the rows that are already stored. Run the recompute after you go forward
-again.
+again. Until then a live update can fail when an old row is in its way. The
+failed task asks for a replay, which repairs it.
 
 ## The recompute
 

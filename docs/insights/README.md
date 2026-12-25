@@ -233,7 +233,7 @@ Other limits, by the name of the constant in the code.
 | `MINIMUM_AGE` | 18 | Age of a player counted by age, division, or state |
 | `ROUNDING` | 10 | Counts are rounded down to a multiple of this |
 | `CLOSE_GAME_MARGIN` | 2 | Points a close game is won by, at most |
-| `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request |
+| `ACTIVITY_MAX_DAYS` | 366 | Days in one activity request, and in one `get_player_performance` request |
 | `FREQUENT_OPPONENTS_LIMIT` | 10 | Opponents listed by name, the merged hidden ones apart |
 | `SMALL_GROUP_MATCHES` | 20 | A prediction group with fewer is marked `small` |
 | `PERCENTILE_MINIMUM_POPULATION` | 20 | Players in a format before it has percentiles |
