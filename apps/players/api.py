@@ -501,16 +501,17 @@ def search_players(
     own setting shows them to you, exactly as their profile does, and their
     current singles and doubles ratings, exactly as the rating lookup does
     without the lookup's percentile (your own result also has your doubles
-    category stats). A player who
-    joined at 13 to 17 shows no city or region, at 18 too, until they change
-    that setting. Each rating comes with its reliability: the OPEN standard
-    requires any app that shows an OPEN rating to show its reliability next
-    to it. A rating that is not established is shown as provisional.
-    Confirmed self-reported matches count, but less than matches from an
-    organized event. The reliability rules for players with only
-    self-reported matches will tighten later, so their reliability may drop.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package.
+    category stats). A player who joined at 13 to 17 shows no city or
+    region, at 18 too, until they change that setting. Each rating comes
+    with its reliability: the OPEN standard requires any app that shows an
+    OPEN rating to show its reliability next to it. A rating that is not
+    established is shown as provisional. Confirmed self-reported matches
+    count, but less than matches from an organized event. Reliability for a
+    player with only self-reported matches stays below 60, however many they
+    play: 60 or more needs at least 3 matches from a tournament, a league,
+    or verified rec play in the same rating format. A value stored before
+    this rule started can show more. Every rating is a demonstration rating
+    while the engine is a demonstration package.
     """
     viewer = request_account(request)
     players = search_players_by_name(query.q, query.limit)
