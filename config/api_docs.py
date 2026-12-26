@@ -140,9 +140,9 @@ API_TAGS: list[dict[str, str]] = [
     {
         "name": "ratings",
         "description": _app_only(
-            "A player's ratings, rating history, stats, and records, and the "
-            "signed-in player's match prediction and results against what "
-            "their rating predicted, for a signed-in Account "
+            "A player's ratings, peak ratings, rating history, stats, and "
+            "records, and the signed-in player's match prediction and results "
+            "against what their rating predicted, for a signed-in Account "
             "(partners read ratings under partner)."
         ),
     },

@@ -263,7 +263,9 @@ engine version. The same replay fills both. Until one runs:
   `GET /api/v1/players/{code}/stats/performance`, `versus_expected` in
   `GET /api/v1/players/{code}/stats/partners`, and
   `GET /api/v1/me/insights/highlights`, only counts a player's matches as left
-  out, apart from those a live update has rated since.
+  out, apart from those a live update has rated since. No player has a peak
+  rating (`GET /api/v1/players/{code}/peak-ratings`, and `include_peaks` in the
+  partner lookup): peaks count only a replay's match updates.
 - A rating's `reliability_path` is null, until a match updates that rating.
 
 Any full replay fills them: the one an engine upgrade in the same release
@@ -277,9 +279,11 @@ a rating and leave its path as it was.
 
 If you go back to a release without them, its live updates and replays do not
 change the match updates and paths that are already stored. After you go
-forward again, run the recompute in the same way. Until then a path can be
-older than its rating, and a live update can fail when an old match update is
-in its way. The failed task asks for a replay, which repairs both.
+forward again, run the recompute in the same way. Until then the peak ratings
+miss the matches confirmed meanwhile, and can still hold the effect of one
+voided meanwhile. A path can be older than its rating, and a live update can
+fail when an old match update is in its way. The failed task asks for a
+replay, which repairs all of these.
 
 ## The recompute
 
