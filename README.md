@@ -113,6 +113,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged, once a day. 1 to 100. Empty means 80. | no | no | `80` | default |
 | `RATING_CHANGE_EMAILS_ENABLED` | Turns on the daily rating change email (#58, ADR 0145). Default on with DEBUG on, off otherwise. While off, nothing is stored or sent. Turn it on in production only once the published Privacy Policy lists the email. | no | no | `false` | default |
 | `MATCH_PREDICTIONS_ENABLED` | Turns on the match prediction, `GET /api/v1/me/match-prediction` (#261, ADR 0146). Default on with DEBUG on, off otherwise. While off, every request gets 404. Turn it on in production only once the published Privacy Policy describes predictions. | no | no | `false` | default |
+| `RATING_SIMULATIONS_ENABLED` | Turns on the score simulation, `GET /api/v1/me/rating-simulation` (#736, ADR 0160). Default on with DEBUG on, off otherwise. While off, every request gets 404. Turn it on in production only after match predictions are on and once the published Privacy Policy describes simulations. | no | no | `false` | default |
 | `RATING_CARDS_ENABLED` | Lets the rating card show ratings on the sites of an app the player linked (#717, ADR 0149). Default off: every card says "Rating not available". Turn it on only once the published Privacy Policy describes the card. | no | no | `false` | default |
 | `CLIENT_IP_HEADER` | The header the proxy sets to the client IP, for throttling. Default `do-connecting-ip`. | no | no | `do-connecting-ip` | default |
 | `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030). Default 120. | no | no | `120` | default |
@@ -148,6 +149,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `EMBED_CARD_THROTTLE_PER_DAY` | Requests per client IP per day to the rating card. Default 20000. | no | no | `20000` | default |
 | `API_RANKING_THROTTLE_PER_MINUTE` | Player ranking requests per Account per minute (ADR 0074), in place of the Account throttle. Default 30. | no | no | `30` | default |
 | `API_RANKING_THROTTLE_PER_DAY` | Player ranking requests per Account per day. Default 300. | no | no | `300` | default |
+| `API_RATING_SIMULATION_THROTTLE_PER_MINUTE` | Score simulation requests per Account per minute (ADR 0160), in place of the Account throttle. Default 10. | no | no | `10` | default |
+| `API_RATING_SIMULATION_THROTTLE_PER_DAY` | Score simulation requests per Account per day. Default 100. | no | no | `100` | default |
 | `RANKING_PAGE_SIZE` | The most entries one ranking page holds, and its default size (ADR 0074). Default 25. | no | no | `25` | default |
 | `RANKING_DEPTH` | How deep any ranking goes: offset plus limit may not pass it. Default 100. | no | no | `100` | default |
 | `RANKING_AREA_MINIMUM` | The fewest entries a ranking with a region or city needs before it lists anyone. Default 5. | no | no | `5` | default |
