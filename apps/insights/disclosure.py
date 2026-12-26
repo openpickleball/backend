@@ -28,7 +28,7 @@ from apps.ratings.schemas import DEMONSTRATION_RATINGS
 
 # CS22: a release stores the version of the methods that made it. Change it
 # with any change to what this module publishes.
-METHODS_VERSION: Final = "1"
+METHODS_VERSION: Final = "2"
 
 # CS13: a count is rounded down to a multiple of this.
 ROUNDING: Final = 10
@@ -146,6 +146,7 @@ MIXED_VERSIONS: Final = "Two engine or parameter versions are never mixed."
 NO_GROUPS: Final = "Give at least one group: the version comes from it."
 BAD_FLAG: Final = "A setting must be True or False."
 BAD_FORMAT: Final = "A player chart covers singles or doubles only."
+BAD_MEAN: Final = "A mean chance must be from 0 to 1, and only for matches."
 BAD_MONTHS: Final = "Give the first day of the first month and of the last."
 BAD_PREVIOUS: Final = "Give a list of the names of the last release."
 BAD_RATING: Final = "A rating must be from 2.0 to 8.0."
@@ -248,11 +249,15 @@ class RatingGroup:
 @dataclass(frozen=True, slots=True)
 class PredictionGroup:
     """Matches with a similar predicted chance, and the percentage of them
-    that were upsets or wins. None in a group that is too small (CS20)."""
+    that were upsets or wins.
+
+    ``mean_chance`` is the mean chance the engine gave them, as a whole
+    percent. Both are None in a group that is too small (CS20)."""
 
     name: str
     matches: RoundedCount
     percentage: int | None
+    mean_chance: int | None
 
 
 type Group = CountGroup | BandGroup | SizeGroup | RatingGroup | PredictionGroup
@@ -286,6 +291,20 @@ class PublishedChart:
     note: str | None = None
     version: EngineVersion | None = None
     status: Literal["published"] = field(default="published", init=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PublishedPredictions(PublishedChart):
+    """A chart of predicted matches that shows.
+
+    ``matches`` is the least that the whole chart can cover, worked out from
+    what it shows: the chart's minimum, or the rounded counts of its groups
+    added up when that is more. So it is never more than the true number, and
+    it tells nothing of a group that is too small (CS18, CS20). Never put the
+    true total here, rounded or not.
+    """
+
+    matches: RoundedCount
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -392,13 +411,18 @@ class PredictedMatches:
     Count each match once, for one team, never once per team: a match counted
     for both would pass the minimums with half the matches (CS10, CS11).
     Choose that team without looking at the result. Always taking the winner
-    would show 100 percent in every group."""
+    would show 100 percent in every group.
+
+    ``mean_chance`` is the engine's mean chance of those teams, from 0 to 1,
+    and None with no match. ``version`` made every chance, and is None only
+    when no replay ever ran."""
 
     chance_from: int = field(repr=False)
     chance_to: int = field(repr=False)
     matches: int = field(repr=False)
     hits: int = field(repr=False)
-    version: EngineVersion = field(repr=False)
+    mean_chance: float | None = field(repr=False)
+    version: EngineVersion | None = field(repr=False)
 
 
 def _checked(count: int) -> int:
@@ -517,6 +541,40 @@ def _whole_percent(part: int, whole: int) -> int:
     return (200 * part + whole) // (2 * whole)
 
 
+def _checked_mean(mean: float | None, matches: int) -> float | None:
+    """The mean chance of a group, which only a group with a match has.
+
+    It can be just past the end of its group: the engine's mean is a float.
+    """
+    # A NaN is in no range.
+    valid = type(mean) is float and 0 <= mean <= 1 if matches else mean is None
+    if not valid:
+        raise ValueError(BAD_MEAN)
+    return mean
+
+
+def _mean_percent(mean: float) -> int:
+    """CS13: a chance as a whole percent with a half rounded up, of the number
+    as it is written, like ``_statistic``."""
+    written = Decimal(repr(mean)) * 100
+    return int(written.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _prediction_group(
+    name: str, matches: int, hits: int, mean: float | None
+) -> PredictionGroup:
+    """CS10, CS13, and CS20 for one group."""
+    count = _rounded(matches, MINIMUM_PREDICTED)
+    if matches < MINIMUM_PREDICTED or mean is None:
+        return PredictionGroup(name, count, percentage=None, mean_chance=None)
+    return PredictionGroup(
+        name,
+        count,
+        percentage=_whole_percent(hits, matches),
+        mean_chance=_mean_percent(mean),
+    )
+
+
 def _predictions(
     chart: CommunityChart,
     groups: Sequence[PredictedMatches],
@@ -532,7 +590,7 @@ def _predictions(
     version = groups[0].version
     if any(group.version != version for group in groups):
         raise ValueError(MIXED_VERSIONS)
-    by_chance: dict[tuple[int, int], tuple[int, int]] = {}
+    by_chance: dict[tuple[int, int], tuple[int, int, float | None]] = {}
     for group in groups:
         chance = (group.chance_from, group.chance_to)
         # 50.0 and False equal a whole number in the list, so check the type.
@@ -542,12 +600,15 @@ def _predictions(
             raise ValueError(DUPLICATE_GROUP)
         if _checked(group.hits) > _checked(group.matches):
             raise ValueError(BAD_COUNT)
-        by_chance[chance] = (group.matches, group.hits)
+        mean = _checked_mean(group.mean_chance, group.matches)
+        by_chance[chance] = (group.matches, group.hits, mean)
     counts = [
-        (f"{low} to {high}", *by_chance.get((low, high), (0, 0)))
+        (f"{low} to {high}", *by_chance.get((low, high), (0, 0, None)))
         for low, high in chances
     ]
-    progress = _progress(sum(matches for _, matches, _ in counts), MINIMUM_PREDICTIONS)
+    progress = _progress(
+        sum(matches for _, matches, _, _ in counts), MINIMUM_PREDICTIONS
+    )
     if progress is not None:
         return Disclosure(
             chart=WithheldChart(
@@ -558,24 +619,17 @@ def _predictions(
                 version=version,
             )
         )
+    shown = tuple(_prediction_group(*count) for count in counts)
+    # From the published counts alone: see PublishedPredictions.
+    in_groups = sum(group.matches.at_least or 0 for group in shown)
     return Disclosure(
-        chart=PublishedChart(
+        chart=PublishedPredictions(
             chart=chart,
             rating_format=None,
             demonstration=DEMONSTRATION_RATINGS,
-            groups=tuple(
-                PredictionGroup(
-                    name=name,
-                    matches=_rounded(matches, MINIMUM_PREDICTED),
-                    percentage=(
-                        _whole_percent(hits, matches)
-                        if matches >= MINIMUM_PREDICTED
-                        else None
-                    ),
-                )
-                for name, matches, hits in counts
-            ),
+            groups=shown,
             version=version,
+            matches=_rounded(max(MINIMUM_PREDICTIONS, in_groups)),
         )
     )
 
