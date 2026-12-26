@@ -15,11 +15,16 @@ They come from the [privacy review](../privacy/evaluation-export-review.md):
 
 ## Before the first export ever
 
-1. `METHOD.md` and `open-eval` read this format (openpickleball/evaluation#31). Until then they refuse the files, and an export would be a copy of personal data that nobody can use.
-2. The Privacy Policy version with the section on checking how well ratings predict matches is published, and so is the corrected pilot notice.
-3. A pull request sets `MIN_PRIVACY_VERSION` in `apps/ratings/evaluation_export.py` to that version, and `PRIVACY_POLICY_VERSION` in the settings asks for it or a later one. Until then the command refuses every run. Never set the number of a version that is not published.
-4. OPEN is reset (#711). Nothing from before the reset is ever exported.
-5. Make the key for the `S-` codes, the private codes of submitters who have no Player:
+**Nothing may be exported yet.** On 2026-12-26, three conditions are still open: the corrected pilot notice (2), the reset (4), and the policy's line that no file has been made (5). The command does not check them, and it can run before they are met. Only this list stops an early export.
+
+1. Done: `METHOD.md` and `open-eval` read this format (openpickleball/evaluation#31).
+2. Two texts are published:
+   - Done: the Privacy Policy section "Checking how well ratings predict matches". Version 29, published on openpb.org on 2026-12-24, is the first with it.
+   - **Open:** the corrected pilot notice, `PILOT.md` in `openpickleball/.github`. Today's text describes only the copies for volunteers.
+3. Done in the code: `MIN_PRIVACY_VERSION` in `apps/ratings/evaluation_export.py` is 29, and `PRIVACY_POLICY_VERSION` in the settings asks for a later one. The deployed commit has to hold that number too. When a new field needs a later version, never set the number of one that is not published.
+4. **Open:** OPEN has to be reset (#711). Nothing from before the reset is ever exported.
+5. **Open:** the published Privacy Policy has to stop saying "No file has been made yet" (in `openpickleball/frontend`, with the version raised there and in this repository; the wording is collected on openpickleball/frontend#778). That line must be gone before the first export.
+6. Make the key for the `S-` codes, the private codes of submitters who have no Player:
 
    ```bash
    openssl rand -hex 32

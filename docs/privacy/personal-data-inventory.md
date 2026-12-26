@@ -17,7 +17,7 @@ A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-ident
 
 ## Checking how well ratings predict matches
 
-A third purpose covers these fields only (#789, [ADR 0157](../adr/0157-evaluation-export.md), its [privacy review](evaluation-export-review.md)): the Evaluation Export, written by `manage.py export_evaluation_data`. No export runs before a published Privacy Policy version describes it: the command refuses until then.
+A third purpose covers these fields only (#789, [ADR 0157](../adr/0157-evaluation-export.md), its [privacy review](evaluation-export-review.md)): the Evaluation Export, written by `manage.py export_evaluation_data`. The Privacy Policy describes it since version 29, and the command refuses to run when a player or a submitter in it has not accepted that version or a later one. No export runs before the other conditions in `docs/runbooks/evaluation-export.md` are met, such as the reset (#711).
 
 - **What leaves OPEN:** private files with one row for each counted match. They are identifiable: they hold OPEN Codes and real dates.
   - From `matches.Match`: `public_code`, `played_on`, `format`, `match_type`, `scoring_type`, `game_target`, `win_by`, `score_cap`, and `best_of`, the OPEN Codes of its Event and its Club, else of its Event's Club, and its place in the order of play of its day (worked out from `played_at`, `played_at_utc_offset`, `sequence`, and the code; the time itself is never written).
