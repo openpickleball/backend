@@ -19,11 +19,11 @@ from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
-from django.contrib.auth import HASH_SESSION_KEY, get_user_model
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 
-from apps.accounts.sessions import auth_hash_matches
+from apps.accounts.sessions import signed_in_account
 from apps.accounts.validators import normalize_email_address
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -95,21 +95,6 @@ def clear_extra_data(sender: object, instance: Any, **kwargs: Any) -> None:
     instance.extra_data = {}
 
 
-def _session_still_signed_in(request: Any, pk: int) -> bool:
-    """Whether ``request``'s session still signs in the Account ``pk``,
-    read under its lock: the Account is active, the session row exists,
-    and the session's auth hash matches, as ``django.contrib.auth.get_user``
-    checks it (the fallback keys' hashes included)."""
-    account = get_user_model()._default_manager.filter(pk=pk, is_active=True).first()
-    session = getattr(request, "session", None)
-    if account is None or session is None:
-        return False
-    key = session.session_key
-    if not key or not session.exists(key):
-        return False
-    return auth_hash_matches(account, session.get(HASH_SESSION_KEY))
-
-
 def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
     """Lock the Account, then the provider account, before an existing
     provider account is saved, and refuse a row gone or moved meanwhile.
@@ -158,8 +143,8 @@ def lock_accounts(pks: Iterable[int]) -> None:
     callback that holds the Account waits for that row (#177). The MFA views
     and a password reset (``remove_passkeys_after_reset``) do take ``FOR
     UPDATE`` before they end sessions, so ending a session from the session
-    list, and setting a password in the admin, take this lock first too
-    (#833).
+    list, a password change (#859), and setting a password in the admin,
+    take this lock first too (#833).
     """
     list(
         get_user_model()
@@ -235,7 +220,7 @@ def provider_proven_by_session(
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated or user.pk != account.pk:
         return None
-    if not _session_still_signed_in(request, account.pk):
+    if signed_in_account(request, account.pk) is None:
         return None
     stored = get_user_model()._default_manager.filter(pk=account.pk).first()
     if stored is None or stored.has_usable_password():
@@ -403,7 +388,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if user is None or not user.is_authenticated:
             return
         lock_account(user.pk)
-        if not _session_still_signed_in(request, user.pk):
+        if signed_in_account(request, user.pk) is None:
             raise PermissionDenied
 
     def save_user(
