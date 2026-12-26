@@ -50,9 +50,10 @@ singles Match confirmed now, while the opponent's Account is active, so
 their current ratings and rating history are shown to it, ADR 0097).
 
 ``MatchRatingChangeOut`` is the change one match made to a player's rating
-(issue #465, ADR 0101): the player's delta in the match's current
-``MatchUpdate`` row, in singles or overall doubles, and whether a replay
-has confirmed it (issue #702, ADR 0166), labeled ``demonstration: true``.
+(issue #465, ADR 0101): a stored delta in singles or overall doubles and
+its provisional label, labeled ``demonstration: true``. The player gets it
+from the match's current ``MatchUpdate`` row, and anyone else from the live
+update in the player's rating history (issue #702, ADR 0166).
 The player is the viewer on their own matches, and the listed player on a
 player's match list (issue #787, ADR 0156).
 
@@ -1125,30 +1126,34 @@ class MatchRatingChangeOut(Schema):
     """The change one match made to a player's rating (issue #465).
 
     On a player's match list it is the listed player's change, and on the
-    signed-in player's own matches it is theirs. It comes from OPEN's newest
-    calculation of the match, in ``singles`` or overall ``doubles``: the
-    engine's stored ``delta``, never computed here (hard rule 2). The
-    rating history can show another delta for the match, the one from when
-    it was first rated. Every rating is a demonstration rating while the
+    signed-in player's own matches it is theirs. It is the engine's stored
+    ``delta`` in ``singles`` or overall ``doubles``, never computed here
+    (hard rule 2). The player gets the one from OPEN's newest calculation of
+    the match. Anyone else gets the one from the live update that first
+    rated it, as the rating history shows it, so the two can see different
+    numbers for one match. Every rating is a demonstration rating while the
     engine is a demonstration package.
     """
 
     delta: float = Field(
         description=(
             "The change the match made to the player's rating, in singles or "
-            "overall doubles, as the engine gave it in the newest calculation "
-            "of the match. It can move when OPEN recalculates ratings, for "
-            "example after a late match, a correction, or a void. The rating "
-            "history keeps the delta from when the match was first rated, so "
-            "the two can differ. 0 when the match left the rating the same."
+            "overall doubles, as the engine gave it. For the player it is from "
+            "the newest calculation of the match, so it can move when OPEN "
+            "recalculates ratings, for example after a late match, a "
+            "correction, or a void. For anyone else it is the delta in the "
+            "player's rating history, from when the match was first rated, "
+            "which does not move, so the two can differ. 0 when the match "
+            "left the rating the same."
         )
     )
     provisional: bool = Field(
         description=(
-            "True when the change comes from a live update that no replay of "
-            "the ledger has confirmed yet, so it can still change at the next "
-            "replay. False when it comes from a replay. A later replay can "
-            "change it too, after other matches change."
+            "True when the change comes from a live update, false when it "
+            "comes from a replay of the ledger. For the player, a true one can "
+            "still change at the next replay, and a later replay can change a "
+            "false one after other matches change. Anyone else always gets the "
+            "live update's change, so for them it stays true after a replay."
         )
     )
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)

@@ -2,9 +2,10 @@
 
 ``list_player_matches`` returns ``PlayerMatchOut``: the ``MatchOut`` every
 match response shows, plus ``rating_change``, the change the match made to
-the listed player's own rating in OPEN's newest calculation
-(``apps.ratings.match_changes``, ADR 0156, ADR 0166). It is never the viewer's, also
-when the viewer played in the match. The signed-in player's own list and
+the listed player's own rating (``apps.ratings.match_changes``): for the
+player from OPEN's newest calculation, and for anyone else, the player's
+preview included, from the live update in the rating history (ADR 0156, ADR
+0166). It is never the viewer's, also when the viewer played in the match. The signed-in player's own list and
 the single-match read carry the viewer's change instead
 (``apps.matches.my_matches``).
 
@@ -48,16 +49,20 @@ class PlayerMatchOut(MatchOut):
             "The change this match made to the rating of the player whose "
             "list this is, never your own unless the list is yours: in "
             "singles for a singles match, and in overall doubles for every "
-            "doubles match (plain, mixed, men's, or women's). It is the delta "
-            "from OPEN's newest calculation of the match, so it can move at "
-            "the next replay of the ledger. The rating history keeps the delta "
-            "from when the match was first rated, so the two can differ. 0 "
-            "when the match left the rating the same. Null when no change can "
-            "be shown: the match does not count now (pending, disputed, "
-            "voided, or on hold), no change is stored for it (OPEN has not "
-            "rated it yet, or did not count it), or, for anyone but the "
-            "player, another player in the match has an inactive Account. "
-            "Null never means that the rating did not change."
+            "doubles match (plain, mixed, men's, or women's). On your own list "
+            "it is the delta from OPEN's newest calculation of the match, as "
+            "in GET /api/v1/me/matches, so a replay of the ledger can move it. "
+            "On another player's list, and in the view_as preview, it is the "
+            "delta stored in the player's rating history when a live update "
+            "first rated the match, and a replay does not move it. So the "
+            "player and another viewer can see different numbers. 0 when the "
+            "match left the rating the same. Null when no change can be "
+            "shown: the match does not count now (pending, disputed, voided, "
+            "or on hold), or no change is stored for it (OPEN has not rated "
+            "it yet, or did not count it). For anyone but the player it is "
+            "also null when only a replay rated the match, and when another "
+            "player in the match has an inactive Account. Null never means "
+            "that the rating did not change."
         )
     )
 

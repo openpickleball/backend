@@ -4,7 +4,7 @@
 - Date: 2026-12-25
 - Amends: [ADR 0051](0051-player-data-export.md) (the match updates are left out of the export) and [ADR 0048](0048-account-deletion.md) (a deletion leaves them)
 - Amended by: [ADR 0079](0079-peak-ratings.md) (#174: a player's peak ratings are read from the match updates, and shown to others)
-- Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#702: the rating change on a match is read from the match updates, also on another player's match list; the data export stays as it is)
+- Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#702: the rating change on a player's own matches is read from the match updates, for that player only; the data export stays as it is)
 
 This answers issue #55. It adds to [ADR 0027](0027-live-rating-updates-and-engine-snapshot.md) and [ADR 0028](0028-rating-replays-after-match-changes.md): the live update and the replay each write one more thing. It changes neither.
 

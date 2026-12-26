@@ -226,16 +226,18 @@ def list_player_matches(
     Each match's rating_change is the change it made to the rating of the
     player whose list this is, not to yours: in their singles rating for a
     singles match, and in their overall doubles rating for every doubles
-    match. It comes from OPEN's newest calculation of the match, so a replay
-    of the ledger can move it, and it can differ from the delta their rating
-    history kept from when the match was first rated. A match that left the
-    rating the same has a delta of 0. Null never means that: it means no
-    change can be shown. It is null while the match does not count (pending,
-    disputed, voided, or on hold), and while no change is stored for it: OPEN
-    has not rated it yet, or did not count it. For anyone but the player, it
-    is also null while another player in the match has an inactive Account.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package.
+    match. The player gets the change from OPEN's newest calculation of the
+    match, so a replay of the ledger can move it. Anyone else, and
+    ``view_as``, gets the change their rating history kept from when a live
+    update first rated the match, which a replay does not move. So the two
+    can see different numbers for one match. A match that left the rating the
+    same has a delta of 0. Null never means that: it means no change can be
+    shown. It is null while the match does not count (pending, disputed,
+    voided, or on hold), and while no change is stored for it: OPEN has not
+    rated it yet, or did not count it. For anyone but the player, it is also
+    null when only a replay rated the match, and while another player in the
+    match has an inactive Account. Every rating is a demonstration rating
+    while the engine is a demonstration package.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     # The page's matches are shown as this viewer too.

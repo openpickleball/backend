@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-26
-- Amends: [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), and [ADR 0156](0156-rating-change-on-a-players-match-list.md) (where the change comes from, and what the match page returns)
+- Amends: [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), and [ADR 0156](0156-rating-change-on-a-players-match-list.md) (where the change on a player's own matches comes from, and what the match page returns)
 - Settles: what [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) left to #702
 
 This answers issues #501 and #702. The project owner chose it on #501, with the wording below.
@@ -17,10 +17,11 @@ Since ADR 0162, OPEN stores for each match the share of the points the engine ex
 
 ## Decision
 
-- **`rating_change` comes from the match's current `ratings.MatchUpdate` row.** This holds for `list_my_matches`, `get_match`, and `list_player_matches`. It is the player's own `delta` in `singles`, or in overall `doubles` for every doubles match, never a category row. `provisional` is true while the row has no replay. The shape stays the same, and nothing is computed (hard rule 2).
-- **Null as before.** It is null when the match does not count now, also while an old row still exists, and when there is no row. On another player's list it is also null while another player in the match has hidden ratings (ADR 0156).
+- **For the player, `rating_change` comes from the match's current `ratings.MatchUpdate` row.** This holds for `list_my_matches`, `get_match`, and the player's own list in `list_player_matches`. It is the player's own `delta` in `singles`, or in overall `doubles` for every doubles match, never a category row. `provisional` is true while the row has no replay. The shape stays the same, and nothing is computed (hard rule 2).
+- **Null** when the match does not count now, also while an old row still exists, and when there is no row.
+- **Everyone else keeps the live update's change.** Another viewer of `list_player_matches`, and the player's preview (`view_as=signed_in`), get exactly what [ADR 0156](0156-rating-change-on-a-players-match-list.md) says: the live update's delta from the rating history, null when only a replay rated the match, and null while another player in the match has hidden ratings. [Why](#why-others-do-not-get-the-newest-change) is below.
 - **`get_match` adds `rating_change_explanation`,** the viewer's own, as text to show as it is. It is null exactly when the match does not count now. The lists do not have it. Its schema is `MyMatchPageOut`.
-- **The number and the reason come from one read of one row.** A replay that commits in between cannot make them disagree.
+- **One query decides everything on the match page:** whether the match counts, whether a player is hidden, the number, and the text. A live update, a replay, or a dispute that commits meanwhile cannot make them disagree.
 - **The backend writes the sentences,** so every app says the same. They are in `apps/ratings/explanations.py`.
 
 ### The words
@@ -56,7 +57,16 @@ OPEN does not store how much a match counted, how much a repeat lowered that, or
 
 They are true while the engine's `win_weight` is 0, so that only the share of points moves a rating, and while self-reported matches weigh least and repeats of them less each time. `apps/ratings/tests/test_explanations.py` pins these. A new parameter set that changes one needs this record read again. If a stored change ever goes against its shares, the text is "We can't explain this change."
 
-### Privacy
+### Why others do not get the newest change
+
+One replay gives every match a change from one consistent calculation. Every player starts at the same default rating, so someone who sees all of a player's changes can add them up and get the rating after each match.
+
+- **It would date a `doubles` peak.** The sum that equals the peak names the match behind it. [ADR 0079](0079-peak-ratings.md) withholds that date from others, because one match often sets the overall and the category peak. The match would then give away its category, and so the gender divisions of four players. ADR 0156 accepted that cost for matches rated live only.
+- **It would give back a hidden change.** With one match hidden because of an inactive player, its change is what is missing from the sum.
+
+The live update's changes do not add up like that once a replay has moved ratings, and they leave out every match only a replay rated. Showing others the newest change would widen what ADR 0079 and ADR 0156 accepted. That needs its own decision by the owner.
+
+### Privacy of the text
 
 - The text is about the viewer's own match, and names no other player, no other player's value, and no doubles category.
 - While another player in the match has an inactive Account, the text gives no share, direction, or reason. The expected share, with the public engine config, could be used to work out that player's rating. The viewer still sees their own number, as before.
@@ -71,14 +81,17 @@ They are true while the engine's `win_weight` is 0, so that only the share of po
 
 ## Consequences
 
-- **A past match's number can move** after a late match, a correction, a void, or an engine release. ADR 0101 avoided that. The number is now the one that fits the current ratings.
-- A match only a replay rated shows its change: a late match, a correction, a match that counts again after a dispute, and the first match after an engine release.
-- **No change shows for a match with no row.** That is so after the deploy until the first replay, for matches rated before ADR 0162. It is also so between a match counting again and the next replay. Production has no matches yet, so nobody sees the first case.
+- **The player and another viewer can see different numbers for one match.** After a replay, the player sees the new change, and everyone else sees the live update's. For a match only a replay rated, the others see none.
+- **On the player's own matches, a past match's number can move** after a late match, a correction, a void, or an engine release. ADR 0101 avoided that. The number is now the one that fits the current ratings.
+- A match only a replay rated shows the player its change: a late match, a correction, a match that counts again after a dispute, and the first match after an engine release.
+- **The player sees no change for a match with no row.** That is so after the deploy until the first replay, for matches rated before ADR 0162. Production has no matches yet, so nobody sees that.
+- **A match that counts again** shows its stored change at once when no replay ran in between, because its row is still there. When a replay ran without it, it shows none until the next replay rates it.
 - A fifth self-reported match between the same two teams in 90 days does not count toward ratings. OPEN does not store that reason for a player, so the text says there is no change to show.
 - `get_match` returns `MyMatchPageOut`, so a generated client sees a new type name.
 
 ## Alternatives considered
 
+- **The newest change for every viewer.** One number for a match, whoever looks. Not built, for the reasons above.
 - **Only the explanation, with the number left as it was.** The explanation would be missing whenever a replay changed the number, and for every match only a replay rated. Rejected by the owner.
 - **Nothing.** The app could show the two shares from `get_player_performance`, without the reason and not on the match page. Rejected by the owner.
 - **Store the live update's values beside the replay's.** The number and reason would agree, but about an old calculation, and a match only a replay rated would still need the new one. Rejected.

@@ -993,12 +993,13 @@ class MatchUpdate(_InsertOnlyModel):
     expected and rated share of the points, and ``win_probability_a`` its
     chance to win, empty when the engine cannot give one. ``players`` holds
     each player's rating before and after, delta, and reliability after,
-    keyed by OPEN Code: read it through ``values_for()``, or through
-    ``apps.ratings.own_matches`` for a player's own matches.
-    ``apps.ratings.match_changes`` reads one player's change for a match.
-    ``apps.ratings.peaks`` is the other reader: a peak counts every match,
-    also one with a hidden player, or it would be too low, and it returns
-    nothing about the other players. A mixed, men's, or women's doubles
+    keyed by OPEN Code. Read it through ``values_for()``, or through one of
+    its readers. ``apps.ratings.own_matches`` reads a player's own matches,
+    one or many. ``apps.ratings.match_changes`` reads only the signed-in
+    player's own change for each match of a page: never give another Account
+    these changes (ADR 0166). ``apps.ratings.peaks`` reads a player's peaks:
+    a peak counts every match, also one with a hidden player, or it would be
+    too low, and it returns nothing about the other players. A mixed, men's, or women's doubles
     Match has a row in its own format and one in overall ``doubles``.
 
     The rows are derived from the current Ledger, and are not part of it.
