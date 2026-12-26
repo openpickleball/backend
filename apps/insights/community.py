@@ -30,10 +30,10 @@ two prediction charts the same way, for ``GET /api/v1/insights/predictions``.
 
 import hashlib
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 
 from django.db import connection, transaction
@@ -69,7 +69,13 @@ from apps.insights.schemas import (
     LivePredictionsOut,
     StoredPredictionsOut,
 )
-from apps.matches.models import Match, OfficialRatingFormat, Team
+from apps.matches.models import (
+    Match,
+    MatchParticipant,
+    MatchQuerySet,
+    OfficialRatingFormat,
+    Team,
+)
 from apps.players.age import is_adult
 from apps.players.models import Visibility
 from apps.ratings.cache import cached_schema, invalidate_on_commit
@@ -94,18 +100,19 @@ NEW_PREDICTED_MATCHES: Final = 20
 # What each prediction chart counts, in the answer beside it. Change them with
 # what ``prediction_charts()`` counts.
 _WHICH_MATCHES: Final = (
-    "This covers every singles and doubles match in OPEN that counts toward ratings.",
+    "This covers every singles and doubles match in OPEN that counted toward "
+    "ratings when it was made.",
     "Each chance is worked out from the matches before that match, never from "
     "its own result.",
     "OPEN works out every chance again at each full recalculation, with the "
     "engine settings named here. So a chance can differ from what OPEN showed "
     "on the day.",
-    "Matches since the last full recalculation are not in it yet. Neither are "
-    "matches the engine gives no chance.",
+    "It leaves out matches that had not been through a full recalculation when "
+    "it was made, and matches the engine gives no chance.",
     "New players are included, and their ratings are still uncertain.",
     "OPEN makes this again only after at least "
-    f"{NEW_PREDICTED_MATCHES} more matches, so it can be some weeks old. A match "
-    "that was voided since can still be in it.",
+    f"{NEW_PREDICTED_MATCHES} more matches, so it can be some weeks old. Newer "
+    "matches are not in it, and a match that was voided since can still be.",
 )
 PREDICTION_METHODS: Final[dict[str, tuple[str, ...]]] = {
     CommunityChart.LIVE_PREDICTIONS: (
@@ -402,6 +409,42 @@ def _predicted(
     ]
 
 
+def _line_ups(matches: MatchQuerySet) -> dict[int, tuple[date, frozenset[int]]]:
+    """The day and the players of each match that has any, by row id. The teams
+    are left out."""
+    days: dict[int, date] = {}
+    players: defaultdict[int, set[int]] = defaultdict(set)
+    rows = MatchParticipant.objects.filter(match__in=matches).values_list(
+        "match_id", "match__played_on", "player_id"
+    )
+    for match_id, played_on, player_id in rows.iterator():
+        days[match_id] = played_on
+        players[match_id].add(player_id)
+    return {pk: (days[pk], frozenset(found)) for pk, found in players.items()}
+
+
+def _recorded_before(new: list[int], last: date) -> int:
+    """How many of the ``new`` matches repeat one that was recorded by the last
+    release's day: the same players on the same day (ADR 0164).
+
+    A match voided and sent again is one that left the charts and came back,
+    and enough of them would let one really new match stand alone. Nothing
+    links the two rows. The score, the teams, and the status of the earlier
+    one are not looked at, and neither is a match with other players: that
+    would tell something about it.
+    """
+    line_ups = _line_ups(Match.objects.filter(pk__in=new))
+    next_day = datetime.combine(last + timedelta(days=1), time.min, UTC)
+    earlier = _line_ups(
+        Match.objects.filter(
+            created_at__lt=next_day,
+            played_on__in={played_on for played_on, _ in line_ups.values()},
+        )
+    )
+    before = set(earlier.values())
+    return sum(line_up in before for line_up in line_ups.values())
+
+
 def prediction_charts(today: date) -> list[Disclosure] | None:
     """How often the engine's chances came true, then how often the team with
     the lower chance won (#735, ADR 0164). None when the last release stays:
@@ -416,13 +459,13 @@ def prediction_charts(today: date) -> list[Disclosure] | None:
     is left out of the upset rate only.
 
     A match is new when it was recorded on a later UTC day than the last
-    release. One recorded that day or before is not, though it may have been
-    confirmed or replayed since: the count may be too low, never too high. An
-    even match is not in both charts, so it is not new either. Never store,
+    release, and not recorded again (``_recorded_before()``). One recorded that
+    day or before is not, though it may have been confirmed or replayed since.
+    An even match is not in both charts, so it is not new either. Never store,
     log, or return the count.
 
     One query for the matches, so the two charts and the count cannot disagree
-    about one. It reads no player.
+    about one.
     """
     last = (
         CommunityRelease.objects.filter(cadence=ReleaseCadence.PREDICTIONS)
@@ -440,7 +483,9 @@ def prediction_charts(today: date) -> list[Disclosure] | None:
         .values(
             "pk",
             "match__public_code",
+            "match_id",
             "match__created_at",
+            "match__corrects",
             "win_probability_a",
             "replay__engine_version",
             "replay__parameter_fingerprint",
@@ -449,7 +494,7 @@ def prediction_charts(today: date) -> list[Disclosure] | None:
     )
     live: list[tuple[float, bool]] = []
     upsets: list[tuple[float, bool]] = []
-    new = 0
+    new: list[int] = []
     versions: set[EngineVersion] = set()
     for row in rows.iterator():
         versions.add(
@@ -471,9 +516,16 @@ def prediction_charts(today: date) -> list[Disclosure] | None:
         live.append(by_team[chosen_team(row["match__public_code"])])
         if not _is_even(chance_a):
             upsets.append(min(by_team.values()))
-            if last and row["match__created_at"].astimezone(UTC).date() > last:
-                new += 1
-    if last and new < NEW_PREDICTED_MATCHES:
+            if (
+                last
+                and row["match__corrects"] is None
+                and row["match__created_at"].astimezone(UTC).date() > last
+            ):
+                new.append(row["match_id"])
+    if last and (
+        len(new) < NEW_PREDICTED_MATCHES
+        or len(new) - _recorded_before(new, last) < NEW_PREDICTED_MATCHES
+    ):
         return None
     version = _one_version(versions)
     return [

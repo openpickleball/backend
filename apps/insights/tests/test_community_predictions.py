@@ -53,6 +53,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.tests.factories import MatchFactory, confirm_both_teams, raw_update
+from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.engine_adapter import engine_version
 from apps.ratings.models import MatchUpdate, RatingReplay
@@ -636,16 +637,94 @@ def test_nothing_else_makes_a_new_release(
     assert _shown() == last
 
 
-def test_a_corrected_match_is_recorded_again_so_it_is_new(
-    replay: RatingReplay, last: Last
+def _with_players(match: Match, *players: Player) -> None:
+    for player, team in zip(players, Team, strict=True):
+        MatchParticipant.objects.create(match=match, player=player, team=team)
+
+
+@pytest.mark.parametrize(
+    "status", [MatchStatus.VOIDED, MatchStatus.PENDING, MatchStatus.DISPUTED]
+)
+def test_a_hidden_match_with_someone_else_says_nothing_through_the_date(
+    replay: RatingReplay, last: Last, status: MatchStatus
 ) -> None:
-    for old in Match.objects.all()[:NEW]:
-        raw_update(old, status=MatchStatus.VOIDED)
-    _new(NEW, replay)
+    """Nobody else can see such a match. If it kept the new one from counting,
+    a date that does not move would tell that a player has one."""
+    x, y, z = PlayerFactory.create_batch(3)
+    [hidden] = matches(1, DAY, format=SINGLES, status=status)
+    record(hidden, DAY)
+    _with_players(hidden, x, z)
+    _new(NEW - 1, replay)
+    [played] = _new(1, replay, format=SINGLES)
+    _with_players(played, x, y)
 
     _release(NEXT_MONDAY)
 
     assert stored(PREDICTIONS).released_on == NEXT_MONDAY
+
+
+@pytest.mark.parametrize(
+    ("recorded_on", "played_on", "counts"),
+    [
+        (DAY, DAY, False),
+        (MONDAY, DAY, False),
+        (TUESDAY, DAY, True),
+        (DAY, DAY - timedelta(days=1), True),
+    ],
+)
+def test_the_same_players_count_unless_that_day_was_recorded_before(
+    replay: RatingReplay, last: Last, recorded_on: date, played_on: date, counts: bool
+) -> None:
+    """The last release cannot hold a match recorded after its day."""
+    players = PlayerFactory.create_batch(2)
+    [first] = matches(1, played_on, format=SINGLES, status=MatchStatus.VOIDED)
+    record(first, recorded_on)
+    _with_players(first, *players)
+    _new(NEW - 1, replay)
+    [played] = _new(1, replay, format=SINGLES)
+    _with_players(played, *reversed(players))
+
+    _release(NEXT_MONDAY)
+
+    assert (stored(PREDICTIONS).released_on == NEXT_MONDAY) is counts
+
+
+def test_doubles_with_one_other_player_are_not_the_same_match(
+    replay: RatingReplay, last: Last
+) -> None:
+    """Three of the four, and the two of a singles match, are other line-ups."""
+    a, b, c, d, e = PlayerFactory.create_batch(5)
+    for line_up in ((a, b, c, e), (a, b)):
+        [other] = matches(1, DAY, status=MatchStatus.VOIDED)
+        record(other, DAY)
+        for player in line_up:
+            MatchParticipant.objects.create(match=other, player=player, team=Team.A)
+    _new(NEW - 1, replay)
+    [played] = _new(1, replay)
+    for player in (a, b, c, d):
+        MatchParticipant.objects.create(match=played, player=player, team=Team.A)
+
+    _release(NEXT_MONDAY)
+
+    assert stored(PREDICTIONS).released_on == NEXT_MONDAY
+
+
+def test_a_run_reads_the_players_in_two_queries_and_only_when_it_must(
+    replay: RatingReplay, last: Last
+) -> None:
+    def reads() -> list[str]:
+        with CaptureQueriesContext(connection) as captured:
+            prediction_charts(NEXT_MONDAY)
+        sql = [query["sql"] for query in captured]
+        assert not any('"players_player"' in text for text in sql)
+        return [text for text in sql if '"matches_matchparticipant"' in text]
+
+    _new(NEW - 1, replay)
+    assert reads() == []
+
+    for played in _new(5, replay, format=SINGLES):
+        _with_players(played, *PlayerFactory.create_batch(2))
+    assert len(reads()) == 2
 
 
 @pytest.mark.parametrize("withdrawn", [[LIVE], [UPSETS], [LIVE, UPSETS]])
