@@ -1,9 +1,11 @@
-"""The proof for ADR 0160: what engine 1.1.0 can say about a made-up score (#736).
+"""The engine behavior the score simulation rests on (#736, ADR 0160).
 
-A prototype only: the record is accepted, but the feature is not built and
-nothing in the app calls this. These tests observe the installed engine through
-its public API and compute no rating math. A failure after an engine upgrade
-means ADR 0160 must be read again. Made-up players and matches only.
+These tests observe the installed engine through its public API and compute no
+rating math: loading the saved state is the one right way to ask, and the
+shorter ways are wrong or refused. A failure after an engine upgrade means
+ADR 0160 must be read again. The application's own code is tested in
+``test_engine_adapter_simulation.py`` and ``test_rating_simulation_api.py``.
+Made-up players and matches only.
 """
 
 import json
@@ -40,7 +42,7 @@ UNDERDOGS = ("PC", "PD")
 USUAL_SCORES = ((11, 3), (11, 3), (11, 2))
 
 
-def _match(
+def engine_match(
     match_id: str,
     team_a: tuple[str, ...],
     team_b: tuple[str, ...],
@@ -65,7 +67,7 @@ def _match(
     )
 
 
-def _settled_engine(
+def settled_engine(
     favorites: tuple[str, ...] = FAVORITES,
     underdogs: tuple[str, ...] = UNDERDOGS,
     *,
@@ -73,7 +75,7 @@ def _settled_engine(
 ) -> open_engine.RatingEngine:
     """The engine after a replay in which the favorites always won clearly."""
     ledger = [
-        _match(
+        engine_match(
             f"M{day}",
             favorites,
             underdogs,
@@ -97,7 +99,7 @@ def _delta(
 ) -> float:
     """The first favorite's simulated change for one score."""
     result = _simulate(
-        snapshot, _match("simulation", FAVORITES, UNDERDOGS, score, **kwargs)
+        snapshot, engine_match("simulation", FAVORITES, UNDERDOGS, score, **kwargs)
     )
     assert result.counted
     return result.deltas["PA"]
@@ -121,15 +123,17 @@ def _only_players(
 def test_a_simulation_equals_the_real_change_and_leaves_the_state_alone(
     favorites: tuple[str, ...], underdogs: tuple[str, ...]
 ) -> None:
-    engine = _settled_engine(favorites, underdogs)
+    engine = settled_engine(favorites, underdogs)
     snapshot = engine.to_snapshot()
     before = json.dumps(snapshot)
 
-    simulated = _simulate(snapshot, _match("simulation", favorites, underdogs, (11, 7)))
+    simulated = _simulate(
+        snapshot, engine_match("simulation", favorites, underdogs, (11, 7))
+    )
 
     assert json.dumps(snapshot) == before
     assert json.dumps(engine.to_snapshot()) == before
-    real = engine.record(_match("real", favorites, underdogs, (11, 7)))
+    real = engine.record(engine_match("real", favorites, underdogs, (11, 7)))
     assert set(simulated.deltas) == {*favorites, *underdogs}
     assert all(delta != 0 for delta in simulated.deltas.values())
     assert simulated.deltas == real.deltas
@@ -137,14 +141,14 @@ def test_a_simulation_equals_the_real_change_and_leaves_the_state_alone(
 
 def test_a_small_engine_overstates_a_settled_players_change() -> None:
     """The way predictions ask the engine (ADR 0146) is wrong for a change."""
-    settled = _settled_engine()
+    settled = settled_engine()
     small = open_engine.RatingEngine(CONFIG)
     for code in (*FAVORITES, *UNDERDOGS):
         rating = settled.state(code, DOUBLES).rating
         seed = open_engine.RatingState(rating=rating, rd=CONFIG.new_player_rd)
         small.add_player(open_engine.Player(id=code, ratings={DOUBLES: seed}))
 
-    match = _match("simulation", FAVORITES, UNDERDOGS, (11, 7))
+    match = engine_match("simulation", FAVORITES, UNDERDOGS, (11, 7))
     wrong = small.record(match).deltas["PA"]
     right = _simulate(settled.to_snapshot(), match).deltas["PA"]
 
@@ -152,7 +156,7 @@ def test_a_small_engine_overstates_a_settled_players_change() -> None:
 
 
 def test_a_player_cannot_be_added_with_their_true_rating_deviation() -> None:
-    state = _settled_engine().state("PA", DOUBLES)
+    state = settled_engine().state("PA", DOUBLES)
     assert state.rd < CONFIG.new_player_rd
     seed = open_engine.RatingState(rating=state.rating, rd=state.rd)
 
@@ -164,10 +168,10 @@ def test_a_player_cannot_be_added_with_their_true_rating_deviation() -> None:
 
 def test_a_snapshot_cut_to_the_matchs_players_is_refused() -> None:
     four = (*FAVORITES, *UNDERDOGS)
-    strangers = _match("strangers", ("PE", "PF"), ("PG", "PH"), (11, 5))
-    met_nobody_else = _settled_engine(extra=[strangers]).to_snapshot()
-    met_others = _settled_engine(
-        extra=[_match("others", ("PA", "PE"), ("PC", "PF"), (11, 5))]
+    strangers = engine_match("strangers", ("PE", "PF"), ("PG", "PH"), (11, 5))
+    met_nobody_else = settled_engine(extra=[strangers]).to_snapshot()
+    met_others = settled_engine(
+        extra=[engine_match("others", ("PA", "PE"), ("PC", "PF"), (11, 5))]
     ).to_snapshot()
 
     # The cut itself is a valid snapshot: only the missing people break it.
@@ -177,7 +181,7 @@ def test_a_snapshot_cut_to_the_matchs_players_is_refused() -> None:
 
 
 def test_a_clear_favorite_can_win_and_lose_rating() -> None:
-    snapshot = _settled_engine().to_snapshot()
+    snapshot = settled_engine().to_snapshot()
 
     shutout, usual, closer, close, loss = (
         _delta(snapshot, score)
@@ -188,7 +192,7 @@ def test_a_clear_favorite_can_win_and_lose_rating() -> None:
 
 
 def test_the_match_type_changes_the_size() -> None:
-    snapshot = _settled_engine().to_snapshot()
+    snapshot = settled_engine().to_snapshot()
 
     tournament, league, rec_verified, self_reported = (
         abs(_delta(snapshot, (11, 9), match_type=match_type))
@@ -205,13 +209,13 @@ def test_the_match_type_changes_the_size() -> None:
 
 
 def test_repeated_self_reported_matches_shrink_then_stop_counting() -> None:
-    engine = _settled_engine()
+    engine = settled_engine()
     sizes: list[float] = []
     for number in range(CONFIG.self_reported_max_repeats):
         snapshot = engine.to_snapshot()
         sizes.append(abs(_delta(snapshot, (11, 9), match_type=SELF_REPORTED)))
         engine.record(
-            _match(
+            engine_match(
                 f"repeat-{number}",
                 FAVORITES,
                 UNDERDOGS,
@@ -227,7 +231,9 @@ def test_repeated_self_reported_matches_shrink_then_stop_counting() -> None:
 
     refused = _simulate(
         engine.to_snapshot(),
-        _match("simulation", FAVORITES, UNDERDOGS, (11, 9), match_type=SELF_REPORTED),
+        engine_match(
+            "simulation", FAVORITES, UNDERDOGS, (11, 9), match_type=SELF_REPORTED
+        ),
     )
     assert not refused.counted
     assert refused.reason is open_engine.RejectionReason.SELF_REPORTED_REPEAT_LIMIT
@@ -245,12 +251,16 @@ def test_repeated_self_reported_matches_shrink_then_stop_counting() -> None:
 def test_the_overall_doubles_change_needs_no_category(
     category: open_engine.RatingFormat,
 ) -> None:
-    snapshot = _settled_engine().to_snapshot()
+    snapshot = settled_engine().to_snapshot()
 
-    plain = _simulate(snapshot, _match("simulation", FAVORITES, UNDERDOGS, (11, 7)))
+    plain = _simulate(
+        snapshot, engine_match("simulation", FAVORITES, UNDERDOGS, (11, 7))
+    )
     in_category = _simulate(
         snapshot,
-        _match("simulation", FAVORITES, UNDERDOGS, (11, 7), rating_format=category),
+        engine_match(
+            "simulation", FAVORITES, UNDERDOGS, (11, 7), rating_format=category
+        ),
     )
 
     assert plain.parent is None
@@ -270,7 +280,7 @@ def test_earlier_self_reported_matches_count_in_every_doubles_category() -> None
     def self_reported(
         match_id: str, rating_format: open_engine.RatingFormat
     ) -> open_engine.Match:
-        return _match(
+        return engine_match(
             match_id,
             FAVORITES,
             UNDERDOGS,
@@ -279,7 +289,7 @@ def test_earlier_self_reported_matches_count_in_every_doubles_category() -> None
             rating_format=rating_format,
         )
 
-    engine = _settled_engine()
+    engine = settled_engine()
     first = engine.record(self_reported("mixed-0", MIXED_DOUBLES))
     assert first.parent is not None
     sizes = [abs(first.parent.deltas["PA"])]
@@ -309,7 +319,7 @@ def test_a_snapshot_from_another_engine_version_is_refused() -> None:
     refuses it. Until the first full replay on the new engine stores a new
     snapshot, there is nothing to simulate from.
     """
-    snapshot = _settled_engine().to_snapshot()
+    snapshot = settled_engine().to_snapshot()
     untouched = dict(snapshot)
     other_version = {**snapshot, "engine_version": "1.0.0"}
     assert untouched["engine_version"] == open_engine.__version__ != "1.0.0"
@@ -353,7 +363,7 @@ def test_a_simulation_from_the_stored_snapshot_equals_the_stored_change(
     )
     simulated = _simulate(
         EngineSnapshot.objects.get().snapshot,
-        _match(
+        engine_match(
             "simulation",
             team_a,
             team_b,
