@@ -28,6 +28,7 @@ from apps.matches.models import MatchFormat
 
 WEEKLY = ReleaseCadence.WEEKLY
 MONTHLY = ReleaseCadence.MONTHLY
+PREDICTIONS = ReleaseCadence.PREDICTIONS
 MONDAY = date(2026, 6, 29)
 SUNDAY = MONDAY + timedelta(days=6)
 NEXT_MONDAY = MONDAY + timedelta(days=7)
@@ -80,6 +81,8 @@ def _names(release: CommunityRelease) -> list[str]:
         (WEEKLY, SUNDAY, MONDAY),
         (WEEKLY, NEXT_MONDAY, NEXT_MONDAY),
         (WEEKLY, date(2027, 1, 1), date(2026, 12, 28)),
+        (PREDICTIONS, SUNDAY, MONDAY),
+        (PREDICTIONS, date(2027, 1, 1), date(2026, 12, 28)),
         (MONTHLY, date(2026, 6, 1), date(2026, 6, 1)),
         (MONTHLY, date(2026, 6, 30), date(2026, 6, 1)),
         (MONTHLY, date(2027, 1, 1), date(2027, 1, 1)),
@@ -146,6 +149,16 @@ def test_cs21_a_monthly_run_leaves_the_weekly_release_alone() -> None:
     release_charts(MONTHLY, match_charts, today=date(2026, 7, 1))
 
     assert stored(MONTHLY).released_on == date(2026, 7, 1)
+    assert stored().released_on == MONDAY
+    assert _names(stored()) == MATCH_CHARTS
+
+
+@pytest.mark.django_db
+def test_a_build_that_gives_nothing_keeps_the_last_release() -> None:
+    release_charts(WEEKLY, match_charts, today=MONDAY)
+
+    release_charts(WEEKLY, lambda today: None, today=NEXT_MONDAY)
+
     assert stored().released_on == MONDAY
     assert _names(stored()) == MATCH_CHARTS
 

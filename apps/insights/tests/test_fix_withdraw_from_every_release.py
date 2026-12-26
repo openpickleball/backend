@@ -29,7 +29,7 @@ def test_cs21_a_chart_in_two_releases_is_withdrawn_from_both() -> None:
     assert withdraw_chart(CHART) is True
 
     releases = CommunityRelease.objects.all()
-    assert len(releases) == 2
+    assert len(releases) == len(ReleaseCadence)
     for release in releases:
         assert [chart["chart"] for chart in release.charts] == ["matches_by_format"]
         assert release.large_enough == {}

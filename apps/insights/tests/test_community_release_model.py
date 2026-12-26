@@ -21,6 +21,7 @@ def _release(cadence: str) -> CommunityRelease:
 def test_there_is_one_row_per_cadence() -> None:
     _release(ReleaseCadence.WEEKLY)
     _release(ReleaseCadence.MONTHLY)
+    _release(ReleaseCadence.PREDICTIONS)
 
     with pytest.raises(IntegrityError), transaction.atomic():
         _release(ReleaseCadence.WEEKLY)

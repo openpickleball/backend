@@ -1,4 +1,4 @@
-"""The background tasks for the community charts (#722, #733, ADR 0153).
+"""The background tasks for the community charts (#722, #733, #735, ADR 0153).
 
 They run on the ``ratings`` queue and are safe to run twice: a week or a
 month that has a release never gets another.
@@ -26,23 +26,29 @@ class CommunityReleaseFailed(Exception):
         self.error_class = error_class
 
 
-def _release(task: "Task[..., None]", release: Callable[[], None]) -> None:
-    """Run ``release``, and hide the text of an error in a worker.
+def _release(task: "Task[..., None]", *releases: Callable[[], None]) -> None:
+    """Run each of ``releases``, and hide the text of an error in a worker.
 
-    In a worker, any error is logged once with the error class, and
-    replaced by a fixed-text ``CommunityReleaseFailed`` with no context. In
+    An error in one does not stop the next, and the first one fails the task
+    at the end. In a worker, each error is logged once with the error class,
+    and replaced by a fixed-text ``CommunityReleaseFailed`` with no context. In
     eager mode (tests, local development) the original error propagates.
     The task is not retried: the next daily run tries again, and the last
     release stays until then (CS21).
     """
-    try:
-        release()
-    except Exception as exc:
-        if task.request.is_eager:
-            raise
-        error_class = type(exc).__name__
-        logger.error("Community release task failed (%s).", error_class)
-        raise CommunityReleaseFailed(error_class) from None
+    errors: list[Exception] = []
+    for release in releases:
+        try:
+            release()
+        except Exception as exc:
+            errors.append(exc)
+            if not task.request.is_eager:
+                logger.error("Community release task failed (%s).", type(exc).__name__)
+    if not errors:
+        return
+    if task.request.is_eager:
+        raise errors[0]
+    raise CommunityReleaseFailed(type(errors[0]).__name__) from None
 
 
 # The tasks take no arguments and return nothing, so no count passes through
@@ -50,8 +56,12 @@ def _release(task: "Task[..., None]", release: Callable[[], None]) -> None:
 
 
 def _release_weekly_charts(self: "Task[..., None]") -> None:
-    """Release this week's community charts, unless they are released."""
-    _release(self, community.release_weekly_charts)
+    """Release this week's community charts, unless they are released. Then
+    the prediction charts, when enough matches are new (ADR 0164).
+
+    Each is its own transaction, and an error in one leaves the other.
+    """
+    _release(self, community.release_weekly_charts, community.release_prediction_charts)
 
 
 def _release_monthly_charts(self: "Task[..., None]") -> None:

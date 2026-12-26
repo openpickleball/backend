@@ -883,32 +883,6 @@ class PredictionGroupOut(Schema):
     )
 
 
-class PredictionResultsOut(Schema):
-    """How the engine's predictions turned out in the published evaluation."""
-
-    demonstration: Literal[True] = Field(
-        description="Always true: the rating engine is a demonstration package."
-    )
-    matches_count: int = Field(description="How many matches the results cover.")
-    clubs_count: int = Field(description="How many clubs the matches come from.")
-    format: MatchFormat = Field(description="The only match format the results cover.")
-    production_configuration: bool = Field(
-        description="Whether the results are for the engine settings OPEN uses now."
-    )
-    limits: list[str] = Field(
-        description="What the results do not show, in short plain sentences. "
-        "Show them with the results."
-    )
-    report_url: str = Field(description="The published report the table is from.")
-    method_url: str = Field(description="How the evaluation was done.")
-    small_group_matches: int = Field(
-        description="A group with fewer matches than this is marked small."
-    )
-    groups: list[PredictionGroupOut] = Field(
-        description="The published table, lowest predicted chance first."
-    )
-
-
 class RoundedCountOut(Schema):
     """A rounded number of players or matches. Exactly one of the two is set."""
 
@@ -977,6 +951,119 @@ class CommunityProgressOut(Schema):
     )
 
 
+class LivePredictionGroupOut(Schema):
+    """The matches in OPEN with a similar chance, and how they turned out.
+
+    Every chance and rate is a fraction from 0 to 1.
+    """
+
+    chance_from: float = Field(
+        ge=0, le=1, description="The lower edge of the group's predicted chances."
+    )
+    chance_to: float = Field(
+        ge=0, le=1, description="The upper edge of the group's predicted chances."
+    )
+    predicted_chance: float | None = Field(
+        ge=0,
+        le=1,
+        description="The mean chance of winning the engine gave the counted "
+        "team, rounded to 0.01. Null in a group with fewer than 20 matches.",
+    )
+    win_rate: float | None = Field(
+        ge=0,
+        le=1,
+        description="How often that team won, rounded to 0.01. In upset_rate it "
+        "is the share of upsets. Null in a group with fewer than 20 matches.",
+    )
+    matches: RoundedCountOut = Field(
+        description='The rounded number of matches. "Fewer than 20" can be none: '
+        "never show it as zero."
+    )
+
+
+class LivePredictionsOut(Schema):
+    """One chart of how predictions turned out in OPEN, as of its last release."""
+
+    status: Literal["published", "sparse"] = Field(
+        description="published: show the groups. sparse: OPEN has too few "
+        "predicted matches yet, so show the progress."
+    )
+    released_on: date = Field(
+        description="The UTC date the chart was made. It is made again at most "
+        "once a week, and only after enough new matches, so it can be weeks old: "
+        "show the date."
+    )
+    methods_version: str = Field(
+        description="The version of the rounding and hiding rules that made it."
+    )
+    demonstration: bool = Field(
+        description="Whether the chances come from demonstration ratings: label "
+        "them when true."
+    )
+    engine_version: str | None = Field(
+        description="The version of the rating engine that worked out every "
+        "chance. Null in a sparse chart."
+    )
+    parameters_version: str | None = Field(
+        description="The fingerprint of the engine settings behind every chance. "
+        "Null in a sparse chart."
+    )
+    progress: CommunityProgressOut | None = Field(
+        description="How close a sparse chart is to its minimum. Null in a "
+        "published one."
+    )
+    matches: RoundedCountOut | None = Field(
+        description="How many matches the chart covers, at the least: show 200 "
+        'as "200 or more". Null in a sparse chart, which has progress.'
+    )
+    method: list[str] = Field(
+        description="What the chart counts and how, in short plain sentences. "
+        "Show them with the chart."
+    )
+    groups: list[LivePredictionGroupOut] = Field(
+        description="Every group, lowest chance first. Empty in a sparse chart. "
+        "Do not add their matches up: they are rounded down."
+    )
+
+
+class PredictionResultsOut(Schema):
+    """How the engine's predictions turned out, in the published evaluation and
+    in OPEN's own matches.
+
+    Every field but live_predictions and upset_rate is about the evaluation.
+    """
+
+    demonstration: Literal[True] = Field(
+        description="Always true: the rating engine is a demonstration package."
+    )
+    matches_count: int = Field(description="How many matches the results cover.")
+    clubs_count: int = Field(description="How many clubs the matches come from.")
+    format: MatchFormat = Field(description="The only match format the results cover.")
+    production_configuration: bool = Field(
+        description="Whether the results are for the engine settings OPEN uses now."
+    )
+    limits: list[str] = Field(
+        description="What the results do not show, in short plain sentences. "
+        "Show them with the results."
+    )
+    report_url: str = Field(description="The published report the table is from.")
+    method_url: str = Field(description="How the evaluation was done.")
+    small_group_matches: int = Field(
+        description="A group with fewer matches than this is marked small."
+    )
+    groups: list[PredictionGroupOut] = Field(
+        description="The published table, lowest predicted chance first."
+    )
+    live_predictions: LivePredictionsOut | None = Field(
+        description="How often predictions came true in OPEN's own matches. Null "
+        "when there is no release of it now: say that it is not available."
+    )
+    upset_rate: LivePredictionsOut | None = Field(
+        description="How often the team with the lower chance won, in OPEN's own "
+        "matches, in groups up to 0.5. Null as for live_predictions."
+    )
+
+
 ServedChart = Literal[
     "rating_spread",
     "ratings_by_age",
@@ -987,6 +1074,8 @@ ServedChart = Literal[
 ]
 # The charts the operation gives, in the order it gives them.
 SERVED_CHARTS: Final[tuple[ServedChart, ...]] = get_args(ServedChart)
+# The charts that ``get_prediction_results`` gives instead, by their field.
+SERVED_PREDICTION_CHARTS: Final = ("live_predictions", "upset_rate")
 
 
 class CommunityChartOut(Schema):
@@ -1037,3 +1126,10 @@ class CommunityInsightsOut(Schema):
     charts: list[CommunityChartOut] = Field(
         description="The released charts. One that has no release now is left out."
     )
+
+
+class StoredPredictionsOut(Schema):
+    """OPEN's own part of ``PredictionResultsOut``, as it is cached."""
+
+    live_predictions: LivePredictionsOut | None
+    upset_rate: LivePredictionsOut | None

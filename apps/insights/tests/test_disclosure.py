@@ -30,6 +30,7 @@ from apps.insights.disclosure import (
     PredictionGroup,
     Progress,
     PublishedChart,
+    PublishedPredictions,
     RatingGroup,
     RoundedCount,
     SizeGroup,
@@ -982,13 +983,16 @@ def predicted(
     matches: int,
     hits: int = 0,
     *,
-    version: EngineVersion = VERSION,
+    mean: float | None = 0.05,
+    version: EngineVersion | None = VERSION,
 ) -> PredictedMatches:
+    """``mean`` is dropped for a group with no match, which has none."""
     return PredictedMatches(
         chance_from=chance_from,
         chance_to=chance_from + 10,
         matches=matches,
         hits=hits,
+        mean_chance=mean if matches else None,
         version=version,
     )
 
@@ -1019,13 +1023,21 @@ def test_cs11_two_versions_are_never_mixed(publish: Predictions) -> None:
 @PREDICTION_CHARTS
 def test_cs10_a_group_of_predictions_needs_20_matches(publish: Predictions) -> None:
     chart = published(
-        publish([predicted(0, 200, 90), predicted(10, 19, 19), predicted(20, 20, 5)])
+        publish(
+            [
+                predicted(0, 200, 90, mean=0.07),
+                predicted(10, 19, 19, mean=0.12),
+                predicted(20, 20, 5, mean=0.25),
+            ]
+        )
     )
 
     assert chart.groups[:3] == (
-        PredictionGroup("0 to 10", at_least(200), 45),
-        PredictionGroup("10 to 20", RoundedCount(at_least=None, fewer_than=20), None),
-        PredictionGroup("20 to 30", at_least(20), 25),
+        PredictionGroup("0 to 10", at_least(200), 45, 7),
+        PredictionGroup(
+            "10 to 20", RoundedCount(at_least=None, fewer_than=20), None, None
+        ),
+        PredictionGroup("20 to 30", at_least(20), 25, 25),
     )
 
 
@@ -1076,6 +1088,7 @@ def test_cs24_prediction_groups_come_from_a_fixed_list(
             chance_to=chance_to,
             matches=200,
             hits=0,
+            mean_chance=0.05,
             version=VERSION,
         )
         with pytest.raises(ValueError, match=disclosure.UNKNOWN_GROUP):
@@ -1091,6 +1104,111 @@ def test_a_prediction_chart_refuses_bad_groups(publish: Predictions) -> None:
     for matches, hits in ((200, 201), (200, -1), (-1, 0)):
         with pytest.raises(ValueError, match=disclosure.BAD_COUNT):
             publish([predicted(0, matches, hits)])
+
+
+@pytest.mark.parametrize(
+    ("mean", "shown"),
+    [
+        (0.0, 0),
+        (0.0000123, 0),
+        (0.004999, 0),
+        # As written, not as the nearest binary float: 0.145 is just under a
+        # half as one, and 0.285 * 100 is 28.499999999999996.
+        (0.005, 1),
+        (0.145, 15),
+        (0.285, 29),
+        (0.9949, 99),
+        (1.0, 100),
+        # The engine's mean can be float noise past the edge of its group.
+        (0.10000000000000002, 10),
+    ],
+)
+@PREDICTION_CHARTS
+def test_cs13_a_mean_chance_is_a_whole_percent_with_a_half_up(
+    publish: Predictions, mean: float, shown: int
+) -> None:
+    group = published(publish([predicted(0, 200, 90, mean=mean)])).groups[0]
+
+    assert isinstance(group, PredictionGroup)
+    assert group.mean_chance == shown
+
+
+@pytest.mark.parametrize(
+    "mean", [None, float("nan"), float("inf"), -0.01, 1.01, 45, True, "0.4"]
+)
+@PREDICTION_CHARTS
+def test_a_prediction_chart_refuses_a_mean_that_is_no_chance(
+    publish: Predictions, mean: Any
+) -> None:
+    # A small group is refused too, though it would show no mean.
+    for matches in (200, 1):
+        with pytest.raises(ValueError, match=disclosure.BAD_MEAN):
+            publish([predicted(0, matches, mean=mean)])
+
+
+@PREDICTION_CHARTS
+def test_a_prediction_chart_refuses_a_mean_of_no_matches(publish: Predictions) -> None:
+    empty = PredictedMatches(
+        chance_from=0,
+        chance_to=10,
+        matches=0,
+        hits=0,
+        mean_chance=0.05,
+        version=VERSION,
+    )
+
+    with pytest.raises(ValueError, match=disclosure.BAD_MEAN):
+        publish([empty])
+
+
+@pytest.mark.parametrize(
+    ("sizes", "at_least_in_all"),
+    [
+        # Only 190 shows, and the chart shows only from 200.
+        ((199, 19), 200),
+        ((190, 19, 19), 200),
+        ((200,), 200),
+        ((209,), 200),
+        ((209, 209), 400),
+        ((209, 19, 39), 230),
+        # A chart of 245 whose groups show 200.
+        ((49, 49, 49, 49, 49), 200),
+    ],
+)
+@PREDICTION_CHARTS
+def test_cs18_the_matches_of_a_prediction_chart_follow_from_what_it_shows(
+    publish: Predictions, sizes: tuple[int, ...], at_least_in_all: int
+) -> None:
+    """The number adds nothing to the groups, so it tells nothing of a hidden
+    one, and it is never more than the true number."""
+    chart = published(
+        publish([predicted(10 * number, size) for number, size in enumerate(sizes)])
+    )
+
+    assert isinstance(chart, PublishedPredictions)
+    assert chart.matches == at_least(at_least_in_all)
+    assert at_least_in_all <= sum(sizes)
+
+
+@PREDICTION_CHARTS
+def test_cs20_nothing_tells_an_empty_prediction_group_from_one_with_19(
+    publish: Predictions,
+) -> None:
+    full = predicted(0, 209, 90)
+
+    assert publish([full]) == publish([full, predicted(10, 19, 7, mean=0.19)])
+
+
+@PREDICTION_CHARTS
+def test_cs17_a_prediction_chart_with_no_replay_yet_has_no_version(
+    publish: Predictions,
+) -> None:
+    chart = withheld(publish([predicted(0, 0, version=None)]))
+
+    assert chart.version is None
+    assert chart.progress == Progress(
+        so_far=RoundedCount(at_least=None, fewer_than=10), minimum=200
+    )
 
 
 # Percentages about people
@@ -1274,6 +1392,7 @@ def test_cs22_no_raw_count_or_stored_rating_is_in_a_chart(
                 assert numbers_in(group) == [round(n, 1) for n in numbers_in(group)]
             elif isinstance(group, PredictionGroup):
                 assert group.percentage in (None, 1, 30)
+                assert group.mean_chance in (None, 5)
         assert set(numbers_in(result.chart)).isdisjoint(PRIVATE_NUMBERS)
 
     assert caplog.records == []
@@ -1281,7 +1400,7 @@ def test_cs22_no_raw_count_or_stored_rating_is_in_a_chart(
 
 
 def test_cs22_a_release_can_store_the_version_of_these_methods() -> None:
-    assert disclosure.METHODS_VERSION == "1"
+    assert disclosure.METHODS_VERSION == "2"
 
 
 def test_cs24_every_chart_has_a_fixed_name_and_fixed_groups() -> None:

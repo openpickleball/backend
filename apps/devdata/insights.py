@@ -15,8 +15,8 @@ levels, so each Insights state can be seen:
   over 100 counted matches in each format across the past year, and at
   least 30 players in each gender division, in each of five regions (the
   state chart hides one more beside the empty states, and four stay), and
-  in each of four age groups. The upset rate, live predictions, and time
-  of day are not launch charts and stay under their minimums.
+  in each of four age groups. The live predictions and the upset rate
+  (#735) show too. Time of day is not built.
 
 Sparse and full also have players aged 13 to 17 (with their private
 defaults), adults who turned their ranking and stats private, one player
@@ -31,8 +31,9 @@ Ratings come from one ``recompute_ratings()`` after the last match, not
 from live updates, so they are the same in every run with one seed; then
 the percentiles and the network snapshot are refreshed, and the
 community charts are released: the weekly ones, the rating spread included
-(#722, #723), and the monthly ones, the ratings by age and by division
-(#733).
+(#722, #723), the live predictions and the upset rate, which have a release
+of their own (#735, ADR 0164), and the monthly ones, the ratings by age and
+by division (#733).
 
 The scheduled matches are dated over the past year, past the 30-day
 limit on a new match (#594, ADR 0133). Each passes the day it was played
@@ -71,7 +72,11 @@ from apps.devdata.seed import (
     verify_login_address,
 )
 from apps.events.models import EventKind
-from apps.insights.community import release_monthly_charts, release_weekly_charts
+from apps.insights.community import (
+    release_monthly_charts,
+    release_prediction_charts,
+    release_weekly_charts,
+)
 from apps.insights.models import CommunityRelease
 from apps.matches.models import (
     BestOf,
@@ -553,6 +558,7 @@ def seed_insights(*, level: Level, password: str, logins: int) -> InsightsSummar
     # only.
     CommunityRelease.objects.all().delete()
     release_weekly_charts()
+    release_prediction_charts()
     release_monthly_charts()
 
     ours = Match.objects.filter(pk__in=builder.matches)
