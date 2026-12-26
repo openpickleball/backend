@@ -193,7 +193,7 @@ One worker sends every event, beside all other tasks. The endpoints of one appli
 
 ### A community chart is wrong or unsafe
 
-The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
+The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. Two weekly charts, `live_predictions` and `upset_rate`, are in the answer of `GET /api/v1/insights/predictions` instead (ADR 0164), where a withdrawn chart is null. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
 
 1. Note the chart's `released_on` in the answer. It decides when the chart comes back (step 4), and it is gone once the chart is withdrawn.
 2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month` (a chart of ratings, such as `rating_spread`, covers both singles and doubles):

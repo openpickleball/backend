@@ -20,7 +20,7 @@ from apps.insights import (
 )
 from apps.insights.disclosure import CommunityChart
 from apps.insights.milestones import MILESTONE_STEPS
-from apps.insights.schemas import SERVED_CHARTS
+from apps.insights.schemas import SERVED_CHARTS, SERVED_PREDICTION_CHARTS
 from apps.matches import played_range
 from apps.ratings import percentiles
 from config.api import api
@@ -55,8 +55,10 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
     },
     "Rules ready, not served yet": {
         "matches_by_hour": (disclosure, "MINIMUM_BY_HOUR"),
-        "upset_rate": (disclosure, "MINIMUM_PREDICTIONS"),
+    },
+    "In OPEN's own matches": {
         "live_predictions": (disclosure, "MINIMUM_PREDICTIONS"),
+        "upset_rate": (disclosure, "MINIMUM_PREDICTIONS"),
     },
 }
 OTHER_LIMITS: dict[str, ModuleType] = {
@@ -111,10 +113,11 @@ def test_every_operation_is_listed_with_its_path() -> None:
 
 def test_every_served_chart_is_listed_and_no_other() -> None:
     assert tuple(_table("Community charts")) == SERVED_CHARTS
+    assert tuple(_table("In OPEN's own matches")) == SERVED_PREDICTION_CHARTS
 
     waiting = _table("Rules ready, not served yet")
     assert set(waiting) <= {chart.value for chart in CommunityChart}
-    assert not set(waiting) & set(SERVED_CHARTS)
+    assert not set(waiting) & {*SERVED_CHARTS, *SERVED_PREDICTION_CHARTS}
 
 
 def test_every_measure_shows_the_minimum_in_the_code() -> None:

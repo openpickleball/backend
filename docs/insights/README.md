@@ -21,7 +21,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_my_highlights` | `GET /api/v1/me/insights/highlights` | Your upsets, best wins, and results by rating gap in one format |
 | `get_my_match_map` | `GET /api/v1/me/insights/match-map` | Your newest matches in one format, each with the other team's rating at the time |
-| `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
+| `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out, in a published evaluation and in OPEN's own matches |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
 Every operation needs a signed-in, active Account and shares the per-Account throttle. No partner can call one. Answers are sent with `Cache-Control: no-store`. The paths under `/me/` cover the Account's own Player only, and no parameter names a player. Only `get_my_frequent_opponents` and `get_my_highlights` name other players. The two under `/api/v1/insights/`, `get_prediction_results` and `get_community_insights`, give everyone the same answer.
@@ -195,9 +195,24 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 `get_prediction_results` gives a fixed table, copied by hand from a public evaluation report into `apps/insights/published_predictions.py`. Each group holds the matches the engine gave a similar chance: the mean chance, how often it came true, the 95% range of that rate, and the number of matches. The backend calculates nothing here.
 
-It is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that are not the ones OPEN uses. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
+This table is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that are not the ones OPEN uses. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
 
 The [report](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/reports/initial-2026-11/technical-report.md#2-calibration) and the [method](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/writeup.md) are linked at the commit the table was copied from.
+
+### In OPEN's own matches
+
+The same operation gives two charts from OPEN's own matches, in `live_predictions` and `upset_rate`. They are part of the weekly release ([When charts are made](#when-charts-are-made)). [ADR 0164](../adr/0164-live-prediction-results.md) says what they count and why.
+
+| Chart | Minimum | What it counts | Period | Groups | A group that is too small |
+| --- | --- | --- | --- | --- | --- |
+| `live_predictions` | 200 predicted matches | How often the engine's chances came true, for one team in each match, picked without looking at the result | Every counted match before the last full replay | Ten, by that team's chance | Shows "fewer than 20" and no rates |
+| `upset_rate` | 200 predicted matches | How often the team with the lower chance won. Even matches are left out | Every counted match before the last full replay | Five, by the lower chance, up to 50 percent | Shows "fewer than 20" and no rates |
+
+- **Each chance comes from the newest full replay**, which works it out from the matches before that match. So it can differ from what OPEN showed on the day.
+- **A chart is null** when no release has it, and `sparse` under its minimum.
+- **`matches` is a lower bound**, worked out from the groups that show. Do not add the groups up.
+- **Keep them apart from the evaluation.** The engine settings differ, so their numbers are not one result.
+- **The two charts together** can sometimes give away the size and results of a small group. ADR 0164 accepts that for this pair only.
 
 ## Community charts
 
@@ -218,13 +233,11 @@ The match charts count singles and doubles together. For months, only the matche
 
 ### Rules ready, not served yet
 
-`apps/insights/disclosure.py` already has a function for each of these, but nothing calls it and the API does not give the chart. When a chart is served, move its row to the table above, and its entry in `MEASURES` in `test_insights_docs.py` with it.
+`apps/insights/disclosure.py` already has a function for this chart, but nothing calls it and the API does not give the chart. When it is served, move its row to the table above, and its entry in `MEASURES` in `test_insights_docs.py` with it.
 
 | Chart | Minimum | Issue |
 | --- | --- | --- |
 | `matches_by_hour` | 200 matches with a start time | [#739](https://github.com/openpickleball/backend/issues/739) |
-| `upset_rate` | 200 predicted matches | [#735](https://github.com/openpickleball/backend/issues/735) |
-| `live_predictions` | 200 predicted matches | [#735](https://github.com/openpickleball/backend/issues/735) |
 
 The API does not give a chart of players by state either. [#734](https://github.com/openpickleball/backend/issues/734) has an open decision about it: do not serve it until that is settled.
 
@@ -316,9 +329,9 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 1. **Check ADR 0153.** If it does not cover the chart, write a new record first.
 2. **Publish it through `apps/insights/disclosure.py`**, the only module that may merge, hide, round, or withhold. Use the function that is there, or add one with its own `CommunityChart` name and a fixed list of groups. Change `METHODS_VERSION` with any change to what the module publishes.
-3. **Read the rows** in `apps/insights/community.py`. `match_charts()`, `rating_spreads()`, and `rating_details()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
+3. **Read the rows** in `apps/insights/community.py`. `match_charts()`, `rating_spreads()`, `rating_details()`, and `prediction_charts()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
    - A chart by age, division, or state also passes each player's own settings. Pass every player of the population, and let `disclosure.py` leave out the ones who hide the detail.
-   - A chart that shows ratings must carry the one `EngineVersion` of the ratings it read. `_one_version()` gives it: it raises when there are two, and uses the newest replay's version when there is no rating to read.
+   - A chart that shows ratings or chances must carry the one `EngineVersion` of what it read. `_one_version()` gives it: it raises when there are two, and uses the newest replay's version when there is no rating to read.
 4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age, division, or state is monthly: add it to `monthly_charts()`. Its build must also pass the last monthly release's `large_enough` for the same chart and format as `previous`, or an empty list when there is none. `rating_details()` shows how.
 5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has a count, a size, a median, and a middle half, so a chart with a percentage also needs a new field in `CommunityGroupOut` and in `_stored_charts()`. The privacy checks fail when a published value is missing from the answer. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
 6. **Test it.**
