@@ -183,7 +183,7 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 - **`opponent_rating`** is the other team's, just before the match. In doubles it is the plain mean of its two players'.
 - **`opponent_reliability`** always comes with it. It is from just after the match, because the one before it is not stored.
-- **Your own ratings are not in it.** The answer does not hold your own ratings, because those around a left-out match would give back what it changed: a chart takes its line from `list_player_rating_history`.
+- **Your own ratings are not in it.** Those around a left-out match would give back directly what it changed. In singles they can still be worked out from `opponent_rating` and `get_player_performance`, so this is less data shown, not a full protection. A chart takes its line from `list_player_rating_history`. Its rows are dated by when they were recorded (`recorded_at`), not by the date played.
 - **What is listed.** The newest 200 matches with stored ratings, in the order of play, oldest first. There are no pages, because the chart is one picture and `list_my_matches` has every match. The list is empty until you have 5.
 - **The counts are over every match, not the listed ones.** `matches_compared` holds all matches with stored ratings, and the state goes by it. `older_matches_count` says how many of them are older than the ones listed. It is 0 until the state is `ready`.
 - **`matches_left_out`** counts the matches with no stored values together with those that have a hidden player, and never says which is which. The rule is the one for [Highlights](#highlights).

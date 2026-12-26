@@ -10,8 +10,11 @@ each rating is the stored one from just before that match, and an opposing
 team's is the plain mean of its players'. Nobody else is named.
 
 The player's own ratings are not given, because those around a match left
-out for a hidden player would give back what that match changed. A chart
-takes its line from ``list_player_rating_history``.
+out for a hidden player would give back directly what it changed. In singles
+they can still be worked out from ``opponent_rating`` and
+``get_player_performance``, so this is less data shown, not a full
+protection. A chart takes its line from ``list_player_rating_history``, whose
+rows are dated by when they were recorded, not by the date played.
 """
 
 from dataclasses import dataclass

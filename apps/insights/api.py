@@ -406,7 +406,8 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
 
     For a chart with a dot for each match: when it was played, how the other
     team was rated just before it, and whether you won. Your own ratings are
-    not in it: for a line of those, use list_player_rating_history.
+    not in it: for a line of those, use list_player_rating_history, whose
+    changes are dated by when they were recorded, not by the date played.
 
     Covers your matches that count toward ratings: a pending, disputed,
     held, or voided match is left out everywhere. The newest 200 are listed,
