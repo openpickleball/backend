@@ -137,7 +137,7 @@ ADR 0144 (#485) records these decisions. A mistake here discloses players' match
 ADR 0157 and `docs/privacy/evaluation-export-review.md` (#789) record these decisions. The files are identifiable, so a mistake here is worse than in an Engine Dataset.
 
 - `manage.py export_evaluation_data` calls `export_evaluation_data()` in `apps/ratings/evaluation_export.py`. The columns are the named fields of `EvaluationRow`. Never add one, or fill `played_at`, a doubles category, or which player confirmed, before the review's answers and a published Privacy Policy version say so.
-- `MIN_PRIVACY_VERSION` is 29, the first published policy version that describes this export. A later field that the policy does not name raises it, to a published version only. The number does not say that an export may run: the command does not check the reset (#711) or the runbook's other conditions.
+- `MIN_PRIVACY_VERSION` is 29, the first published policy version that describes this export. A later field that the policy does not name raises it, to a published version only. The number does not say that an export may run: the runbook's "Before the first export ever" does, and it is the only list of what is still open. The command does not check it.
 - The policy says "No file has been made yet". That line must change, in a published version, before the first export.
 - Every read is in one REPEATABLE READ transaction, whose first query is the database's clock. Keep every time rule on that clock.
 - The Audit Event commits before any byte of data is written. Never print or log the `S-` key, a code, a hash, or the path, and never store the key. The event holds the files' sha256, never a code or the path.

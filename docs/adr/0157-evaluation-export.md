@@ -4,7 +4,7 @@
 - Date: 2026-12-24
 - Amends: [ADR 0009](0009-personal-data.md) (a new purpose, and private files that hold OPEN Codes outside the database)
 
-This answers the privacy review that issue #789 asks for. It records the project owner's answers of 2026-12-24 and nothing more. The export is built (`manage.py export_evaluation_data`), and the Privacy Policy version of answer 1 is 29, published on 2026-12-24 (`MIN_PRIVACY_VERSION`). No export may run yet: the [runbook](../runbooks/evaluation-export.md) lists what is still open.
+This answers the privacy review that issue #789 asks for. It records the project owner's answers of 2026-12-24 and nothing more. The export is built (`manage.py export_evaluation_data`), and the Privacy Policy version of answer 1 is 29, published on 2026-12-24 (`MIN_PRIVACY_VERSION`). No export may run yet: the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever) lists what is still open.
 
 ## Context
 
@@ -49,7 +49,7 @@ The handling rules under question 15 of the review apply too.
 
 - The export is a new command. `export_engine_dataset` and ADR 0144 stay as they are.
 - METHOD.md changes for answers 4, 5, 6, 11, 15, 16, 18, and 19, and for the game rules, before cycle 1 locks. The review has the wording.
-- Nothing is exported before the new Privacy Policy version is published and the backend asks for it. Both are done. Nothing is exported before the corrected pilot notice is published and OPEN is reset (#711) either. Both are open on 2026-12-26, and the command does not check them.
+- Nothing is exported before the new Privacy Policy version is published and the backend asks for it. The command does not check every condition for the first export. The [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever) has the full list, and what is still open.
 - An Account deletion or an under-13 removal does not reach a file made before it. The time limits bound that.
 - The evaluation cannot score the category stats, or test an engine that uses the time of play.
 

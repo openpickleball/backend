@@ -340,10 +340,14 @@ def _accept_only(account: "_User", *versions: int) -> None:
 
 
 def test_the_shipped_command_needs_an_acceptance_of_version_29(
-    clock: Callable[[datetime], None], runner: "_User", tmp_path: Path
+    clock: Callable[[datetime], None],
+    runner: "_User",
+    tmp_path: Path,
+    settings: "Settings",
 ) -> None:
     """``MIN_PRIVACY_VERSION`` is unpatched on purpose: 29 is the first
     published version that describes the export, and 28 does not."""
+    settings.PRIVACY_POLICY_VERSION = 29
     player: Player = PlayerFactory.create()
     saved_match(
         match_format=MatchFormat.SINGLES,
