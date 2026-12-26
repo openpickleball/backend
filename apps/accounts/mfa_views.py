@@ -61,6 +61,14 @@ TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
 
+Ended sessions (#859, ADR 0047). A signed-in request may wait for the
+Account lock while another request ends its session, changes the password,
+or deactivates the Account. Under the lock the view reads the session and
+the Account again (``apps.accounts.sessions.signed_in_account``). A request
+no longer signed in gets allauth's 401 before its input is read, whatever
+its method, so no code is used up and nothing changes or is recorded, and
+the session cookie is left alone (``apps.accounts.ended_session``).
+
 Waiting logins (#801, ADR 0047). A login that waits at the MFA stage ends
 when the Account's password changed after it began, by a reset, a
 signed-in change, or the admin, or when the Account is gone. Under the
@@ -161,6 +169,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 
+from apps.accounts.ended_session import ended_session_answer
 from apps.accounts.lockout import LockoutAnswers429
 from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
@@ -182,7 +191,7 @@ from apps.accounts.passkeys import (
     public_passkey_id,
     request_options,
 )
-from apps.accounts.sessions import end_other_sessions
+from apps.accounts.sessions import end_other_sessions, signed_in_account
 from apps.accounts.stages import AuthenticateStage
 
 if TYPE_CHECKING:
@@ -346,13 +355,17 @@ class MFAReauthenticationResponse(ReauthenticationResponse):
 
 
 class _LocksSignedInAccount:
-    """Lock the signed-in Account's row first, inside the atomic dispatch."""
+    """Lock the signed-in Account's row first, inside the atomic dispatch,
+    and refuse a request whose session ended while it waited (#859), before
+    allauth reads the input."""
 
     def dispatch(
         self, request: "HttpRequest", *args: Any, **kwargs: Any
     ) -> "HttpResponseBase":
         if request.user.is_authenticated:
             _lock_account(request.user.pk)
+            if signed_in_account(request, request.user.pk) is None:
+                return ended_session_answer(request)
         response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
             request, *args, **kwargs
         )
