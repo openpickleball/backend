@@ -179,7 +179,7 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 ### Match map
 
-`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating the engine stored for the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean of the two opponents' ratings in doubles.
+`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating the engine stored for the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean, in doubles, of the two opponents' ratings, and of their reliabilities.
 
 - **`opponent_rating`** is the other team's, just before the match. In doubles it is the plain mean of its two players'.
 - **`opponent_reliability`** always comes with it. It is from just after the match, because the one before it is not stored.
