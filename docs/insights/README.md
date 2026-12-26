@@ -201,7 +201,7 @@ The [report](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f2
 
 ### In OPEN's own matches
 
-The same operation gives two charts from OPEN's own matches, in `live_predictions` and `upset_rate`. They are part of the weekly release ([When charts are made](#when-charts-are-made)). [ADR 0164](../adr/0164-live-prediction-results.md) says what they count and why.
+The same operation gives two charts from OPEN's own matches, in `live_predictions` and `upset_rate`. They have a release of their own ([When charts are made](#when-charts-are-made)). [ADR 0164](../adr/0164-live-prediction-results.md) says what they count and why.
 
 | Chart | Minimum | What it counts | Period | Groups | A group that is too small |
 | --- | --- | --- | --- | --- | --- |
@@ -210,9 +210,10 @@ The same operation gives two charts from OPEN's own matches, in `live_prediction
 
 - **Each chance comes from the newest full replay**, which works it out from the matches before that match. So it can differ from what OPEN showed on the day.
 - **A chart is null** when no release has it, and `sparse` under its minimum.
+- **A chart can be some weeks old.** It is made again only after at least 20 more matches. A match voided since can still be in it. Show `released_on`.
 - **`matches` is a lower bound**, worked out from the groups that show. Do not add the groups up.
 - **Keep them apart from the evaluation.** The engine settings differ, so their numbers are not one result.
-- **The two charts together** can sometimes give away the size and results of a small group. ADR 0164 accepts that for this pair only.
+- **They can still give a little away.** In rare cases the size and results of a small group follow. And someone who knows every other new match can tell about what chance the engine gave one match, from two releases. ADR 0164 lists the accepted cases.
 
 ## Community charts
 
@@ -260,10 +261,11 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 ### When charts are made
 
 - `apps.insights.tasks.release_weekly_charts` runs every day at 05:05 UTC. The first run of a week, which starts on Monday in UTC, makes the release. Later runs that week do nothing, so a failed Monday is repeated on Tuesday.
+- The same daily run then releases the two prediction charts, `live_predictions` and `upset_rate`, at most once a week, and only when at least 20 matches of both are new. New means recorded on a later UTC day than their last release. With fewer, the last release stays as it is, and the next day's run looks again. A new engine version, a voided match, or a deleted Account never causes one ([ADR 0164](../adr/0164-live-prediction-results.md)).
 - `apps.insights.tasks.release_monthly_charts` runs every day at 05:20 UTC and does the same for a calendar month in UTC. It makes the charts by age and by division.
 - Charts are never live. A week or a month that has a release never gets a second one. If one chart fails, the whole release of that cadence waits and the last one stays.
-- Only the latest release is kept: one `CommunityRelease` row for the weekly charts and one for the monthly ones. The API reads the stored releases, never a match, a player, or a rating.
-- A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release.
+- Only the latest release is kept: one `CommunityRelease` row for the weekly charts, one for the monthly ones, and one for the prediction charts. The API reads the stored releases, never a match, a player, or a rating.
+- A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release. A withdrawn prediction chart is null instead, and comes back only after 20 new matches.
 
 ### Reading the rating spread
 
@@ -280,7 +282,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 
 ### What the charts can still tell someone
 
-The rules lower the risk. They do not remove it. Someone who already knows most of a small group can learn a little about the rest. Someone who compares two releases, two charts, or a chart with OPEN's other stats and rankings can sometimes narrow down a number that one chart hides, and in rare cases work it out exactly. ADR 0153 lists each case under "Consequences" and says why it is accepted. Anything beyond that list is a security bug: report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says.
+The rules lower the risk. They do not remove it. Someone who already knows most of a small group can learn a little about the rest. Someone who compares two releases, two charts, or a chart with OPEN's other stats and rankings can sometimes narrow down a number that one chart hides, and in rare cases work it out exactly. ADR 0153 lists each case under "Consequences" and says why it is accepted, and ADR 0164 lists those of the prediction charts. Anything beyond these lists is a security bug: report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says.
 
 ## Limits
 
@@ -290,6 +292,7 @@ Other limits, by the name of the constant in the code.
 | --- | --- | --- |
 | `MINIMUM_COUNT` | 10 | Players or matches behind a count |
 | `MINIMUM_PREDICTED` | 20 | Matches in a group of predicted matches |
+| `NEW_PREDICTED_MATCHES` | 20 | New matches before the prediction charts are made again |
 | `APPEARS_AT` | 25 | Players a group by age, division, or state needs to appear |
 | `STAYS_AT` | 20 | Players such a group needs to stay |
 | `MINIMUM_GROUPS` | 3 | Groups in a chart about players, the division chart apart |
@@ -332,8 +335,8 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 3. **Read the rows** in `apps/insights/community.py`. `match_charts()`, `rating_spreads()`, `rating_details()`, and `prediction_charts()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
    - A chart by age, division, or state also passes each player's own settings. Pass every player of the population, and let `disclosure.py` leave out the ones who hide the detail.
    - A chart that shows ratings or chances must carry the one `EngineVersion` of what it read. `_one_version()` gives it: it raises when there are two, and uses the newest replay's version when there is no rating to read.
-4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age, division, or state is monthly: add it to `monthly_charts()`. Its build must also pass the last monthly release's `large_enough` for the same chart and format as `previous`, or an empty list when there is none. `rating_details()` shows how.
-5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has a count, a size, a median, and a middle half, so a chart with a percentage also needs a new field in `CommunityGroupOut` and in `_stored_charts()`. The privacy checks fail when a published value is missing from the answer. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
+4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age, division, or state is monthly: add it to `monthly_charts()`. Its build must also pass the last monthly release's `large_enough` for the same chart and format as `previous`, or an empty list when there is none. `rating_details()` shows how. `prediction_charts()` has a release and a rule of its own: a chart of predicted matches belongs there, since any other release of the same matches would get around the rule.
+5. **Serve it.** Add the name to `ServedChart` in `apps/insights/schemas.py`, and update the docstring of `get_community_insights`. The answer has a count, a size, a median, and a middle half, so a chart with a percentage also needs a new field in `CommunityGroupOut` and in `_stored_charts()`. The privacy checks fail when a published value is missing from the answer. A prediction chart goes in `SERVED_PREDICTION_CHARTS` instead, with its field in `PredictionResultsOut` and `StoredPredictionsOut`, its method in `PREDICTION_METHODS`, and the docstring of `get_prediction_results`. When the answer's shape changes, raise `KEY_VERSION` in `apps/ratings/cache.py`.
 6. **Test it.**
    - `test_disclosure.py`: a test for each rule that applies, named `test_csNN_...` for its rule.
    - `test_disclosure_hidden_counts.py`: add every chart about players to the search for a hidden count.
@@ -342,7 +345,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
    - No privacy check can see that `previous` came from the wrong format or cadence. `test_community_rating_details.py` tests that for the charts by age and division: do the same for a new one.
    - `test_insights_docs.py`: a served chart goes under "Community charts" in `MEASURES`, if it has a minimum. Any other new limit goes in `OTHER_LIMITS`.
    - Then run the whole suite: see [When a test fails](#when-a-test-fails).
-7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes the weekly and the monthly release.
+7. **Add seed data** in `apps/devdata/insights.py`, so the `full` level shows the chart. The seed makes all three releases.
 8. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
 9. **Update the docs**: this page, the list of built charts in ADR 0153, `.claude/rules/insights.md`, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Community Stats in `CONTEXT.md`, the `insights` tag in `config/api_docs.py`, the docstrings that describe the charts in `apps/insights/api.py` and `config/api.py`, and `docs/privacy/personal-data-inventory.md`. There, update "Community stats", `insights.CommunityRelease`, and the row of every field the chart reads, the privacy settings included: no test notices when one is out of date. For a chart about players, also update `.claude/rules/ratings.md` and the description of each setting that leaves the chart, in `apps/players/schemas.py`.
 10. **Check the Privacy Policy.** It must describe the chart before the chart goes live.

@@ -193,7 +193,7 @@ One worker sends every event, beside all other tasks. The endpoints of one appli
 
 ### A community chart is wrong or unsafe
 
-The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. Two weekly charts, `live_predictions` and `upset_rate`, are in the answer of `GET /api/v1/insights/predictions` instead (ADR 0164), where a withdrawn chart is null. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
+The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. A third release has the two prediction charts, `live_predictions` and `upset_rate`. They are in the answer of `GET /api/v1/insights/predictions` instead (ADR 0164), where a withdrawn chart is null. They are made at most once a week, and only after at least 20 more matches. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
 
 1. Note the chart's `released_on` in the answer. It decides when the chart comes back (step 4), and it is gone once the chart is withdrawn.
 2. From a console on the `worker` component, run the command with the chart's name from the answer, such as `matches_by_month` (a chart of ratings, such as `rating_spread`, covers both singles and doubles):
@@ -206,12 +206,13 @@ The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two 
    - A weekly chart from this week (from Monday, in UTC): next Monday at 05:05 UTC.
    - A monthly chart from this month (in UTC): the first of next month at 05:20 UTC.
    - A chart from before this week, or this month for a monthly one, because the run has not come yet or failed: the next daily run, at 05:05 UTC, or 05:20 UTC for a monthly one.
+   - A prediction chart: as a weekly chart, but not before 20 matches of both charts were recorded after the `released_on` day and replayed. That can take weeks. There is no way to bring it back sooner.
 
    If the fix is not ready, withdraw the chart again after that release.
 
 The other charts stay, and a week or a month that has a release gets no second one. A chart that shows a hidden group is a security bug: also follow [incident response](security/incident-response.md).
 
-If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
+If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The weekly run also makes the prediction charts, after the weekly release: when only they fail, the weekly charts have their new date and the task still fails. An old date on the prediction charts alone is normal. The worker then logs "Too few new matches to release these charts again." each day. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
 
 ### A staff member lost their two-factor method
 

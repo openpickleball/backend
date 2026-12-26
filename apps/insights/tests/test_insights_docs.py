@@ -9,6 +9,7 @@ from types import ModuleType
 from django.conf import settings
 
 from apps.insights import (
+    community,
     disclosure,
     highlights,
     match_map,
@@ -64,6 +65,7 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
 OTHER_LIMITS: dict[str, ModuleType] = {
     "MINIMUM_COUNT": disclosure,
     "MINIMUM_PREDICTED": disclosure,
+    "NEW_PREDICTED_MATCHES": community,
     "APPEARS_AT": disclosure,
     "STAYS_AT": disclosure,
     "MINIMUM_GROUPS": disclosure,
