@@ -43,7 +43,9 @@ It reads no email address.
 signup request still sends and checks the age itself. Under 13 gets the
 same fixed refusal as signup (`signup_refused`), and the session is
 flagged, so this check and every later signup in it get that refusal,
-whatever age they send. A missing or malformed value gets a field error.
+whatever age they send. Every refusal also ends a provider signup that
+waits for its details, so `auth/provider/signup` then answers 409. A
+missing or malformed value gets a field error.
 
 The check counts against signup's rate limit.
 """
@@ -75,9 +77,10 @@ message and code (`password_too_short`, `password_too_common`,
 signup gives for that password and address. A missing, empty, or
 non-string password gets a field error on `password`.
 
-Nothing is written to the session and no email is sent. A session whose
-signup was refused gets signup's fixed refusal (`signup_refused`). The
-check counts against signup's rate limit.
+No email is sent, and a password that passes or fails writes nothing to
+the session. A session whose signup was refused gets signup's fixed
+refusal (`signup_refused`), which also ends a provider signup that waits
+for its details. The check counts against signup's rate limit.
 """  # noqa: S105 - API document text
 
 _PASSWORD_ERRORS_EXAMPLE = {
