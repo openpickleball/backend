@@ -3881,6 +3881,32 @@
         "title": "FieldError",
         "type": "object"
       },
+      "FormatPeaksOut": {
+        "description": "A player's two peaks in one rating format.\n\nEvery counted match counts for both, also one whose other players are\nnot shown. A voided or corrected match never does.",
+        "properties": {
+          "lifetime_high": {
+            "$ref": "#/components/schemas/PeakRatingOut",
+            "description": "The player's highest rating from any match, however long ago. A stat to show on a profile, not for checking divisions. The same as window_peak when that match is in the window."
+          },
+          "window_peak": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeakRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's highest rating from a match played in the window: on or after window_start. Use this one to check which division a player may enter: it stays up for the whole window when the rating drops after it. OPEN does not decide who may enter an event. Null when no match in this rating format counts in the window. Do not use the current rating or lifetime_high as a peak in the window instead."
+          }
+        },
+        "required": [
+          "window_peak",
+          "lifetime_high"
+        ],
+        "title": "FormatPeaksOut",
+        "type": "object"
+      },
       "FormatStatsOut": {
         "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "properties": {
@@ -8737,6 +8763,60 @@
         "title": "PartnershipVersusExpectedOut",
         "type": "object"
       },
+      "PeakRatingOut": {
+        "description": "One peak: a stored rating right after one match, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package.",
+        "properties": {
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
+          },
+          "rating": {
+            "description": "The rating, as the engine gave it.",
+            "title": "Rating",
+            "type": "number"
+          },
+          "reached_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date of the match that set this peak. The player sees every date, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on singles and doubles, and only when they can see the ratings of every other player in that match; otherwise it is null and the rating is still shown. Always null for them on mixed, men's, and women's doubles: the date could name the category of a match.",
+            "title": "Reached On"
+          },
+          "reliability": {
+            "description": "The OPEN-earned reliability the engine stored with this rating, right after the match that set it, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more. A peak does not say whether the rating was established then: the engine does not report that for one match, so judge it by this value.",
+            "title": "Reliability",
+            "type": "number"
+          },
+          "spec_version": {
+            "description": "The OPEN rating spec version the rating follows.",
+            "title": "Spec Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating",
+          "reliability",
+          "spec_version",
+          "demonstration",
+          "official",
+          "reached_on"
+        ],
+        "title": "PeakRatingOut",
+        "type": "object"
+      },
       "PerformanceQuery": {
         "description": "The match format, and the dates played, both included.",
         "properties": {
@@ -9342,6 +9422,65 @@
           "partners"
         ],
         "title": "PlayerPartnerStatsOut",
+        "type": "object"
+      },
+      "PlayerPeakRatingsOut": {
+        "description": "A player's peak ratings, by rating format.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package.",
+        "properties": {
+          "code": {
+            "description": "The player's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "peaks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormatPeaksOut"
+            },
+            "description": "The player's peaks keyed by rating format. Only the formats with a peak appear; empty when none. singles and doubles are the two official OPEN ratings. mixed_doubles, doubles_men, and doubles_women are category stats, not official OPEN ratings (official is false). Anyone but the player gets the category stats only while the player's gender division setting shows them the division.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/RatingFormat"
+            },
+            "title": "Peaks",
+            "type": "object"
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplayProvenanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The replay of the match ledger that every peak here comes from. A match rated since then counts after the next replay. Null when there is no peak."
+          },
+          "window_days": {
+            "description": "How many days the window goes back from today (UTC).",
+            "title": "Window Days",
+            "type": "integer"
+          },
+          "window_start": {
+            "description": "The first day of the window. A match counts in it by the date it was played, this day included.",
+            "format": "date",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "demonstration",
+          "window_days",
+          "window_start",
+          "replay",
+          "peaks"
+        ],
+        "title": "PlayerPeakRatingsOut",
         "type": "object"
       },
       "PlayerPerformanceOut": {
@@ -11340,6 +11479,59 @@
           "engine_version"
         ],
         "title": "ReliabilityPathOut",
+        "type": "object"
+      },
+      "ReplayProvenanceOut": {
+        "description": "The replay of the match ledger behind an answer: what is needed to\nmake its values again.\n\nIt is the newest replay, the same one for every player.",
+        "properties": {
+          "as_of": {
+            "description": "The date the ratings were calculated as of.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "config_fingerprint": {
+            "description": "A fingerprint of the whole engine config, which changes when any value in it does.",
+            "title": "Config Fingerprint",
+            "type": "string"
+          },
+          "config_version": {
+            "description": "The version of the engine's config.",
+            "title": "Config Version",
+            "type": "string"
+          },
+          "engine_version": {
+            "description": "The version of the rating engine.",
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "params_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the engine's parameter set, or null when it has none.",
+            "title": "Params Version"
+          },
+          "spec_version": {
+            "description": "The OPEN rating spec version.",
+            "title": "Spec Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "engine_version",
+          "config_version",
+          "config_fingerprint",
+          "params_version",
+          "spec_version"
+        ],
+        "title": "ReplayProvenanceOut",
         "type": "object"
       },
       "ResultRow": {
@@ -29329,6 +29521,133 @@
         "summary": "List Player Matches",
         "tags": [
           "players"
+        ]
+      }
+    },
+    "/api/v1/players/{code}/peak-ratings": {
+      "get": {
+        "description": "A player's highest ratings, in each rating format they have one in.\n\nTwo peaks for each format. `window_peak` is the highest rating from a\nmatch played in the last `window_days` days. An organizer can use it to\ncheck which division a player may enter, since it stays up for the whole\nwindow when the rating drops. `lifetime_high` is the highest from any\nmatch, a stat for a profile. OPEN does not decide who may enter an\nevent.\n\nA peak is the rating the engine stored right after one match, from the\nnewest replay of the match ledger, which `replay` names. A match counts\nin the window by the date it was played. A match counts after the\nreplay that follows it, so a new rating can be higher than the peak\nuntil then. A voided match, a disputed one, and one held as a possible\nduplicate set no peak. After the next replay nothing is left of a voided\nmatch, or of the wrong scores of a corrected one, in any peak.\n\nEach peak comes with its own reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Singles and doubles are the two official OPEN ratings. Anyone\nbut the player gets the mixed, men's, and women's doubles category\nstats only while the player's gender division setting shows them the\ndivision, since those formats name it.\n\nEvery signed-in player sees the peaks, of players aged 13 to 17 too.\n`reached_on`, the date of the match, is for the player. Anyone else gets\nit only on singles and doubles, when they can see the ratings of every\nother player in that match. An unknown or malformed code and a player\nwhose Account is inactive get the same 404. With ``view_as=signed_in``,\nthe player sees their own peaks as another signed-in player sees them.",
+        "operationId": "get_player_peak_ratings",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerPeakRatingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Player Peak Ratings",
+        "tags": [
+          "ratings"
         ]
       }
     },

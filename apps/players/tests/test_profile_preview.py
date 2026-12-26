@@ -1,6 +1,6 @@
 """A player previews their own profile as other players see it (issue #440).
 
-Each of the seven player reads takes ``view_as=signed_in``. With the
+Each of the eight player reads takes ``view_as=signed_in``. With the
 caller's own Player's code, the answer (status and JSON) is exactly what
 another signed-in, active Account that played none of the matches gets
 for the same request without it, whatever the privacy settings, for a
@@ -31,7 +31,12 @@ from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.models import RatingChangeKind
 from apps.ratings.tests.builders import saved_match
-from apps.ratings.tests.factories import make_history, make_state
+from apps.ratings.tests.factories import (
+    make_history,
+    make_match_update,
+    make_replay,
+    make_state,
+)
 from config.api import api
 
 pytestmark = pytest.mark.django_db
@@ -49,10 +54,11 @@ NOT_OWN = {
     ],
 }
 
-# The seven reads, by operation id, as a path under /api/v1/players/{code}.
+# The eight reads, by operation id, as a path under /api/v1/players/{code}.
 READS = {
     "get_player": "",
     "get_player_ratings": "/ratings",
+    "get_player_peak_ratings": "/peak-ratings",
     "list_player_rating_history": "/rating-history",
     "get_player_stats": "/stats",
     "list_player_partner_stats": "/stats/partners",
@@ -118,7 +124,8 @@ def _set(player: Player, values: Mapping[str, str]) -> None:
 def _world(setting: str, *, opponent_stats: str = SIGNED_IN) -> World:
     """The owner with ratings in singles, doubles, and men's doubles,
     confirmed singles and doubles matches with live updates, a pending
-    match, a partner whose Account is inactive, and a stranger with a
+    match, peaks from a replay of the two confirmed matches, a partner
+    whose Account is inactive, and a stranger with a
     Player of their own who played none of the matches."""
     club = ClubFactory.create()
     minor = setting == "minor"
@@ -166,6 +173,15 @@ def _world(setting: str, *, opponent_stats: str = SIGNED_IN) -> World:
         rating_format=RatingFormat.DOUBLES_MEN,
         delta=0.04,
     )
+    replay = make_replay()
+    for match, rating_format, rating in (
+        (singles, RatingFormat.SINGLES, 3.5),
+        (doubles, RatingFormat.DOUBLES, 3.75),
+        (doubles, RatingFormat.DOUBLES_MEN, 4.0),
+    ):
+        make_match_update(
+            match, replay, {owner: (rating, 50.0)}, rating_format=rating_format
+        )
     get_user_model().objects.filter(pk=partner.account_id).update(is_active=False)
     values = SETTINGS[setting]
     if values is not None:

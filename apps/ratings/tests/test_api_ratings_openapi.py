@@ -1,7 +1,7 @@
-"""The rating operations in the OpenAPI document (issues #53, #359, #56).
+"""The rating operations in the OpenAPI document (issues #53, #359, #56, #174).
 
-The rating lookup, the rating history, the stats, the partner records,
-and the head-to-head record have explicit
+The rating lookup, the peak ratings, the rating history, the stats, the
+partner records, and the head-to-head record have explicit
 operation ids, need sign-in, and document their 200, 401, 403, 404, 422,
 and 429 answers. Every rating schema requires a
 non-null reliability next to the rating and a ``demonstration`` that is
@@ -16,6 +16,7 @@ from django.test import Client
 
 LOOKUP = "/api/v1/players/{code}/ratings"
 HISTORY = "/api/v1/players/{code}/rating-history"
+PEAKS = "/api/v1/players/{code}/peak-ratings"
 STATS = "/api/v1/players/{code}/stats"
 PARTNERS = "/api/v1/players/{code}/stats/partners"
 PERFORMANCE = "/api/v1/players/{code}/stats/performance"
@@ -102,7 +103,13 @@ def test_the_history_documents_its_paging_bounds(document: dict[str, Any]) -> No
 
 
 @pytest.mark.parametrize(
-    "name", ["RatingOut", "LookupRatingOut", "RatingHistoryItemOut"]
+    "name",
+    [
+        "RatingOut",
+        "LookupRatingOut",
+        "RatingHistoryItemOut",
+        "PeakRatingOut",
+    ],
 )
 def test_reliability_is_required_and_never_null(
     document: dict[str, Any], name: str
@@ -127,6 +134,8 @@ def test_reliability_is_required_and_never_null(
         "RatingHistoryItemOut",
         "PlayerRatingsOut",
         "PlayerRatingLookupOut",
+        "PeakRatingOut",
+        "PlayerPeakRatingsOut",
     ],
 )
 def test_demonstration_is_required_and_always_true(
@@ -164,7 +173,7 @@ def test_history_kinds_are_documented(document: dict[str, Any]) -> None:
     ]
 
 
-@pytest.mark.parametrize("path", [LOOKUP, HISTORY, STATS])
+@pytest.mark.parametrize("path", [LOOKUP, PEAKS, HISTORY, STATS])
 def test_operation_descriptions_name_reliability_and_demonstration(
     document: dict[str, Any], path: str
 ) -> None:
@@ -244,6 +253,7 @@ def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) ->
 @pytest.mark.parametrize(
     ("path", "operation_id", "schema"),
     [
+        (PEAKS, "get_player_peak_ratings", "PlayerPeakRatingsOut"),
         (PARTNERS, "list_player_partner_stats", "PlayerPartnerStatsOut"),
         (HEAD_TO_HEAD, "get_player_head_to_head", "HeadToHeadOut"),
         (PERFORMANCE, "get_player_performance", "PlayerPerformanceOut"),
@@ -332,6 +342,11 @@ def test_results_with_a_partner_say_who_gets_them_and_rate_nobody(
         assert found.get("description"), name
 
 
+# A peak is a rating right after one match, and the engine does not report
+# ``established`` for one match (#174, ADR 0079). Its reliability says so.
+PEAK_SCHEMAS = {"PeakRatingOut"}
+
+
 def _rating_schemas(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Every component that serves a rating: one with rating and reliability."""
     return {
@@ -346,6 +361,9 @@ def test_every_served_rating_carries_established(document: dict[str, Any]) -> No
     schemas = _rating_schemas(document)
 
     assert {"RatingOut", "RatingHistoryItemOut", "RankingEntryOut"} <= set(schemas)
+    for name in PEAK_SCHEMAS:
+        properties = schemas.pop(name)["properties"]
+        assert not {"established", "reliability_level"} & set(properties), name
     for name, schema in schemas.items():
         established = schema["properties"].get("established")
         assert established is not None, name
@@ -367,7 +385,10 @@ def test_reliability_says_self_reported_matches_count_less(
         text = _flat(schema["properties"]["reliability"]["description"])
         assert "Confirmed self-reported matches count" in text, name
         assert "but less than matches from an organized event" in text, name
-        assert "not established labeled as provisional" in text, name
+        if name in PEAK_SCHEMAS:
+            assert "does not say whether the rating was established" in text, name
+        else:
+            assert "not established labeled as provisional" in text, name
         assert SELF_REPORTED_CAP in text.lower(), name
         assert OLDER_VALUE in text, name
 
@@ -377,6 +398,8 @@ def test_reliability_level_says_what_60_needs(
 ) -> None:
     """Issue #418, ADR 0161: the level describes reliability to players too."""
     for name, schema in _rating_schemas(document).items():
+        if name in PEAK_SCHEMAS:
+            continue
         text = _flat(schema["properties"]["reliability_level"]["description"])
         assert SELF_REPORTED_CAP in text.lower(), name
         assert OLDER_VALUE in text, name
@@ -446,3 +469,45 @@ def test_the_performance_is_a_demonstration_and_says_values_can_change(
     assert "can change" in description
     for name, found in {**schema["properties"], **match["properties"]}.items():
         assert found.get("description"), name
+
+
+def test_the_peaks_are_keyed_by_rating_format(document: dict[str, Any]) -> None:
+    schema = _schema(document, "PlayerPeakRatingsOut")
+
+    assert schema["properties"]["peaks"]["additionalProperties"] == {
+        "$ref": "#/components/schemas/FormatPeaksOut"
+    }
+    assert schema["properties"]["peaks"]["propertyNames"] == {
+        "$ref": "#/components/schemas/RatingFormat"
+    }
+    assert schema["properties"]["replay"]["anyOf"] == [
+        {"$ref": "#/components/schemas/ReplayProvenanceOut"},
+        {"type": "null"},
+    ]
+    assert set(schema["required"]) == set(schema["properties"])
+
+
+def test_no_peak_schema_names_a_row_a_match_or_a_verdict(
+    document: dict[str, Any],
+) -> None:
+    for name in (
+        "ReplayProvenanceOut",
+        "PeakRatingOut",
+        "FormatPeaksOut",
+        "PlayerPeakRatingsOut",
+    ):
+        fields = set(_schema(document, name)["properties"])
+        assert not fields & {"id", "replay_id", "match", "match_code", "delta"}, name
+        assert not fields & {"eligible", "division", "gender_division"}, name
+        assert "imported_reliability" not in fields, name
+        # The engine reports neither for one match (#174).
+        assert not fields & {"established", "reliability_level"}, name
+
+
+def test_the_window_peak_says_what_it_is_for(document: dict[str, Any]) -> None:
+    properties = _schema(document, "FormatPeaksOut")["properties"]
+    window_peak = _flat(properties["window_peak"]["description"])
+
+    assert "which division" in window_peak
+    assert "Null when" in window_peak
+    assert "OPEN does not decide who may enter" in window_peak

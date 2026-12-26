@@ -36,6 +36,12 @@ not a rating, null outside singles and doubles and whenever the player is
 not in the population. Partner reads keep ``PlayerRatingsOut`` and
 ``RatingOut``, which never carry it.
 
+``PlayerPeakRatingsOut`` is a player's peak ratings (issue #174, ADR 0079):
+per rating format the highest stored rating from a match in the window, and
+over all matches, each with its own reliability, and once the replay behind
+them all. It carries no ``established`` and no ``reliability_level``: the
+engine reports neither for one match.
+
 A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
 passes the code it may show, or None (``apps.ratings.api``: never for a
@@ -91,6 +97,7 @@ an age, and versions only, never a rating or a code. ``engine_version``
 is the installed engine's version (#482, ADR 0096).
 """
 
+from dataclasses import asdict
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
@@ -123,6 +130,7 @@ from apps.players.models import has_refused_character
 from apps.public_ids.api import PublicCodePath
 from apps.public_ids.codes import CodeType
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.peaks import Peak, PeakRatings, PeakReplay
 from apps.ratings.performance import PERFORMANCE_MINIMUM, Performance
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
@@ -406,6 +414,166 @@ class PlayerRatingLookupOut(Schema):
             "the category stats only while the player's gender division "
             "setting shows them the division."
         )
+    )
+
+
+_PEAK_RELIABILITY = (
+    "The OPEN-earned reliability the engine stored with this rating, right "
+    "after the match that set it, 0 to 100. The OPEN standard requires any "
+    "app that shows an OPEN rating to show its reliability next to it. "
+    + _MATCHES_COUNT
+    + " "
+    + _SELF_REPORTED_CAP
+    + " A peak does not say whether the rating was established then: the "
+    "engine does not report that for one match, so judge it by this value."
+)
+_REACHED_ON = (
+    "The date of the match that set this peak. The player sees every date, "
+    "except in a preview with view_as, which answers as anyone else. Anyone "
+    "else sees it only on singles and doubles, and only when they can see the "
+    "ratings of every other player in that match; otherwise it is null and "
+    "the rating is still shown. Always null for them on mixed, men's, and "
+    "women's doubles: the date could name the category of a match."
+)
+_WINDOW_PEAK = (
+    "The player's highest rating from a match played in the window: on or "
+    "after window_start. Use this one to check which division a player may "
+    "enter: it stays up for the whole window when the rating drops after it. "
+    "OPEN does not decide who may enter an event. Null when no match in this "
+    "rating format counts in the window. Do not use the current rating or "
+    "lifetime_high as a peak in the window instead."
+)
+_LIFETIME_HIGH = (
+    "The player's highest rating from any match, however long ago. A stat to "
+    "show on a profile, not for checking divisions. The same as window_peak "
+    "when that match is in the window."
+)
+_WINDOW_DAYS = "How many days the window goes back from today (UTC)."
+_WINDOW_START = (
+    "The first day of the window. A match counts in it by the date it was "
+    "played, this day included."
+)
+_PEAK_REPLAY = (
+    "The replay of the match ledger that every peak here comes from. A match "
+    "rated since then counts after the next replay. Null when there is no "
+    "peak."
+)
+
+
+class ReplayProvenanceOut(Schema):
+    """The replay of the match ledger behind an answer: what is needed to
+    make its values again.
+
+    It is the newest replay, the same one for every player.
+    """
+
+    as_of: date = Field(description="The date the ratings were calculated as of.")
+    engine_version: str = Field(description="The version of the rating engine.")
+    config_version: str = Field(description="The version of the engine's config.")
+    config_fingerprint: str = Field(
+        description="A fingerprint of the whole engine config, which changes "
+        "when any value in it does."
+    )
+    params_version: str | None = Field(
+        description="The version of the engine's parameter set, or null when it "
+        "has none."
+    )
+    spec_version: str = Field(description="The OPEN rating spec version.")
+
+
+class PeakRatingOut(Schema):
+    """One peak: a stored rating right after one match, with its reliability.
+
+    The OPEN standard requires any app that shows an OPEN rating to show its
+    reliability next to it. Every rating is a demonstration rating while
+    the engine is a demonstration package.
+    """
+
+    rating: float = Field(description="The rating, as the engine gave it.")
+    reliability: float = Field(description=_PEAK_RELIABILITY)
+    spec_version: str = Field(description=_SPEC_VERSION)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    official: bool = Field(description=_OFFICIAL)
+    reached_on: date | None = Field(description=_REACHED_ON)
+
+
+class FormatPeaksOut(Schema):
+    """A player's two peaks in one rating format.
+
+    Every counted match counts for both, also one whose other players are
+    not shown. A voided or corrected match never does.
+    """
+
+    window_peak: PeakRatingOut | None = Field(description=_WINDOW_PEAK)
+    lifetime_high: PeakRatingOut = Field(description=_LIFETIME_HIGH)
+
+
+class PlayerPeakRatingsOut(Schema):
+    """A player's peak ratings, by rating format.
+
+    The OPEN standard requires any app that shows an OPEN rating to show its
+    reliability next to it. Every rating is a demonstration rating while
+    the engine is a demonstration package.
+    """
+
+    code: str = Field(description="The player's OPEN Code.")
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    window_days: int = Field(description=_WINDOW_DAYS)
+    window_start: date = Field(description=_WINDOW_START)
+    replay: ReplayProvenanceOut | None = Field(description=_PEAK_REPLAY)
+    peaks: dict[RatingFormat, FormatPeaksOut] = Field(
+        description=(
+            "The player's peaks keyed by rating format. Only the formats with "
+            "a peak appear; empty when none. singles and doubles are the two "
+            "official OPEN ratings. mixed_doubles, doubles_men, and "
+            "doubles_women are category stats, not official OPEN ratings "
+            "(official is false). Anyone but the player gets the category "
+            "stats only while the player's gender division setting shows them "
+            "the division."
+        )
+    )
+
+
+def _replay_out(replay: PeakReplay | None) -> ReplayProvenanceOut | None:
+    return None if replay is None else ReplayProvenanceOut(**asdict(replay))
+
+
+def _peak_out(
+    peak: Peak, rating_format: RatingFormat, replay: PeakReplay
+) -> PeakRatingOut:
+    return PeakRatingOut(
+        rating=peak.rating,
+        reliability=peak.reliability,
+        spec_version=replay.spec_version,
+        demonstration=DEMONSTRATION_RATINGS,
+        official=rating_format in OFFICIAL_RATING_FORMATS,
+        reached_on=peak.reached_on,
+    )
+
+
+def player_peak_ratings_out(code: str, found: PeakRatings) -> PlayerPeakRatingsOut:
+    """The answer for the player ``code`` names, from peaks already read as
+    their viewer may see them."""
+    peaks: dict[RatingFormat, FormatPeaksOut] = {}
+    # No replay means no peak.
+    if found.replay is not None:
+        for key, values in found.formats.items():
+            window_peak = values.window_peak
+            peaks[key] = FormatPeaksOut(
+                window_peak=(
+                    None
+                    if window_peak is None
+                    else _peak_out(window_peak, key, found.replay)
+                ),
+                lifetime_high=_peak_out(values.lifetime_high, key, found.replay),
+            )
+    return PlayerPeakRatingsOut(
+        code=code,
+        demonstration=DEMONSTRATION_RATINGS,
+        window_days=found.window_days,
+        window_start=found.window_start,
+        replay=_replay_out(found.replay),
+        peaks=peaks,
     )
 
 

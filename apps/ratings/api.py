@@ -1,4 +1,4 @@
-"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), player
+"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56, #174), player
 rankings at /api/v1/rankings (#259), and the public rating status at
 /api/v1/status/ (#140).
 
@@ -30,6 +30,13 @@ carries a ``percentile`` (issue #57, ADR 0109), from
 ``apps.ratings.percentiles``: the stored value, only while the player is
 in the population now, the same for every viewer; null otherwise and on a
 doubles category.
+
+A player's peak ratings (``get_player_peak_ratings``, issue #174, ADR 0079)
+follow the rating lookup's visibility exactly, formats included. The values
+are the same for every viewer (``apps.ratings.peaks``). The dates are the
+player's own; another Account, and the preview, get one only on ``singles``
+and ``doubles``, and only when every other player of that match is shown to
+them. Never decide here, or anywhere, who may enter a division.
 
 A player's rating history (``list_player_rating_history``) is shown the
 same way as the rating lookup and match history
@@ -88,7 +95,7 @@ left out.
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
-Each of the first five reads, like the profile and the match history, takes
+Each of the first six reads, like the profile and the match history, takes
 ``view_as=signed_in``: with the caller's own Player's code, it answers as
 it answers another signed-in Account that played none of the matches,
 through the same code (``apps.players.preview``, #440).
@@ -195,6 +202,7 @@ from apps.ratings.partner_reads import (
     partner_players,
     partner_ratings,
 )
+from apps.ratings.peaks import player_peaks
 from apps.ratings.percentiles import SHOWN_PERCENTILE, with_shown_percentile
 from apps.ratings.performance import player_performance
 from apps.ratings.predictions import (
@@ -219,6 +227,7 @@ from apps.ratings.schemas import (
     PartnerRatingsOut,
     PerformanceQuery,
     PlayerPartnerStatsOut,
+    PlayerPeakRatingsOut,
     PlayerPerformanceOut,
     PlayerRatingLookupOut,
     PlayerRatingsOut,
@@ -232,6 +241,7 @@ from apps.ratings.schemas import (
     lookup_rating_out,
     partner_ratings_count_problem,
     partner_record_out,
+    player_peak_ratings_out,
     player_performance_out,
     ranking_out,
     rating_out,
@@ -392,6 +402,58 @@ def get_player_ratings(
         update={
             "profile_url": f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}"
         }
+    )
+
+
+@router.get(
+    "/{code}/peak-ratings",
+    response={200: PlayerPeakRatingsOut, 404: ErrorResponse},
+    operation_id="get_player_peak_ratings",
+)
+def get_player_peak_ratings(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> PlayerPeakRatingsOut:
+    """A player's highest ratings, in each rating format they have one in.
+
+    Two peaks for each format. `window_peak` is the highest rating from a
+    match played in the last `window_days` days. An organizer can use it to
+    check which division a player may enter, since it stays up for the whole
+    window when the rating drops. `lifetime_high` is the highest from any
+    match, a stat for a profile. OPEN does not decide who may enter an
+    event.
+
+    A peak is the rating the engine stored right after one match, from the
+    newest replay of the match ledger, which `replay` names. A match counts
+    in the window by the date it was played. A match counts after the
+    replay that follows it, so a new rating can be higher than the peak
+    until then. A voided match, a disputed one, and one held as a possible
+    duplicate set no peak. After the next replay nothing is left of a voided
+    match, or of the wrong scores of a corrected one, in any peak.
+
+    Each peak comes with its own reliability: the OPEN standard requires any
+    app that shows an OPEN rating to show its reliability next to it. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. Singles and doubles are the two official OPEN ratings. Anyone
+    but the player gets the mixed, men's, and women's doubles category
+    stats only while the player's gender division setting shows them the
+    division, since those formats name it.
+
+    Every signed-in player sees the peaks, of players aged 13 to 17 too.
+    `reached_on`, the date of the match, is for the player. Anyone else gets
+    it only on singles and doubles, when they can see the ratings of every
+    other player in that match. An unknown or malformed code and a player
+    whose Account is inactive get the same 404. With ``view_as=signed_in``,
+    the player sees their own peaks as another signed-in player sees them.
+    """
+    viewer = read_viewer(request_account(request), code, view_as)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if not player.privacy.shown_to_signed_in(viewer):
+        raise Http404
+    formats = SHARED_KEYS if _shown_formats(player, viewer) else tuple(RatingFormat)
+    return player_peak_ratings_out(
+        player.public_code, player_peaks(player, viewer, formats=formats)
     )
 
 
