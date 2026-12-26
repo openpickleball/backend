@@ -431,7 +431,7 @@ Check: the comment is posted.
 
 ### 34. Tell the comment period issue
 
-Comment on openpickleball/.github#63 that the reset is done, so the opening date can be posted.
+Comment on openpickleball/.github#63 that the reset is done, so the opening date can be posted. On that date, do step 36.
 
 Check: the comment is posted.
 
@@ -445,6 +445,19 @@ The policy's promise (step 4), counted from the time the drop finished (step 13)
 4. If the off-platform backup was on before the reset, the backup bucket holds no object written before the drop.
 
 Check: each is done and noted on #711, within 30 days of the drop.
+
+### 36. Turn on the pilot wording
+
+Do this on the opening date, when the pilot opens. It does not wait for step 35's 30 days. Never do it before step 31 has passed: the words promise that confirmed matches will count, which is false before the reset.
+
+It turns "demonstration" into "pilot rating" in the rating change email, on the rating card, and in the notes of match predictions and score simulations (#858). The live release must be one that reads `PILOT_OPEN`.
+
+1. Add `PILOT_OPEN` with the value `"true"` and the scope `RUN_TIME` to the app-level `envs` of the live spec, with README's steps for a spec change ("Releases and deploys"). Put it at app level, not on one component: `web` renders the card and the notes, and `worker` renders the email.
+2. Add the same entry to `.do/production.yaml` in a pull request, so the repository's spec agrees. `config/tests/test_pilot_settings.py` holds that no spec turns it on: change that test in the same pull request.
+
+To turn it off again, set the value to `"false"` in both places.
+
+Check: the deployment is `ACTIVE`. If match predictions or score simulations are on, the note of an answer says "pilot ratings". If rating cards are on, a card of a player who linked the app says "Pilot rating" (a browser may keep an old card for five minutes). If none of them is on, there is nothing to see yet beyond the deployment.
 
 ## Rollback
 

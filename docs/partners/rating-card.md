@@ -125,7 +125,7 @@ Use a width of at least 320 with these heights. A taller frame also works: the c
 - How reliable each rating is: New, Building, or Reliable.
 - "Provisional" when a rating may still change soon.
 - When the ratings were last updated: one date, the latest, on the `compact` card, and a date for each rating on the `full` card.
-- "Demonstration": these numbers are for trying things out while the rating method is being built. They are not official OPEN ratings, so do not present them as official.
+- A label, "Demonstration" until OPEN's pilot opens and "Pilot rating" after. No OPEN rating is live yet, and these numbers can change, so do not present them as official.
 
 ## "Rating not available"
 
