@@ -432,12 +432,12 @@ def get_player_peak_ratings(
     in the window by the date it was played.
 
     A new match sets no peak until the next replay. That can take up to
-    about a week: only a void, a dispute, a correction, or a match entered
-    late asks for a replay at once. A disputed match, and one held as a
-    possible duplicate, sets no peak until it is settled, and a player of
-    the match can dispute it. So a peak can go down for that time. A voided
-    match sets no peak. After the next replay nothing is left of it, or of
-    the wrong scores of a corrected match, in any peak.
+    about a week, though a change such as a void, a dispute, a correction,
+    or a match entered late asks for a replay at once. A match that a player
+    disputes, or that is held as a possible duplicate, does not count while
+    that is open, and never again if it ends voided. So a peak can go down.
+    A voided match sets no peak. After the next replay nothing is left of
+    it, or of the wrong scores of a corrected match, in any peak.
 
     Each peak comes with its own reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it. Every
@@ -1049,10 +1049,10 @@ def lookup_partner_ratings(
     days. Use it to check which division a player may enter; OPEN does not
     decide that. Look at the current rating in `ratings` too: a new match can
     take up to about a week to count in a peak, so a rating that just went up
-    can be higher than the peak until then. A peak can also go down for a
-    time: a match that a player disputes, or that is held as a possible
-    duplicate, does not count until it is settled. No date of a peak is
-    given, and a player not found has no peaks.
+    can be higher than the peak until then. A match that a player disputes,
+    or that is held as a possible duplicate, does not count while that is
+    open, and never again if it ends voided. So a peak can go down. No date
+    of a peak is given, and a player not found has no peaks.
 
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
@@ -1119,10 +1119,10 @@ def lookup_partner_ratings_by_body(
     days. Use it to check which division a player may enter; OPEN does not
     decide that. Look at the current rating in `ratings` too: a new match can
     take up to about a week to count in a peak, so a rating that just went up
-    can be higher than the peak until then. A peak can also go down for a
-    time: a match that a player disputes, or that is held as a possible
-    duplicate, does not count until it is settled. No date of a peak is
-    given, and a player not found has no peaks.
+    can be higher than the peak until then. A match that a player disputes,
+    or that is held as a possible duplicate, does not count while that is
+    open, and never again if it ends voided. So a peak can go down. No date
+    of a peak is given, and a player not found has no peaks.
 
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is
