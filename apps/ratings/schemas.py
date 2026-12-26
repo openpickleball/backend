@@ -1130,8 +1130,8 @@ class MatchRatingChangeOut(Schema):
     (hard rule 2). The player gets the one from OPEN's newest calculation of
     the match. Anyone else gets the one from the live update that first
     rated it, as the rating history shows it, so the two can see different
-    numbers for one match. No OPEN rating is live yet, so every rating carries
-    ``demonstration: true`` and can change.
+    numbers for one match. No OPEN rating is live yet, so every change carries
+    ``demonstration: true`` and is not final.
     """
 
     delta: float = Field(

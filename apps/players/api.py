@@ -236,8 +236,8 @@ def list_player_matches(
     voided, or on hold), and while no change is stored for it: OPEN has not
     rated it yet, or did not count it. For anyone but the player, it is also
     null when only a replay rated the match, and while another player in the
-    match has an inactive Account. No OPEN rating is live yet, so every rating
-    carries ``demonstration: true`` and can change.
+    match has an inactive Account. No OPEN rating is live yet, so each change
+    carries ``demonstration: true`` and is not final.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     # The page's matches are shown as this viewer too.
