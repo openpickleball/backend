@@ -83,13 +83,13 @@ check per row). One optional ``format`` (``MatchFormat``, #639) keeps only
 singles or only doubles matches, on top of any ``show``. It reads only
 the Account's own Player, so it shows nothing its own history does not.
 Each of its items (``MyMatchOut``, #465, ADR 0101) carries
-``rating_change``: the delta and provisional label of the Player's own
-live update row for that match in singles or overall doubles, read from the
-stored rating history in one query per page
-(``apps.ratings.match_changes``), and null when the match does not count
-now or no live update of theirs names it. ``get_match``
-(``GET /api/v1/matches/{code}``, #500) returns the same ``MyMatchOut``,
-with the viewer's own change under the same rules.
+``rating_change``: the Player's own delta in the engine's stored update of
+that match in singles or overall doubles (#702, ADR 0166), read in one query
+per page (``apps.ratings.match_changes``), and null when the match does not
+count now or has no update. ``get_match`` (``GET /api/v1/matches/{code}``,
+#500) returns ``MyMatchPageOut``: the same with ``rating_change_explanation``
+(#501), one short text on why the match moved the viewer's rating
+(``apps.ratings.explanations``).
 
 Each service runs in its own transaction, never inside another one: their
 advisory locks last until the outermost transaction ends. The one
@@ -251,7 +251,12 @@ from apps.matches.models import (
     ResultsFile,
     WinBy,
 )
-from apps.matches.my_matches import MyMatchOut, MyMatchPagination, my_match_out
+from apps.matches.my_matches import (
+    MyMatchOut,
+    MyMatchPageOut,
+    MyMatchPagination,
+    my_match_page_out,
+)
 from apps.matches.pagination import (
     EventMatchPagination,
     HoldPagination,
@@ -337,7 +342,7 @@ from apps.platform_links.services import platform_player_resolver
 from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
-from apps.ratings.match_changes import viewer_rating_changes
+from apps.ratings.explanations import own_match_change
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
 from config.conflicts import Conflict, ConflictCode, conflict_responses
@@ -550,22 +555,29 @@ def create_match(request: HttpRequest, payload: MatchSubmitIn) -> Status[MatchOu
 
 @router.get(
     "/{code}",
-    response={200: MyMatchOut, 404: ErrorResponse},
+    response={200: MyMatchPageOut, 404: ErrorResponse},
     operation_id="get_match",
 )
-def get_match(request: HttpRequest, code: MatchCode) -> MyMatchOut:
+def get_match(request: HttpRequest, code: MatchCode) -> MyMatchPageOut:
     """One match you played in, by its OPEN Code, in any status, with the
-    change it made to your rating.
+    change it made to your rating and why.
 
     Anyone who did not play in the match gets 404, as for an unknown code.
     The rating change is your own, as in your match list.
+    rating_change_explanation says in a few plain sentences why the match
+    moved your rating that way, and is null when the match does not count
+    now. While another player in the match has an inactive Account, you still
+    get your change, and the text says that OPEN can't explain it.
     """
     account = request_account(request)
     match = get_by_public_code(Match.objects.all(), code)
-    if participant_player(account, match) is None:
+    player = participant_player(account, match)
+    if player is None:
         raise Http404
-    change = viewer_rating_changes(account, [match.pk]).get(match.pk)
-    return my_match_out(_loaded(match, account), account, change)
+    loaded = _loaded(match, account)
+    # Read last, so the change is never older than the match it is shown on.
+    own = own_match_change(player, account, loaded)
+    return my_match_page_out(loaded, account, own)
 
 
 _CHANGE_RESPONSES = {
@@ -1364,13 +1376,13 @@ def list_my_matches(
     singles for a singles match and in overall doubles for every doubles
     match (plain, mixed, men's, or women's; overall doubles is the official
     rating, and the mixed, men's, and women's values are category stats),
-    exactly the delta your rating
-    history shows for this match in that format, with the rating's
-    provisional label and the demonstration
-    label. Every rating is a demonstration rating while the engine is a
-    demonstration package. It is null when the match does not count now
-    (pending, disputed, voided, or on hold) and when no live update of
-    your rating names it (not applied yet, or rated only by a replay).
+    from OPEN's newest calculation of the match, with its provisional label
+    and the demonstration label. It can move when OPEN recalculates ratings,
+    and it can differ from the delta your rating history kept from when the
+    match was first rated. Every rating is a demonstration rating while the
+    engine is a demonstration package. It is null when the match does not
+    count now (pending, disputed, voided, or on hold) and when no change is
+    stored for it: OPEN has not rated it yet, or did not count it.
     """
     viewer = request_account(request)
     player = Player.objects.filter(account=viewer).first()

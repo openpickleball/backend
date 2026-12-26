@@ -185,21 +185,28 @@ def make_match_update(
     values: Mapping[Player, tuple[float, float]],
     *,
     rating_format: str,
+    deltas: Mapping[Player, float] | None = None,
+    expected_a: float = 0.5,
+    actual_a: float = 0.5,
 ) -> MatchUpdate:
     """An update row of ``match``: each player's rating and reliability
-    after it. With no ``replay`` it is a live update's row."""
+    after it. With no ``replay`` it is a live update's row.
+
+    ``deltas`` gives a player's change, 0 for anyone it leaves out.
+    """
+    changes = deltas or {}
     row = MatchUpdate(
         match=match,
         replay=replay,
         rating_format=rating_format,
-        expected_a=0.5,
-        actual_a=0.5,
+        expected_a=expected_a,
+        actual_a=actual_a,
         win_probability_a=0.5,
         players={
             str(player.public_code): {
-                "rating_before": rating,
+                "rating_before": rating - changes.get(player, 0.0),
                 "rating_after": rating,
-                "delta": 0.0,
+                "delta": changes.get(player, 0.0),
                 "reliability_after": reliability,
             }
             for player, (rating, reliability) in values.items()

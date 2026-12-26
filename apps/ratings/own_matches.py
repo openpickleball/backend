@@ -2,8 +2,10 @@
 
 The one read of ``MatchUpdate`` that lists a player's own matches (issue
 #731, ADR 0162). ``apps.ratings.performance``, ``apps.ratings.records``,
-``apps.insights.highlights``, and ``apps.insights.match_map`` build on it, and
-a later read of the same values should too, because it is the one place that
+``apps.insights.highlights``, and ``apps.insights.match_map`` build on
+``own_stored_matches()``, and ``apps.ratings.explanations`` on
+``own_match()``, which reads one match the same way (issue #501). A
+later read of the same values should too, because it is the one place that
 applies two rules:
 
 - A doubles match uses its overall ``doubles`` row, whatever its category,
@@ -13,12 +15,14 @@ applies two rules:
   another player's ratings are hidden from the viewer
   (``others_with_hidden_ratings``). The stored values, with the public
   engine config, would let the viewer work out a rating they may not look
-  up. Never tell which of the reasons it was.
+  up. Never tell which of the reasons it was. ``own_match()`` still gives
+  the player their own change for a match with a hidden player.
 
 ``apps.ratings.peaks`` (issue #174) is the other read of the rows, and does
 not build on this one. A peak counts every match, also one with a hidden
 player: leaving it out would make the peak too low. It returns nothing
-about the other players.
+about the other players. ``apps.ratings.match_changes`` (issue #702) reads
+only the signed-in player's own change for each match of a page.
 
 Nothing here is rating math (hard rule 2): the values are the engine's own,
 and the only arithmetic is the other team's side of a share or a chance (1
@@ -26,17 +30,18 @@ minus team A's) and the plain mean of a team's stored values.
 """
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from statistics import fmean
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.db.models import Exists, F, FilteredRelation, Q
 
 from apps.matches.models import Match, MatchFormat, MatchParticipant, Team
 from apps.players.models import Player
 from apps.ratings.engine_adapter import PlayerMatchValues
+from apps.ratings.match_changes import MatchRatingChange
 from apps.ratings.stats import (
     ORDER_OF_PLAY,
     Outcome,
@@ -110,6 +115,19 @@ class RatedMatch:
     opponents: list[MatchPlayer]
 
 
+@dataclass(frozen=True, slots=True)
+class OwnMatch:
+    """One counted match, as its player may see it.
+
+    ``change`` is what the match did to the player's own rating, None when
+    nothing is stored. ``stored`` is None then too, and when another
+    player's ratings are hidden from the viewer.
+    """
+
+    change: MatchRatingChange | None
+    stored: StoredMatch | None
+
+
 def own_stored_matches(
     player: Player, viewer: "_User", match_format: MatchFormat, which: Q | None = None
 ) -> StoredMatches:
@@ -120,11 +138,50 @@ def own_stored_matches(
     only. The caller has already checked that ``viewer`` may see the
     player's own values. One query, however many matches.
     """
+    matches: list[StoredMatch] = []
+    left_out = 0
+    for row in _counted_rows(player, viewer, match_format, which or Q()):
+        stored = None if row["hidden"] else _stored_match(row)
+        if stored is None:
+            left_out += 1
+        else:
+            matches.append(stored)
+    return StoredMatches(matches=matches, left_out=left_out)
+
+
+def own_match(player: Player, viewer: "_User", match: Match) -> OwnMatch | None:
+    """``player``'s own view of ``match``, None when it does not count now.
+
+    For ``viewer``'s own Player only: the change is there also when another
+    player's ratings are hidden. One query decides all of it, so nothing
+    that commits meanwhile can make its parts disagree.
+    """
+    rows = _counted_rows(player, viewer, MatchFormat(match.format), Q(match=match.pk))
+    for row in rows:
+        stored = _stored_match(row)
+        own = None if stored is None else stored.players.get(str(player.public_code))
+        if stored is None or own is None:
+            return OwnMatch(change=None, stored=None)
+        return OwnMatch(
+            change=MatchRatingChange(
+                delta=own["delta"], provisional=stored.provisional
+            ),
+            stored=None if row["hidden"] else stored,
+        )
+    return None
+
+
+def _counted_rows(
+    player: Player, viewer: "_User", match_format: MatchFormat, which: Q
+) -> Iterable[Mapping[str, Any]]:
+    """``player``'s counted matches in ``match_format`` in order of play,
+    each with its update's values, NULL when it has none, and whether
+    another player's ratings are ``hidden`` from ``viewer``."""
     # One row per participation, and at most one update row for each: the
     # games join cannot repeat a match.
-    rows = (
+    return (
         MatchParticipant.objects.filter(
-            which or Q(),
+            which,
             player=player,
             match__in=Match.objects.counted(),
             match__format=match_format,
@@ -158,30 +215,28 @@ def own_stored_matches(
         .annotate(**games_won())
         .order_by(*ORDER_OF_PLAY)
     )
-    matches: list[StoredMatch] = []
-    left_out = 0
-    for row in rows:
-        expected_a, actual_a = row["expected_a"], row["actual_a"]
-        chance_a = row["chance_a"]
-        if row["hidden"] or expected_a is None or actual_a is None:
-            left_out += 1
-            continue
-        team = Team(row["team"])
-        on_a = team == Team.A
-        matches.append(
-            StoredMatch(
-                code=row["match__public_code"],
-                played_on=row["match__played_on"],
-                team=team,
-                result=outcome(row),
-                expected_share=expected_a if on_a else 1 - expected_a,
-                actual_share=actual_a if on_a else 1 - actual_a,
-                win_chance=chance_a if on_a or chance_a is None else 1 - chance_a,
-                provisional=row["update_replay"] is None,
-                players=row["update_players"],
-            )
-        )
-    return StoredMatches(matches=matches, left_out=left_out)
+
+
+def _stored_match(row: Mapping[str, Any]) -> StoredMatch | None:
+    """A ``_counted_rows()`` row from the player's own side, None when the
+    match has no update. The caller checks ``hidden``."""
+    expected_a, actual_a = row["expected_a"], row["actual_a"]
+    chance_a = row["chance_a"]
+    if expected_a is None or actual_a is None:
+        return None
+    team = Team(row["team"])
+    on_a = team == Team.A
+    return StoredMatch(
+        code=row["match__public_code"],
+        played_on=row["match__played_on"],
+        team=team,
+        result=outcome(row),
+        expected_share=expected_a if on_a else 1 - expected_a,
+        actual_share=actual_a if on_a else 1 - actual_a,
+        win_chance=chance_a if on_a or chance_a is None else 1 - chance_a,
+        provisional=row["update_replay"] is None,
+        players=row["update_players"],
+    )
 
 
 def with_team_ratings(matches: Sequence[StoredMatch]) -> list[RatedMatch]:

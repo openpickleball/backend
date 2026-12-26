@@ -5620,10 +5620,10 @@
         "type": "object"
       },
       "MatchRatingChangeOut": {
-        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the live update row\nof that player's rating history for the match, in ``singles`` or overall\n``doubles``: the stored engine ``delta`` and the row's ``provisional``\nlabel, never computed here (hard rule 2). Every rating is a\ndemonstration rating while the engine is a demonstration package.",
+        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the engine's stored\n``delta`` in ``singles`` or overall ``doubles``, never computed here\n(hard rule 2). The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. Every rating is a demonstration rating while the\nengine is a demonstration package.",
         "properties": {
           "delta": {
-            "description": "The change the match made to the player's rating, in singles or overall doubles, as the engine gave it: the delta stored in their rating history for this match in that rating format. 0 when the match left the rating the same.",
+            "description": "The change the match made to the player's rating, in singles or overall doubles, as the engine gave it. For the player it is from the newest calculation of the match, so it can move when OPEN recalculates ratings, for example after a late match, a correction, or a void. For anyone else it is the delta in the player's rating history, from when the match was first rated, which does not move, so the two can differ. 0 when the match left the rating the same.",
             "title": "Delta",
             "type": "number"
           },
@@ -5634,7 +5634,7 @@
             "type": "boolean"
           },
           "provisional": {
-            "description": "The provisional label of the rating this change produced, as the player's rating history shows it: true when that rating held live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "description": "True when the change comes from a live update, false when it comes from a replay of the ledger. For the player, a true one can still change at the next replay, and a later replay can change a false one after other matches change. Anyone else always gets the live update's change, so for them it stays true after a replay.",
             "title": "Provisional",
             "type": "boolean"
           }
@@ -6222,7 +6222,7 @@
         "type": "string"
       },
       "MyMatchOut": {
-        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change your rating history shows for this\nmatch, in singles or in overall doubles, with the rating's provisional\nlabel and the demonstration label. It is null when no change can be\nshown, which does not mean that your rating stayed the same: a match\nthat left it the same has a delta of 0.",
+        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change from OPEN's newest calculation of this\nmatch, in singles or in overall doubles, with its provisional label and\nthe demonstration label. It is null when no change can be shown, which\ndoes not mean that your rating stayed the same: a match that left it\nthe same has a delta of 0.",
         "properties": {
           "another_match": {
             "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
@@ -6321,7 +6321,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). It is the delta your rating history shows for this match's live update in that rating format, never worked out again. Null when the match does not count now (pending, disputed, voided, or on hold), and when no live update of your rating in that format names it: not applied yet, or rated only by a replay of the ledger, whose changes name no match. A doubles match whose live update changed your mixed, men's, or women's doubles category stat but names no change in overall doubles shows null too."
+            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's), never your category stat. It is the delta from OPEN's newest calculation of the match, so it can move when OPEN recalculates ratings. The rating history keeps the delta from when the match was first rated, so the two can differ. 0 when the match left your rating the same. Null when the match does not count now (pending, disputed, voided, or on hold), and when no change is stored for it: OPEN has not rated it yet, or did not count it. Null never means that your rating did not change."
           },
           "score_cap": {
             "anyOf": [
@@ -6418,6 +6418,218 @@
           "rating_change"
         ],
         "title": "MyMatchOut",
+        "type": "object"
+      },
+      "MyMatchPageOut": {
+        "description": "One match you played in, with the change it made to your rating and\na short explanation of that change.",
+        "properties": {
+          "another_match": {
+            "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
+            "title": "Another Match",
+            "type": "boolean"
+          },
+          "best_of": {
+            "$ref": "#/components/schemas/BestOf"
+          },
+          "can_dispute": {
+            "description": "Whether you can dispute this match now (dispute_match). False when you did not play in it, when it is voided, and when you disputed it before: each player can dispute a match once, and a dispute you withdrew or the organizer settled counts. It does not cover disputing an organizer's void: for that, read void_dispute.",
+            "title": "Can Dispute",
+            "type": "boolean"
+          },
+          "can_withdraw_dispute": {
+            "description": "Whether you have an open dispute of this match that you can withdraw now (withdraw_match_dispute). False when you did not play in it, when you have not disputed it, and when your dispute was withdrawn or settled, even while another player's dispute is open.",
+            "title": "Can Withdraw Dispute",
+            "type": "boolean"
+          },
+          "club": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchClubOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "confirmed_by_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamConfirmationsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "$ref": "#/components/schemas/GameTarget"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameOut"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "my_decision": {
+            "$ref": "#/components/schemas/MyDecision"
+          },
+          "my_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Team"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "played_on": {
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "rating_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchRatingChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's), never your category stat. It is the delta from OPEN's newest calculation of the match, so it can move when OPEN recalculates ratings. The rating history keeps the delta from when the match was first rated, so the two can differ. 0 when the match left your rating the same. Null when the match does not count now (pending, disputed, voided, or on hold), and when no change is stored for it: OPEN has not rated it yet, or did not count it. Null never means that your rating did not change."
+          },
+          "rating_change_explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this match moved your rating the way it did, in a few short sentences to show as they are: the share of the points your team won against the share OPEN expected from the ratings before the match. It is about the same calculation as rating_change, so the two always agree. It does not say why the change has its size, and names no other player. When OPEN can't explain the change, or has none to show, the text says so. Null exactly when the match does not count now (pending, disputed, voided, or on hold).",
+            "title": "Rating Change Explanation"
+          },
+          "score_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Cap"
+          },
+          "scoring_type": {
+            "$ref": "#/components/schemas/ScoringType"
+          },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/MatchStatus"
+          },
+          "team_a": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team B",
+            "type": "array"
+          },
+          "viewer_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyMatchState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending, or a confirmed self-reported match that is rated only once each team has confirmed it, and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team or the app that sent it has vouched, or your team cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
+          },
+          "void_dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dispute of the organizer's void, for a match the event's organizer voided itself. Null for any other match, and when you neither played in it nor can settle the dispute."
+          },
+          "win_by": {
+            "$ref": "#/components/schemas/WinBy"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "format",
+          "played_on",
+          "best_of",
+          "scoring_type",
+          "game_target",
+          "win_by",
+          "score_cap",
+          "team_a",
+          "team_b",
+          "games",
+          "my_team",
+          "my_decision",
+          "confirmed_by_team",
+          "event",
+          "club",
+          "sent_by_app",
+          "created_at",
+          "another_match",
+          "viewer_state",
+          "void_dispute",
+          "can_dispute",
+          "can_withdraw_dispute",
+          "rating_change",
+          "rating_change_explanation"
+        ],
+        "title": "MyMatchPageOut",
         "type": "object"
       },
       "MyMatchState": {
@@ -9566,7 +9778,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change this match made to the rating of the player whose list this is, never your own unless the list is yours: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). It is the delta stored in the player's rating history for this match's live update in that rating format, never worked out again, and it is 0 when the match left the rating the same. Null when no change can be shown: the match does not count now (pending, disputed, voided, or on hold), no live update of the player's rating in that format names it (not applied yet, or rated only by a replay of the ledger, whose changes name no match for now), or, for anyone but the player, another player in the match has an inactive Account. Null never means that the rating did not change."
+            "description": "The change this match made to the rating of the player whose list this is, never your own unless the list is yours: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). On your own list it is the delta from OPEN's newest calculation of the match, as in GET /api/v1/me/matches, so a replay of the ledger can move it. On another player's list, and in the view_as preview, it is the delta stored in the player's rating history when a live update first rated the match, and a replay does not move it. So the player and another viewer can see different numbers. 0 when the match left the rating the same. Null when no change can be shown: the match does not count now (pending, disputed, voided, or on hold), or no change is stored for it (OPEN has not rated it yet, or did not count it). For anyone but the player it is also null when only a replay rated the match, and when another player in the match has an inactive Account. Null never means that the rating did not change."
           },
           "score_cap": {
             "anyOf": [
@@ -16113,7 +16325,7 @@
     },
     "/api/v1/matches/{code}": {
       "get": {
-        "description": "One match you played in, by its OPEN Code, in any status, with the\nchange it made to your rating.\n\nAnyone who did not play in the match gets 404, as for an unknown code.\nThe rating change is your own, as in your match list.",
+        "description": "One match you played in, by its OPEN Code, in any status, with the\nchange it made to your rating and why.\n\nAnyone who did not play in the match gets 404, as for an unknown code.\nThe rating change is your own, as in your match list.\nrating_change_explanation says in a few plain sentences why the match\nmoved your rating that way, and is null when the match does not count\nnow. While another player in the match has an inactive Account, you still\nget your change, and the text says that OPEN can't explain it.",
         "operationId": "get_match",
         "parameters": [
           {
@@ -16141,7 +16353,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MyMatchOut"
+                  "$ref": "#/components/schemas/MyMatchPageOut"
                 }
               }
             },
@@ -19541,7 +19753,7 @@
     },
     "/api/v1/me/matches": {
       "get": {
-        "description": "The matches you played in, newest first, filtered by state and format.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending, or it\n  is a confirmed self-reported match (no Event and no Club) that is\n  rated only once each team has confirmed it, and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and neither your team nor the app that sent it\n  directly has vouched for it. Only a match with no Event and no\n  Club, one an app sent directly, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team, or the app that sent it directly, has vouched for\n  it, or your team cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once.\n\nAdd format to list only your singles or only your doubles matches. It\ntakes one value and combines with show: a match is listed when it has\nthe format and any of the states. Without format, both are listed.\n\ncount is the number of matches listed. An unknown value gets a 422.\nOnly matches you played in are listed. An Account with no player gets\nan empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nexactly the delta your rating\nhistory shows for this match in that format, with the rating's\nprovisional label and the demonstration\nlabel. Every rating is a demonstration rating while the engine is a\ndemonstration package. It is null when the match does not count now\n(pending, disputed, voided, or on hold) and when no live update of\nyour rating names it (not applied yet, or rated only by a replay).",
+        "description": "The matches you played in, newest first, filtered by state and format.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending, or it\n  is a confirmed self-reported match (no Event and no Club) that is\n  rated only once each team has confirmed it, and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and neither your team nor the app that sent it\n  directly has vouched for it. Only a match with no Event and no\n  Club, one an app sent directly, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team, or the app that sent it directly, has vouched for\n  it, or your team cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once.\n\nAdd format to list only your singles or only your doubles matches. It\ntakes one value and combines with show: a match is listed when it has\nthe format and any of the states. Without format, both are listed.\n\ncount is the number of matches listed. An unknown value gets a 422.\nOnly matches you played in are listed. An Account with no player gets\nan empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nfrom OPEN's newest calculation of the match, with its provisional label\nand the demonstration label. It can move when OPEN recalculates ratings,\nand it can differ from the delta your rating history kept from when the\nmatch was first rated. Every rating is a demonstration rating while the\nengine is a demonstration package. It is null when the match does not\ncount now (pending, disputed, voided, or on hold) and when no change is\nstored for it: OPEN has not rated it yet, or did not count it.",
         "operationId": "list_my_matches",
         "parameters": [
           {
@@ -30255,7 +30467,7 @@
     },
     "/api/v1/players/{code}/matches": {
       "get": {
-        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.\n\nEach match's rating_change is the change it made to the rating of the\nplayer whose list this is, not to yours: the change stored in their\nsingles rating for a singles match, and in their overall doubles rating\nfor every doubles match. A match that left the rating the same has a\ndelta of 0. Null never means that: it means no change can be shown. It\nis null while the match does not count (pending, disputed, voided, or on\nhold), and until a live update has rated it. A match rated only by a\nreplay of the ledger sends null for now, since a replay does not record\nthe change of each match. For anyone but the player, it is also null\nwhile another player in the match has an inactive Account. Every rating\nis a demonstration rating while the engine is a demonstration package.",
+        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.\n\nEach match's rating_change is the change it made to the rating of the\nplayer whose list this is, not to yours: in their singles rating for a\nsingles match, and in their overall doubles rating for every doubles\nmatch. The player gets the change from OPEN's newest calculation of the\nmatch, so a replay of the ledger can move it. Anyone else, and\n``view_as``, gets the change their rating history kept from when a live\nupdate first rated the match, which a replay does not move. So the two\ncan see different numbers for one match. A match that left the rating the\nsame has a delta of 0. Null never means that: it means no change can be\nshown. It is null while the match does not count (pending, disputed,\nvoided, or on hold), and while no change is stored for it: OPEN has not\nrated it yet, or did not count it. For anyone but the player, it is also\nnull when only a replay rated the match, and while another player in the\nmatch has an inactive Account. Every rating is a demonstration rating\nwhile the engine is a demonstration package.",
         "operationId": "list_player_matches",
         "parameters": [
           {
