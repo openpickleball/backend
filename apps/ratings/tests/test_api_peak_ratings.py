@@ -22,7 +22,7 @@ from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditEvent
-from apps.matches.models import MatchFormat, RatingFormat, Team
+from apps.matches.models import Match, MatchFormat, RatingFormat, Team
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -332,7 +332,9 @@ def test_the_answer_names_no_match_player_or_row(
     text = signed_in(player.account).get(path(player.public_code)).content.decode()
 
     assert opponent.public_code not in text
-    assert "M-" not in text
+    codes = Match.objects.values_list("public_code", flat=True)
+    assert len(codes) == 3
+    assert not [code for code in codes if code in text]
     assert '"id"' not in text
     assert player.display_name not in text
 
