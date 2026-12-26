@@ -140,9 +140,9 @@ API_TAGS: list[dict[str, str]] = [
     {
         "name": "ratings",
         "description": _app_only(
-            "A player's ratings, rating history, stats, and records, and the "
-            "signed-in player's match prediction and results against what "
-            "their rating predicted, for a signed-in Account "
+            "A player's ratings, peak ratings, rating history, stats, and "
+            "records, and the signed-in player's match prediction and results "
+            "against what their rating predicted, for a signed-in Account "
             "(partners read ratings under partner)."
         ),
     },
@@ -154,7 +154,8 @@ API_TAGS: list[dict[str, str]] = [
             "games, points, streaks, and variety of play, their recap of one "
             "calendar year, one month, or one event, the milestones they reached, their record "
             "against the opponents they met most, their upsets, best wins, and "
-            "results by rating gap, how the engine's published "
+            "results by rating gap, their matches by the other team's rating at "
+            "the time, how the engine's published "
             "predictions turned out, weekly charts of how ratings are spread "
             "and of the matches played across OPEN, and monthly charts of "
             "the ratings by age and by division."

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: there is no imported reliability to keep apart from the level)
+- Amended by: [ADR 0079](0079-peak-ratings.md) (#174: a peak rating has no level, because the engine does not report `established` for one match)
 
 This answers issue #488. The project owner set the levels and their lines on 2026-12-06. It keeps hard rule 2 (the backend never recomputes reliability) and hard rule 5 (imported reliability stays apart). It adds a field to the responses of [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0074](0074-player-rankings.md), and [ADR 0086](0086-partner-rating-reads.md), and to the data export of [ADR 0051](0051-player-data-export.md).
 

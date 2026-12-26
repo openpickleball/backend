@@ -13,7 +13,10 @@ player is answered exactly like an unknown one.
 The batch runs at most one query for the codes, one for the platform
 player IDs, and one for the ratings, whatever the number of values and
 whichever players are shown, so its query count depends only on the
-request's shape. Ratings are returned as stored (hard rule 2).
+request's shape. With ``include_peaks`` it runs one more, for the peak
+ratings (#174, ADR 0079), under the same rule and also when no player is
+shown. A partner gets no date of a peak: the window is enough to check a
+division. Ratings are returned as stored (hard rule 2).
 
 Only the ``SHARED_KEYS`` formats (singles and doubles) are read, in SQL:
 a doubles category names the player's gender division, which no
@@ -36,11 +39,13 @@ from apps.players.models import Player
 from apps.players.sharing import ratings_shared_with_partners
 from apps.public_ids.codes import CodeType, normalize
 from apps.ratings.models import RatingState
+from apps.ratings.peaks import PeakRatings, partner_peaks
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     PartnerRatingResultOut,
     PartnerRatingsOut,
     RatingOut,
+    partner_peak_ratings_out,
     rating_out,
 )
 from apps.ratings.stats import SHARED_KEYS
@@ -107,6 +112,7 @@ def _ratings_by_player(
 def _item(
     player: Player | None,
     ratings: dict[int, dict[RatingFormat, RatingOut]],
+    peaks: dict[int, PeakRatings] | None,
     *,
     sent_code: str | None = None,
     sent_platform_player_id: str | None = None,
@@ -119,6 +125,7 @@ def _item(
             code=None,
             profile_url=None,
             ratings={},
+            peak_ratings=None,
         )
     return PartnerRatingResultOut(
         player=sent_code,
@@ -127,6 +134,9 @@ def _item(
         code=player.public_code,
         profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
         ratings=ratings.get(player.pk, {}),
+        peak_ratings=(
+            None if peaks is None else partner_peak_ratings_out(peaks[player.pk])
+        ),
     )
 
 
@@ -136,13 +146,15 @@ def partner_ratings(
     codes: Sequence[str],
     platform_player_ids: Sequence[str],
     organizer_id: int | None,
+    include_peaks: bool,
 ) -> PartnerRatingsOut:
     """One result per value, in request order: every code, then every
     platform player ID.
 
     ``organizer_id`` is an Organizer the caller checked acts for the
     application; it must be given when ``platform_player_ids`` is not
-    empty.
+    empty. Every found player has peak ratings with ``include_peaks``, and
+    none has without it.
     """
     canonical = {value: normalize(value, CodeType.PLAYER) for value in codes}
     wanted = {code for code in canonical.values() if code is not None}
@@ -172,21 +184,28 @@ def partner_ratings(
         for value, player in by_platform_id.items()
         if ratings_shared_with_partners(player)
     }
-    ratings = _ratings_by_player(
-        {player.pk for player in shown_by_code.values()}
-        | {player.pk for player in shown_by_platform_id.values()}
-    )
+    shown = {player.pk for player in shown_by_code.values()} | {
+        player.pk for player in shown_by_platform_id.values()
+    }
+    ratings = _ratings_by_player(shown)
+    peaks = partner_peaks(shown) if include_peaks else None
 
     results = [
         _item(
             shown_by_code.get(code) if code is not None else None,
             ratings,
+            peaks,
             sent_code=value,
         )
         for value, code in ((value, canonical[value]) for value in codes)
     ]
     results += [
-        _item(shown_by_platform_id.get(value), ratings, sent_platform_player_id=value)
+        _item(
+            shown_by_platform_id.get(value),
+            ratings,
+            peaks,
+            sent_platform_player_id=value,
+        )
         for value in platform_player_ids
     ]
     return PartnerRatingsOut(demonstration=DEMONSTRATION_RATINGS, results=results)

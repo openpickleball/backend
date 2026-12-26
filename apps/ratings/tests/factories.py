@@ -3,14 +3,16 @@
 ``rating_summary`` and ``replay_provenance`` build valid plain engine
 results without running the engine. ``state_values`` gives a valid set of
 the value fields ``RatingState`` and ``RatingHistory`` share.
-``make_state``, ``make_replay``, and ``make_history`` insert rows directly
-for model tests; services tests go through ``apps.ratings.services``.
+``make_state``, ``make_replay``, ``make_history``, and ``make_match_update``
+insert rows directly for model and read tests; services tests go through
+``apps.ratings.services``.
 """
 
+from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
-from apps.matches.models import RatingFormat
+from apps.matches.models import Match, RatingFormat
 from apps.players.models import Player
 from apps.ratings.engine_adapter import (
     AssumedMatch,
@@ -19,6 +21,7 @@ from apps.ratings.engine_adapter import (
     ReplayProvenance,
 )
 from apps.ratings.models import (
+    MatchUpdate,
     RatingChangeKind,
     RatingHistory,
     RatingReplay,
@@ -174,3 +177,33 @@ def make_history(player: Player, **overrides: Any) -> RatingHistory:
         values["replay"] = make_replay()
     history: RatingHistory = RatingHistory.objects.create(player=player, **values)
     return history
+
+
+def make_match_update(
+    match: Match,
+    replay: RatingReplay | None,
+    values: Mapping[Player, tuple[float, float]],
+    *,
+    rating_format: str,
+) -> MatchUpdate:
+    """An update row of ``match``: each player's rating and reliability
+    after it. With no ``replay`` it is a live update's row."""
+    row = MatchUpdate(
+        match=match,
+        replay=replay,
+        rating_format=rating_format,
+        expected_a=0.5,
+        actual_a=0.5,
+        win_probability_a=0.5,
+        players={
+            str(player.public_code): {
+                "rating_before": rating,
+                "rating_after": rating,
+                "delta": 0.0,
+                "reliability_after": reliability,
+            }
+            for player, (rating, reliability) in values.items()
+        },
+    )
+    row.save()
+    return row

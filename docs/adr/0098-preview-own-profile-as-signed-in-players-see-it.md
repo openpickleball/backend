@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
+- Amended by: [ADR 0079](0079-peak-ratings.md) (#174: `get_player_peak_ratings` takes `view_as` too, so there are eight reads)
 
 This answers issue #440. It amends [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md), [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0078](0078-partner-records-and-head-to-head.md), [ADR 0015](0015-first-party-match-endpoints.md), and [ADR 0080](0080-profile-age-group-and-gender-division.md), each of which describes one of the reads that gains the option.
 

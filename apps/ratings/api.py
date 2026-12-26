@@ -1,4 +1,4 @@
-"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), player
+"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56, #174), player
 rankings at /api/v1/rankings (#259), and the public rating status at
 /api/v1/status/ (#140).
 
@@ -30,6 +30,13 @@ carries a ``percentile`` (issue #57, ADR 0109), from
 ``apps.ratings.percentiles``: the stored value, only while the player is
 in the population now, the same for every viewer; null otherwise and on a
 doubles category.
+
+A player's peak ratings (``get_player_peak_ratings``, issue #174, ADR 0079)
+follow the rating lookup's visibility exactly, formats included. The values
+are the same for every viewer (``apps.ratings.peaks``). The dates are the
+player's own; another Account, and the preview, get one only on ``singles``,
+and only when the opponent's ratings are shown to them. Never decide here,
+or anywhere, who may enter a division.
 
 A player's rating history (``list_player_rating_history``) is shown the
 same way as the rating lookup and match history
@@ -88,10 +95,11 @@ left out.
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
-Each of the first five reads, like the profile and the match history, takes
-``view_as=signed_in``: with the caller's own Player's code, it answers as
-it answers another signed-in Account that played none of the matches,
-through the same code (``apps.players.preview``, #440).
+The rating lookup, the peak ratings, the rating history, the stats, the
+partner records, and the head-to-head record, like the profile and the
+match history, take ``view_as=signed_in``: with the caller's own Player's
+code, each answers as it answers another signed-in Account that played none
+of the matches, through the same code (``apps.players.preview``, #440).
 
 Player rankings (``list_rankings``, on ``rankings_router``, issue #259,
 ADR 0074, and #322, ADR 0077) list the established ratings in one rating
@@ -122,7 +130,9 @@ names the player's gender division, which no rating read gives a partner
 ``PARTNER_RATINGS_MAX`` values, and platform player IDs only with an
 Organizer that owns or granted the application; every refusal is
 decided from the request and that Organizer alone, before any Player or
-link is read (``apps.ratings.partner_reads``).
+link is read (``apps.ratings.partner_reads``). ``include_peaks`` on either
+batch operation adds each found player's singles and doubles peak ratings,
+with no date (#174).
 
 A match prediction (``get_match_prediction``, on ``me_router``, mounted at
 /api/v1/me/, #261, ADR 0146) gives the signed-in player's team its chance
@@ -195,6 +205,7 @@ from apps.ratings.partner_reads import (
     partner_players,
     partner_ratings,
 )
+from apps.ratings.peaks import player_peaks
 from apps.ratings.percentiles import SHOWN_PERCENTILE, with_shown_percentile
 from apps.ratings.performance import player_performance
 from apps.ratings.predictions import (
@@ -207,6 +218,7 @@ from apps.ratings.rankings import ranking_page
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    LOOKUP_INCLUDE_PEAKS,
     PARTNER_RATINGS_MAX,
     PARTNER_RATINGS_ORGANIZER_MESSAGE,
     PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
@@ -219,6 +231,7 @@ from apps.ratings.schemas import (
     PartnerRatingsOut,
     PerformanceQuery,
     PlayerPartnerStatsOut,
+    PlayerPeakRatingsOut,
     PlayerPerformanceOut,
     PlayerRatingLookupOut,
     PlayerRatingsOut,
@@ -232,6 +245,7 @@ from apps.ratings.schemas import (
     lookup_rating_out,
     partner_ratings_count_problem,
     partner_record_out,
+    player_peak_ratings_out,
     player_performance_out,
     ranking_out,
     rating_out,
@@ -392,6 +406,64 @@ def get_player_ratings(
         update={
             "profile_url": f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}"
         }
+    )
+
+
+@router.get(
+    "/{code}/peak-ratings",
+    response={200: PlayerPeakRatingsOut, 404: ErrorResponse},
+    operation_id="get_player_peak_ratings",
+)
+def get_player_peak_ratings(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> PlayerPeakRatingsOut:
+    """A player's highest ratings, in each rating format they have one in.
+
+    Two peaks for each format. `window_peak` is the highest rating from a
+    match played in the last `window_days` days. An organizer can use it to
+    check which division a player may enter, since it stays up when the
+    rating drops, until the match that set it leaves the window. Look at the
+    current rating too: after a new match it can be higher than the peak.
+    `lifetime_high` is the highest from any match, a stat for a profile.
+    OPEN does not decide who may enter an event.
+
+    A peak is the rating the engine stored right after one match, from the
+    newest replay of the match ledger, which `replay` names. A match counts
+    in the window by the date it was played.
+
+    A new match sets no peak until the next replay. That can take up to
+    about a week, though a change such as a void, a dispute, a correction,
+    or a match entered late asks for a replay at once. A match that a player
+    disputes, or that is held as a possible duplicate, does not count while
+    that is open, and never again if it ends voided. So a peak can go down.
+    A voided match sets no peak. After the next replay nothing is left of
+    it, or of the wrong scores of a corrected match, in any peak.
+
+    Each peak comes with its own reliability: the OPEN standard requires any
+    app that shows an OPEN rating to show its reliability next to it. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. Singles and doubles are the two official OPEN ratings. Anyone
+    but the player gets the mixed, men's, and women's doubles category
+    stats only while the player's gender division setting shows them the
+    division, since those formats name it.
+
+    Every signed-in player sees the peaks, of players aged 13 to 17 too.
+    `reached_on`, the date of the match, is for the player. Anyone else gets
+    it only on singles, and only when they can see the opponent's ratings:
+    a doubles date could name the category of the match. An unknown or
+    malformed code and a player whose Account is inactive get the same 404.
+    With ``view_as=signed_in``, the player sees their own peaks as another
+    signed-in player sees them.
+    """
+    viewer = read_viewer(request_account(request), code, view_as)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if not player.privacy.shown_to_signed_in(viewer):
+        raise Http404
+    formats = SHARED_KEYS if _shown_formats(player, viewer) else tuple(RatingFormat)
+    return player_peak_ratings_out(
+        player.public_code, player_peaks(player, viewer, formats=formats)
     )
 
 
@@ -886,6 +958,7 @@ _PLATFORM_PLAYER_ID_QUERY = QueryParam(
     None, description=_PLATFORM_PLAYER_ID_DESCRIPTION
 )
 _ORGANIZER_QUERY = QueryParam(None, description=_ORGANIZER_DESCRIPTION)
+_INCLUDE_PEAKS_QUERY = QueryParam(False, description=LOOKUP_INCLUDE_PEAKS)
 
 
 def _refused(loc: tuple[str, ...], code: str, message: str) -> NinjaValidationError:
@@ -898,6 +971,7 @@ def _lookup(
     codes: list[str],
     platform_ids: list[str],
     organizer: str | None,
+    include_peaks: bool,
     source: str,
 ) -> PartnerRatingsOut:
     """The batch lookup both operations share, its refusals located under
@@ -930,6 +1004,7 @@ def _lookup(
         codes=codes,
         platform_player_ids=platform_ids,
         organizer_id=organizer_id,
+        include_peaks=include_peaks,
     )
 
 
@@ -945,6 +1020,7 @@ def lookup_partner_ratings(
     player: list[str] | None = _PLAYER_QUERY,
     platform_player_id: list[PlatformPlayerId] | None = _PLATFORM_PLAYER_ID_QUERY,
     organizer: str | None = _ORGANIZER_QUERY,
+    include_peaks: bool = _INCLUDE_PEAKS_QUERY,
 ) -> PartnerRatingsOut:
     """Current OPEN ratings for up to 100 players in one request.
 
@@ -967,6 +1043,17 @@ def lookup_partner_ratings(
     official OPEN ratings: a mixed, men's, or women's doubles category stat
     would name the player's gender division.
 
+    With `include_peaks`, each found player also has `peak_ratings`: their
+    highest singles and doubles ratings, each with its own reliability.
+    `window_peak` is from the matches they played in the last `window_days`
+    days. Use it to check which division a player may enter; OPEN does not
+    decide that. Look at the current rating in `ratings` too: a new match can
+    take up to about a week to count in a peak, so a rating that just went up
+    can be higher than the peak until then. A match that a player disputes,
+    or that is held as a possible duplicate, does not count while that is
+    open, and never again if it ends voided. So a peak can go down. No date
+    of a peak is given, and a player not found has no peaks.
+
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
     grant your application. The organizer is checked whenever it is sent,
@@ -977,8 +1064,8 @@ def lookup_partner_ratings(
     8190 bytes, OPEN's server limit, or the server answers 414 before
     the lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100
     platform player IDs of up to 61 characters that need no percent
-    encoding. Longer IDs, or IDs with characters that must be percent
-    encoded, fit fewer. Send them with
+    encoding, with `include_peaks=true` or without it. Longer IDs, or IDs
+    with characters that must be percent encoded, fit fewer. Send them with
     `POST /api/v1/partner/ratings/lookup` instead: the same lookup, with
     the values in a JSON body.
     """
@@ -987,6 +1074,7 @@ def lookup_partner_ratings(
         codes=player or [],
         platform_ids=platform_player_id or [],
         organizer=organizer,
+        include_peaks=include_peaks,
         source="query",
     )
 
@@ -1025,6 +1113,17 @@ def lookup_partner_ratings_by_body(
     shown, the two official OPEN ratings: a mixed, men's, or women's doubles
     category stat would name the player's gender division.
 
+    With `include_peaks`, each found player also has `peak_ratings`: their
+    highest singles and doubles ratings, each with its own reliability.
+    `window_peak` is from the matches they played in the last `window_days`
+    days. Use it to check which division a player may enter; OPEN does not
+    decide that. Look at the current rating in `ratings` too: a new match can
+    take up to about a week to count in a peak, so a rating that just went up
+    can be higher than the peak until then. A match that a player disputes,
+    or that is held as a possible duplicate, does not count while that is
+    open, and never again if it ends voided. So a peak can go down. No date
+    of a peak is given, and a player not found has no peaks.
+
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is
     unknown or does not own or grant your application. The organizer is
@@ -1037,6 +1136,7 @@ def lookup_partner_ratings_by_body(
         codes=payload.player if payload else [],
         platform_ids=payload.platform_player_id if payload else [],
         organizer=payload.organizer if payload else None,
+        include_peaks=payload.include_peaks if payload else False,
         source="body",
     )
 
