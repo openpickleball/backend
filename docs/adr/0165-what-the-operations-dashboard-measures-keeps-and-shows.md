@@ -45,13 +45,13 @@ Each rule has a number, so code and tests can name it (`test_od3_...`). A number
 
 **OD4. Nothing that follows a person.** A counter takes a metric, a label, and a number, and nothing else. So it cannot count different people, only events. No metric reads `last_login`, a session, or a device.
 
-**OD5. Requests are counted by area, not by screen.** The areas are app API, partner API, sign-in, public, admin, and other. The `operation_id` is used only for server errors and slow requests. Ordinary requests for each operation are not counted, because that would show which screens players open. The sign-in area shows only all its requests, server errors, and response times. It never shows how many were accepted or refused, and is never split into sign-ins, sign-ups, or resets. Refusals are on the Security tab only, where they may be split by the name of the limit or check that refused them.
+**OD5. Requests are counted by area, not by screen.** The areas are app API, partner API, sign-in, public, admin, and other. The `operation_id` is used only for server errors and slow requests. Ordinary requests for each operation are not counted, because that would show which screens players open. The sign-in area shows only all its requests, server errors, and response times. It never shows how many were accepted or refused, and is never split into sign-ins, sign-ups, or resets. Sign-in refusals are on the Security tab only, where they may be split by the name of the limit or check that refused them.
 
 **OD6. No breakdown of players.** No count is split by age, gender division, place, club, or rating, and none is about players under 18. Counts by singles or doubles are allowed.
 
 **OD7. Audit Events are read by action and time only.** Every `AuditAction` belongs to one fixed group or is on a short list that is left out, of group totals too. Left out are `player.underage_remove`, which counts children, `session.end`, which is about sessions, and `account.delete` and `social.signup`, which would show daily what OD8 shows weekly.
 
-**OD8. Coarser times for counts of records.** Service metrics may be sampled every 5 minutes. A count of matches, uploads, deliveries, reviews, or refusals on the Security tab is hourly at the finest. Audit Events and totals of rated players, Organizers, Clubs, Events, and partner applications are daily. Totals of Accounts and Players, new Accounts, and Account deletions are weekly, because the difference between two daily totals shows the day somebody joined or left.
+**OD8. Coarser times for counts of records.** Service metrics may be sampled every 5 minutes. A count of matches, uploads, deliveries, reviews, or refusals on the Security tab is hourly at the finest. Audit Events and totals of rated players, Organizers, Clubs, Events, and partner applications are daily. Totals of Accounts and Players, new Accounts, and Account deletions are weekly, because the difference between two daily totals shows the day somebody joined or left. The breached-password check (#820) runs when somebody sets a password, sign-up included, so its number of calls is daily at the finest.
 
 **OD9. Ratings.** Only counts, times, sizes, versions, and config fingerprints, taken from stored rows or the engine's own output. Versions and fingerprints are read from the rows that hold them, never copied into a sample. No player's rating and no spread of ratings. The tab says that these are demonstration ratings.
 
@@ -95,11 +95,11 @@ At the limit that is about 515 MB, 5% of the smallest disk. On a development com
 
 ### What a gap means
 
-**OD21. A missing row is a gap, never zero.** Zero is stored as zero. A chart breaks its line at a gap. A ranking is the one exception: it stores no zeros, and is never drawn as a line.
+**OD21. A missing row is a gap, never zero.** A row is missing only when its metric was due: every 5 minutes, hour, day, or week. Zero is stored as zero. A chart breaks its line at a gap. A ranking is the one exception: it stores no zeros, and is never drawn as a line.
 
-**OD22. A long task leaves a gap in some charts only.** While a replay holds the worker, nobody reads the queue lengths, so those have a gap: up to about 30 minutes, or more when long tasks follow each other. Requests are still counted in Valkey, and the next run stores them at their true times. If the worker is down for more than 6 hours, the oldest of these are lost too.
+**OD22. A long task leaves a gap in some charts only.** While a replay holds the worker, nobody reads the queue lengths, so those have a gap: up to about 30 minutes, or more when long tasks follow each other. Requests and tasks are still counted in Valkey, and the next run stores them at their true times. If the worker is down for more than 6 hours, the oldest of these are lost too.
 
-**OD23. A lost counter is a gap too.** All the counters of one kind of process for one 5 minutes are one key, and that key also says that counting was working. Health checks and the heartbeat set that mark, without being counted, so quiet times have a key. A key that is there with no number for a series means zero. No key means a gap, whether the cache was cleared, Valkey dropped the key, or nothing could reach it. An hour with such a gap in it is a gap as well. An outage of part of the 5 minutes makes a count too low, and that is accepted.
+**OD23. A lost counter is a gap too.** All the counters of one kind of process for one 5 minutes are one key, and that key also says that counting was working. Health checks set that mark for the web, without being counted. For the worker, its main process sets it, because that process keeps running while a long task holds the other one. So quiet times and long tasks have a key. A key that is there with no number for a series means zero. No key means a gap, whether the cache was cleared, Valkey dropped the key, or nothing could reach it. An hour adds up the keys it has, and is a gap only when it has none, so one lost key never hides a failed task. A partial outage makes a count too low, and that is accepted.
 
 **OD24. A partly sampled day says so.** Each daily row stores how many samples it holds. A day with under half of them is marked as incomplete. Rankings store no zeros, so they get no such mark.
 
@@ -192,7 +192,7 @@ One place needs care: with few players, a weekly total of one new Account or one
 
 - **Keep samples in Valkey only.** No table to manage, but a cache clear would erase 13 months, and the samples would compete for memory with the task queues.
 - **Send metrics to Sentry.** OPEN already uses it for errors, but the charts would live outside the admin, staff would need a Sentry account, and another company would hold the numbers. #142 may still use it for alerts.
-- **A hosted Grafana, or a time-series database.** A new vendor or a new server, for a few hundred series that Postgres holds easily.
+- **A hosted Grafana, or a time-series database.** A new vendor or a new server, for about 1,000 series that Postgres holds easily.
 - **Keep every sample for 13 months.** About 13 times the rows, for detail nobody reads a year later.
 - **One row for each time, with every value in JSON.** Smaller, but the database could then not enforce one value for each series, and any text could get in.
 - **Take samples outside the worker,** in beat or a web process. Beat would run database queries it is not built for, and two web processes would sample twice. The gaps are honest: they show that the worker was busy.
