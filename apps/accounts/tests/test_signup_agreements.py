@@ -167,7 +167,7 @@ def test_signup_records_each_agreement_with_its_version_and_time(
 @pytest.mark.parametrize("base", CLIENTS)
 def test_signup_records_the_published_versions_by_default(base: str) -> None:
     # openpb.org shows Terms of Service "Version 9" and Privacy Policy
-    # "Version 30" (#719). Assumes the environment leaves both unset.
+    # "Version 31" (#177). Assumes the environment leaves both unset.
     response = HeadlessSession(base).signup()
 
     assert response.status_code == 401
@@ -175,7 +175,7 @@ def test_signup_records_the_published_versions_by_default(base: str) -> None:
     rows = AgreementAcceptance.objects.filter(account=account)
     assert {(row.agreement, row.version) for row in rows} == {
         (Agreement.TERMS_OF_SERVICE, 9),
-        (Agreement.PRIVACY_POLICY, 30),
+        (Agreement.PRIVACY_POLICY, 31),
     }
 
 
