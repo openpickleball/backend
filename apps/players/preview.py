@@ -1,9 +1,9 @@
 """A player previews their own profile as other players see it (#440).
 
-Seven player reads take an optional query option ``view_as`` whose only
-value is ``signed_in``: the profile, the current ratings, the rating
-history, the stats, the partner records, the head-to-head record, and the
-match history. With the caller's own Player's code, the read answers
+Eight player reads take an optional query option ``view_as`` whose only
+value is ``signed_in``: the profile, the current ratings, the peak
+ratings, the rating history, the stats, the partner records, the
+head-to-head record, and the match history. With the caller's own Player's code, the read answers
 exactly as it answers another signed-in, active Account that is not the
 player's and played in none of the matches. The same view code builds
 that answer: ``read_viewer`` hands it a stand-in for such an Account
@@ -57,7 +57,7 @@ def another_signed_in_account() -> "_User":
 
     It is never saved. Its ``pk`` is 0, not None, so a check such as
     ``viewer.pk == player.account_id`` is false for every player, and a
-    filter on it matches no row. Every rule in the seven reads compares
+    filter on it matches no row. Every rule in the eight reads compares
     ``viewer.pk`` or reads ``is_active`` and ``is_authenticated``, so it
     gets the least a signed-in, active, unrelated Account gets.
     """

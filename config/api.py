@@ -8,7 +8,8 @@ confirmation, dispute, a player's dispute withdrawal and correction of a
 self-reported match, and the Organizer's dispute resolution and
 correction at /api/v1/matches/, a player's match history and player
 search (/api/v1/players/search), a player's profile, the rating lookup
-(/api/v1/players/{code}/ratings), a player's rating history
+(/api/v1/players/{code}/ratings), a player's peak ratings
+(/api/v1/players/{code}/peak-ratings), a player's rating history
 (/api/v1/players/{code}/rating-history), a player's stats
 (/api/v1/players/{code}/stats), and the signed-in player's results
 against what their rating predicted

@@ -994,9 +994,11 @@ class MatchUpdate(_InsertOnlyModel):
     chance to win, empty when the engine cannot give one. ``players`` holds
     each player's rating before and after, delta, and reliability after,
     keyed by OPEN Code: read it through ``values_for()``, or through
-    ``apps.ratings.own_matches`` for a player's own matches. A mixed, men's,
-    or women's doubles Match has a row in its own format and one in overall
-    ``doubles``.
+    ``apps.ratings.own_matches`` for a player's own matches.
+    ``apps.ratings.peaks`` is the other reader: a peak counts every match,
+    also one with a hidden player, or it would be too low, and it returns
+    nothing about the other players. A mixed, men's, or women's doubles
+    Match has a row in its own format and one in overall ``doubles``.
 
     The rows are derived from the current Ledger, and are not part of it.
     Every full replay deletes them all and stores its own, in its

@@ -126,6 +126,7 @@ Add each record here when it merges.
 - [0076. Structured logs, request IDs, and a worker heartbeat](0076-structured-logs-and-worker-heartbeat.md) (issue #66)
 - [0077. Leaving rankings: area, gender division, or all](0077-leaving-rankings.md) (issue #322)
 - [0078. Partner records and head-to-head records](0078-partner-records-and-head-to-head.md) (issue #56)
+- [0079. Peak ratings: a window peak and a lifetime high](0079-peak-ratings.md) (issue #174)
 - [0080. A player's profile shows an age group and gender division](0080-profile-age-group-and-gender-division.md) (issue #404)
 - [0081. Tell the old address when the login email changes](0081-tell-the-old-address-when-the-login-email-changes.md) (issue #420)
 - [0082. Holding an Account until it accepts new agreement versions](0082-holding-an-account-until-it-accepts-new-agreement-versions.md) (issue #237)

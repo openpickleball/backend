@@ -138,6 +138,7 @@ def _not_found_item(
         "code": None,
         "profile_url": None,
         "ratings": {},
+        "peak_ratings": None,
     }
 
 
@@ -244,6 +245,7 @@ def _found_item(
         "code": player.public_code,
         "profile_url": f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
         "ratings": _expected_ratings(player),
+        "peak_ratings": None,
     }
 
 
@@ -791,6 +793,7 @@ def test_the_batch_answer_fields_are_pinned() -> None:
         "code",
         "profile_url",
         "ratings",
+        "peak_ratings",
     }
 
 
