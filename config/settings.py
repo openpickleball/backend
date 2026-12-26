@@ -2908,6 +2908,12 @@ RATING_SIMULATIONS_ENABLED = _flag("RATING_SIMULATIONS_ENABLED", DEBUG)
 # on only once a published Privacy Policy describes the card.
 RATING_CARDS_ENABLED = _flag("RATING_CARDS_ENABLED", False)
 
+# The pilot's words (#858): readers see "pilot rating" instead of
+# "demonstration". Off unless set, in every environment. Turn it on only
+# after the pilot reset (#711), because the words say that confirmed matches
+# will count.
+PILOT_OPEN = _flag("PILOT_OPEN", False)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
