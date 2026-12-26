@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from django.test import Client
+from pytest_django.fixtures import Settings
 
 import apps.embed
 from apps.embed.tests.cards import (
@@ -25,6 +26,7 @@ from apps.embed.tests.cards import (
 from apps.matches.models import RatingFormat
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.schemas import rating_out
 
 pytestmark = pytest.mark.django_db
 
@@ -165,6 +167,72 @@ def test_the_full_card_dates_each_rating_and_explains_the_labels() -> None:
     ):
         assert line in page.text
         assert line not in _page(player).text
+
+
+PILOT_LINE = (
+    "Pilot ratings can change. Confirmed matches will count toward official ratings."
+)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_pilot_card_says_pilot_rating(settings: Settings, size: str) -> None:
+    settings.PILOT_OPEN = True
+    player = shown_player()
+    add_rating(player, RatingFormat.SINGLES)
+
+    html = _html(player, f"?size={size}")
+    page = _page(player, f"?size={size}")
+
+    assert page.text.startswith(f"OPEN {player.public_code} Ratings Pilot rating ")
+    # The badge, and each number's label for a screen reader.
+    assert page.text.count("3.51 Pilot rating Reliability: ") == 2
+    assert page.text.count("Pilot rating ") == 3
+    assert [a.get("class") for a in page.named("p")].count("badge") == 1
+    assert page.text.count(PILOT_LINE) == (1 if size == "full" else 0)
+    assert "<title>OPEN pilot rating card</title>" in html
+    assert "demonstration" not in html.lower()
+    assert "trying things out" not in html
+    assert "open rating" not in html.lower()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_neutral_card_is_the_same_for_everyone_in_the_pilot(
+    settings: Settings, size: str
+) -> None:
+    settings.PILOT_OPEN = True
+    hidden = _html(PlayerFactory.create(), f"?size={size}")
+
+    assert "Rating not available" in hidden
+    assert "<title>OPEN pilot rating card</title>" in hidden
+    assert "demonstration" not in hidden.lower()
+    response = Client().get(f"/embed/v1/players/unknown/card?size={size}")
+    assert response.content.decode() == hidden
+
+
+def test_the_title_does_not_say_pilot_before_it_opens() -> None:
+    assert "<title>OPEN rating card</title>" in _html(shown_player())
+    assert "<title>OPEN rating card</title>" in _html(PlayerFactory.create())
+
+
+def test_without_the_label_the_pilot_card_has_no_label(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``PILOT_OPEN`` words a label. Official ratings have none."""
+    settings.PILOT_OPEN = True
+    monkeypatch.setattr(
+        "apps.embed.views.rating_out",
+        lambda state, own: rating_out(state, own=own).model_copy(
+            update={"demonstration": False}
+        ),
+    )
+    monkeypatch.setattr("apps.embed.views.DEMONSTRATION_RATINGS", False)
+    player = shown_player()
+
+    text = _page(player, "?size=full").text
+
+    assert "3.51 Reliability: " in text
+    assert "demonstration" not in text.lower()
+    assert "pilot" not in _html(player, "?size=full").lower()
 
 
 @pytest.mark.parametrize(

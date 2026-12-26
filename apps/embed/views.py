@@ -67,7 +67,7 @@ from apps.ratings.cache import RESPONSE_SECONDS
 from apps.ratings.display import LEVEL_WORDS, two_decimals
 from apps.ratings.models import RatingState
 from apps.ratings.reliability import ReliabilityLevel
-from apps.ratings.schemas import rating_out
+from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
 from config.throttling import (
     DAY,
     MINUTE,
@@ -201,6 +201,9 @@ def _render(request: HttpRequest, player: Player | None) -> HttpResponse:
     context: dict[str, object] = {
         "theme": _choice(request.GET.get("theme"), Theme, Theme.AUTO),
         "size": _choice(request.GET.get("size"), Size, Size.COMPACT),
+        # Which words the label uses (#858). Also in the neutral card's title,
+        # so it must not depend on the player.
+        "pilot_open": DEMONSTRATION_RATINGS and settings.PILOT_OPEN,
     }
     if player is not None:
         code = str(player.public_code)
