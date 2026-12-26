@@ -199,8 +199,6 @@ class ProviderSignupView(BaseProviderSignupView):
                 early = ConflictResponse(request)
             if early is None:
                 early = _screen_birth(request, SignupAgeForm, self._parse_json)
-                if early is not None and _is_refusal(early):
-                    flows.signup.clear_pending_signup(request)
             if early is not None:
                 return early
         try:
@@ -214,11 +212,6 @@ class ProviderSignupView(BaseProviderSignupView):
             taken: HttpResponseBase = ErrorResponse(request, exception=error)
             return taken
         return response
-
-
-def _is_refusal(response: "HttpResponseBase") -> bool:
-    """Whether ``response`` is the under-13 refusal (no ``param``)."""
-    return b'"signup_refused"' in getattr(response, "content", b"")
 
 
 class RedirectToProviderView(BaseRedirectToProviderView):

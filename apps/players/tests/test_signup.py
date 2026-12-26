@@ -9,8 +9,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from allauth.socialaccount.adapter import get_adapter
+from allauth.socialaccount.internal.flows.signup import (
+    get_pending_signup,
+    redirect_to_signup,
+)
+from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
+from django.test import RequestFactory
 
 from apps.players import signup
 from apps.players.signup import (
@@ -244,6 +251,37 @@ def test_refuse_signup_with_nothing_held_sets_only_the_flag() -> None:
     refuse_signup(session)
 
     assert dict(session.items()) == {SIGNUP_REFUSED_SESSION_KEY: True}
+
+
+def test_refuse_signup_ends_the_pending_signup_allauth_wrote() -> None:
+    # allauth writes and reads the value, so its own key is the one checked.
+    request = RequestFactory().get("/")
+    request.session = SessionStore()
+    provider = get_adapter().get_provider(request, "dummy")
+    login = SocialLogin(
+        user=get_user_model()(),
+        account=SocialAccount(provider="dummy", uid="4242"),
+        provider=provider,
+    )
+    redirect_to_signup(request, login)
+    assert get_pending_signup(request) is not None
+
+    refuse_signup(request.session)
+
+    assert get_pending_signup(request) is None
+    assert dict(request.session.items()) == {SIGNUP_REFUSED_SESSION_KEY: True}
+
+
+def test_a_repeated_refusal_with_nothing_to_drop_changes_nothing() -> None:
+    # A modified session is saved again, which would extend it and the flag.
+    session = SessionStore()
+    refuse_signup(session)
+    session.modified = False
+
+    refuse_signup(session)
+
+    assert session.modified is False
+    assert is_signup_refused(session)
 
 
 @pytest.mark.parametrize("value", [None, False, 1, "true", "yes"])

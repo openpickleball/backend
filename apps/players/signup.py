@@ -19,8 +19,8 @@ Account.
 
 An under-13 age, at signup, at the signup age check (#223), or at the
 Player create endpoint, refuses the session (``refuse_signup``): it drops
-any held details and sets a flag. All three honor the flag
-(``is_signup_refused``), and logout keeps it.
+any held details and any pending provider signup (#844), and sets a flag.
+All three honor the flag (``is_signup_refused``), and logout keeps it.
 
 Signup also stores the details in a ``SignupHold`` row for the new
 Account (#476, ADR 0094), in the transaction that creates it. The row is
@@ -65,6 +65,10 @@ SIGNUP_DETAILS_SESSION_KEY = "open_signup_details"
 # Set when a signup, a signup age check, or a Player create was refused
 # for age: the session cannot retry any of them.
 SIGNUP_REFUSED_SESSION_KEY = "open_signup_refused"
+# Where allauth keeps a pending provider signup: the provider, the person's
+# id there, and their address. allauth has no constant for the key, and its
+# ``clear_pending_signup`` needs a request. A test checks the key.
+PENDING_PROVIDER_SESSION_KEY = "socialaccount_sociallogin"
 
 
 def is_signup_refused(session: "SessionBase") -> bool:
@@ -73,12 +77,18 @@ def is_signup_refused(session: "SessionBase") -> bool:
 
 
 def refuse_signup(session: "SessionBase") -> None:
-    """Refuse the session for age: drop any held details, set the flag.
+    """Refuse the session for age: drop any held details and any pending
+    provider signup (#844), set the flag.
 
-    A flag only, never the age or the gender division (ADR 0009).
+    A flag only, never the age or the gender division (ADR 0009). Every
+    later refusal calls this too, since a refused session can come back
+    from a provider with a new pending signup. With nothing to drop, a
+    repeat leaves the session unmodified, so a retry never extends it.
     """
     session.pop(SIGNUP_DETAILS_SESSION_KEY, None)
-    session[SIGNUP_REFUSED_SESSION_KEY] = True
+    session.pop(PENDING_PROVIDER_SESSION_KEY, None)
+    if not is_signup_refused(session):
+        session[SIGNUP_REFUSED_SESSION_KEY] = True
 
 
 @dataclass(frozen=True)

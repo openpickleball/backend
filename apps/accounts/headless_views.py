@@ -28,11 +28,12 @@ allauth's URLconf (`config/urls.py`).
   alone (`SignupBirthForm`), before the app asks for a name or a location,
   with the age screen's rules, order, rate limit, and refusal. A pass keeps
   nothing in the session; under 13 flags it as a refused sign-up does.
+  Every refusal also ends a pending provider signup (#844).
   It is OPEN's own view, at a new path under allauth's sign-up.
 - Sign-up password check (issue #289, ADR 0039): the password alone, with
   the email only for the similarity rule, through the same validators and
   error format as sign-up, before the app asks for the age. It finds no
-  Account and writes nothing to the session. Sign-up checks the password
+  Account and keeps nothing in the session. Sign-up checks the password
   against its email the same way (`clean_signup_password`).
 - allauth's OpenAPI document: served with the age and password checks
   added (`apps/accounts/openapi.py`).
@@ -374,8 +375,8 @@ def _screen_birth(
     the answer depends on nothing sent: ``parse_json`` (allauth's, which
     answers a body that is not a JSON object with a bare 400) runs only
     after the flag check. Otherwise a missing or malformed field gets
-    allauth's 400 with only the form's errors, and under 13 flags the
-    session and gets the refusal.
+    allauth's 400 with only the form's errors, and under 13 gets the
+    refusal, which flags the session (``_refusal``).
     """
     if is_signup_refused(request.session):
         return _refusal(request)
@@ -386,7 +387,6 @@ def _screen_birth(
     if not is_old_enough(
         form.cleaned_data["birth_year"], form.cleaned_data["birth_month"]
     ):
-        refuse_signup(request.session)
         return _refusal(request)
     return None
 
@@ -401,8 +401,8 @@ class SignupAgeCheckView(APIView):
     allauth's rate limit, its 409 and 403, the flag, the input, the age.
     It reads no email address, so its answer says nothing about one. A
     pass writes nothing to the session: the sign-up request sends and
-    checks the age itself. Under 13 flags the session (``refuse_signup``)
-    as a refused sign-up does.
+    checks the age itself. Under 13 flags the session and ends a pending
+    provider signup (``refuse_signup``), as a refused sign-up does.
     """
 
     # The body is parsed only after allauth's 409 and 403, as at sign-up.
@@ -470,8 +470,9 @@ class SignupPasswordCheckView(APIView):
     In the age check's order: allauth's rate limit, its 409 and 403, the
     session's refusal flag, then the input. A pass is ``{"status": 200}``;
     a failed rule is allauth's 400 with one ``password`` error per rule,
-    the same errors sign-up gives. It finds no Account or address, writes
-    nothing to the session, and sends no mail.
+    the same errors sign-up gives. It finds no Account or address, keeps
+    nothing in the session, and sends no mail. Only a flagged session's
+    refusal changes the session: it ends a pending provider signup (#844).
     """
 
     # The body is parsed only after allauth's 409 and 403, as at sign-up.
@@ -498,8 +499,10 @@ _SIGNUP_REFUSED = "We can't create an account with these details."
 
 
 def _refusal(request: "HttpRequest") -> "HttpResponseBase":
-    """allauth's 400 for an under-13 sign-up, and for every later one in
-    the session. It carries no ``param``."""
+    """Refuse the session for age (``refuse_signup``), and allauth's 400
+    for it: the same for an under-13 sign-up and every later one in the
+    session. It carries no ``param``."""
+    refuse_signup(request.session)
     error = ValidationError(_SIGNUP_REFUSED, code="signup_refused")
     response: HttpResponseBase = ErrorResponse(request, exception=error)
     return response
