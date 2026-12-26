@@ -2027,6 +2027,15 @@ API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
 # each is a request from the visitor's browser.
 EMBED_CARD_THROTTLE_PER_MINUTE = _rate("EMBED_CARD_THROTTLE_PER_MINUTE", 300)
 EMBED_CARD_THROTTLE_PER_DAY = _rate("EMBED_CARD_THROTTLE_PER_DAY", 20_000)
+# Score simulations per Account (#736, ADR 0160), the operation's own
+# throttle in place of the Account throttle: each one loads the engine's
+# whole saved state on web, which takes time and memory.
+API_RATING_SIMULATION_THROTTLE_PER_MINUTE = _rate(
+    "API_RATING_SIMULATION_THROTTLE_PER_MINUTE", 10
+)
+API_RATING_SIMULATION_THROTTLE_PER_DAY = _rate(
+    "API_RATING_SIMULATION_THROTTLE_PER_DAY", 100
+)
 # Player rankings (#259, ADR 0074): requests per Account to the ranking
 # operation, its own throttle in place of the Account throttle; the
 # largest page; how deep any ranking goes (offset plus limit); and the
@@ -2887,6 +2896,12 @@ RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", DEBUG)
 # and off otherwise. While off the operation answers every request with the
 # same 404. Turn it on in production only once a published Privacy Policy describes predictions.
 MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", DEBUG)
+
+# Score simulations (#736, ADR 0160). Unset means on with DEBUG on and off
+# otherwise. While off the operation answers every request with the same 404.
+# Turn it on in production only after match predictions are on and once a
+# published Privacy Policy describes simulations.
+RATING_SIMULATIONS_ENABLED = _flag("RATING_SIMULATIONS_ENABLED", DEBUG)
 
 # Ratings on the rating card (#717, ADR 0149). Off unless set, in every
 # environment, and while off every card says "Rating not available". Turn it

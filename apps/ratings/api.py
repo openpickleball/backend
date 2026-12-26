@@ -144,6 +144,14 @@ before auth, input, or any query. A malformed code gets the 404 first,
 then a request wrong in itself its 422, then a player who is unknown or
 not shown to the caller the same 404, before any rating is read.
 
+A score simulation (``get_rating_simulation``, on ``me_router``, #736, ADR
+0160) gives the signed-in player's own rating change for one finished score,
+from the engine's saved state (``apps.ratings.simulations``). It follows the
+prediction's order of answers, with its own switch
+(``RATING_SIMULATIONS_ENABLED``), and its own per-Account throttle
+(``RatingSimulationThrottle``, from settings) in place of the Account
+throttle, since each one loads the engine's whole saved state.
+
 The rating status (``status_ratings``, on ``status_router``) is public: no
 sign-in, only the per client IP throttle (``ClientIPThrottle``, ADR 0030),
 and ``Cache-Control: no-store``. It returns times, an age, and versions
@@ -181,6 +189,7 @@ from apps.matches.api import request_account
 from apps.matches.models import MatchStatus, RatingFormat
 from apps.matches.played_range import ActivityRangeRefused, activity_range
 from apps.matches.schemas import player_out
+from apps.matches.services import MatchValidationError
 from apps.matches.submission_format import PlatformPlayerId
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
@@ -223,6 +232,7 @@ from apps.ratings.schemas import (
     PARTNER_RATINGS_ORGANIZER_MESSAGE,
     PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
     PREDICTION_UNAVAILABLE_MESSAGE,
+    SIMULATION_UNAVAILABLE_MESSAGE,
     HeadToHeadOut,
     MatchPredictionOut,
     MatchPredictionQuery,
@@ -239,6 +249,8 @@ from apps.ratings.schemas import (
     RankingOut,
     RankingQuery,
     RatingHistoryItemOut,
+    RatingSimulationOut,
+    RatingSimulationQuery,
     RatingStatusOut,
     format_stats_out,
     head_to_head_out,
@@ -250,6 +262,7 @@ from apps.ratings.schemas import (
     ranking_out,
     rating_out,
 )
+from apps.ratings.simulations import SimulationUnavailable, simulate_score
 from apps.ratings.stats import SHARED_KEYS, others_with_hidden_ratings, player_stats
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
@@ -277,7 +290,8 @@ rankings_router = Router(
 )
 # A Partner Application's rating reads at /api/v1/partner/ (issue #83).
 partner_router = Router(tags=["partner"])
-# The signed-in player's match prediction at /api/v1/me/ (issue #261).
+# The signed-in player's match prediction (issue #261) and score simulation
+# (issue #736) at /api/v1/me/.
 me_router = Router(tags=["ratings"], auth=account_auth, throttle=account_throttle)
 
 
@@ -300,6 +314,26 @@ class RankingThrottle(FixedWindowThrottle):
         return (
             ("minute", settings.API_RANKING_THROTTLE_PER_MINUTE, MINUTE),
             ("day", settings.API_RANKING_THROTTLE_PER_DAY, DAY),
+        )
+
+
+class RatingSimulationThrottle(FixedWindowThrottle):
+    """Per-Account limits on score simulations (ADR 0160).
+
+    The rates come from ``API_RATING_SIMULATION_THROTTLE_PER_MINUTE`` and
+    ``API_RATING_SIMULATION_THROTTLE_PER_DAY``, read on each request, and
+    counted by the Account's primary key. The operation passes it itself, so
+    it replaces the router's Account throttle. It is tighter, since each
+    simulation loads the engine's whole saved state.
+    """
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (
+            ("minute", settings.API_RATING_SIMULATION_THROTTLE_PER_MINUTE, MINUTE),
+            ("day", settings.API_RATING_SIMULATION_THROTTLE_PER_DAY, DAY),
         )
 
 
@@ -862,26 +896,31 @@ def status_ratings(request: HttpRequest) -> RatingStatusOut:
     )
 
 
-# The match prediction (#261, ADR 0146), mounted at /api/v1/me/.
+# The match prediction (#261, ADR 0146) and the score simulation (#736, ADR
+# 0160), mounted at /api/v1/me/.
 
 
-def _only_when_predictions_enabled(
-    run: Callable[..., HttpResponseBase],
-) -> Callable[..., HttpResponseBase]:
-    """Answer every request with the unknown-code 404 while
-    ``MATCH_PREDICTIONS_ENABLED`` is off, before auth, input, or a query.
+def _only_when_enabled(
+    setting: str,
+) -> Callable[[Callable[..., HttpResponseBase]], Callable[..., HttpResponseBase]]:
+    """Answer every request with the unknown-code 404 while the setting named
+    ``setting`` is off, before auth, input, a throttle, or a query.
 
     Wraps the operation's ``run``, so it runs before ninja's own checks.
     """
-    operation = cast(Operation, run.__self__)  # type: ignore[attr-defined]
 
-    @wraps(run)
-    def checked(request: HttpRequest, **kwargs: Any) -> HttpResponseBase:
-        if not settings.MATCH_PREDICTIONS_ENABLED:
-            return operation.api.on_exception(request, Http404())
-        return run(request, **kwargs)
+    def wrap(run: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
+        operation = cast(Operation, run.__self__)  # type: ignore[attr-defined]
 
-    return checked
+        @wraps(run)
+        def checked(request: HttpRequest, **kwargs: Any) -> HttpResponseBase:
+            if not getattr(settings, setting):
+                return operation.api.on_exception(request, Http404())
+            return run(request, **kwargs)
+
+        return checked
+
+    return wrap
 
 
 @me_router.get(
@@ -889,7 +928,7 @@ def _only_when_predictions_enabled(
     response={200: MatchPredictionOut, 404: ErrorResponse, 503: ErrorResponse},
     operation_id="get_match_prediction",
 )
-@decorate_view(_only_when_predictions_enabled, never_cache)
+@decorate_view(_only_when_enabled("MATCH_PREDICTIONS_ENABLED"), never_cache)
 def get_match_prediction(
     request: HttpRequest, query: Query[MatchPredictionQuery]
 ) -> MatchPredictionOut:
@@ -928,6 +967,71 @@ def get_match_prediction(
         raise Http404 from None
     except PredictionUnavailable:
         raise HttpError(503, PREDICTION_UNAVAILABLE_MESSAGE) from None
+
+
+@me_router.get(
+    "/rating-simulation",
+    response={200: RatingSimulationOut, 404: ErrorResponse, 503: ErrorResponse},
+    operation_id="get_rating_simulation",
+    throttle=RatingSimulationThrottle("rating-simulation"),
+)
+@decorate_view(_only_when_enabled("RATING_SIMULATIONS_ENABLED"), never_cache)
+def get_rating_simulation(
+    request: HttpRequest, query: Query[RatingSimulationQuery]
+) -> RatingSimulationOut:
+    """What a finished score would do to your own rating.
+
+    Send your team in team (your own OPEN Code included), the other team in
+    opponents, the kind of match in match_type, and the score of each game in
+    games, your team's points first: games=11-7. Repeat games for a match of
+    several games. The games must finish the match under the rules for a
+    recorded match. Side-out scoring only, games to 11, 15, or 21, won by 1
+    or 2, best of 1, 3, or 5, with no score cap.
+
+    change is your own change alone, as the rating engine gives it. No other
+    player's change is returned. A rating follows the share of points a team
+    wins, so a win can lower it: explanation then says why. A self-reported
+    match is taken as confirmed by both teams, and one the engine would no
+    longer count, because the same two teams reported several already, has no
+    change. Singles changes have not been checked on singles matches yet.
+
+    The answer is an estimate from demonstration ratings, not a promise. The
+    real change can differ: any match rated first changes the starting
+    point, and a later recalculation can too. provisional is true when any
+    rating used is.
+
+    A malformed or unknown code, and a player whose Account is inactive or
+    deleted, get the same 404, which names no code. A wrong team size, a
+    repeated player, a team without your own player, or a score that is not
+    finished or not possible gets 422. A player with no rating in the format
+    gives no change and is listed in unrated. The answer is 503 while ratings
+    are being recalculated after an engine change, and when another score is
+    being tried at the same moment: try again shortly. The limit on requests
+    is lower than for other operations. Nothing about the request is stored.
+    Not stored by clients: the answer is sent with Cache-Control: no-store.
+    """
+    try:
+        return simulate_score(request_account(request), query)
+    except PredictionRefused as refused:
+        raise _refused(
+            ("query", refused.field), refused.code, refused.message
+        ) from None
+    except MatchValidationError as invalid:
+        # Fixed text only: never a submitted value.
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("query", issue.field),
+                    "type": issue.code,
+                    "msg": issue.message,
+                }
+                for issue in invalid.issues
+            ]
+        ) from None
+    except PredictionNotFound:
+        raise Http404 from None
+    except SimulationUnavailable:
+        raise HttpError(503, SIMULATION_UNAVAILABLE_MESSAGE) from None
 
 
 # Partner rating reads (#83), mounted at /api/v1/partner/.

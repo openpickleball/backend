@@ -88,7 +88,8 @@ OPEN token (`apps.platform_links.player_api.linked_player_router`, #75)
 is at /api/v1/me, /api/v1/me/eligibility (#563), and
 /api/v1/me/platform-link, with `PartnerAuth`. The signed-in player's
 match prediction (`apps.ratings.api.me_router`, #261) is at
-/api/v1/me/match-prediction, their matches per day
+/api/v1/me/match-prediction, what a finished score would do to their own
+rating (#736) at /api/v1/me/rating-simulation, their matches per day
 (`apps.insights.api.me_router`, #726) at /api/v1/me/insights/activity,
 their insights summary (#725) at /api/v1/me/insights/summary, their
 season recap (#737) at /api/v1/me/insights/recap, their month and event

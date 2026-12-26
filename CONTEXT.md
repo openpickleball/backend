@@ -293,6 +293,10 @@ _Avoid_: aggregate stats, demographics.
 The chance that a signed-in player's team wins a match they would play in, singles or doubles, side-out scoring, as a whole percent from 1 to 99 (ADR 0146). No Match record is involved: it is asked for with OPEN Codes and a game format. The engine works it out from the players' stored current Ratings, in a small engine that holds only those players, each time it is asked; the backend computes no rating and stores nothing. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. When a player has no Rating in the format, there is no percent and that player is named. When every player has a Rating but one of them comes from another engine or config than the loaded one, it answers 503. It is an estimate from demonstration ratings, not a promise. The setting `MATCH_PREDICTIONS_ENABLED` is off in production unless set; turn it on there only after a published Privacy Policy describes predictions. Engine: `RatingEngine.predict_win_probability`. Backend: `GET /api/v1/me/match-prediction`, `apps.ratings.predictions`.
 _Avoid_: forecast.
 
+**Score Simulation**:
+What one finished score would do to a signed-in player's own singles or doubles Rating, side-out scoring, asked for with OPEN Codes, a Match Type, and the score of each game (ADR 0160). No Match record is involved. The engine records the made-up match on a copy of the Engine Snapshot that is thrown away; the backend computes no rating and stores nothing. It gives only that player's change, and a win can lower it. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. There is no change when a player has no Rating in the format, or when the match would not count. It is an estimate from demonstration ratings, not a promise. The setting `RATING_SIMULATIONS_ENABLED` is off in production unless set. Engine: `RatingEngine.from_snapshot`, `RatingEngine.record`. Backend: `GET /api/v1/me/rating-simulation`, `apps.ratings.simulations`.
+_Avoid_: what-if, projection.
+
 **Seed**:
 A Player's starting Rating before any OPEN matches: the engine's default in singles and doubles, never a rating from another system (ADR 0150). A Category Stat starts from the Player's doubles Rating when they have one.
 
@@ -310,7 +314,7 @@ What the engine reported for one Match in one Rating Format: the share of the po
 _Avoid_: rating change (one Player's `delta`), Rating History (what OPEN showed over time).
 
 **Engine Snapshot**:
-The rating engine's whole state, saved after each Live Update that changes a Rating and after each Replay, so the next Live Update continues from it: every rated Player's state by OPEN Code, the processed match ids, and the history the engine's own rules need. One per parameter set. Engine: `RatingEngine.to_snapshot`, `RatingEngine.from_snapshot`. Backend: `ratings.EngineSnapshot` (ADR 0027).
+The rating engine's whole state, saved after each Live Update that changes a Rating and after each Replay, so the next Live Update continues from it. A Score Simulation reads it and never changes it. It holds every rated Player's state by OPEN Code, the processed match ids, and the history the engine's own rules need. One per parameter set. Engine: `RatingEngine.to_snapshot`, `RatingEngine.from_snapshot`. Backend: `ratings.EngineSnapshot` (ADR 0027).
 _Avoid_: checkpoint (a Replay's saved state may use the same row, but the term is Engine Snapshot), cache.
 
 **Engine Dataset**:

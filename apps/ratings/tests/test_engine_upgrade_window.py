@@ -258,3 +258,42 @@ def test_predictions_answer_again_after_the_recompute() -> None:
     recompute_ratings(as_of=AS_OF)
 
     assert status() == 200
+
+
+@pytest.fixture
+def _simulations() -> Iterator[None]:
+    # The throttles' counters live in the cache.
+    cache.clear()
+    with override_settings(RATING_SIMULATIONS_ENABLED=True):
+        yield
+    cache.clear()
+
+
+@pytest.mark.usefixtures("_simulations")
+def test_simulations_answer_again_after_the_recompute() -> None:
+    """The recompute moves the ratings and the engine's saved state at once
+    (ADR 0160)."""
+    me, rival = _pair()
+    _rate(_tournament_match((me, rival), 0))
+    _label_as_the_old_release_left_it()
+    client = Client()
+    client.force_login(me.account)
+
+    def ask() -> tuple[int, str | None]:
+        response = client.get(
+            "/api/v1/me/rating-simulation",
+            {
+                "format": "singles",
+                "team": [me.public_code],
+                "opponents": [rival.public_code],
+                "match_type": "league",
+                "games": ["11-7"],
+            },
+        )
+        return response.status_code, response.json().get("outcome")
+
+    assert ask() == (503, None)
+
+    recompute_ratings(as_of=AS_OF)
+
+    assert ask() == (200, "estimated")

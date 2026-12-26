@@ -77,6 +77,11 @@ plain data. It does no rating math.
   probability. It never loads the engine snapshot. A test checks that a full
   engine gives the same answer for the same ratings, so an upgrade that
   changes this fails it.
+- `simulate_change()` answers a score simulation (#736, ADR 0160). It loads the
+  engine snapshot into a new engine, records the made-up match there, and
+  returns one player's change. Nothing is saved. If a test in
+  `test_rating_simulation_engine.py` fails after an upgrade, read ADR 0160
+  again.
 
 ## New players and their opponents
 
@@ -201,7 +206,8 @@ until a full replay runs (ADR 0161). Until then:
   rating's reliability path (ADR 0163), whose `engine_version` names the old
   release.
 - When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
-  0146). When it is off, they answer 404 as always.
+  0146). When it is off, they answer 404 as always. Score simulations do the
+  same under `RATING_SIMULATIONS_ENABLED` (ADR 0160).
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
   release's too, and so is every answer that reads them, such as a player's
   results against what their rating predicted, their highlights, and their match
@@ -241,7 +247,8 @@ The recompute does the same without waiting for a match. Run it by hand:
    in UTC is a new one, because each rating stores its replay's date.
 6. Open the status again. The recompute worked when
    `last_replay_config_version` names the new version. When
-   `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer again too.
+   `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer again too, and
+   so do score simulations when `RATING_SIMULATIONS_ENABLED` is on.
 
 Each rating gets one history row and one Audit Event from the first replay.
 When rating change emails are on, none goes out for a rating the player
