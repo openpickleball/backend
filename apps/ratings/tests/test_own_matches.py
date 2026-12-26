@@ -1,4 +1,8 @@
-"""The one read of a player's own stored match values (issues #55 and #731).
+"""The read that lists a player's own stored match values (#55, #731).
+
+``apps.ratings.peaks`` is the other reader of the same rows (#174): a peak
+counts every match, also one with a hidden player, or it would be too low,
+and it returns nothing about the other players.
 
 ``own_stored_matches()`` gives a player's counted matches in singles or
 doubles with what the engine stored for each, from the player's side, and

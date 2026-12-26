@@ -1,7 +1,7 @@
 """A player's own counted matches with what the engine stored for each.
 
-The one read of ``MatchUpdate`` for a player's own matches (issue #731,
-ADR 0162). ``apps.ratings.performance`` and ``apps.insights.highlights``
+The one read of ``MatchUpdate`` that lists a player's own matches (issue
+#731, ADR 0162). ``apps.ratings.performance`` and ``apps.insights.highlights``
 build on it, and a later read of the same values should too, because it is
 the one place that applies two rules:
 
@@ -13,6 +13,11 @@ the one place that applies two rules:
   (``others_with_hidden_ratings``). The stored values, with the public
   engine config, would let the viewer work out a rating they may not look
   up. Never tell which of the reasons it was.
+
+``apps.ratings.peaks`` (issue #174) is the other read of the rows, and does
+not build on this one. A peak counts every match, also one with a hidden
+player: leaving it out would make the peak too low. It returns nothing
+about the other players.
 
 Nothing here is rating math (hard rule 2): the values are the engine's own,
 and the only arithmetic is the other team's side of a share or a chance (1

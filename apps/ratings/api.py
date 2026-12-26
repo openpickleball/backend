@@ -35,7 +35,8 @@ A player's peak ratings (``get_player_peak_ratings``, issue #174, ADR 0079)
 follow the rating lookup's visibility exactly, formats included. The values
 are the same for every viewer (``apps.ratings.peaks``). The dates are the
 player's own; another Account, and the preview, get one only on ``singles``,
-and only when the opponent's ratings are shown to them. Never decide here, or anywhere, who may enter a division.
+and only when the opponent's ratings are shown to them. Never decide here,
+or anywhere, who may enter a division.
 
 A player's rating history (``list_player_rating_history``) is shown the
 same way as the rating lookup and match history
@@ -94,10 +95,11 @@ left out.
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
-Each of the first six reads, like the profile and the match history, takes
-``view_as=signed_in``: with the caller's own Player's code, it answers as
-it answers another signed-in Account that played none of the matches,
-through the same code (``apps.players.preview``, #440).
+The rating lookup, the peak ratings, the rating history, the stats, the
+partner records, and the head-to-head record, like the profile and the
+match history, take ``view_as=signed_in``: with the caller's own Player's
+code, each answers as it answers another signed-in Account that played none
+of the matches, through the same code (``apps.players.preview``, #440).
 
 Player rankings (``list_rankings``, on ``rankings_router``, issue #259,
 ADR 0074, and #322, ADR 0077) list the established ratings in one rating
@@ -419,18 +421,23 @@ def get_player_peak_ratings(
 
     Two peaks for each format. `window_peak` is the highest rating from a
     match played in the last `window_days` days. An organizer can use it to
-    check which division a player may enter, since it stays up for the whole
-    window when the rating drops. `lifetime_high` is the highest from any
-    match, a stat for a profile. OPEN does not decide who may enter an
-    event.
+    check which division a player may enter, since it stays up when the
+    rating drops, until the match that set it leaves the window. Look at the
+    current rating too: after a new match it can be higher than the peak.
+    `lifetime_high` is the highest from any match, a stat for a profile.
+    OPEN does not decide who may enter an event.
 
     A peak is the rating the engine stored right after one match, from the
     newest replay of the match ledger, which `replay` names. A match counts
-    in the window by the date it was played. A match counts after the
-    replay that follows it, so a new rating can be higher than the peak
-    until then. A voided match, a disputed one, and one held as a possible
-    duplicate set no peak. After the next replay nothing is left of a voided
-    match, or of the wrong scores of a corrected one, in any peak.
+    in the window by the date it was played.
+
+    A new match sets no peak until the next replay. That can take up to
+    about a week: only a void, a dispute, a correction, or a match entered
+    late asks for a replay at once. A disputed match, and one held as a
+    possible duplicate, sets no peak until it is settled, and a player of
+    the match can dispute it. So a peak can go down for that time. A voided
+    match sets no peak. After the next replay nothing is left of it, or of
+    the wrong scores of a corrected match, in any peak.
 
     Each peak comes with its own reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it. Every
@@ -1040,8 +1047,12 @@ def lookup_partner_ratings(
     highest singles and doubles ratings, each with its own reliability.
     `window_peak` is from the matches they played in the last `window_days`
     days. Use it to check which division a player may enter; OPEN does not
-    decide that. No date of a match is given, and a player not found has
-    none.
+    decide that. Look at the current rating in `ratings` too: a new match can
+    take up to about a week to count in a peak, so a rating that just went up
+    can be higher than the peak until then. A peak can also go down for a
+    time: a match that a player disputes, or that is held as a possible
+    duplicate, does not count until it is settled. No date of a peak is
+    given, and a player not found has no peaks.
 
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
@@ -1053,8 +1064,8 @@ def lookup_partner_ratings(
     8190 bytes, OPEN's server limit, or the server answers 414 before
     the lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100
     platform player IDs of up to 61 characters that need no percent
-    encoding, with `include_peaks=true` or without it. Longer IDs, or IDs with characters that must be percent
-    encoded, fit fewer. Send them with
+    encoding, with `include_peaks=true` or without it. Longer IDs, or IDs
+    with characters that must be percent encoded, fit fewer. Send them with
     `POST /api/v1/partner/ratings/lookup` instead: the same lookup, with
     the values in a JSON body.
     """
@@ -1106,8 +1117,12 @@ def lookup_partner_ratings_by_body(
     highest singles and doubles ratings, each with its own reliability.
     `window_peak` is from the matches they played in the last `window_days`
     days. Use it to check which division a player may enter; OPEN does not
-    decide that. No date of a match is given, and a player not found has
-    none.
+    decide that. Look at the current rating in `ratings` too: a new match can
+    take up to about a week to count in a peak, so a rating that just went up
+    can be higher than the peak until then. A peak can also go down for a
+    time: a match that a player disputes, or that is held as a possible
+    duplicate, does not count until it is settled. No date of a peak is
+    given, and a player not found has no peaks.
 
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is

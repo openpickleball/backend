@@ -440,10 +440,15 @@ _REACHED_ON = (
 _WINDOW_PEAK = (
     "The player's highest rating from a match played in the window: on or "
     "after window_start. Use this one to check which division a player may "
-    "enter: it stays up for the whole window when the rating drops after it. "
-    "OPEN does not decide who may enter an event. Null when no match in this "
-    "rating format counts in the window. Do not use the current rating or "
-    "lifetime_high as a peak in the window instead."
+    "enter: it stays up when the rating drops, until the match that set it "
+    "leaves the window. One exception: a match that a player disputes, or "
+    "that is held as a possible duplicate, does not count until it is "
+    "settled, so the peak can go down for that time. Look at the current "
+    "rating too: a new match can take up to about a week to count here, so a "
+    "rating that just went up can be higher than this peak until then. OPEN "
+    "does not decide who may enter an event. Null when no match in this "
+    "rating format counts in the window. That is not a rating of zero, and "
+    "OPEN never fills it from the current rating or lifetime_high."
 )
 _LIFETIME_HIGH = (
     "The player's highest rating from any match, however long ago. A stat to "
@@ -457,8 +462,8 @@ _WINDOW_START = (
 )
 _PEAK_REPLAY = (
     "The replay of the match ledger that every peak here comes from. A match "
-    "rated since then counts after the next replay. Null when there is no "
-    "peak."
+    "rated since then counts after the next replay, which can take up to "
+    "about a week. Null when there is no peak."
 )
 
 
@@ -727,7 +732,8 @@ _LOOKUP_ORGANIZER = (
 LOOKUP_INCLUDE_PEAKS: Final = (
     "Send true to get each found player's peak ratings too, in "
     "`peak_ratings`: their highest singles and doubles ratings, in the peak "
-    "window and ever. False by default."
+    "window and ever. A new match can take up to about a week to count in "
+    "them, so read `ratings` too. False by default."
 )
 
 

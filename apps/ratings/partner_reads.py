@@ -15,8 +15,8 @@ player IDs, and one for the ratings, whatever the number of values and
 whichever players are shown, so its query count depends only on the
 request's shape. With ``include_peaks`` it runs one more, for the peak
 ratings (#174, ADR 0079), under the same rule and also when no player is
-shown. A partner gets no date of a peak: no partner answer dates a match.
-Ratings are returned as stored (hard rule 2).
+shown. A partner gets no date of a peak: the window is enough to check a
+division. Ratings are returned as stored (hard rule 2).
 
 Only the ``SHARED_KEYS`` formats (singles and doubles) are read, in SQL:
 a doubles category names the player's gender division, which no

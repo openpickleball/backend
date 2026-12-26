@@ -30,6 +30,10 @@ only when it may see the opponent's ratings (``others_with_hidden_ratings``).
 A category date would name a match's category (ADR 0073), and so could a
 ``doubles`` date: one match often sets the doubles and the category peak at
 the same value. A partner gets none.
+
+Someone who asks every day can still work out the day a window peak's match
+was played, when it leaves the window. That is part of any sliding window
+and accepted (ADR 0079). The date is not given outright.
 """
 
 from collections import defaultdict
