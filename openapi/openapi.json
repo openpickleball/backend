@@ -5077,7 +5077,7 @@
         "type": "string"
       },
       "MatchMapItemOut": {
-        "description": "One of your matches, with the other team's rating and yours at the time.\n\nThe ratings are the rating engine's, as the newest recalculation has\nthem, so they can change for a past match.",
+        "description": "One of your matches, with the other team's rating at the time.\n\nThe rating is the rating engine's, as the newest recalculation has it,\nso it can change for a past match.",
         "properties": {
           "code": {
             "description": "The match's OPEN Code.",
@@ -5092,16 +5092,6 @@
           "opponent_reliability": {
             "description": "The reliability of opponent_rating as of just after the match, from 0 to 100: in doubles, the plain mean of the two players'. The one before the match is not stored. Always show it with the rating.",
             "title": "Opponent Reliability",
-            "type": "number"
-          },
-          "own_rating": {
-            "description": "Your own demonstration rating just before the match. In doubles too it is yours alone, not your team's.",
-            "title": "Own Rating",
-            "type": "number"
-          },
-          "own_reliability": {
-            "description": "The reliability of own_rating as of just after the match, from 0 to 100. The one before the match is not stored. Always show it with the rating.",
-            "title": "Own Reliability",
             "type": "number"
           },
           "played_on": {
@@ -5126,8 +5116,6 @@
           "result",
           "opponent_rating",
           "opponent_reliability",
-          "own_rating",
-          "own_reliability",
           "provisional"
         ],
         "title": "MatchMapItemOut",
@@ -17963,7 +17951,7 @@
     },
     "/api/v1/me/insights/match-map": {
       "get": {
-        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own rating just\nbefore each match is there too, to draw as a line.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one the rating engine had just before the match,\nnever a current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. These are demonstration ratings, so label them, and\nshow each reliability with its rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own ratings are\nnot in it: for a line of those, use list_player_rating_history.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one the rating engine had just before the match,\nnever a current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. These are demonstration ratings, so label them, and\nshow opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
         "operationId": "get_my_match_map",
         "parameters": [
           {

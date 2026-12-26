@@ -1,10 +1,10 @@
 """The match map at /api/v1/me/insights/match-map (#786).
 
 Each of a signed-in Account's own matches in one format with the opposing
-team's rating and the player's own at the time, from the values the engine
-stored for it (``ratings.MatchUpdate``, ADR 0162), never a current rating.
-A match with a player whose rating is hidden shows nowhere and is only
-counted as left out. Made-up data only.
+team's rating at the time, from the values the engine stored for it
+(``ratings.MatchUpdate``, ADR 0162), never a current rating. A match with a
+player whose rating is hidden shows nowhere and is only counted as left out.
+Made-up data only.
 """
 
 import json
@@ -281,25 +281,16 @@ def test_the_whole_answer_in_singles(
                 "result": result,
                 "opponent_rating": opponent,
                 "opponent_reliability": 90.0,
-                "own_rating": own,
-                "own_reliability": reliability,
                 "provisional": provisional,
             }
-            for code, (
-                played_on,
-                result,
-                opponent,
-                own,
-                reliability,
-                provisional,
-            ) in zip(
+            for code, (played_on, result, opponent, provisional) in zip(
                 found,
                 [
-                    ("2026-06-01", "win", 3.875, 3.125, 51.0, False),
-                    ("2026-06-02", "win", 3.75, 3.25, 52.0, False),
-                    ("2026-06-03", "loss", 3.625, 3.375, 53.0, False),
-                    ("2026-06-04", "loss", 3.5, 3.5, 54.0, False),
-                    ("2026-06-05", "neither", 3.375, 3.625, 55.0, True),
+                    ("2026-06-01", "win", 3.875, False),
+                    ("2026-06-02", "win", 3.75, False),
+                    ("2026-06-03", "loss", 3.625, False),
+                    ("2026-06-04", "loss", 3.5, False),
+                    ("2026-06-05", "neither", 3.375, True),
                 ],
                 strict=True,
             )
@@ -313,7 +304,7 @@ def test_the_whole_answer_in_singles(
 def test_the_whole_answer_in_doubles(
     client: Client, me: Player, replay: RatingReplay, team: Team
 ) -> None:
-    """The opponents' mean, and the player's own values, not the team's mean."""
+    """The rating and the reliability are the plain means of the opponents'."""
     others = [PlayerFactory.create() for _ in range(3)]
     found = play_days(me, 1, 5, others=others, team=team, replay=replay)
 
@@ -334,8 +325,6 @@ def test_the_whole_answer_in_doubles(
                 "result": "win",
                 "opponent_rating": 3.875,
                 "opponent_reliability": 45.0,
-                "own_rating": 3.0,
-                "own_reliability": 80.0,
                 "provisional": False,
             }
             for number, code in enumerate(found, start=1)
@@ -477,9 +466,7 @@ def test_a_category_is_neither_read_nor_named(client: Client, me: Player) -> Non
 
     body = response.json()
     assert counts(body) == (5, 5, 0, 0)
-    assert {
-        (match["opponent_rating"], match["own_rating"]) for match in body["matches"]
-    } == {(3.875, 3.0)}
+    assert {match["opponent_rating"] for match in body["matches"]} == {3.875}
     text = response.content.decode().lower()
     for word in ("mixed", "doubles_men", "doubles_women", "gender"):
         assert word not in text
@@ -557,16 +544,11 @@ def test_the_values_are_the_engines(monkeypatch: pytest.MonkeyPatch) -> None:
             for shown in ask(signed_in(player.account), match_format)["matches"]:
                 code = shown["code"]
                 values = updates[code, match_format].players
-                own = values[player.public_code]
                 theirs = [
                     value
                     for other, value in values.items()
                     if teams[code, other] != teams[code, player.public_code]
                 ]
-                assert (shown["own_rating"], shown["own_reliability"]) == (
-                    own.rating_before,
-                    own.reliability_after,
-                )
                 assert shown["opponent_rating"] == pytest.approx(
                     sum(value.rating_before for value in theirs) / len(theirs)
                 )

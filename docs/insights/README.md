@@ -20,7 +20,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_milestones` | `GET /api/v1/me/insights/milestones` | The milestones you reached, and the next ones |
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_my_highlights` | `GET /api/v1/me/insights/highlights` | Your upsets, best wins, and results by rating gap in one format |
-| `get_my_match_map` | `GET /api/v1/me/insights/match-map` | Your newest matches in one format, each with the other team's rating and yours at the time |
+| `get_my_match_map` | `GET /api/v1/me/insights/match-map` | Your newest matches in one format, each with the other team's rating at the time |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
@@ -34,7 +34,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings, and the highlights show the chances and ratings the engine stored for each match, and the match map those ratings only. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -179,11 +179,11 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 ### Match map
 
-`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the ratings the engine stored for each match (`ratings.MatchUpdate`), never a current rating. The backend's only arithmetic is the plain mean of the two opponents' ratings in doubles.
+`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating the engine stored for the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean of the two opponents' ratings in doubles.
 
 - **`opponent_rating`** is the other team's, just before the match. In doubles it is the plain mean of its two players'.
-- **`own_rating`** is yours alone, just before the match. In doubles too it is not your team's. The chart can draw it as a line.
-- **Reliability.** Each rating comes with one. It is from just after the match, because the one before it is not stored.
+- **`opponent_reliability`** always comes with it. It is from just after the match, because the one before it is not stored.
+- **Your own ratings are not in it.** The answer does not hold your own ratings, because those around a left-out match would give back what it changed: a chart takes its line from `list_player_rating_history`.
 - **What is listed.** The newest 200 matches with stored ratings, in the order of play, oldest first. There are no pages, because the chart is one picture and `list_my_matches` has every match. The list is empty until you have 5.
 - **The counts are over every match, not the listed ones.** `matches_compared` holds all matches with stored ratings, and the state goes by it. `older_matches_count` says how many of them are older than the ones listed. It is 0 until the state is `ready`.
 - **`matches_left_out`** counts the matches with no stored values together with those that have a hidden player, and never says which is which. The rule is the one for [Highlights](#highlights).

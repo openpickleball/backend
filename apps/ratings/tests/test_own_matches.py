@@ -6,8 +6,8 @@ and it returns nothing about the other players.
 
 ``own_stored_matches()`` gives a player's counted matches in singles or
 doubles with what the engine stored for each, from the player's side, and
-``with_team_ratings()`` adds both teams' ratings at match time, and
-``own_rating()`` reads the player's own. Made-up data only.
+``with_team_ratings()`` adds both teams' ratings at match time. Made-up
+data only.
 """
 
 from collections.abc import Mapping
@@ -26,7 +26,6 @@ from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.own_matches import (
     MatchPlayer,
     TeamRating,
-    own_rating,
     own_stored_matches,
     with_team_ratings,
 )
@@ -305,43 +304,3 @@ def test_team_ratings_take_one_more_query_and_none_with_no_match(
         found = with_team_ratings(stored.matches)
 
     assert [match.stored.code for match in found] == [m.code for m in stored.matches]
-
-
-# The player's own rating
-
-
-@pytest.mark.parametrize("team", list(Team))
-def test_the_own_rating_is_the_players_and_not_the_teams(
-    me: Player, replay: RatingReplay, team: Team
-) -> None:
-    match, partner, (first, second) = doubles(me, team=team)
-    store(
-        match,
-        replay,
-        {partner: (3.5, 60), first: (4.0, 20.0), me: (3.0, 80.0), second: (4.5, 40.0)},
-    )
-    [stored] = own_stored_matches(me, me.account, MatchFormat.DOUBLES).matches
-
-    assert own_rating(stored, me) == TeamRating(rating=3.0, reliability=80.0)
-
-
-@pytest.mark.parametrize("team", list(Team))
-def test_the_own_rating_in_singles(
-    me: Player, replay: RatingReplay, team: Team
-) -> None:
-    rival: Player = PlayerFactory.create()
-    other = Team.B if team == Team.A else Team.A
-    match, _ = saved_match(
-        match_format=MatchFormat.SINGLES,
-        players={team: [me], other: [rival]},
-        played_on=DAY,
-    )
-    store(
-        match,
-        replay,
-        {rival: (4.1, 20.0), me: (3.1, 80.0)},
-        rating_format=RatingFormat.SINGLES,
-    )
-    [stored] = own_stored_matches(me, me.account, MatchFormat.SINGLES).matches
-
-    assert own_rating(stored, me) == TeamRating(rating=3.1, reliability=80.0)

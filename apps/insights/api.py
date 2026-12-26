@@ -42,9 +42,9 @@ inactive is only counted as left out. The frequent opponents and the
 highlights are the only personal insights that name other players.
 
 The match map (``get_my_match_map``, #786) gives the newest matches in one
-format, each with the opposing team's rating and the player's own just
-before it, as the engine stored them, for a chart. It leaves out the same
-matches as the highlights, and names nobody.
+format, each with the opposing team's rating just before it, as the engine
+stored it, for a chart. It leaves out the same matches as the highlights,
+and names nobody.
 
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
@@ -405,8 +405,8 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
     """Your matches by the other team's rating at the time, in one format.
 
     For a chart with a dot for each match: when it was played, how the other
-    team was rated just before it, and whether you won. Your own rating just
-    before each match is there too, to draw as a line.
+    team was rated just before it, and whether you won. Your own ratings are
+    not in it: for a line of those, use list_player_rating_history.
 
     Covers your matches that count toward ratings: a pending, disputed,
     held, or voided match is left out everywhere. The newest 200 are listed,
@@ -419,7 +419,7 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
     never a current one. Every recalculation works them out again, so they
     can change for a past match. A match marked provisional has not been
     through one yet. These are demonstration ratings, so label them, and
-    show each reliability with its rating.
+    show opponent_reliability with opponent_rating.
 
     matches_left_out counts the matches that are never listed: one whose
     values are not worked out yet, one the engine did not count, or one with

@@ -17,7 +17,6 @@ from apps.insights.highlights import (
 from apps.insights.match_map import (
     MATCH_MAP_LIMIT,
     MATCH_MAP_MINIMUM,
-    MappedMatch,
     MatchMap,
 )
 from apps.insights.milestones import MilestoneKind
@@ -752,10 +751,10 @@ class MatchMapQuery(Schema):
 
 
 class MatchMapItemOut(Schema):
-    """One of your matches, with the other team's rating and yours at the time.
+    """One of your matches, with the other team's rating at the time.
 
-    The ratings are the rating engine's, as the newest recalculation has
-    them, so they can change for a past match.
+    The rating is the rating engine's, as the newest recalculation has it,
+    so it can change for a past match.
     """
 
     code: str = Field(description="The match's OPEN Code.")
@@ -772,15 +771,6 @@ class MatchMapItemOut(Schema):
         description="The reliability of opponent_rating as of just after the "
         "match, from 0 to 100: in doubles, the plain mean of the two players'. "
         "The one before the match is not stored. Always show it with the rating."
-    )
-    own_rating: float = Field(
-        description="Your own demonstration rating just before the match. In "
-        "doubles too it is yours alone, not your team's."
-    )
-    own_reliability: float = Field(
-        description="The reliability of own_rating as of just after the match, "
-        "from 0 to 100. The one before the match is not stored. Always show it "
-        "with the rating."
     )
     provisional: bool = Field(
         description="True when the values come from the update made when the "
@@ -830,7 +820,7 @@ class MatchMapOut(Schema):
     )
 
 
-def _match_map_item_out(match: MappedMatch) -> MatchMapItemOut:
+def _match_map_item_out(match: RatedMatch) -> MatchMapItemOut:
     stored = match.stored
     return MatchMapItemOut(
         code=stored.code,
@@ -838,8 +828,6 @@ def _match_map_item_out(match: MappedMatch) -> MatchMapItemOut:
         result=MatchResult(stored.result.value),
         opponent_rating=match.opposing_team.rating,
         opponent_reliability=match.opposing_team.reliability,
-        own_rating=match.own.rating,
-        own_reliability=match.own.reliability,
         provisional=stored.provisional,
     )
 

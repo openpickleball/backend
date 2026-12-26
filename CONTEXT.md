@@ -366,7 +366,7 @@ The other team's Rating minus the player's own team's, both just before a counte
 _Avoid_: win chance (the engine gives that, and it is not worked out from the gap).
 
 **Match Map**:
-A signed-in player's newest counted Matches in singles or doubles, at most 200, each with its date, its result, the other team's Rating, and the player's own Rating, both just before the Match, from its Match Update. A doubles team's Rating is the plain mean of its two players'; the player's own is theirs alone. It lists nothing under 5 Matches and never names anyone else (#786). Backend: `apps/insights/match_map.py`.
+A signed-in player's newest counted Matches in singles or doubles, at most 200, each with its date, its result, and the other team's Rating just before the Match, from its Match Update. A doubles team's Rating is the plain mean of its two players'. It does not hold the player's own Ratings, lists nothing under 5 Matches, and never names anyone else (#786). Backend: `apps/insights/match_map.py`.
 _Avoid_: location map (it shows no place), Rating History (how the player's own Rating changed).
 
 **Frozen**:

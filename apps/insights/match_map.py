@@ -8,6 +8,10 @@ overall ``doubles`` row, so nothing here names a doubles category.
 Nothing here is rating math (hard rule 2), and no current rating is read:
 each rating is the stored one from just before that match, and an opposing
 team's is the plain mean of its players'. Nobody else is named.
+
+The player's own ratings are not given, because those around a match left
+out for a hidden player would give back what that match changed. A chart
+takes its line from ``list_player_rating_history``.
 """
 
 from dataclasses import dataclass
@@ -16,10 +20,8 @@ from typing import TYPE_CHECKING
 from apps.insights.personal import Shown, ShownState
 from apps.players.models import Player
 from apps.ratings.own_matches import (
-    StoredMatch,
+    RatedMatch,
     StoredMatches,
-    TeamRating,
-    own_rating,
     own_stored_matches,
     with_team_ratings,
 )
@@ -33,15 +35,6 @@ if TYPE_CHECKING:
 MATCH_MAP_MINIMUM = 5
 # Matches listed, the newest ones. The counts hold them all.
 MATCH_MAP_LIMIT = 200
-
-
-@dataclass(frozen=True, slots=True)
-class MappedMatch:
-    """A match with the opposing team's rating and the player's own."""
-
-    stored: StoredMatch
-    opposing_team: TeamRating
-    own: TeamRating
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,11 +52,12 @@ class MatchMap:
     matches_compared: int
     matches_left_out: int
     older_matches_count: int
-    matches: list[MappedMatch]
+    matches: list[RatedMatch]
 
 
 def match_map(account: "_User", match_format: "MatchFormat") -> MatchMap:
-    """``account``'s Player's newest matches, each with the ratings before it.
+    """``account``'s Player's newest matches, each with the opposing
+    team's rating before it.
 
     A doubles match of any rating format counts under doubles. At most
     three queries, however many matches, and the players are read for the
@@ -76,16 +70,9 @@ def match_map(account: "_User", match_format: "MatchFormat") -> MatchMap:
         stored = own_stored_matches(player, account, match_format)
     compared = len(stored.matches)
     shown = Shown.of(compared, MATCH_MAP_MINIMUM)
-    matches: list[MappedMatch] = []
-    if player is not None and shown.ready:
-        matches = [
-            MappedMatch(
-                stored=match.stored,
-                opposing_team=match.opposing_team,
-                own=own_rating(match.stored, player),
-            )
-            for match in with_team_ratings(stored.matches[-MATCH_MAP_LIMIT:])
-        ]
+    matches: list[RatedMatch] = []
+    if shown.ready:
+        matches = with_team_ratings(stored.matches[-MATCH_MAP_LIMIT:])
     return MatchMap(
         format=match_format,
         state=shown.state,
