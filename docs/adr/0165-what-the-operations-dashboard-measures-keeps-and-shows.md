@@ -33,11 +33,11 @@ What limits the design, checked in the code on 2026-12-26:
 
 ## Decision
 
-Each rule has a number, so code and tests can name it (`test_od3_...`). A number is never reused. "Metric" means one named measurement. "Series" means one metric with one label, such as the length of the `email` queue.
+Each rule has a number, so code and tests can name it (`test_od3_...`). A number is never reused. "Metric" means one named measurement. "Series" means one metric with one of its labels, such as the length of the `email` queue.
 
 ### What may be measured
 
-**OD1. A sample is a number.** It holds a metric name, one label, a time, and a number. There is no text field.
+**OD1. A sample is a number.** It holds a metric name, at most one label, a time, and a number. There is no text field.
 
 **OD2. Names and labels come from code.** Each metric lists its allowed labels in a registry. The list may be built from code when OPEN starts, such as queue names, task names, the API's `operation_id` values, or OPEN's own table names. It is never built from a request, a row, or an answer from another service. A name or label that is not on the list is refused, or counted as `other` where the metric says so.
 
@@ -51,11 +51,16 @@ Each rule has a number, so code and tests can name it (`test_od3_...`). A number
 
 **OD7. Audit Events are read by action and time only.** Every `AuditAction` belongs to one fixed group or is on a short list that is left out, of group totals too. Left out are `player.underage_remove`, which counts children, `session.end`, which is about sessions, and `account.delete` and `social.signup`, which would show daily what OD8 shows weekly.
 
-**OD8. Coarser times for counts of records.** Service metrics may be sampled every 5 minutes. A count of matches, uploads, deliveries, reviews, or refusals on the Security tab is hourly at the finest. Audit Events and totals of rated players, Organizers, Clubs, Events, and partner applications are daily. Totals of Accounts and Players, new Accounts, and Account deletions are weekly, because the difference between two daily totals shows the day somebody joined or left. The breached-password check (#820) runs when somebody sets a password, sign-up included, so its number of calls is daily at the finest.
+**OD8. Coarser times for counts of records.** Service metrics may be sampled every 5 minutes. A count of matches, uploads, deliveries, reviews, or refusals on the Security tab is hourly at the finest. Audit Events and totals of rated players, Organizers, Clubs, Events, and partner applications are daily. Totals of Accounts and Players, new Accounts, and Account deletions are weekly, because the difference between two daily totals shows the day somebody joined or left.
 
 **OD9. Ratings.** Only counts, times, sizes, versions, and config fingerprints, taken from stored rows or the engine's own output. Versions and fingerprints are read from the rows that hold them, never copied into a sample. No player's rating and no spread of ratings. The tab says that these are demonstration ratings.
 
 **OD10. When in doubt, leave it out.** A panel that cannot be built inside these rules is not built, and its issue says so.
+
+**OD32. No service metric stands in for sign-ups or sign-ins.** Where OPEN does a kind of work mostly because somebody signed up, signed in, or set a password, all staff see only whether it works. Its counts are daily at the finest and need `accounts.view_user`. This covers two panels as they are written now:
+
+- **Email (#811).** All staff see one total of emails sent, failed, and retried. The split by group needs `accounts.view_user` and is daily, because the account group is mostly sign-up and sign-in email.
+- **The breached-password check (#820).** Its tile shows only working, failing, or no recent calls. It shows no time of the last success, because that is when somebody last set a password.
 
 ### Where it is stored
 
@@ -112,12 +117,13 @@ At the limit that is about 515 MB, 5% of the smallest disk. On a development com
 | Area | Who sees it |
 | --- | --- |
 | Requests, Tasks, Data stores, Hosting, Services, Delivery, Ratings, Release, backups | All staff |
-| Matches, uploads, disputes, bulk voids | `matches.view_match` |
+| Counts of provisional ratings and unrated matches, on the Ratings tab | All staff, as today |
+| Matches, uploads, disputes, bulk voids, and the total of counted matches wherever it shows | `matches.view_match` |
 | Each review queue | The permission that guards its admin list |
 | Audit Events, and the timeline entries read from them | `audit.view_auditevent` |
-| Totals of Accounts, new Accounts, deletions, data exports | `accounts.view_user` |
-| Totals of Players and profile pictures | `players.view_player` |
-| Totals of Organizers, Clubs, Events, partner applications, webhook endpoints | The view permission of that record |
+| Totals of Accounts, new Accounts, deletions, data exports, and the counts OD32 names | `accounts.view_user` |
+| Totals of Players, rated players, settled ratings, and profile pictures, on any tab | `players.view_player` |
+| Totals of Organizers, Clubs, Events, partner applications, webhook endpoints | The view permission of that record. Linked apps count as partner applications |
 | Security | Superusers |
 
 This changes today's page in one way. All staff now see its moderation counts. After this, staff without the matching permission do not. The Moderator group holds every one of them.
@@ -182,7 +188,7 @@ One place needs care: with few players, a weekly total of one new Account or one
 ## Consequences
 
 - #804 builds OD1, OD2, and OD11 to OD25. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
-- The issues for some panels ask for more than these rules allow. #808 cannot show errors by result or 429 answers for the sign-in area (OD5). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8).
+- The issues for some panels ask for more than these rules allow. #808 cannot show errors by result or 429 answers for the sign-in area (OD5). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
 - The pilot reset (#711, ADR 0152) erases the history. That is accepted.
 - The dashboard is down when OPEN is down. The status page, App Platform alerts, and Sentry stay the first alarm.
