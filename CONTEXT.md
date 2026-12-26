@@ -278,7 +278,7 @@ A small page that OPEN hosts and a Partner's website can show in a frame: one Pl
 _Avoid_: widget, badge, public card.
 
 **Pilot Rating**:
-The name readers see for a Rating while no OPEN rating is live: in the rating change email, on the Rating Card, in the notes of a Match Prediction and a Score Simulation, and in the app. It is any Rating the API marks `demonstration: true`. That field keeps its name and value because partner apps read it. A Pilot Rating is for testing and can change, and it never carries over: official Ratings will be a new calculation. Until the pilot reset (#711), no words for readers may say that Matches are permanent or will count for official Ratings.
+The name readers see for a Rating while no OPEN rating is live: in the rating change email, on the Rating Card, in the notes of a Match Prediction and a Score Simulation, and in the app. It is any Rating the API marks `demonstration: true`. That field keeps its name and value because partner apps read it. A Pilot Rating can change. Confirmed Matches will count for official Ratings, which are calculated again from the whole Ledger, so the Pilot Rating itself never carries over.
 _Avoid_: OPEN rating, official rating, demonstration rating (in words for readers).
 
 **Card Origin**:

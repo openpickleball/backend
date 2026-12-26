@@ -446,19 +446,6 @@ The policy's promise (step 4), counted from the time the drop finished (step 13)
 
 Check: each is done and noted on #711, within 30 days of the drop.
 
-### 36. Say that matches count
-
-Until the reset, every account and match will be erased, so no words for players say that matches are permanent or will count. After it they can. This is a text edit in a pull request, for the first release after step 31 has passed. Never ship it before the reset. It does not wait for step 35. There is no setting for it.
-
-The words may then say that confirmed matches will count when official ratings launch. They may never say that the rating carries over or is official. The app's words are in openpickleball/frontend#911: change both together. Edit:
-
-- The line under the ratings in the rating change email: `templates/ratings/email/rating_change_message.txt` and `rating_change_message.html`. Read `rating_change_subject.txt` with them.
-- The full card's line in `apps/embed/templates/embed/card.html`. It must still fit the frame, whose heights are fixed: `apps/embed/tests/test_card_script_browser.py` checks it.
-- Their tests, which refuse these words until then: `apps/ratings/tests/test_rating_notice_send.py` and `apps/embed/tests/test_card.py`.
-- The Pilot Rating entry in `CONTEXT.md`, and the same rule in `.claude/rules/email.md` and `.claude/rules/embed.md`.
-
-Check: the release is live, and the next rating change email and a full rating card, if they are on, show the new words.
-
 ## Rollback
 
 Remove your address (step 28) whenever you stop, and `unset OPEN_PASSWORD` if it is set. At the end of every path, delete every saved codes file and dump file.
