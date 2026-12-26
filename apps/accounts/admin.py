@@ -52,6 +52,7 @@ from apps.accounts.mfa import has_admin_method
 from apps.accounts.models import User
 from apps.accounts.sessions import end_sessions_after_password_change
 from apps.accounts.social_adapter import lock_accounts
+from apps.accounts.social_callback import unread_session
 from apps.accounts.validators import normalize_email_address
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_audit import capture_on_save
@@ -424,6 +425,8 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
             if request.method == "POST" and stored is not None:
                 lock_accounts([cast("int", request.user.pk), stored.pk])
                 if not old_key or not request.session.exists(old_key):
+                    # Nothing may save the ended session: it would be a 400.
+                    unread_session(request, old_key)
                     raise PermissionDenied
                 self._refuse_change_to_stored(request, stored.pk)
                 with capture_on_save(request, self.model, stored.pk):

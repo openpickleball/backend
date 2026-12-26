@@ -232,7 +232,9 @@ class OpenAdminSite(admin.AdminSite):
         since another request may have ended the session or changed the
         Account while this one waited (#859). A session that no longer
         signs in gets 403, and an Account no longer staff 404. Django's
-        form then checks and saves the Account read under the lock.
+        form then checks and saves the Account read under the lock. The
+        form, its breached password lookup included, runs under the lock,
+        as on the set-password page.
         """
         # Imported here: they load allauth's models.
         from apps.accounts.sessions import (
@@ -240,6 +242,7 @@ class OpenAdminSite(admin.AdminSite):
             signed_in_account,
         )
         from apps.accounts.social_adapter import lock_account
+        from apps.accounts.social_callback import unread_session
 
         old_key = request.session.session_key
         loaded = _account(request)
@@ -248,6 +251,8 @@ class OpenAdminSite(admin.AdminSite):
                 lock_account(loaded.pk)
                 stored = signed_in_account(request, loaded.pk)
                 if stored is None:
+                    # Nothing may save the ended session: it would be a 400.
+                    unread_session(request, old_key)
                     raise PermissionDenied
                 request.user = stored
                 self._refuse_non_staff(request)
