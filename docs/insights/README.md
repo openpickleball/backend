@@ -4,7 +4,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, Match Map, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -20,6 +20,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_milestones` | `GET /api/v1/me/insights/milestones` | The milestones you reached, and the next ones |
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_my_highlights` | `GET /api/v1/me/insights/highlights` | Your upsets, best wins, and results by rating gap in one format |
+| `get_my_match_map` | `GET /api/v1/me/insights/match-map` | Your newest matches in one format, each with the other team's rating at the time |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out in a published evaluation |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
@@ -33,7 +34,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings, and the highlights show the chances and ratings the engine stored for each match. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -51,6 +52,7 @@ These are plain counts of stored results and scores, worked out on request and n
 | `upsets` | 1 upset, for or against you | Matches won by a team with under a 40 percent chance. See "Highlights" below |
 | `best_wins` | 3 wins | Your wins against the highest rated teams. See "Highlights" below |
 | `rating_gaps` | 5 matches in the group | Your wins and losses by how the other team was rated next to yours. See "Highlights" below |
+| `get_my_match_map` | 5 matches with stored ratings | See "Match map" below |
 
 Each part has a `state`:
 
@@ -175,6 +177,20 @@ The steps are small because a small gap already matters. With the engine setting
 
 The rows are read in `apps/ratings/own_matches.py`, which applies the rules about hidden players and doubles for every insight and for `get_player_performance`. Build on it, never on `MatchUpdate` itself, when an insight needs the stored values of a player's own matches. Peak ratings have a read of their own, `apps/ratings/peaks.py`, because they count every match.
 
+### Match map
+
+`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating the engine stored for the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean, in doubles, of the two opponents' ratings, and of their reliabilities.
+
+- **`opponent_rating`** is the other team's, just before the match. In doubles it is the plain mean of its two players'.
+- **`opponent_reliability`** always comes with it. It is from just after the match, because the one before it is not stored.
+- **Your own ratings are not in it.** Those around a left-out match would give back directly what it changed. In singles they can still be worked out from `opponent_rating` and `get_player_performance`, so this is less data shown, not a full protection. A chart takes its line from `list_player_rating_history`. Its rows are dated by when they were recorded (`recorded_at`), not by the date played.
+- **What is listed.** The newest 200 matches with stored ratings, in the order of play, oldest first. There are no pages, because the chart is one picture and `list_my_matches` has every match. The list is empty until you have 5.
+- **The counts are over every match, not the listed ones.** `matches_compared` holds all matches with stored ratings, and the state goes by it. `older_matches_count` says how many of them are older than the ones listed. It is 0 until the state is `ready`.
+- **`matches_left_out`** counts the matches with no stored values together with those that have a hidden player, and never says which is which. The rule is the one for [Highlights](#highlights).
+- **Values can change.** A match rated by a live update is marked `provisional` until the next replay. Before the first replay, the others are only in `matches_left_out`.
+- **Doubles** uses the overall doubles values for every doubles match, and the answer never says which kind it was.
+- **No names.** The answer does not say who else played. The match opens by its `code`.
+
 ## Prediction results
 
 `get_prediction_results` gives a fixed table, copied by hand from a public evaluation report into `apps/insights/published_predictions.py`. Each group holds the matches the engine gave a similar chance: the mean chance, how often it came true, the 95% range of that rate, and the number of matches. The backend calculates nothing here.
@@ -271,6 +287,7 @@ Other limits, by the name of the constant in the code.
 | `FREQUENT_OPPONENTS_LIMIT` | 10 | Opponents listed by name, the merged hidden ones apart |
 | `UPSETS_LIMIT` | 10 | Upsets listed each way, for and against you |
 | `BEST_WINS_LIMIT` | 5 | Best wins listed |
+| `MATCH_MAP_LIMIT` | 200 | Matches listed in the match map, the newest ones |
 | `SMALL_GROUP_MATCHES` | 20 | A prediction group with fewer is marked `small` |
 | `PERCENTILE_MINIMUM_POPULATION` | 20 | Players in a format before it has percentiles |
 
@@ -287,10 +304,10 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 ## Add a personal insight
 
-1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py`, `milestones.py`, `opponents.py`, and `highlights.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. For the chances and ratings the engine stored, start from `own_stored_matches()` in `apps/ratings/own_matches.py`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
+1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py`, `milestones.py`, `opponents.py`, `highlights.py`, and `match_map.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. For the chances and ratings the engine stored, start from `own_stored_matches()` in `apps/ratings/own_matches.py`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
 2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
 3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
-4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player. Do not name anyone else unless the insight is about them. If it is, follow [Hidden opponents](#hidden-opponents): show only a display name and an OPEN Code, and merge every player whose Account is inactive into one item that says nothing about any one of them. An insight that shows a stored chance or rating of a match leaves the whole match out instead, as [Highlights](#highlights) does.
+4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player. Do not name anyone else unless the insight is about them. If it is, follow [Hidden opponents](#hidden-opponents): show only a display name and an OPEN Code, and merge every player whose Account is inactive into one item that says nothing about any one of them. An insight that shows a stored chance or rating of a match leaves the whole match out instead, as [Highlights](#highlights) and the [match map](#match-map) do.
 5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. Then run the whole suite: see [When a test fails](#when-a-test-fails).
 6. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
 7. **Update the docs**: this page, `.claude/rules/api.md`, `.claude/rules/current-status.md`, Personal Insights in `CONTEXT.md`, and the `insights` tag in `config/api_docs.py`. A new operation also goes in "Operations" above, and in the docstrings of `apps/insights/api.py` and `config/api.py`. In `docs/privacy/personal-data-inventory.md`, update the row of every field the insight reads, such as those of `matches.Match`: it says where the value is shown, and no test notices when it is out of date. Say in the pull request whether the Privacy Policy already covers it.

@@ -1,9 +1,10 @@
 """A player's own counted matches with what the engine stored for each.
 
 The one read of ``MatchUpdate`` that lists a player's own matches (issue
-#731, ADR 0162). ``apps.ratings.performance`` and ``apps.insights.highlights``
-build on it, and a later read of the same values should too, because it is
-the one place that applies two rules:
+#731, ADR 0162). ``apps.ratings.performance``, ``apps.ratings.records``,
+``apps.insights.highlights``, and ``apps.insights.match_map`` build on it, and
+a later read of the same values should too, because it is the one place that
+applies two rules:
 
 - A doubles match uses its overall ``doubles`` row, whatever its category,
   so nothing read here names a category (ADR 0024).

@@ -41,6 +41,11 @@ the engine stored for each match. A match with a player whose Account is
 inactive is only counted as left out. The frequent opponents and the
 highlights are the only personal insights that name other players.
 
+The match map (``get_my_match_map``, #786) gives the newest matches in one
+format, each with the opposing team's rating just before it, as the engine
+stored it, for a chart. It leaves out the same matches as the highlights,
+and names nobody.
+
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
@@ -62,6 +67,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 from apps.insights import published_predictions
 from apps.insights.community import community_insights
 from apps.insights.highlights import highlights
+from apps.insights.match_map import match_map
 from apps.insights.milestones import milestones
 from apps.insights.opponents import frequent_opponents
 from apps.insights.personal import (
@@ -79,6 +85,8 @@ from apps.insights.schemas import (
     HighlightsOut,
     HighlightsQuery,
     InsightsSummaryOut,
+    MatchMapOut,
+    MatchMapQuery,
     MilestonesOut,
     MonthRecapOut,
     MonthRecapQuery,
@@ -90,6 +98,7 @@ from apps.insights.schemas import (
     event_recap_out,
     frequent_opponents_out,
     highlights_out,
+    match_map_out,
     month_recap_out,
     season_recap_out,
 )
@@ -384,6 +393,45 @@ def get_my_highlights(
     Cache-Control: no-store.
     """
     return highlights_out(highlights(request_account(request), query.format))
+
+
+@me_router.get(
+    "/insights/match-map",
+    response=MatchMapOut,
+    operation_id="get_my_match_map",
+)
+@decorate_view(never_cache)
+def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> MatchMapOut:
+    """Your matches by the other team's rating at the time, in one format.
+
+    For a chart with a dot for each match: when it was played, how the other
+    team was rated just before it, and whether you won. Your own ratings are
+    not in it: for a line of those, use list_player_rating_history, whose
+    changes are dated by when they were recorded, not by the date played.
+
+    Covers your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. The newest 200 are listed,
+    in the order played, and older_matches_count says how many are older.
+    There are no pages: list_my_matches has every match. The list is empty
+    under 5 matches. The answer does not say which kind of doubles a match
+    was, or who else played.
+
+    Every rating is the one the rating engine had just before the match,
+    never a current one. Every recalculation works them out again, so they
+    can change for a past match. A match marked provisional has not been
+    through one yet. These are demonstration ratings, so label them, and
+    show opponent_reliability with opponent_rating.
+
+    matches_left_out counts the matches that are never listed: one whose
+    values are not worked out yet, one the engine did not count, or one with
+    a player whose Account is inactive. It never says which. Before the first
+    recalculation, every match can be in it.
+
+    It covers your own matches only, and the list is empty when you have no
+    player yet. Not stored by clients: the answer is sent with
+    Cache-Control: no-store.
+    """
+    return match_map_out(match_map(request_account(request), query.format))
 
 
 @router.get(
