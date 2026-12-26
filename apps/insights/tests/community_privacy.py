@@ -11,6 +11,7 @@ read from the database here. Never take one from ``disclosure.py`` or
 Each check raises ``AssertionError``.
 """
 
+import hashlib
 import json
 import random
 import re
@@ -42,10 +43,17 @@ from apps.accounts.tests.factories import UserFactory
 from apps.events.tests.factories import EventFactory
 from apps.insights import community
 from apps.insights.models import CommunityRelease
-from apps.insights.tests.community_data import SHOWN, matches, rate
+from apps.insights.tests.community_data import (
+    SHOWN,
+    matches,
+    play_game,
+    rate,
+    store_update,
+)
 from apps.matches.models import (
     OFFICIAL_RATING_FORMATS,
     FlagReason,
+    Game,
     Match,
     MatchFlag,
     MatchFormat,
@@ -59,7 +67,8 @@ from apps.partners.tests.factories import approved_application
 from apps.players.age import is_adult
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.models import RatingState
+from apps.ratings.models import MatchUpdate, RatingState
+from apps.ratings.tests.factories import make_replay
 
 if TYPE_CHECKING:
     from apps.accounts.models import User
@@ -89,6 +98,8 @@ class ChartRow:
     cell: Callable[[Any, date], str | None]
     cells: Callable[[date], Sequence[str]]
     of_matches: bool = False
+    # A chart of predicted matches, which shows rates too (ADR 0164).
+    predicted: bool = False
     merges: bool = False
     # The settings a player must show, besides rankings (CS2). A chart with
     # one is a detail chart.
@@ -100,7 +111,7 @@ class ChartRow:
     @property
     def smallest_group(self) -> int:
         """CS10."""
-        return 20 if self.settings else 10
+        return 20 if self.settings or self.predicted else 10
 
     def needs(self, *, was_large_enough: bool) -> int:
         """CS12: how many players a group needs to show."""
@@ -165,6 +176,47 @@ def _months(day: date) -> list[str]:
     ]
 
 
+CHANCES: Final = [f"{low} to {low + 10}" for low in range(0, 100, 10)]
+
+
+def _team_counted(match: Match) -> Team:
+    """ADR 0164: by the last bit of the first byte of the code's SHA-256."""
+    first = hashlib.sha256(match.public_code.encode()).digest()[0]
+    return Team.B if first % 2 else Team.A
+
+
+def _team_a_chance(match: Match) -> float | None:
+    """From a replay's row in overall singles or doubles, for a match with a
+    winner."""
+    chances = [
+        row.win_probability_a
+        for row in match.rating_updates.all()
+        if row.replay_id is not None and row.rating_format in OFFICIAL_RATING_FORMATS
+    ]
+    assert len(chances) <= 1
+    decided = any(game.team_a_score != game.team_b_score for game in match.games.all())
+    return chances[0] if chances and decided else None
+
+
+def _chance_group(chance: float) -> str:
+    return CHANCES[min(int(chance * 10), 9)]
+
+
+def _live_chance(match: Match, day: date) -> str | None:
+    chance = _team_a_chance(match)
+    if chance is None:
+        return None
+    return _chance_group(chance if _team_counted(match) == Team.A else 1 - chance)
+
+
+def _lower_chance(match: Match, day: date) -> str | None:
+    """None for an even match too."""
+    chance = _team_a_chance(match)
+    if chance is None or chance == 0.5:
+        return None
+    return _chance_group(min(chance, 1 - chance))
+
+
 CHARTS: Final[dict[str, ChartRow]] = {
     "rating_spread": ChartRow(
         cell=lambda state, day: _rating_band(state),
@@ -210,6 +262,20 @@ CHARTS: Final[dict[str, ChartRow]] = {
         of_matches=True,
         minimum=100,
     ),
+    "live_predictions": ChartRow(
+        cell=_live_chance,
+        cells=lambda day: CHANCES,
+        of_matches=True,
+        predicted=True,
+        minimum=200,
+    ),
+    "upset_rate": ChartRow(
+        cell=_lower_chance,
+        cells=lambda day: CHANCES[:5],
+        of_matches=True,
+        predicted=True,
+        minimum=200,
+    ),
 }
 
 
@@ -218,7 +284,7 @@ CHARTS: Final[dict[str, ChartRow]] = {
 
 @dataclass(frozen=True)
 class Community:
-    """124 counted adults, 49 of them in singles too, and 155 counted matches,
+    """124 counted adults, 49 of them in singles too, and 210 counted matches,
     and spare ones that no chart counts until a check changes them."""
 
     viewer: "User"
@@ -253,8 +319,14 @@ SINGLES: Final = {
     (75, "mens"): 3,
     (75, "womens"): 4,
 }
-BY_MONTH: Final = (12, 14, 6, 15, 13, 16, 12, 14, 13, 15, 12, 13)
-BY_WEEKDAY: Final = (24, 7, 22, 25, 24, 27, 26)
+BY_MONTH: Final = (17, 19, 6, 20, 18, 21, 17, 19, 18, 20, 17, 18)
+BY_WEEKDAY: Final = (33, 7, 31, 34, 33, 37, 35)
+# The same matches by the chance of the team the live predictions count, and
+# the even ones. Under 20 are hidden: here five live groups, and one of upsets.
+BY_CHANCE: Final = {
+    **{0.05: 5, 0.15: 9, 0.25: 17, 0.35: 31, 0.45: 33, 0.5: 4},
+    **{0.55: 39, 0.65: 34, 0.75: 18, 0.85: 14, 0.95: 6},
+}
 
 
 def _birth_year(age: int) -> int:
@@ -281,12 +353,30 @@ def _player(rating: float, age: int, state: str, division: str) -> Player:
     return player
 
 
+def _predict(played: Sequence[Match], chances: Sequence[float]) -> None:
+    """One replay's chance for each match, for the team that counts. That team
+    wins about as often as it should."""
+    replay = make_replay()
+    seen: Counter[float] = Counter()
+    for match, chance in zip(played, chances, strict=True):
+        team = _team_counted(match)
+        seen[chance] += 1
+        won = int(seen[chance] * chance) > int((seen[chance] - 1) * chance)
+        play_game(match, team if won else _other(team))
+        store_update(match, chance if team == Team.A else 1 - chance, replay)
+
+
+def _other(team: Team) -> Team:
+    return Team.B if team == Team.A else Team.A
+
+
 def make_community() -> Community:
     chance = random.Random(728)  # noqa: S311 - test data, not a secret
     ages, states = _repeated(BY_AGE.items()), _repeated(STATES.items())
     divisions = _repeated((("mens", 70), ("womens", 54)))
     weekdays = _repeated(enumerate(BY_WEEKDAY))
-    for values in (ages, states, divisions, weekdays):
+    chances = _repeated(BY_CHANCE.items())
+    for values in (ages, states, divisions, weekdays, chances):
         chance.shuffle(values)
     ratings = _repeated((2.1 + band / 2, count) for band, count in enumerate(BY_RATING))
     in_singles: Counter[tuple[int, str]] = Counter()
@@ -315,10 +405,15 @@ def make_community() -> Community:
     )
 
     months = _repeated(zip(_months(FIRST_RELEASE), BY_MONTH, strict=True))
+    played: list[Match] = []
     for number, (month, weekday) in enumerate(zip(months, weekdays, strict=True)):
         kind = "singles" if number % 7 in (1, 4) else "doubles"
-        matches(1, _day_in(month, weekday), format=kind)
+        played += matches(1, _day_in(month, weekday), format=kind)
     pending = matches(31, _day_in("2026-03", 2), status=MatchStatus.PENDING)
+    # The spare match is in a group that both prediction charts hide, so the
+    # other match charts change without them.
+    batch = _repeated(((0.35, 15), (0.65, 15)))
+    _predict([*played, *pending], [*chances, 0.05, *batch])
     return Community(
         UserFactory.create(), spares, pending[1:], joiners[0], joiners[1], pending[0]
     )
@@ -428,7 +523,9 @@ def _counted_matches() -> list[Match]:
     held = {pk for flag in flags for pk in (flag.match_id, flag.duplicate_of_id)}
     return [
         match
-        for match in Match.objects.order_by("pk")
+        for match in Match.objects.order_by("pk").prefetch_related(
+            "games", "rating_updates"
+        )
         if match.status == MatchStatus.CONFIRMED and match.pk not in held
     ]
 
@@ -455,6 +552,29 @@ def true_counts(day: date) -> dict[Key, Counter[str | None]]:
 
 
 # Changes to one player or one match
+
+
+def _give_chance(match: Match, chance: float) -> None:
+    """``chance`` for the team that the live predictions count."""
+    chance_a = chance if _team_counted(match) == Team.A else 1 - chance
+    rows: models.QuerySet[Any] = models.QuerySet(MatchUpdate).filter(match=match)
+    assert rows.update(win_probability_a=chance_a) == 1
+
+
+def _swap_teams(match: Match) -> None:
+    """As if the two teams were sent the other way around. The live
+    predictions then count the other team, and the upset rate the same one."""
+    rows: models.QuerySet[Any] = models.QuerySet(MatchUpdate).filter(match=match)
+    assert rows.update(win_probability_a=1 - models.F("win_probability_a")) == 1
+    games: models.QuerySet[Any] = models.QuerySet(Game).filter(match=match)
+    games.update(
+        team_a_score=models.F("team_b_score"), team_b_score=models.F("team_a_score")
+    )
+
+
+def _add_with_chance(match: Match, chance: float) -> None:
+    change(match, status=MatchStatus.CONFIRMED)
+    _give_chance(match, chance)
 
 
 def one_row_changes(community: Community) -> list[Change]:
@@ -526,6 +646,23 @@ def one_row_changes(community: Community) -> list[Change]:
     changes += [
         partial(change, match, status=MatchStatus.VOIDED) for match in in_cell.values()
     ]
+
+    # One match in another chance group: the next one up or down, or the
+    # other team's.
+    of_chance = {
+        cell: match for (name, cell), match in in_cell.items() if name in PREDICTED
+    }
+    chances = [chance for chance in BY_CHANCE if chance != 0.5]
+    changes += [
+        partial(_give_chance, match, chance)
+        for (cell, match), chance in product(of_chance.items(), chances)
+        if cell is not None
+        and abs(CHANCES.index(cell) - CHANCES.index(_chance_group(chance))) == 1
+    ]
+    changes += [partial(_swap_teams, match) for match in of_chance.values()]
+    changes += [
+        partial(_add_with_chance, community.spare_match, chance) for chance in BY_CHANCE
+    ]
     return changes
 
 
@@ -543,6 +680,14 @@ def one_player_changes(community: Community) -> list[Change]:
 
 
 # The checks
+
+PREDICTED: Final = {name for name, row in CHARTS.items() if row.predicted}
+
+
+def _count(group: Chart) -> dict[str, int | None]:
+    """The rounded count of a group. A prediction group calls it ``matches``."""
+    count: dict[str, int | None] = group["matches" if "matches" in group else "count"]
+    return count
 
 
 def check_every_chart_has_a_row(charts: Iterable[Key], served: Sequence[str]) -> None:
@@ -567,14 +712,16 @@ def _range(group: Chart) -> tuple[float, float]:
     if "size" in group:
         low, _, high = group["size"].replace(",", "").partition(" to ")
         return (int(low), int(high)) if high else (int(low.split()[0]), inf)
-    if group["count"]["at_least"] is None:
-        return 0, group["count"]["fewer_than"] - 1
-    return group["count"]["at_least"], group["count"]["at_least"] + 9
+    count = _count(group)
+    if count["at_least"] is None:
+        assert count["fewer_than"] is not None
+        return 0, count["fewer_than"] - 1
+    return count["at_least"], count["at_least"] + 9
 
 
-def _rounded(count: int) -> dict[str, int | None]:
-    if count < 10:
-        return {"at_least": None, "fewer_than": 10}
+def _rounded(count: int, minimum: int = 10) -> dict[str, int | None]:
+    if count < minimum:
+        return {"at_least": None, "fewer_than": minimum}
     return {"at_least": count // 10 * 10, "fewer_than": None}
 
 
@@ -625,7 +772,18 @@ def check_sizes(release: Release) -> None:
                 assert low <= size <= high, f"{name}: wrong size"
                 assert "count" not in group, f"{name}: a detail chart shows a count"
             else:
-                assert group["count"] == _rounded(size), f"{name}: wrong count"
+                assert _count(group) == _rounded(size, row.smallest_group), (
+                    f"{name}: wrong count"
+                )
+            if row.predicted:
+                rates = {group["percentage"] is None, group["mean_chance"] is None}
+                assert rates == {size < row.smallest_group}, f"{name}: wrong rates"
+        if row.predicted:
+            # ADR 0164: the number follows from the groups that show.
+            in_groups = sum(_count(group)["at_least"] or 0 for group in groups)
+            least = max(row.minimum, in_groups)
+            assert chart["matches"] == _rounded(least), f"{key}: wrong total"
+            assert least <= total, f"{key}: more than the matches there are"
 
 
 def _hidden(row: ChartRow, chart: Chart, day: date) -> list[str]:
@@ -633,7 +791,7 @@ def _hidden(row: ChartRow, chart: Chart, day: date) -> list[str]:
     shown = {
         group["name"]
         for group in chart.get("groups", ())
-        if "size" in group or group["count"]["at_least"] is not None
+        if "size" in group or _count(group)["at_least"] is not None
     }
     return [cell for cell in row.cells(day) if cell not in shown]
 
@@ -659,10 +817,19 @@ def totals_meet(release: Release, one: Key, other: Key) -> bool:
         return False
     if CHARTS[one[0]].of_matches != CHARTS[other[0]].of_matches:
         return False
+    # Neither counts every match, and the upset rate leaves out even ones.
+    if PREDICTED & {one[0], other[0]}:
+        return False
     (low, high), (other_low, other_high) = (
         _total(key, release.charts[key]) for key in (one, other)
     )
     return max(low, other_low) == min(high, other_high)
+
+
+def prediction_pair(one: Key, other: Key) -> bool:
+    """ADR 0164's accepted case, for these two charts and no other pair: a
+    group of upsets is two live groups added together."""
+    return {one[0], other[0]} == {"live_predictions", "upset_rate"}
 
 
 def accepted_over_two(
@@ -716,7 +883,8 @@ def check_hidden_counts(
     other one, ``others`` must hold a community with a different count there
     that gives exactly the same charts. The case accepted over two releases
     excuses only what a chart gives away on its own, never what a second one
-    adds. Returns how many it checked, and how many each accepted case excused.
+    adds. The case of the two prediction charts excuses only what the second
+    one adds, never what a chart gives away on its own. Returns how many it checked, and how many each accepted case excused.
     """
     result: Counter[str] = Counter()
     leaks: list[str] = []
@@ -738,6 +906,8 @@ def check_hidden_counts(
                 result["totals meet"] += 1
             elif not witnesses and accepted_over_two(history, key, index, cell):
                 result["two releases"] += 1
+            elif witnesses and prediction_pair(key, second):
+                result["prediction pair"] += 1
             else:
                 leaks.append(f"{key}, {cell}, with {second}")
     assert result["checked"], "no hidden count to check"
@@ -767,6 +937,11 @@ def _turn_16(players: Sequence[Player]) -> None:
     """Rankings are off before 18."""
     change(players, birth_year=UNDER_18)
     leave(players)
+
+
+def _delete_matches(played: Sequence[Match]) -> None:
+    models.QuerySet(Game).filter(match__in=played).delete()
+    models.QuerySet(Match).filter(pk__in=[match.pk for match in played]).delete()
 
 
 def _hold(held: Sequence[Match]) -> None:
@@ -830,7 +1005,7 @@ def check_left_out(community: Community) -> None:
     counted = charts_after()
     without = charts_after(
         partial(_delete_ratings, players),
-        models.QuerySet(Match).filter(pk__in=[match.pk for match in played]).delete,
+        partial(_delete_matches, played),
     )
     of_players = {key for key in counted if not CHARTS[key[0]].of_matches}
     assert differ(counted, without) == set(counted), "a counted batch changes nothing"
@@ -888,13 +1063,78 @@ GROUP_KEYS: Final = {
 }
 
 
-def read_answer(viewer: "User") -> dict[str, Any]:
+PREDICTION_CHART_KEYS: Final = {
+    *("status", "released_on", "methods_version", "demonstration", "progress"),
+    *("engine_version", "parameters_version", "matches", "method", "groups"),
+}
+
+
+def read_answer(
+    viewer: "User", operation: str = "get_community_insights"
+) -> dict[str, Any]:
     client = Client()
     client.force_login(viewer)
-    response = client.get(reverse("api-v1:get_community_insights"))
+    response = client.get(reverse(f"api-v1:{operation}"))
     assert response.status_code == 200, response.content
     answer: dict[str, Any] = response.json()
     return answer
+
+
+def read_predictions(viewer: "User") -> dict[str, Any]:
+    """OPEN's own charts, without the fixed table beside them."""
+    answer = read_answer(viewer, "get_prediction_results")
+    return {name: chart for name, chart in answer.items() if name in PREDICTED}
+
+
+def read_both(viewer: "User") -> dict[str, Any]:
+    return {**read_answer(viewer), **read_predictions(viewer)}
+
+
+def check_predictions_answer(answer: dict[str, Any]) -> None:
+    """CS22, as ``check_answer``. The versions are part of this answer, and
+    only of a published chart (CS17)."""
+    assert set(answer) == PREDICTED, "a prediction chart is missing"
+    stored = {
+        chart["chart"]: (release, chart)
+        for release in CommunityRelease.objects.all()
+        for chart in release.charts
+    }
+    for name, chart in answer.items():
+        if name not in stored:
+            assert chart is None, f"{name}: a chart that is not released"
+            continue
+        release, published = stored[name]
+        assert set(chart) == PREDICTION_CHART_KEYS, f"{name}: an unknown key"
+        shows = published["status"] == "published"
+        version = published["version"] if shows else {}
+        expected = {
+            "status": published["status"],
+            "released_on": release.released_on.isoformat(),
+            "methods_version": release.methods_version,
+            "demonstration": published["demonstration"],
+            "progress": published.get("progress"),
+            "engine_version": version.get("engine_version"),
+            "parameters_version": version.get("parameters_version"),
+            "matches": published.get("matches"),
+            # Fixed text: the same for every release.
+            "method": list(community.PREDICTION_METHODS[name]),
+            "groups": [
+                {
+                    "chance_from": CHANCES.index(group["name"]) / 10,
+                    "chance_to": (CHANCES.index(group["name"]) + 1) / 10,
+                    "predicted_chance": _fraction(group["mean_chance"]),
+                    "win_rate": _fraction(group["percentage"]),
+                    "matches": group["matches"],
+                }
+                for group in published.get("groups", ())
+            ],
+        }
+        for key, value in expected.items():
+            assert chart[key] == value, f"{name}: {key} is not as published"
+
+
+def _fraction(percent: int | None) -> float | None:
+    return None if percent is None else percent / 100
 
 
 def check_answer(answer: dict[str, Any], served: Sequence[str]) -> None:
@@ -978,17 +1218,18 @@ def check_same_for_everyone(community: Community) -> None:
     }
 
     def read_all() -> Iterator[tuple[str, dict[str, Any]]]:
-        yield "no player", read_answer(community.viewer)
-        yield "under 18", read_answer(minor.account)
+        yield "no player", read_both(community.viewer)
+        yield "under 18", read_both(minor.account)
         for viewer, values in settings_of_player.items():
             set_privacy(player, **values)
-            yield viewer, read_answer(player.account)
+            yield viewer, read_both(player.account)
 
     with undone():
         change(minor, birth_year=UNDER_18)
         publish(FIRST_RELEASE, fresh=True)
-        first = read_answer(community.viewer)
+        first = read_both(community.viewer)
         assert first["charts"], "nothing was released"
+        assert all(first[name] for name in PREDICTED), "nothing was released"
         different = set()
         for clear in (cache.clear, lambda: None):
             clear()
@@ -1003,12 +1244,13 @@ def check_not_live(community: Community) -> None:
     """CS21: nothing that happens later in a period changes the answer."""
     with undone():
         publish(FIRST_RELEASE, fresh=True)
-        before = read_answer(community.viewer)
+        before = read_both(community.viewer)
         assert before["charts"], "nothing was released"
+        assert all(before[name] for name in PREDICTED), "nothing was released"
         set_privacy(community.batch, ranking_visibility=SHOWN)
         change(community.batch_matches, status=MatchStatus.CONFIRMED)
         publish(SAME_PERIOD)
-        assert read_answer(community.viewer) == before, "the answer changed in a period"
+        assert read_both(community.viewer) == before, "the answer changed in a period"
 
 
 # Send these to every operation: some need them, and the others ignore them.

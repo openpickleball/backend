@@ -10,7 +10,7 @@ let a chart through. Made-up data only.
 
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date
 from types import ModuleType
 from typing import Any
@@ -27,9 +27,22 @@ from ninja.decorators import decorate_view
 
 from apps.insights import api as insights_api
 from apps.insights import community, disclosure
-from apps.insights.disclosure import CommunityChart, Disclosure, Progress
+from apps.insights.disclosure import (
+    CommunityChart,
+    Disclosure,
+    EngineVersion,
+    PredictedMatches,
+    Progress,
+    live_predictions,
+    upset_rate,
+)
 from apps.insights.models import CommunityRelease, ReleaseCadence
-from apps.insights.schemas import SERVED_CHARTS, CommunityInsightsOut
+from apps.insights.schemas import (
+    SERVED_CHARTS,
+    SERVED_PREDICTION_CHARTS,
+    CommunityInsightsOut,
+    StoredPredictionsOut,
+)
 from apps.insights.tests import community_data
 from apps.insights.tests.community_data import SHOWN
 from apps.insights.tests.community_privacy import (
@@ -49,6 +62,7 @@ from apps.insights.tests.community_privacy import (
     check_left_out,
     check_no_hidden_text,
     check_not_live,
+    check_predictions_answer,
     check_same_for_everyone,
     check_sign_in,
     check_sizes,
@@ -58,6 +72,7 @@ from apps.insights.tests.community_privacy import (
     one_row_changes,
     publish,
     read_answer,
+    read_predictions,
     released,
     set_privacy,
     undone,
@@ -67,6 +82,7 @@ from apps.matches.models import (
     MatchParticipant,
     MatchQuerySet,
     OfficialRatingFormat,
+    Team,
 )
 from apps.partners.auth import PartnerAuth
 from apps.partners.scopes import Scope
@@ -129,13 +145,14 @@ def _charts(request: pytest.FixtureRequest, monkeypatch: Patch) -> None:
 
 def check_every_chart_shows(release: Release) -> None:
     """Otherwise the other checks say little about it."""
-    check_every_chart_has_a_row(release.charts, SERVED_CHARTS)
+    served = (*SERVED_CHARTS, *SERVED_PREDICTION_CHARTS)
+    check_every_chart_has_a_row(release.charts, served)
     shown = {
         name
         for (name, _), chart in release.charts.items()
         if chart["status"] == "published"
     }
-    assert shown == {name for name, _ in release.charts} >= set(SERVED_CHARTS)
+    assert shown == {name for name, _ in release.charts} >= set(served)
 
 
 @pytest.mark.usefixtures("players", "_charts")
@@ -242,6 +259,19 @@ def test_the_answer_holds_only_what_was_published(players: Community) -> None:
     publish(FIRST_RELEASE, fresh=True)
 
     check_answer(read_answer(players.viewer), SERVED_CHARTS)
+    check_predictions_answer(read_predictions(players.viewer))
+
+
+def test_the_predictions_answer_holds_only_a_sparse_charts_progress(
+    players: Community, monkeypatch: Patch
+) -> None:
+    _narrow_the_matches(monkeypatch, lambda counted: counted.none())
+    publish(FIRST_RELEASE, fresh=True)
+
+    answer = read_predictions(players.viewer)
+
+    assert {chart["status"] for chart in answer.values()} == {"sparse"}
+    check_predictions_answer(answer)
 
 
 def test_everyone_gets_the_same_answer(players: Community) -> None:
@@ -345,6 +375,95 @@ def test_a_regrouped_band_excuses_only_its_own_chart() -> None:
         check_hidden_counts(history(sizes), possible)
 
 
+# The accepted case of the two prediction charts (ADR 0164)
+
+
+def _predictions(
+    *, wins: int = 0, hidden: int = 5, spread: int = 0, second: str = "upset_rate"
+) -> tuple[Release]:
+    """20 matches from 0 to 10 percent and ``hidden`` ones from 90 to 100, all
+    of them lost, and ``spread`` in every other group but the middle one."""
+    version = EngineVersion(engine_version="1.2.3", parameters_version="open-1")
+    live = {0: (20, wins), 90: (hidden, 0), 40: (180, 81)}
+    live |= {low: (spread, 0) for low in (10, 20, 30, 50, 60, 70, 80)}
+    upsets = {
+        low: (
+            live[low][0] + live[90 - low][0],
+            live[low][1] + live[90 - low][0] - live[90 - low][1],
+        )
+        for low in range(0, 50, 10)
+    }
+
+    def groups(counts: dict[int, tuple[int, int]]) -> list[PredictedMatches]:
+        return [
+            PredictedMatches(
+                chance_from=low,
+                chance_to=low + 10,
+                matches=matches,
+                hits=hits,
+                mean_chance=(low + 5) / 100 if matches else None,
+                version=version,
+            )
+            for low, (matches, hits) in counts.items()
+        ]
+
+    return (
+        Release(
+            FIRST_RELEASE,
+            {
+                ("live_predictions", None): asdict(
+                    live_predictions(groups(live)).chart
+                ),
+                (second, None): asdict(upset_rate(groups(upsets)).chart),
+            },
+            {
+                key: Counter(
+                    {f"{low} to {low + 10}": number for low, (number, _) in of.items()}
+                )
+                for key, of in (
+                    (("live_predictions", None), live),
+                    ((second, None), upsets),
+                )
+            },
+        ),
+    )
+
+
+def _similar(second: str = "upset_rate") -> list[tuple[Release]]:
+    """Each has the same live predictions, and the last the same upsets too."""
+    return [
+        *(_predictions(hidden=hidden, second=second) for hidden in range(20)),
+        _predictions(spread=1, second=second),
+    ]
+
+
+def test_the_two_prediction_charts_can_leave_one_count() -> None:
+    """The made-up example of ADR 0164: 20 or more with 0 percent, and 20 or
+    more with 20 percent upsets, leave only 5 for the hidden group."""
+    result = check_hidden_counts(_predictions(), _similar())
+
+    assert result["prediction pair"] == 1
+    assert set(result) == {"checked", "prediction pair"}
+
+
+def test_another_pair_that_leaves_one_count_is_not_excused(monkeypatch: Patch) -> None:
+    monkeypatch.setitem(CHARTS, "matches_by_hour", CHARTS["upset_rate"])
+    second = "matches_by_hour"
+
+    with pytest.raises(
+        AssertionError, match=r"90 to 100, with \('matches_by_hour', None\)"
+    ):
+        check_hidden_counts(_predictions(second=second), _similar(second))
+
+
+def test_a_prediction_chart_that_leaves_one_count_alone_is_not_excused() -> None:
+    """No other community has these live predictions with another count."""
+    with pytest.raises(
+        AssertionError, match=r"90 to 100, with \('live_predictions', None\)"
+    ):
+        check_hidden_counts(_predictions(), [_predictions(spread=1)])
+
+
 @pytest.mark.parametrize("under_the_limit", [True, False])
 def test_a_chart_that_opens_excuses_only_a_band_at_its_own_limit(
     under_the_limit: bool,
@@ -404,6 +523,11 @@ def _published_sizes(players: Community) -> None:
 def _answer(players: Community) -> None:
     publish(FIRST_RELEASE, fresh=True)
     check_answer(read_answer(players.viewer), SERVED_CHARTS)
+
+
+def _predictions_answer(players: Community) -> None:
+    publish(FIRST_RELEASE, fresh=True)
+    check_predictions_answer(read_predictions(players.viewer))
 
 
 def _count_private_players(patch: Patch) -> None:
@@ -466,6 +590,54 @@ def _show_groups_of_five(patch: Patch) -> None:
     patch.setattr(disclosure, "MINIMUM_COUNT", 5)
     patch.setattr(disclosure, "ROUNDING", 5)
     patch.setattr(disclosure._rounded, "__defaults__", (5,))
+
+
+def _show_ten_predicted_matches(patch: Patch) -> None:
+    patch.setattr(disclosure, "MINIMUM_PREDICTED", 10)
+
+
+def _always_count_team_a(patch: Patch) -> None:
+    patch.setattr(community, "chosen_team", lambda code: Team.A)
+
+
+def _count_the_raw_total(patch: Patch) -> None:
+    published = disclosure.PublishedPredictions
+
+    def with_total(**values: Any) -> Any:
+        more = disclosure.RoundedCount(at_least=210, fewer_than=None)
+        return published(**values | {"matches": more})
+
+    patch.setattr(disclosure, "PublishedPredictions", with_total)
+
+
+def _change_the_predictions(
+    patch: Patch, change: Callable[[StoredPredictionsOut], None]
+) -> None:
+    stored = community._stored_predictions
+
+    def changed() -> StoredPredictionsOut:
+        answer = stored()
+        change(answer)
+        return answer
+
+    patch.setattr(community, "_stored_predictions", changed)
+
+
+def _drop_a_rate(patch: Patch) -> None:
+    def drop(answer: StoredPredictionsOut) -> None:
+        assert answer.upset_rate
+        answer.upset_rate.groups[-1].predicted_chance = None
+
+    _change_the_predictions(patch, drop)
+
+
+def _show_the_exact_total(patch: Patch) -> None:
+    def show(answer: StoredPredictionsOut) -> None:
+        assert answer.live_predictions
+        assert answer.live_predictions.matches
+        answer.live_predictions.matches.at_least = 214
+
+    _change_the_predictions(patch, show)
 
 
 def _show_exact_counts(patch: Patch) -> None:
@@ -637,6 +809,14 @@ def _add_own_rating_before_the_cache(patch: Patch) -> None:
     _change_for_the_viewer(patch, _add_own_rating, community, "_stored_charts")
 
 
+def _add_own_rating_to_the_predictions(patch: Patch) -> None:
+    def add(answer: Any, viewer: Any) -> None:
+        own = RatingState.objects.filter(player__account=viewer).first()
+        answer.live_predictions.method.append(f"{own and own.rating}")
+
+    _change_for_the_viewer(patch, add, name="own_prediction_results")
+
+
 def _show_less_to_a_private_viewer(patch: Patch) -> None:
     def drop_spread(answer: CommunityInsightsOut, viewer: Any) -> None:
         if PlayerPrivacy.objects.filter(
@@ -681,6 +861,12 @@ def _rows(players: Community) -> None:
         ),
         (_skip_category_matches, check_left_out, "skips matches in "),
         (_show_groups_of_five, _published_sizes, "a small group shows"),
+        (_show_ten_predicted_matches, _all_sizes, "'live_predictions'.*wrong count"),
+        (_always_count_team_a, _all_sizes, "'live_predictions'.*wrong count"),
+        (_count_the_raw_total, _all_sizes, "wrong total"),
+        (_drop_a_rate, _predictions_answer, "upset_rate: groups is not as"),
+        (_show_the_exact_total, _predictions_answer, "matches is not as published"),
+        (_add_own_rating_to_the_predictions, check_same_for_everyone, "not the same"),
         (_show_exact_counts, _published_sizes, "wrong count"),
         (
             _show_exact_counts,
