@@ -26,10 +26,14 @@ code:
 
 No age is read, so players aged 13 to 17 are answered for like adults.
 Nothing is stored or logged about who asked or about whom.
+
+The score simulation (``apps.ratings.simulations``, #736, ADR 0160) uses the
+same checks: ``check_teams``, ``shown_players``, ``stored_ratings``, and
+``from_loaded_engine``.
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -80,25 +84,33 @@ class PredictionUnavailable(Exception):
     """A stored rating comes from another engine or config than the loaded one."""
 
 
-def _check_request(viewer: "_User", query: MatchPredictionQuery) -> None:
-    size = _TEAM_SIZES[str(query.format.value)]
-    if len(query.team) != size:
+def check_teams(
+    viewer: "_User",
+    rating_format: OfficialRatingFormat,
+    team: Sequence[str],
+    opponents: Sequence[str],
+) -> None:
+    """Refuse teams wrong in themselves (``PredictionRefused``): a team size,
+    a repeated code, or the viewer's own Player not on ``team``. It reads
+    only the viewer's own Player code."""
+    size = _TEAM_SIZES[str(rating_format.value)]
+    if len(team) != size:
         raise PredictionRefused("team", "team_size", TEAM_SIZE_MESSAGE)
-    if len(query.opponents) != size:
+    if len(opponents) != size:
         raise PredictionRefused("opponents", "team_size", TEAM_SIZE_MESSAGE)
-    counts = Counter([*query.team, *query.opponents])
+    counts = Counter([*team, *opponents])
     repeated = {code for code, count in counts.items() if count > 1}
     if repeated:
         # On team when the repeat touches it (a code on both sides
         # included), else on opponents, where the only repeat is.
-        field = "team" if repeated & set(query.team) else "opponents"
+        field = "team" if repeated & set(team) else "opponents"
         raise PredictionRefused(field, "duplicate_player", REPEATED_PLAYER_MESSAGE)
     own = (
         Player.objects.filter(account_id=viewer.pk)
         .values_list("public_code", flat=True)
         .first()
     )
-    if own is None or own not in query.team:
+    if own is None or own not in team:
         raise PredictionRefused("team", "invalid", NOT_ON_TEAM_MESSAGE)
 
 
@@ -107,7 +119,12 @@ def _check_request(viewer: "_User", query: MatchPredictionQuery) -> None:
 _CHECKED_COLUMNS = ("public_code", "account__is_active", "privacy__player")
 
 
-def _shown_players(viewer: "_User", codes: Sequence[str]) -> dict[str, Player]:
+def shown_players(viewer: "_User", codes: Sequence[str]) -> dict[str, Player]:
+    """The players behind ``codes``, by code, in one query.
+
+    Raises ``PredictionNotFound`` unless every one exists and is shown to
+    ``viewer``. Call it before any rating is read or any engine is built.
+    """
     players = {
         player.public_code: player
         for player in Player.objects.select_related("account", "privacy")
@@ -121,7 +138,23 @@ def _shown_players(viewer: "_User", codes: Sequence[str]) -> dict[str, Player]:
     return players
 
 
-def _from_loaded_engine(states: Sequence[RatingState]) -> bool:
+def stored_ratings(
+    players: Mapping[str, Player], codes: Sequence[str], rating_format: str
+) -> dict[str, RatingState | None]:
+    """Each code's stored rating in the format, in the order of ``codes``, in
+    one query. None for a player with no rating in it."""
+    states = {
+        state.player_id: state
+        for state in RatingState.objects.filter(
+            player__in=[players[code].pk for code in codes],
+            rating_format=rating_format,
+        )
+    }
+    return {code: states.get(players[code].pk) for code in codes}
+
+
+def from_loaded_engine(states: Sequence[RatingState]) -> bool:
+    """Whether every rating names the loaded engine, config, and parameters."""
     version = engine_adapter.engine_version()
     labels = engine_adapter.live_config()
     return all(
@@ -143,21 +176,14 @@ def predict_match(viewer: "_User", query: MatchPredictionQuery) -> MatchPredicti
     Raises ``PredictionRefused``, ``PredictionNotFound``, or
     ``PredictionUnavailable``. The codes in ``query`` are canonical.
     """
-    _check_request(viewer, query)
+    check_teams(viewer, query.format, query.team, query.opponents)
     codes = [*query.team, *query.opponents]
-    players = _shown_players(viewer, codes)
+    players = shown_players(viewer, codes)
     rating_format = str(query.format.value)
-    states = {
-        state.player_id: state
-        for state in RatingState.objects.filter(
-            player__in=[players[code].pk for code in codes],
-            rating_format=rating_format,
-        )
-    }
-    by_code = {code: states.get(players[code].pk) for code in codes}
+    by_code = stored_ratings(players, codes, rating_format)
     unrated = [code for code, state in by_code.items() if state is None]
     rated = [state for state in by_code.values() if state is not None]
-    if not unrated and not _from_loaded_engine(rated):
+    if not unrated and not from_loaded_engine(rated):
         raise PredictionUnavailable
 
     win_percent = None

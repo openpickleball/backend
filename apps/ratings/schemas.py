@@ -1791,14 +1791,11 @@ PREDICTION_UNAVAILABLE_MESSAGE: Final = (
 _PREDICTION_PLAYER_CODE = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 
 
-class MatchPredictionQuery(Schema):
-    """The match to predict: the two teams, the format, and the game format."""
+class _OwnMatchQuery(Schema):
+    """A match the caller would play in: the parameters a prediction and a
+    score simulation share. Each describes ``format`` itself."""
 
-    format: OfficialRatingFormat = Field(
-        description="singles or doubles. Doubles uses each player's overall "
-        "doubles rating. Mixed, men's, and women's doubles are category stats "
-        "and have no prediction."
-    )
+    format: OfficialRatingFormat
     team: list[_PREDICTION_PLAYER_CODE] = Field(
         description="Your team's OPEN Codes, yours included. Repeat it for "
         "your doubles partner. One code for singles, two for doubles."
@@ -1817,6 +1814,16 @@ class MatchPredictionQuery(Schema):
     )
     win_by: WinBy = Field(WinBy.TWO, description="The margin a game is won by.")
     best_of: BestOf = Field(BestOf.ONE, description="How many games a match is.")
+
+
+class MatchPredictionQuery(_OwnMatchQuery):
+    """The match to predict: the two teams, the format, and the game format."""
+
+    format: OfficialRatingFormat = Field(
+        description="singles or doubles. Doubles uses each player's overall "
+        "doubles rating. Mixed, men's, and women's doubles are category stats "
+        "and have no prediction."
+    )
 
 
 class PredictionPlayerOut(Schema):
