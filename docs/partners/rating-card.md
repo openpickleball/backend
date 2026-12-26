@@ -96,7 +96,7 @@ Use an iframe with the `url` your server got from OPEN, and choose its height yo
 ```html
 <iframe
   src="https://api.openpb.org/embed/v2/cards/<card token>"
-  title="OPEN rating"
+  title="Rating from OPEN"
   width="500"
   height="320"
   style="border: 0"

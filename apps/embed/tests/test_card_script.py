@@ -172,3 +172,14 @@ def test_the_two_scripts_are_not_the_same_file() -> None:
 
 def test_the_second_script_takes_every_token_open_makes() -> None:
     assert f"{{1,{TOKEN_MAX_LENGTH}}}" in SOURCES["/embed/v2/card.js"].read_text()
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_the_pilot_script_needs_the_frame_title_exactly_once(count: int) -> None:
+    """Raised at import, so an edit to the script cannot drop the title."""
+    title = b'frame.title = "OPEN rating";'
+
+    with pytest.raises(RuntimeError, match="frame title"):
+        views._pilot_script(title * count)
+
+    assert views._pilot_script(title) == b'frame.title = "Pilot rating from OPEN";'

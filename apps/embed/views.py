@@ -192,6 +192,11 @@ def _choice[T: StrEnum](value: str | None, options: type[T], default: T) -> T:
         return default
 
 
+def _pilot_words() -> bool:
+    """Whether the label says "pilot rating" (#858). Read on each request."""
+    return DEMONSTRATION_RATINGS and settings.PILOT_OPEN
+
+
 def _render(request: HttpRequest, player: Player | None) -> HttpResponse:
     """The card of ``player``, or the neutral card for None.
 
@@ -203,7 +208,7 @@ def _render(request: HttpRequest, player: Player | None) -> HttpResponse:
         "size": _choice(request.GET.get("size"), Size, Size.COMPACT),
         # Which words the label uses (#858). Also in the neutral card's title,
         # so it must not depend on the player.
-        "pilot_open": DEMONSTRATION_RATINGS and settings.PILOT_OPEN,
+        "pilot_open": _pilot_words(),
     }
     if player is not None:
         code = str(player.public_code)
@@ -331,14 +336,30 @@ def _linked_card(
 _CARD_SCRIPT_SECONDS: Final = 3600
 
 
-def _script(name: str) -> tuple[bytes, str]:
-    """A script's bytes and its ETag."""
-    content = Path(__file__).with_name(name).read_bytes()
+# The name card_v2.js gives the frame, which a screen reader reads out, and
+# the one it has while PILOT_OPEN is on (#858).
+_FRAME_TITLE: Final = b'frame.title = "OPEN rating";'
+_PILOT_FRAME_TITLE: Final = b'frame.title = "Pilot rating from OPEN";'
+
+
+def _script(name: str) -> bytes:
+    return Path(__file__).with_name(name).read_bytes()
+
+
+def _with_etag(content: bytes) -> tuple[bytes, str]:
     return content, f'"{hashlib.sha256(content).hexdigest()}"'
 
 
-_CARD_SCRIPT: Final = _script("card.js")
-_LINKED_CARD_SCRIPT: Final = _script("card_v2.js")
+def _pilot_script(content: bytes) -> bytes:
+    """The script with the pilot's frame title and no other change."""
+    if content.count(_FRAME_TITLE) != 1:
+        raise RuntimeError("card_v2.js must set its frame title exactly once.")
+    return content.replace(_FRAME_TITLE, _PILOT_FRAME_TITLE)
+
+
+_CARD_SCRIPT: Final = _with_etag(_script("card.js"))
+_LINKED_CARD_SCRIPT: Final = _with_etag(_script("card_v2.js"))
+_PILOT_CARD_SCRIPT: Final = _with_etag(_pilot_script(_script("card_v2.js")))
 
 
 # Public, unlike a card: the same bytes for everyone, with nothing of a player.
@@ -353,7 +374,10 @@ def card_script(request: HttpRequest) -> HttpResponse:
 @csrf_exempt
 @require_safe
 def linked_card_script(request: HttpRequest) -> HttpResponse:
-    """The script that defines ``<open-rating-card>`` for a signed card."""
+    """The script that defines ``<open-rating-card>`` for a signed card. In
+    the pilot it differs only in the frame's title."""
+    if _pilot_words():
+        return _script_response(request, *_PILOT_CARD_SCRIPT)
     return _script_response(request, *_LINKED_CARD_SCRIPT)
 
 
