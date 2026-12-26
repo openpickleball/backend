@@ -19,6 +19,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection
 from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
+from pytest_django.fixtures import Settings
 
 from apps.accounts.deletion import delete_account
 from apps.accounts.tests.factories import UserFactory
@@ -249,6 +250,32 @@ def test_a_singles_answer_says_its_odds_are_unchecked(
     assert body["provisional"] is False
     assert body["note"] == f"{PREDICTION_NOTE} {PREDICTION_SINGLES_NOTE}"
     assert [p["side"] for p in body["players"]] == ["team", "opponents"]
+
+
+def test_the_note_says_pilot_ratings_once_the_pilot_opens(
+    client: Client,
+    settings: Settings,
+    me: Player,
+    partner: Player,
+    rivals: list[Player],
+    rated: dict[str, float],
+) -> None:
+    doubles = doubles_params(me, partner, rivals)
+    singles = singles_params(me, rivals[0])
+    before = ask(client, **doubles).json()
+
+    settings.PILOT_OPEN = True
+    after = ask(client, **doubles).json()
+
+    pilot = (
+        "An estimate from pilot ratings, not a promise. Live ratings are "
+        "provisional between replays, so the estimate can change."
+    )
+    assert after == {**before, "note": pilot}
+    assert after["demonstration"] is True
+    assert ask(client, **singles).json()["note"] == (
+        f"{pilot} {PREDICTION_SINGLES_NOTE}"
+    )
 
 
 def test_codes_in_any_case_and_with_hyphens_are_answered(
