@@ -47,6 +47,10 @@ change depends on each player's true rating deviation, which the engine
 accepts only in its own saved state. It records the made-up match on a
 copy that is thrown away, and returns one player's change.
 
+How predictions turned out (``win_prediction_groups``, #735, ADR 0164) is
+the engine's own grouping of the chances it gave, with its edges as whole
+percents.
+
 A full replay (``run_replay``) also returns what the engine reported for
 each match that counted (``MatchUpdateValues``, #55), and a live update
 (``record_live``) returns the same values for its match.
@@ -1144,3 +1148,45 @@ def simulate_change(
             reason=None if result.reason is None else str(result.reason.value),
         )
     return SimulatedChange(change=float(result.deltas[str(player)]), reason=None)
+
+
+# How predictions turned out (#735, ADR 0164).
+
+
+@dataclass(frozen=True)
+class WinPredictionGroup:
+    """The predictions in one tenth of the chance to win, as plain data.
+
+    ``chance_from`` and ``chance_to`` are whole percents. ``mean_predicted``
+    is the engine's own mean, from 0 to 1 and not rounded. ``wins`` is how
+    many of the ``matches`` predictions came true.
+    """
+
+    chance_from: int
+    chance_to: int
+    mean_predicted: float
+    matches: int
+    wins: int
+
+
+def win_prediction_groups(
+    predictions: Iterable[tuple[float, bool]],
+) -> tuple[WinPredictionGroup, ...]:
+    """The engine's groups of ``(chance, won)`` predictions, lowest first.
+
+    Pass one for each match: a team's chance to win, and whether that team
+    won. The engine does the grouping and the means (hard rule 2), and a
+    group with no prediction is left out. Its edges are tenths and its win
+    rate is wins over count, so rounding gives back the whole percents and
+    the exact wins. The engine's own errors propagate.
+    """
+    return tuple(
+        WinPredictionGroup(
+            chance_from=round(group.lower * 100),
+            chance_to=round(group.upper * 100),
+            mean_predicted=float(group.mean_predicted),
+            matches=int(group.count),
+            wins=round(group.win_rate * group.count),
+        )
+        for group in open_engine.group_win_predictions(predictions)
+    )
