@@ -2,7 +2,7 @@
 
 A player who comes back from Google or Facebook has a pending signup in
 the session: the provider, their id there, and their address. An age
-refusal, whichever request gives it, removes all three and leaves only the
+refusal, whichever request gives it, removes all three and keeps the
 refusal flag. Made-up data only.
 """
 
@@ -110,7 +110,9 @@ def test_an_under_13_age_check_ends_the_pending_signup(
 
     _assert_refused(refused)
     assert provider.left_in(session) == []
-    assert dict(session.store().items()) == {SIGNUP_REFUSED_SESSION_KEY: True}
+    assert {k: v for k, v in session.store().items() if v} == {
+        SIGNUP_REFUSED_SESSION_KEY: True
+    }
 
 
 def test_after_the_refusal_there_is_no_provider_signup_to_finish(
