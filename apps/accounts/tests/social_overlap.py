@@ -110,6 +110,19 @@ class OtherRequest:
         return outcome
 
 
+def answer_after(act: Callable[[], object], change: Callable[[], object]) -> Any:
+    """What the request ``act`` answers when ``change`` commits while it
+    waits for the overlapping player's Account."""
+    other = OtherRequest(act)
+    with transaction.atomic():
+        User.objects.select_for_update(no_key=True).get(email=EMAIL)
+        change()
+        other.run()
+    answer = other.result()
+    assert other.waited
+    return answer
+
+
 def while_google_answers(
     monkeypatch: pytest.MonkeyPatch, google: FakeGoogle, act: Callable[[], object]
 ) -> None:

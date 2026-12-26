@@ -3,6 +3,7 @@ from typing import Any, ClassVar
 
 from django.apps import apps
 from django.conf import settings
+from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models, transaction
 from django.db.models import Q, QuerySet, Value
@@ -93,10 +94,32 @@ class User(AbstractUser):
     def check_password(self, raw_password: str | None) -> bool:
         """Django's check, False for a password that is not UTF-8 text
         (a lone surrogate from JSON), which the hasher cannot encode (#100).
-        Such a password can never have been set."""
+        Such a password can never have been set.
+
+        A correct password whose hash is out of date is stored again with
+        the preferred hasher, as Django does, but only while the row still
+        holds the hash that was checked. Another request may have set a new
+        password since this Account was loaded: it stays, and this Account
+        keeps the hash it was loaded with (#859). The answer is always
+        about the loaded hash."""
         if raw_password is not None and not is_encodable_password(raw_password):
             return False
-        return super().check_password(raw_password)
+        checked = self.password
+
+        def store_again(password: str) -> None:
+            self.set_password(password)
+            # As in Django: a newer hash is not a password change.
+            self._password = None
+            stored = (
+                type(self)
+                ._default_manager.using(self._state.db)
+                .filter(pk=self.pk, password=checked)
+                .update(password=self.password)
+            )
+            if not stored:
+                self.password = checked
+
+        return check_password(raw_password, checked, store_again)
 
     # Removing the inherited fields: the stubs type them as str.
     username = None  # type: ignore[assignment]

@@ -42,6 +42,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.agreements import current_versions, record_acceptance
+from apps.accounts.ended_session import ended_session_answer
 from apps.accounts.forms import SignupAgeForm
 from apps.accounts.headless_views import (
     _is_held_for_login,
@@ -49,6 +50,7 @@ from apps.accounts.headless_views import (
     _signup_not_allowed,
     is_any_accounts_login,
 )
+from apps.accounts.sessions import signed_in_account
 from apps.accounts.social_adapter import (
     is_provider_uid_conflict,
     lock_account,
@@ -280,8 +282,9 @@ def _with_provider(request: "HttpRequest", social: Any) -> Any:
 class ManageProvidersView(BaseManageProvidersView):
     """allauth's provider account list and disconnect, audited.
 
-    The disconnect locks the Account row first (as Account deletion does),
-    then records one ``social.disconnect`` event (the provider id only) in
+    The disconnect locks the Account row first (as Account deletion does)
+    and refuses a request whose session ended while it waited (#859), then
+    records one ``social.disconnect`` event (the provider id only) in
     a savepoint before allauth's delete, so allauth's reauthentication
     refusal rolls the event back.
 
@@ -306,6 +309,8 @@ class ManageProvidersView(BaseManageProvidersView):
     ) -> "HttpResponseBase":
         if request.method == "DELETE" and request.user.is_authenticated:
             lock_account(request.user.pk)
+            if signed_in_account(request, request.user.pk) is None:
+                return ended_session_answer(request)
         response: HttpResponseBase = super().dispatch(request, *args, **kwargs)
         return response
 
