@@ -1,6 +1,6 @@
 # The rating card
 
-Show a player's OPEN rating on your own website. OPEN hosts the card, so it always has the current rating with its reliability. It shows a rating only for a player who linked your app with OPEN and let it see their ratings, and only on the websites you register.
+Show a player's rating from OPEN on your own website. OPEN hosts the card, so it always has the current rating with its reliability. It shows a rating only for a player who linked your app with OPEN and let it see their ratings, and only on the websites you register.
 
 On production, every card says "Rating not available" until OPEN turns rating cards on. You can build and try yours in the partner sandbox now.
 
