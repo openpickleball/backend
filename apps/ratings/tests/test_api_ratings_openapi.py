@@ -504,6 +504,14 @@ def test_no_peak_schema_names_a_row_a_match_or_a_verdict(
         assert not fields & {"established", "reliability_level"}, name
 
 
+def test_a_peak_date_says_who_gets_it(document: dict[str, Any]) -> None:
+    field = _schema(document, "PeakRatingOut")["properties"]["reached_on"]
+    operation = document["paths"][PEAKS]["get"]
+
+    for text in (_flat(field["description"]), _flat(operation["description"])):
+        assert "only on singles, and only when they can see the opponent's" in text
+
+
 def test_the_window_peak_says_what_it_is_for(document: dict[str, Any]) -> None:
     properties = _schema(document, "FormatPeaksOut")["properties"]
     window_peak = _flat(properties["window_peak"]["description"])

@@ -25,10 +25,11 @@ never mixes two replays.
 Who gets a date: ``player_peaks()`` and ``partner_peaks()`` say who asks.
 The value is exact, so its match's date can tie the change to that match,
 whose scores and the public engine config then give another player's rating.
-The player gets every date. Another Account gets one only in ``singles`` and
-``doubles`` (a category date names a match's category, ADR 0073), and only
-when it may see the ratings of every other player of the match
-(``others_with_hidden_ratings``). A partner gets none.
+The player gets every date. Another Account gets one only in ``singles``, and
+only when it may see the opponent's ratings (``others_with_hidden_ratings``).
+A category date would name a match's category (ADR 0073), and so could a
+``doubles`` date: one match often sets the doubles and the category peak at
+the same value. A partner gets none.
 """
 
 from collections import defaultdict
@@ -129,7 +130,7 @@ def player_peaks(
     if viewer.pk != player.account_id:
         reached_on = Case(
             When(
-                Q(match__rating_updates__rating_format__in=SHARED_KEYS)
+                Q(match__rating_updates__rating_format=RatingFormat.SINGLES)
                 & ~Exists(others_with_hidden_ratings(player, viewer)),
                 then=reached_on,
             )

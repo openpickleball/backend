@@ -343,7 +343,7 @@ def test_only_the_formats_asked_for_are_read(me: Player, replay: RatingReplay) -
 # The date
 
 
-def test_another_account_gets_the_date_when_every_player_is_shown(
+def test_another_account_gets_a_date_only_on_singles(
     me: Player, replay: RatingReplay
 ) -> None:
     rated(me, replay, 4.0)
@@ -353,8 +353,9 @@ def test_another_account_gets_the_date_when_every_player_is_shown(
     found = player_peaks(me, viewer, formats=tuple(RatingFormat), today=TODAY).formats
 
     assert found[SINGLES].window_peak == Peak(4.0, 50.0, RECENT)
-    assert found[DOUBLES].lifetime_high == Peak(4.0, 50.0, RECENT)
-    # A category date would name a doubles match's category.
+    # A doubles date could name the match's category.
+    doubles = Peak(4.0, 50.0, None)
+    assert found[DOUBLES] == FormatPeaks(doubles, doubles)
     mixed = Peak(4.5, 50.0, None)
     assert found[RatingFormat.MIXED_DOUBLES] == FormatPeaks(mixed, mixed)
 

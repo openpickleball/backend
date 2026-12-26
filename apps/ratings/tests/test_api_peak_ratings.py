@@ -4,8 +4,8 @@ Sign-in is required. The operation shows a player exactly where the rating
 lookup does: to every signed-in Account while the player's Account is
 active, players aged 13 to 17 included, with the same 404 for everyone
 else, and a doubles category only while the player's gender division is
-shown. The dates are the player's own; another Account gets one only when
-it cannot tie another player's hidden rating, or a category, to a match.
+shown. The dates are the player's own; another Account gets one only on
+singles, and only while the opponent's ratings are shown to it.
 Made-up data only.
 """
 
@@ -205,7 +205,7 @@ def test_the_window_peak_is_null_with_no_match_in_the_window(
 
 
 def test_another_account_sees_the_category_only_with_the_division(
-    player: Player, peaks: None, recent: date
+    player: Player, peaks: None
 ) -> None:
     viewer = stranger()
 
@@ -216,11 +216,46 @@ def test_another_account_sees_the_category_only_with_the_division(
 
     assert set(hidden) == {"singles", "doubles"}
     assert set(shown) == {"singles", "doubles", "mixed_doubles"}
-    # The date would name a doubles match's category, so it is left out.
+    # No doubles match is dated: its date could name the match's category.
     mixed = peak(3.75, 35.0, None, official=False)
     assert shown["mixed_doubles"] == {"window_peak": mixed, "lifetime_high": mixed}
-    assert shown["doubles"]["window_peak"] == peak(3.5, 35.0, recent)
+    doubles = peak(3.5, 35.0, None)
+    assert shown["doubles"] == {"window_peak": doubles, "lifetime_high": doubles}
     assert {key: shown[key] for key in hidden} == hidden
+
+
+def test_equal_doubles_and_mixed_peaks_date_no_match(
+    player: Player, replay: RatingReplay, recent: date
+) -> None:
+    # The same match set both peaks at the same value, so a date on the
+    # doubles peak would date the mixed doubles match.
+    match, _ = saved_match(
+        players={
+            Team.A: [player, PlayerFactory.create()],
+            Team.B: [PlayerFactory.create(), PlayerFactory.create()],
+        },
+        played_on=recent,
+        rating_format=MIXED,
+    )
+    for rating_format in (DOUBLES, MIXED):
+        make_match_update(
+            match, replay, {player: (4.0, 50.0)}, rating_format=rating_format
+        )
+    show_division(player, Visibility.SIGNED_IN)
+    own = signed_in(player.account)
+
+    for theirs in (
+        read(stranger(), player.public_code)["peaks"],
+        read(own, player.public_code, view_as="signed_in")["peaks"],
+    ):
+        doubles, mixed = theirs["doubles"], theirs["mixed_doubles"]
+        assert doubles["window_peak"] == peak(4.0, 50.0, None)
+        assert doubles["lifetime_high"] == peak(4.0, 50.0, None)
+        assert mixed["window_peak"] == peak(4.0, 50.0, None, official=False)
+        assert mixed["lifetime_high"] == peak(4.0, 50.0, None, official=False)
+    mine = read(own, player.public_code)["peaks"]
+    assert mine["doubles"]["window_peak"] == peak(4.0, 50.0, recent)
+    assert mine["mixed_doubles"]["window_peak"]["reached_on"] == recent.isoformat()
 
 
 def test_a_player_with_only_a_hidden_category_shows_no_replay(
@@ -246,6 +281,11 @@ def test_a_player_with_only_a_hidden_category_shows_no_replay(
 def test_an_inactive_opponent_takes_the_date_but_not_the_value(
     player: Player, opponent: Player, peaks: None, recent: date, old: date
 ) -> None:
+    dated = read(stranger(), player.public_code)["peaks"]["singles"]
+    assert dated == {
+        "window_peak": peak(4.0, 40.0, recent),
+        "lifetime_high": peak(4.5, 45.0, old),
+    }
     opponent.account.is_active = False
     opponent.account.save(update_fields=["is_active"])
 
@@ -256,7 +296,6 @@ def test_an_inactive_opponent_takes_the_date_but_not_the_value(
         "window_peak": peak(4.0, 40.0, None),
         "lifetime_high": peak(4.5, 45.0, None),
     }
-    assert theirs["doubles"]["window_peak"] == peak(3.5, 35.0, recent)
     assert own["singles"]["lifetime_high"] == peak(4.5, 45.0, old)
 
 

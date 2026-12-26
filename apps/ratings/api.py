@@ -34,9 +34,8 @@ doubles category.
 A player's peak ratings (``get_player_peak_ratings``, issue #174, ADR 0079)
 follow the rating lookup's visibility exactly, formats included. The values
 are the same for every viewer (``apps.ratings.peaks``). The dates are the
-player's own; another Account, and the preview, get one only on ``singles``
-and ``doubles``, and only when every other player of that match is shown to
-them. Never decide here, or anywhere, who may enter a division.
+player's own; another Account, and the preview, get one only on ``singles``,
+and only when the opponent's ratings are shown to them. Never decide here, or anywhere, who may enter a division.
 
 A player's rating history (``list_player_rating_history``) is shown the
 same way as the rating lookup and match history
@@ -443,10 +442,11 @@ def get_player_peak_ratings(
 
     Every signed-in player sees the peaks, of players aged 13 to 17 too.
     `reached_on`, the date of the match, is for the player. Anyone else gets
-    it only on singles and doubles, when they can see the ratings of every
-    other player in that match. An unknown or malformed code and a player
-    whose Account is inactive get the same 404. With ``view_as=signed_in``,
-    the player sees their own peaks as another signed-in player sees them.
+    it only on singles, and only when they can see the opponent's ratings:
+    a doubles date could name the category of the match. An unknown or
+    malformed code and a player whose Account is inactive get the same 404.
+    With ``view_as=signed_in``, the player sees their own peaks as another
+    signed-in player sees them.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(

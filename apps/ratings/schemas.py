@@ -432,10 +432,10 @@ _PEAK_RELIABILITY = (
 _REACHED_ON = (
     "The date of the match that set this peak. The player sees every date, "
     "except in a preview with view_as, which answers as anyone else. Anyone "
-    "else sees it only on singles and doubles, and only when they can see the "
-    "ratings of every other player in that match; otherwise it is null and "
-    "the rating is still shown. Always null for them on mixed, men's, and "
-    "women's doubles: the date could name the category of a match."
+    "else sees it only on singles, and only when they can see the opponent's "
+    "ratings; otherwise it is null and the rating is still shown. Always null "
+    "for them on doubles and on mixed, men's, and women's doubles: the date "
+    "could name the category of a match."
 )
 _WINDOW_PEAK = (
     "The player's highest rating from a match played in the window: on or "
