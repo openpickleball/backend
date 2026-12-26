@@ -574,8 +574,10 @@ def get_match(request: HttpRequest, code: MatchCode) -> MyMatchPageOut:
     player = participant_player(account, match)
     if player is None:
         raise Http404
-    own = own_match_change(player, account, match)
-    return my_match_page_out(_loaded(match, account), account, own)
+    loaded = _loaded(match, account)
+    # Read last, so the change is never older than the match it is shown on.
+    own = own_match_change(player, account, loaded)
+    return my_match_page_out(loaded, account, own)
 
 
 _CHANGE_RESPONSES = {

@@ -1,9 +1,9 @@
 """Why a match moved the signed-in player's rating, in words (#501, ADR 0166).
 
 ``own_match_change()`` gives ``get_match`` the viewer's own change for the
-match and one short text about it. Both come from one read of the match's
-stored update, so a replay that commits in between cannot make them
-disagree. The owner chose the wording: change it only with a new decision.
+match and one short text about it. Both come from one query
+(``apps.ratings.own_matches.own_match``), so nothing that commits meanwhile
+can make them disagree. The owner chose the wording: change it only with a new decision.
 
 The text says which way the rating moved and what decided it: the team's
 share of the points against the share the engine expected. It never says why
@@ -26,13 +26,11 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Final
 
-from django.db.models import Q
-
 from apps.matches.models import Match, MatchFormat, MatchType
 from apps.players.models import Player
 from apps.ratings.display import two_decimals
-from apps.ratings.match_changes import MatchRatingChange, viewer_rating_changes
-from apps.ratings.own_matches import StoredMatch, own_stored_matches
+from apps.ratings.match_changes import MatchRatingChange
+from apps.ratings.own_matches import StoredMatch, own_match
 from apps.ratings.reliability import BUILDING_FROM
 from apps.ratings.stats import Outcome
 
@@ -90,33 +88,25 @@ class OwnMatchChange:
 def own_match_change(player: Player, viewer: "_User", match: Match) -> OwnMatchChange:
     """``player``'s change for ``match`` and why, for ``viewer``.
 
-    ``player`` is ``viewer``'s own Player, and played in the match.
+    ``player`` is ``viewer``'s own Player, and played in the match. One
+    query.
     """
-    match_format = MatchFormat(match.format)
-    found = own_stored_matches(player, viewer, match_format, Q(match=match.pk))
-    code = str(player.public_code)
-    for stored in found.matches:
-        own = stored.players.get(code)
-        if own is None:
-            return OwnMatchChange(change=None, explanation=NO_CHANGE)
-        return OwnMatchChange(
-            change=MatchRatingChange(
-                delta=own["delta"], provisional=stored.provisional
-            ),
-            explanation=explain(
-                stored,
-                code=code,
-                match_format=match_format,
-                match_type=match.match_type,
-            ),
-        )
-    if not found.left_out:
+    own = own_match(player, viewer, match)
+    if own is None:
         return OwnMatchChange(change=None, explanation=None)
-    # It counts, but another player's ratings are hidden or nothing is
-    # stored. Only the viewer's own number can be shown.
-    change = viewer_rating_changes(viewer, [match.pk]).get(match.pk)
+    if own.change is None:
+        return OwnMatchChange(change=None, explanation=NO_CHANGE)
+    if own.stored is None:
+        # Another player's ratings are hidden. Only the number can be shown.
+        return OwnMatchChange(change=own.change, explanation=CANNOT_EXPLAIN)
     return OwnMatchChange(
-        change=change, explanation=NO_CHANGE if change is None else CANNOT_EXPLAIN
+        change=own.change,
+        explanation=explain(
+            own.stored,
+            code=str(player.public_code),
+            match_format=MatchFormat(match.format),
+            match_type=match.match_type,
+        ),
     )
 
 
