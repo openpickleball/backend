@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-25
 
-This answers issue #736. The feature is built and off by default (see As built). A player asks "if we win 11 to 7, what happens to my rating?" and see their own change.
+This answers issue #736. The feature is built and off by default (see As built). A player asks "if we win 11 to 7, what happens to my rating?" and sees their own change.
 
 **Engine 1.1.0, the version OPEN pins ([ADR 0161](0161-adopt-engine-1-1-0.md)), can do this**, but only from its whole saved state. It cannot do it the light way match predictions work ([ADR 0146](0146-match-prediction.md)).
 
@@ -128,9 +128,9 @@ No new personal data is collected. Before this turns on, a published version sho
 
 - The operation is `get_rating_simulation`, `GET /api/v1/me/rating-simulation`, tag `ratings`, on `apps.ratings.api.me_router`. The service is `apps/ratings/simulations.py`; the engine call is `engine_adapter.simulate_change`. The checks on the teams, the players, and the stored ratings are the prediction's own functions.
 - The query parameters are the prediction's, plus two required ones: `match_type`, and `games`, one for each game with the caller's points first (`games=11-7`). `validate_match` checks the score, so the rules are the ones for a recorded match.
-- The answer carries `outcome` (`estimated`, `unrated`, `repeat_limit`, or `not_counted`), `change`, `explanation`, `unrated`, `provisional`, `demonstration`, `note`, and the match that was asked about. The date used is left out, because it can be another player's last match date.
+- The answer carries `outcome` (`estimated`, `unrated`, `repeat_limit`, or `not_counted`), `change`, `explanation`, `unrated`, `provisional`, `demonstration`, `note`, and the format, match type, game format, and scores that were asked about. It does not repeat the two teams. The date used is left out, because it can be another player's last match date.
 - **The sentence about a win that lowers a rating changed.** It says "You were expected to win a larger share" in place of "win by more". In a best of 3, a team can win with fewer than half of the points, and may never have been the favorite.
-- **One simulation runs at a time,** across every web process. Another request meanwhile gets the 503 at once and does not wait. The throttle limits one Account, but not many Accounts asking together. The 503 has its own fixed text.
+- **One simulation runs at a time,** across every web process. Another request meanwhile gets the 503 at once and does not wait. The throttle limits one Account, but not many Accounts asking together. The 503 has its own fixed text, in place of the prediction's.
 - The throttle is `API_RATING_SIMULATION_THROTTLE_PER_MINUTE` (10) and `API_RATING_SIMULATION_THROTTLE_PER_DAY` (100), for each Account. A request that gets the 503 counts too.
 - The setting is `RATING_SIMULATIONS_ENABLED`. Unset, it is on with DEBUG on, and off otherwise. It is off in tests. While it is off, every request gets the same 404. Turn it on in production only after match predictions are on and a published Privacy Policy describes simulations.
 - **Measured on the running server,** at 5,000 players and 25,000 mixed doubles matches on a development computer: 27 MB of JSON, about 0.7 seconds for each request, and about 185 MB more memory in the web worker while it ran. Two workers together reached 551 MB. Production's web instance has 512 MB, so the simulation has to move to the function #703 adds, or be turned off, before OPEN is that large.
