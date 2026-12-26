@@ -1,4 +1,4 @@
-"""Releases of the community charts (#722, #723, #733, ADR 0153).
+"""Releases of the community charts (#722, #723, #733, #735, ADR 0153).
 
 ``release_weekly_charts()`` and ``release_monthly_charts()`` (the beat tasks)
 read the ratings and count the matches, pass them through
@@ -11,6 +11,9 @@ The weekly rating spread and the monthly ratings by age and by division count
 the players of ``percentile_population()`` and nobody else (CS1), so a player
 who leaves rankings is gone at the next release (CS5). A detail chart also
 leaves out a player who hides that detail (CS2).
+
+The live predictions and the upset rate (#735, ADR 0164) read the chances
+the newest replay stored. The engine groups them (hard rule 2).
 
 A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
@@ -42,12 +45,15 @@ from apps.insights.disclosure import (
     Disclosure,
     DivisionPlayer,
     EngineVersion,
+    PredictedMatches,
+    live_predictions,
     matches_by_format,
     matches_by_month,
     matches_by_weekday,
     rating_spread,
     ratings_by_age,
     ratings_by_division,
+    upset_rate,
 )
 from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import (
@@ -56,12 +62,14 @@ from apps.insights.schemas import (
     CommunityGroupOut,
     CommunityInsightsOut,
 )
-from apps.matches.models import Match, OfficialRatingFormat
+from apps.matches.models import Match, OfficialRatingFormat, Team
 from apps.players.age import is_adult
 from apps.players.models import Visibility
 from apps.ratings.cache import cached_schema, invalidate_on_commit
-from apps.ratings.models import RatingReplay
+from apps.ratings.engine_adapter import win_prediction_groups
+from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.percentiles import percentile_population
+from apps.ratings.stats import Outcome, games_won, outcome
 
 logger = logging.getLogger(__name__)
 
@@ -110,11 +118,12 @@ def _last_replay_version() -> EngineVersion | None:
 
 
 def _one_version(versions: Collection[EngineVersion]) -> EngineVersion | None:
-    """The one version of the ratings that were read (CS22).
+    """The one version of the ratings or chances that were read (CS22).
 
     A replay writes the versions of every rating, and a rating with a later
     live update is provisional and not counted, so all rows have one version.
-    Two raise, and the last release stays. With no rating to count, the newest
+    A replay also replaces every stored chance (ADR 0162).
+    Two raise, and the last release stays. With nothing to count, the newest
     replay gives the version, so that a stored release never tells nobody from
     a few (CS17).
     """
@@ -305,9 +314,116 @@ def match_charts(today: date) -> list[Disclosure]:
     ]
 
 
+def chosen_team(match_code: str) -> Team:
+    """The team whose chance and result the live predictions count (ADR 0164).
+
+    A match counts once, so for one team, chosen without looking at the
+    result. Always team A would not do: an organizer may list the winners
+    first. One bit of a digest of the OPEN Code, which is random and is issued
+    before anyone sees it, is the same in every release.
+    """
+    digest = hashlib.sha256(match_code.encode()).digest()
+    return Team.B if digest[0] & 1 else Team.A
+
+
+def _is_even(chance: float) -> bool:
+    """Whether neither team has the lower chance. The rounding only removes
+    float noise."""
+    return round(chance, 9) == 0.5
+
+
+def _predicted(
+    predictions: list[tuple[float, bool]], version: EngineVersion | None
+) -> list[PredictedMatches]:
+    """The engine's groups of ``predictions``. With none, one empty group,
+    since a chart takes its version from a group."""
+    return [
+        PredictedMatches(
+            chance_from=group.chance_from,
+            chance_to=group.chance_to,
+            matches=group.matches,
+            hits=group.wins,
+            mean_chance=group.mean_predicted,
+            version=version,
+        )
+        for group in win_prediction_groups(predictions)
+    ] or [
+        PredictedMatches(
+            chance_from=0,
+            chance_to=10,
+            matches=0,
+            hits=0,
+            mean_chance=None,
+            version=version,
+        )
+    ]
+
+
+def prediction_charts() -> list[Disclosure]:
+    """How often the engine's chances came true, then how often the team with
+    the lower chance won (#735, ADR 0164).
+
+    The chances of the newest replay for every counted match (CS4), singles
+    and doubles together. The engine works each out from the matches before
+    it. A live update's row is provisional and names no version, so it waits
+    for the next replay. A doubles match counts by its overall ``doubles`` row:
+    its category row names a division. Left out: a match the engine gave no
+    chance, and one without a winner, which no counted match is. An even match
+    is left out of the upset rate only.
+
+    One query, so the two charts cannot disagree about a match. It reads no
+    player.
+    """
+    rows = (
+        MatchUpdate.objects.filter(
+            match__in=Match.objects.counted(),
+            replay__isnull=False,
+            rating_format__in=OfficialRatingFormat.values,
+            win_probability_a__isnull=False,
+        )
+        .order_by()
+        .values(
+            "pk",
+            "match__public_code",
+            "win_probability_a",
+            "replay__engine_version",
+            "replay__parameter_fingerprint",
+        )
+        .annotate(**games_won())
+    )
+    live: list[tuple[float, bool]] = []
+    upsets: list[tuple[float, bool]] = []
+    versions: set[EngineVersion] = set()
+    for row in rows.iterator():
+        versions.add(
+            EngineVersion(
+                engine_version=row["replay__engine_version"],
+                parameters_version=row["replay__parameter_fingerprint"],
+            )
+        )
+        chance_a = row["win_probability_a"]
+        result = outcome({**row, "team": Team.A})
+        if chance_a is None or result == Outcome.NEITHER:
+            continue
+        a_won = result == Outcome.WIN
+        # The other team's chance is 1 minus team A's, as in ``own_matches``.
+        by_team = {
+            Team.A: (chance_a, a_won),
+            Team.B: (1 - chance_a, not a_won),
+        }
+        live.append(by_team[chosen_team(row["match__public_code"])])
+        if not _is_even(chance_a):
+            upsets.append(min(by_team.values()))
+    version = _one_version(versions)
+    return [
+        live_predictions(_predicted(live, version)),
+        upset_rate(_predicted(upsets, version)),
+    ]
+
+
 def weekly_charts(today: date) -> list[Disclosure]:
     """Every chart of the weekly release (CS21)."""
-    return [*rating_spreads(), *match_charts(today)]
+    return [*rating_spreads(), *match_charts(today), *prediction_charts()]
 
 
 def monthly_charts(today: date) -> list[Disclosure]:
@@ -378,8 +494,8 @@ def release_charts(
 
 
 def release_weekly_charts() -> None:
-    """This week's release of the rating spread and the match charts, unless
-    it has one."""
+    """This week's release of the rating spread, the match charts, and the
+    prediction charts, unless it has one."""
     release_charts(ReleaseCadence.WEEKLY, weekly_charts)
 
 
