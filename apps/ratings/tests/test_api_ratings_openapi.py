@@ -344,7 +344,7 @@ def test_results_with_a_partner_say_who_gets_them_and_rate_nobody(
 
 # A peak is a rating right after one match, and the engine does not report
 # ``established`` for one match (#174, ADR 0079). Its reliability says so.
-PEAK_SCHEMAS = {"PeakRatingOut"}
+PEAK_SCHEMAS = {"PeakRatingOut", "PartnerPeakRatingOut"}
 
 
 def _rating_schemas(document: dict[str, Any]) -> dict[str, dict[str, Any]]:

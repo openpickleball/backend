@@ -129,7 +129,9 @@ names the player's gender division, which no rating read gives a partner
 ``PARTNER_RATINGS_MAX`` values, and platform player IDs only with an
 Organizer that owns or granted the application; every refusal is
 decided from the request and that Organizer alone, before any Player or
-link is read (``apps.ratings.partner_reads``).
+link is read (``apps.ratings.partner_reads``). ``include_peaks`` on either
+batch operation adds each found player's singles and doubles peak ratings,
+with no date (#174).
 
 A match prediction (``get_match_prediction``, on ``me_router``, mounted at
 /api/v1/me/, #261, ADR 0146) gives the signed-in player's team its chance
@@ -215,6 +217,7 @@ from apps.ratings.rankings import ranking_page
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    LOOKUP_INCLUDE_PEAKS,
     PARTNER_RATINGS_MAX,
     PARTNER_RATINGS_ORGANIZER_MESSAGE,
     PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
@@ -948,6 +951,7 @@ _PLATFORM_PLAYER_ID_QUERY = QueryParam(
     None, description=_PLATFORM_PLAYER_ID_DESCRIPTION
 )
 _ORGANIZER_QUERY = QueryParam(None, description=_ORGANIZER_DESCRIPTION)
+_INCLUDE_PEAKS_QUERY = QueryParam(False, description=LOOKUP_INCLUDE_PEAKS)
 
 
 def _refused(loc: tuple[str, ...], code: str, message: str) -> NinjaValidationError:
@@ -960,6 +964,7 @@ def _lookup(
     codes: list[str],
     platform_ids: list[str],
     organizer: str | None,
+    include_peaks: bool,
     source: str,
 ) -> PartnerRatingsOut:
     """The batch lookup both operations share, its refusals located under
@@ -992,6 +997,7 @@ def _lookup(
         codes=codes,
         platform_player_ids=platform_ids,
         organizer_id=organizer_id,
+        include_peaks=include_peaks,
     )
 
 
@@ -1007,6 +1013,7 @@ def lookup_partner_ratings(
     player: list[str] | None = _PLAYER_QUERY,
     platform_player_id: list[PlatformPlayerId] | None = _PLATFORM_PLAYER_ID_QUERY,
     organizer: str | None = _ORGANIZER_QUERY,
+    include_peaks: bool = _INCLUDE_PEAKS_QUERY,
 ) -> PartnerRatingsOut:
     """Current OPEN ratings for up to 100 players in one request.
 
@@ -1029,6 +1036,13 @@ def lookup_partner_ratings(
     official OPEN ratings: a mixed, men's, or women's doubles category stat
     would name the player's gender division.
 
+    With `include_peaks`, each found player also has `peak_ratings`: their
+    highest singles and doubles ratings, each with its own reliability.
+    `window_peak` is from the matches they played in the last `window_days`
+    days. Use it to check which division a player may enter; OPEN does not
+    decide that. No date of a match is given, and a player not found has
+    none.
+
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
     grant your application. The organizer is checked whenever it is sent,
@@ -1039,7 +1053,7 @@ def lookup_partner_ratings(
     8190 bytes, OPEN's server limit, or the server answers 414 before
     the lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100
     platform player IDs of up to 61 characters that need no percent
-    encoding. Longer IDs, or IDs with characters that must be percent
+    encoding, with `include_peaks=true` or without it. Longer IDs, or IDs with characters that must be percent
     encoded, fit fewer. Send them with
     `POST /api/v1/partner/ratings/lookup` instead: the same lookup, with
     the values in a JSON body.
@@ -1049,6 +1063,7 @@ def lookup_partner_ratings(
         codes=player or [],
         platform_ids=platform_player_id or [],
         organizer=organizer,
+        include_peaks=include_peaks,
         source="query",
     )
 
@@ -1087,6 +1102,13 @@ def lookup_partner_ratings_by_body(
     shown, the two official OPEN ratings: a mixed, men's, or women's doubles
     category stat would name the player's gender division.
 
+    With `include_peaks`, each found player also has `peak_ratings`: their
+    highest singles and doubles ratings, each with its own reliability.
+    `window_peak` is from the matches they played in the last `window_days`
+    days. Use it to check which division a player may enter; OPEN does not
+    decide that. No date of a match is given, and a player not found has
+    none.
+
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is
     unknown or does not own or grant your application. The organizer is
@@ -1099,6 +1121,7 @@ def lookup_partner_ratings_by_body(
         codes=payload.player if payload else [],
         platform_ids=payload.platform_player_id if payload else [],
         organizer=payload.organizer if payload else None,
+        include_peaks=payload.include_peaks if payload else False,
         source="body",
     )
 

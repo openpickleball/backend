@@ -84,6 +84,8 @@ rankings (``OfficialRatingFormat``, ADR 0103).
 each echoing that value and, when the player is found and shared with
 partners, their OPEN Code, profile link, and singles and doubles ratings
 as ``RatingOut`` (a doubles category names the gender division).
+With ``include_peaks`` a found player also has ``PartnerPeakRatingsOut``
+(issue #174): singles and doubles peaks, with no date of a match.
 A player not shared with partners is answered exactly like an unknown
 one. No name, birth date, gender, or payment field (hard rule 7).
 
@@ -682,7 +684,7 @@ PARTNER_RATINGS_TOO_MANY_MESSAGE: Final = (
 # The longest platform player ID, in ASCII characters that need no percent
 # encoding, of which 100 still fit gunicorn's request line limit
 # (``REQUEST_LINE_MAX``, 8190 bytes) in a GET of the lookup with
-# ``organizer`` given. 100 OPEN Codes always fit. A test pins it.
+# ``organizer`` and ``include_peaks=true`` given. 100 OPEN Codes always fit. A test pins it.
 PARTNER_RATINGS_GET_ID_LENGTH: Final = 61
 PARTNER_RATINGS_NONE_MESSAGE: Final = "Enter at least one player or platform player ID."
 PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE: Final = (
@@ -722,6 +724,11 @@ _LOOKUP_ORGANIZER = (
     "`platform_player_id`. It is checked whenever it is sent, also with "
     "OPEN Codes only."
 )
+LOOKUP_INCLUDE_PEAKS: Final = (
+    "Send true to get each found player's peak ratings too, in "
+    "`peak_ratings`: their highest singles and doubles ratings, in the peak "
+    "window and ever. False by default."
+)
 
 
 class PartnerRatingsLookupIn(Schema):
@@ -745,6 +752,7 @@ class PartnerRatingsLookupIn(Schema):
         json_schema_extra={"maxItems": PARTNER_RATINGS_MAX},
     )
     organizer: str | None = Field(default=None, description=_LOOKUP_ORGANIZER)
+    include_peaks: bool = Field(default=False, description=LOOKUP_INCLUDE_PEAKS)
 
     @model_validator(mode="before")
     @classmethod
@@ -776,6 +784,90 @@ class PartnerRatingsLookupIn(Schema):
         if value is not None and not isinstance(value, str):
             raise PydanticCustomError("invalid", PARTNER_RATINGS_ORGANIZER_MESSAGE)
         return value
+
+
+class PartnerPeakRatingOut(Schema):
+    """One peak of a player, for a partner: a stored rating right after one
+    match, with its reliability.
+
+    It never says which match, or when it was played. The OPEN standard
+    requires any app that shows an OPEN rating to show its reliability next
+    to it. Every rating is a demonstration rating while the engine is a
+    demonstration package.
+    """
+
+    rating: float = Field(description="The rating, as the engine gave it.")
+    reliability: float = Field(description=_PEAK_RELIABILITY)
+    spec_version: str = Field(description=_SPEC_VERSION)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    official: bool = Field(description=_PARTNER_OFFICIAL)
+
+
+class PartnerFormatPeaksOut(Schema):
+    """A player's two peaks in singles or doubles, for a partner.
+
+    Every counted match counts for both. A voided or corrected match never
+    does.
+    """
+
+    window_peak: PartnerPeakRatingOut | None = Field(description=_WINDOW_PEAK)
+    lifetime_high: PartnerPeakRatingOut = Field(description=_LIFETIME_HIGH)
+
+
+class PartnerPeakRatingsOut(Schema):
+    """A player's singles and doubles peak ratings, for a partner.
+
+    Every rating is a demonstration rating while the engine is a
+    demonstration package.
+    """
+
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    window_days: int = Field(description=_WINDOW_DAYS)
+    window_start: date = Field(description=_WINDOW_START)
+    replay: ReplayProvenanceOut | None = Field(description=_PEAK_REPLAY)
+    peaks: dict[RatingFormat, PartnerFormatPeaksOut] = Field(
+        description=(
+            "The player's singles and doubles peaks keyed by rating format. "
+            "Only the formats with a peak appear; empty when none. A mixed, "
+            "men's, or women's doubles category stat is never shown: it would "
+            "name the player's gender division."
+        )
+    )
+
+
+def _partner_peak_out(peak: Peak, replay: PeakReplay) -> PartnerPeakRatingOut:
+    return PartnerPeakRatingOut(
+        rating=peak.rating,
+        reliability=peak.reliability,
+        spec_version=replay.spec_version,
+        demonstration=DEMONSTRATION_RATINGS,
+        # A partner's peaks are read in ``SHARED_KEYS`` only.
+        official=True,
+    )
+
+
+def partner_peak_ratings_out(found: PeakRatings) -> PartnerPeakRatingsOut:
+    """One found player's peaks, from ``apps.ratings.peaks.partner_peaks()``."""
+    peaks: dict[RatingFormat, PartnerFormatPeaksOut] = {}
+    # No replay means no peak.
+    if found.replay is not None:
+        for key, values in found.formats.items():
+            window_peak = values.window_peak
+            peaks[key] = PartnerFormatPeaksOut(
+                window_peak=(
+                    None
+                    if window_peak is None
+                    else _partner_peak_out(window_peak, found.replay)
+                ),
+                lifetime_high=_partner_peak_out(values.lifetime_high, found.replay),
+            )
+    return PartnerPeakRatingsOut(
+        demonstration=DEMONSTRATION_RATINGS,
+        window_days=found.window_days,
+        window_start=found.window_start,
+        replay=_replay_out(found.replay),
+        peaks=peaks,
+    )
 
 
 class PartnerRatingResultOut(Schema):
@@ -813,6 +905,12 @@ class PartnerRatingResultOut(Schema):
             "none or when not found. Both are official OPEN ratings, so each "
             "has official true. A mixed, men's, or women's doubles category "
             "stat is never shown: it would name the player's gender division."
+        )
+    )
+    peak_ratings: PartnerPeakRatingsOut | None = Field(
+        description=(
+            "The player's singles and doubles peak ratings. Null unless you "
+            "send `include_peaks`, and null when not found."
         )
     )
 

@@ -8212,6 +8212,32 @@
         "title": "PartnerClubOut",
         "type": "object"
       },
+      "PartnerFormatPeaksOut": {
+        "description": "A player's two peaks in singles or doubles, for a partner.\n\nEvery counted match counts for both. A voided or corrected match never\ndoes.",
+        "properties": {
+          "lifetime_high": {
+            "$ref": "#/components/schemas/PartnerPeakRatingOut",
+            "description": "The player's highest rating from any match, however long ago. A stat to show on a profile, not for checking divisions. The same as window_peak when that match is in the window."
+          },
+          "window_peak": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPeakRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's highest rating from a match played in the window: on or after window_start. Use this one to check which division a player may enter: it stays up for the whole window when the rating drops after it. OPEN does not decide who may enter an event. Null when no match in this rating format counts in the window. Do not use the current rating or lifetime_high as a peak in the window instead."
+          }
+        },
+        "required": [
+          "window_peak",
+          "lifetime_high"
+        ],
+        "title": "PartnerFormatPeaksOut",
+        "type": "object"
+      },
       "PartnerMatchCorrectionIn": {
         "description": "A partner's correction of a match it submitted.\n\nThe submission format's match fields without ``external_id``,\n``event``, ``club``, and ``match_type``: a Correction keeps the\ncorrected match's (ADR 0013, ADR 0035). ``played_on``, ``format``,\nand the games are given whole, as in a submission. A team left out (or null) keeps the stored match's\nplayers on that team, even one whose Account was deleted, whom the\npartner cannot name (ADR 0048). A ``location``,\n``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or\n``bracket_label`` left out (or null) keeps the stored match's value. A\n``score_cap`` left out keeps the stored match's cap (which must still\nbe above the game target), and a null one removes it, unlike the\nother settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for\na disputed match, where it is required. It is kept in the match's\naudit log, which cannot be erased, so it should not name a player.",
         "properties": {
@@ -8430,6 +8456,99 @@
         "title": "PartnerOrganizerOut",
         "type": "object"
       },
+      "PartnerPeakRatingOut": {
+        "description": "One peak of a player, for a partner: a stored rating right after one\nmatch, with its reliability.\n\nIt never says which match, or when it was played. The OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. Every rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "properties": {
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "official": {
+            "description": "Always true: a partner gets only the two official OPEN ratings, singles and doubles, never a mixed, men's, or women's doubles category stat.",
+            "title": "Official",
+            "type": "boolean"
+          },
+          "rating": {
+            "description": "The rating, as the engine gave it.",
+            "title": "Rating",
+            "type": "number"
+          },
+          "reliability": {
+            "description": "The OPEN-earned reliability the engine stored with this rating, right after the match that set it, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more. A peak does not say whether the rating was established then: the engine does not report that for one match, so judge it by this value.",
+            "title": "Reliability",
+            "type": "number"
+          },
+          "spec_version": {
+            "description": "The OPEN rating spec version the rating follows.",
+            "title": "Spec Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating",
+          "reliability",
+          "spec_version",
+          "demonstration",
+          "official"
+        ],
+        "title": "PartnerPeakRatingOut",
+        "type": "object"
+      },
+      "PartnerPeakRatingsOut": {
+        "description": "A player's singles and doubles peak ratings, for a partner.\n\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "properties": {
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "peaks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PartnerFormatPeaksOut"
+            },
+            "description": "The player's singles and doubles peaks keyed by rating format. Only the formats with a peak appear; empty when none. A mixed, men's, or women's doubles category stat is never shown: it would name the player's gender division.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/RatingFormat"
+            },
+            "title": "Peaks",
+            "type": "object"
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplayProvenanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The replay of the match ledger that every peak here comes from. A match rated since then counts after the next replay. Null when there is no peak."
+          },
+          "window_days": {
+            "description": "How many days the window goes back from today (UTC).",
+            "title": "Window Days",
+            "type": "integer"
+          },
+          "window_start": {
+            "description": "The first day of the window. A match counts in it by the date it was played, this day included.",
+            "format": "date",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "demonstration",
+          "window_days",
+          "window_start",
+          "replay",
+          "peaks"
+        ],
+        "title": "PartnerPeakRatingsOut",
+        "type": "object"
+      },
       "PartnerRatingHistoryItemOut": {
         "description": "One change to a player's singles or doubles rating, for a partner.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update gives the change it\nmade; no item names a match. The OPEN standard requires any app that\nshows an OPEN rating to show its reliability next to it. Every rating\nis a demonstration rating while the engine is a demonstration package.",
         "properties": {
@@ -8535,6 +8654,17 @@
             "title": "Found",
             "type": "boolean"
           },
+          "peak_ratings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPeakRatingsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's singles and doubles peak ratings. Null unless you send `include_peaks`, and null when not found."
+          },
           "platform_player_id": {
             "anyOf": [
               {
@@ -8589,7 +8719,8 @@
           "found",
           "code",
           "profile_url",
-          "ratings"
+          "ratings",
+          "peak_ratings"
         ],
         "title": "PartnerRatingResultOut",
         "type": "object"
@@ -8598,6 +8729,12 @@
         "additionalProperties": false,
         "description": "The values of a partner's batch rating lookup, sent in a JSON body.\n\nThe count is checked before any value, so a body with too many values\nis refused without reading each one. A list sent as null counts as\nempty. An unknown key is refused. No message repeats a value.",
         "properties": {
+          "include_peaks": {
+            "default": false,
+            "description": "Send true to get each found player's peak ratings too, in `peak_ratings`: their highest singles and doubles ratings, in the peak window and ever. False by default.",
+            "title": "Include Peaks",
+            "type": "boolean"
+          },
           "organizer": {
             "anyOf": [
               {
@@ -28019,7 +28156,7 @@
     },
     "/api/v1/partner/ratings": {
       "get": {
-        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying why.\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Only the singles and doubles ratings are shown, the two\nofficial OPEN ratings: a mixed, men's, or women's doubles category stat\nwould name the player's gender division.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding. Longer IDs, or IDs with characters that must be percent\nencoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
+        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying why.\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Only the singles and doubles ratings are shown, the two\nofficial OPEN ratings: a mixed, men's, or women's doubles category stat\nwould name the player's gender division.\n\nWith `include_peaks`, each found player also has `peak_ratings`: their\nhighest singles and doubles ratings, each with its own reliability.\n`window_peak` is from the matches they played in the last `window_days`\ndays. Use it to check which division a player may enter; OPEN does not\ndecide that. No date of a match is given, and a player not found has\nnone.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding, with `include_peaks=true` or without it. Longer IDs, or IDs with characters that must be percent\nencoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
         "operationId": "lookup_partner_ratings",
         "parameters": [
           {
@@ -28082,6 +28219,18 @@
               ],
               "description": "The OPEN Code of the organizer whose links your platform player IDs use. It must own or have granted your application. Required with `platform_player_id`. It is checked whenever it is sent, also in a request with OPEN Codes only.",
               "title": "Organizer"
+            }
+          },
+          {
+            "description": "Send true to get each found player's peak ratings too, in `peak_ratings`: their highest singles and doubles ratings, in the peak window and ever. False by default.",
+            "in": "query",
+            "name": "include_peaks",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Send true to get each found player's peak ratings too, in `peak_ratings`: their highest singles and doubles ratings, in the peak window and ever. False by default.",
+              "title": "Include Peaks",
+              "type": "boolean"
             }
           }
         ],
@@ -28177,7 +28326,7 @@
     },
     "/api/v1/partner/ratings/lookup": {
       "post": {
-        "description": "Current OPEN ratings for up to 100 players, with the values in a\nJSON body.\n\nThe same lookup as `GET /api/v1/partner/ratings`, for values that do not\nfit in a request line, such as long platform player IDs. It only reads:\nit changes nothing. Name players by OPEN Code (`player`), by your own\nplatform player IDs (`platform_player_id`, with the `organizer` whose\nlinks they use), or both, up to 100 values in total, repeats counted.\nThe answer has one result per value, in the order sent: every `player`\nfirst, then every `platform_player_id`. A player OPEN does not share\nwith partners is listed as not found, exactly like an unknown player,\nwithout saying why. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Reliability for a player with only\nself-reported matches stays below 60, however many they play: 60 or more\nneeds at least 3 matches from a tournament, a league, or verified rec\nplay in the same rating format. A value stored before this rule started\ncan show more. Every rating is a demonstration rating while the engine\nis a demonstration package. Only the singles and doubles ratings are\nshown, the two official OPEN ratings: a mixed, men's, or women's doubles\ncategory stat would name the player's gender division.\n\nA 422 refuses no values, more than 100 (before any value is read),\nplatform player IDs without an organizer, and an organizer that is\nunknown or does not own or grant your application. The organizer is\nchecked whenever it is sent, also with OPEN Codes only. These\nrefusals never depend on the players.",
+        "description": "Current OPEN ratings for up to 100 players, with the values in a\nJSON body.\n\nThe same lookup as `GET /api/v1/partner/ratings`, for values that do not\nfit in a request line, such as long platform player IDs. It only reads:\nit changes nothing. Name players by OPEN Code (`player`), by your own\nplatform player IDs (`platform_player_id`, with the `organizer` whose\nlinks they use), or both, up to 100 values in total, repeats counted.\nThe answer has one result per value, in the order sent: every `player`\nfirst, then every `platform_player_id`. A player OPEN does not share\nwith partners is listed as not found, exactly like an unknown player,\nwithout saying why. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Reliability for a player with only\nself-reported matches stays below 60, however many they play: 60 or more\nneeds at least 3 matches from a tournament, a league, or verified rec\nplay in the same rating format. A value stored before this rule started\ncan show more. Every rating is a demonstration rating while the engine\nis a demonstration package. Only the singles and doubles ratings are\nshown, the two official OPEN ratings: a mixed, men's, or women's doubles\ncategory stat would name the player's gender division.\n\nWith `include_peaks`, each found player also has `peak_ratings`: their\nhighest singles and doubles ratings, each with its own reliability.\n`window_peak` is from the matches they played in the last `window_days`\ndays. Use it to check which division a player may enter; OPEN does not\ndecide that. No date of a match is given, and a player not found has\nnone.\n\nA 422 refuses no values, more than 100 (before any value is read),\nplatform player IDs without an organizer, and an organizer that is\nunknown or does not own or grant your application. The organizer is\nchecked whenever it is sent, also with OPEN Codes only. These\nrefusals never depend on the players.",
         "operationId": "lookup_partner_ratings_by_body",
         "parameters": [],
         "requestBody": {
