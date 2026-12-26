@@ -4,6 +4,7 @@
 - Date: 2026-12-25
 - Amends: [ADR 0051](0051-player-data-export.md) (the match updates are left out of the export) and [ADR 0048](0048-account-deletion.md) (a deletion leaves them)
 - Amended by: [ADR 0079](0079-peak-ratings.md) (#174: a player's peak ratings are read from the match updates, and shown to others)
+- Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#702: the rating change on a player's own matches is read from the match updates, for that player only; the data export stays as it is)
 
 This answers issue #55. It adds to [ADR 0027](0027-live-rating-updates-and-engine-snapshot.md) and [ADR 0028](0028-rating-replays-after-match-changes.md): the live update and the replay each write one more thing. It changes neither.
 
@@ -44,7 +45,7 @@ Kept: a row for each match, the replay's provenance, and both writers. Changed: 
 - **The first deploy needs one replay.** Until then there are no rows, and the answer only counts the matches. `docs/engine.md` has the steps.
 - **After going back to a release without this table,** its replays do not refresh the rows. Run the recompute after going forward again. Until then a live update can fail when such a row is in its way. The failed task asks for a replay, and that replay rates the match and replaces the rows.
 - **Account deletion leaves the rows,** as it leaves ratings, rating history, and the engine snapshot ([ADR 0048](0048-account-deletion.md)). They name players by OPEN Code, and the next replay would make the same ones.
-- **The data export does not hold them.** They are worked out from the matches and replaced by every replay. The export holds the matches, the ratings, and the rating history. #702 decides whether the export shows a replay's change.
+- **The data export does not hold them.** They are worked out from the matches and replaced by every replay. The export holds the matches, the ratings, and the rating history. #702 decides whether the export shows a replay's change. ADR 0166 decided that it does not.
 - **Later reads can use the same rows,** such as #702 and #174. A read by one player's value has to look inside the JSON.
 - **`players` holds all four players' ratings.** A later read must check who may see each one.
 

@@ -71,7 +71,7 @@ ADR 0146 rejected the snapshot for predictions because of its cost. Here nothing
 
 ### 2. When a win would lower the rating
 
-Show the change as it is, with plain words: "Your rating follows the share of points you win. You were expected to win by more, so this win would lower it slightly."
+Show the change as it is, with plain words: "Your rating follows the share of points you win. You were expected to win by more, so this win would lower it."
 
 *The risk: a player may avoid weaker opponents.* But the same thing already shows after a match, and hiding it here would be dishonest. *Alternatives: hide the number for a win that lowers a rating (misleading), or drop the feature.*
 

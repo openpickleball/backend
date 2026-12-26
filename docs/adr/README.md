@@ -211,3 +211,4 @@ Add each record here when it merges.
 - [0162. Store what the engine reports for each match](0162-store-what-the-engine-reports-for-each-match.md) (issue #55; built, and needs one replay after the deploy)
 - [0163. Each current rating says what would raise its reliability](0163-reliability-path-with-every-rating.md) (issue #567; built, and a recompute after the deploy fills the ratings stored before it)
 - [0165. What the operations dashboard measures, keeps, and shows](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (issue #803; proposed, nothing built)
+- [0166. Explain a match's rating change from the newest calculation](0166-explain-a-rating-change-from-the-newest-calculation.md) (issues #501 and #702; built)

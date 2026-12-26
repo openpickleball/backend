@@ -1,11 +1,11 @@
 """The rating change on each of the signed-in player's matches (#465).
 
 ``GET /api/v1/me/matches`` gives each match ``rating_change``: the
-viewer's own live update row for that match, in singles for a singles
-match and in overall doubles for every doubles match (the owner's
-decision on PR #495), as their rating history stores it (ADR 0101). Never computed
-(hard rule 2). Null when the match does not count now or no live update
-of the viewer names it. Made-up data only.
+viewer's own change in what the newest calculation stored for that match,
+in singles for a singles match and in overall doubles for every doubles
+match (the owner's decision on PR #495, ADR 0101, ADR 0166). Never computed
+(hard rule 2). Null when the match does not count now or nothing is stored
+for it. Made-up data only.
 """
 
 from datetime import date, timedelta
@@ -30,11 +30,14 @@ from apps.matches.models import (
 )
 from apps.matches.tests.factories import raw_update
 from apps.players.models import GenderDivision, Player
-from apps.ratings.models import RatingChangeKind, RatingHistory
-from apps.ratings.schemas import match_rating_change_out
+from apps.ratings.models import MatchUpdate, RatingChangeKind, RatingReplay
 from apps.ratings.services import update_ratings_for_match
 from apps.ratings.tests.builders import MIXED, saved_match
-from apps.ratings.tests.factories import make_history
+from apps.ratings.tests.factories import (
+    make_history,
+    make_match_update,
+    make_replay,
+)
 from config.api import api
 
 pytestmark = pytest.mark.django_db
@@ -65,23 +68,33 @@ def items(player: Player, **params: Any) -> dict[str, dict[str, Any]]:
     return {item["code"]: item for item in response.json()["items"]}
 
 
+def rated(
+    match: Match,
+    deltas: dict[Player, float],
+    *,
+    rating_format: str | None = None,
+    replay: RatingReplay | None = None,
+) -> MatchUpdate:
+    """What the engine stored for ``match``, with each player's change, by
+    default in the format ``rating_change`` reads: singles, or overall
+    doubles. With no ``replay`` it is a live update's row."""
+    return make_match_update(
+        match,
+        replay,
+        dict.fromkeys(deltas, (3.5, 50.0)),
+        rating_format=rating_format or match.format,
+        deltas=deltas,
+    )
+
+
 def live(
     player: Player,
     match: Match,
     rating_format: str | None = None,
-    delta: float | None = 0.125,
-    **values: Any,
-) -> RatingHistory:
-    """A live update row of ``player`` for ``match``, by default in the
-    format ``rating_change`` reads: singles, or overall doubles."""
-    return make_history(
-        player,
-        kind=RatingChangeKind.LIVE_UPDATE,
-        match=match,
-        rating_format=rating_format or match.format,
-        delta=delta,
-        **values,
-    )
+    delta: float = 0.125,
+) -> MatchUpdate:
+    """``rated()`` by a live update, with only ``player``'s change."""
+    return rated(match, {player: delta}, rating_format=rating_format)
 
 
 def _singles(**kwargs: Any) -> tuple[Match, Player, Player]:
@@ -93,27 +106,21 @@ def _singles(**kwargs: Any) -> tuple[Match, Player, Player]:
 
 def test_a_live_update_shows_its_stored_delta_and_labels() -> None:
     match, viewer, _ = _singles()
-    row = live(viewer, match, delta=-0.0371, live_updates_since_recalculation=1)
+    live(viewer, match, delta=-0.0371)
 
     item = items(viewer)[match.public_code]
 
     assert set(item["rating_change"]) == CHANGE_KEYS
     assert item["rating_change"] == {
         "delta": -0.0371,
-        "provisional": row.provisional,
+        "provisional": True,
         "demonstration": True,
     }
-    assert item["rating_change"]["provisional"] is True
 
 
-def test_the_provisional_label_is_the_rows_own() -> None:
+def test_a_replays_change_is_not_provisional() -> None:
     match, viewer, _ = _singles()
-    live(
-        viewer,
-        match,
-        calculated_as_of=FIRST_DAY,
-        live_updates_since_recalculation=0,
-    )
+    rated(match, {viewer: 0.125}, replay=make_replay())
 
     assert items(viewer)[match.public_code]["rating_change"]["provisional"] is False
 
@@ -245,17 +252,23 @@ def test_a_held_match_shows_no_change() -> None:
     assert shown[other.public_code]["rating_change"] is None
 
 
-def test_a_counted_match_with_no_live_update_shows_no_change() -> None:
-    # Not applied yet, or rated only by a replay, whose rows name no match.
+def test_a_counted_match_with_no_update_shows_no_change() -> None:
+    # Not applied yet, or the engine did not count it.
     match, viewer, _ = _singles()
     make_history(viewer, rating_format=RatingFormat.SINGLES)
 
     assert items(viewer)[match.public_code]["rating_change"] is None
 
 
-def test_a_live_update_with_no_stored_delta_shows_no_change() -> None:
+def test_a_change_only_in_the_rating_history_is_not_shown() -> None:
     match, viewer, _ = _singles()
-    live(viewer, match, delta=None)
+    make_history(
+        viewer,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+        rating_format=RatingFormat.SINGLES,
+        delta=0.5,
+    )
 
     assert items(viewer)[match.public_code]["rating_change"] is None
 
@@ -321,14 +334,6 @@ def test_the_query_count_does_not_grow_with_the_matches() -> None:
     assert _page_queries(viewer) == few
 
 
-def test_the_rating_change_needs_a_delta() -> None:
-    match, viewer, _ = _singles()
-    row = live(viewer, match, delta=None)
-
-    with pytest.raises(ValueError, match="stored delta"):
-        match_rating_change_out(row)
-
-
 def _component(schema: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
     component: dict[str, Any] = schema["components"]["schemas"][
         ref["$ref"].rsplit("/", 1)[-1]
@@ -344,7 +349,7 @@ def test_the_operation_documents_the_rating_change() -> None:
 
     assert item["title"] == "MyMatchOut"
     field = item["properties"]["rating_change"]
-    assert "rating history" in field["description"]
+    assert "newest calculation" in field["description"]
     change = _component(schema, field["anyOf"][0])
     assert set(change["properties"]) == CHANGE_KEYS
     assert change["properties"]["demonstration"]["const"] is True

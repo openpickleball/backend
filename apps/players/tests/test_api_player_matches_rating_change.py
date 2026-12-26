@@ -1,10 +1,11 @@
 """The rating change on each match of a player's match list (issue #787).
 
 ``GET /api/v1/players/{code}/matches`` gives each match ``rating_change``:
-the listed player's own live update row for that match, in singles for a
-singles match and in overall doubles for every doubles match, as their
-rating history stores it (ADR 0156). Never the viewer's, never computed
-(hard rule 2). Anyone but the player gets null when another player in the
+the listed player's own change, in singles for a singles match and in
+overall doubles for every doubles match. Others, and the player's preview,
+get their live update row for the match, as their rating history stores it
+(ADR 0156). The player gets the newest calculation (ADR 0166). Never the
+viewer's, never computed (hard rule 2). Anyone but the player gets null when another player in the
 match has an inactive Account. Made-up data only.
 """
 
@@ -35,7 +36,7 @@ from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingChangeKind, RatingHistory
 from apps.ratings.tests.builders import MIXED, saved_match
-from apps.ratings.tests.factories import make_history
+from apps.ratings.tests.factories import make_history, make_match_update
 from config.api import api
 
 pytestmark = pytest.mark.django_db
@@ -92,6 +93,17 @@ def live(
         rating_format=rating_format or match.format,
         delta=delta,
         **values,
+    )
+
+
+def newest(player: Player, match: Match, delta: float = 0.125) -> None:
+    """The newest calculation of ``match``, which only ``player`` reads."""
+    make_match_update(
+        match,
+        None,
+        {player: (3.5, 50.0)},
+        rating_format=match.format,
+        deltas={player: delta},
     )
 
 
@@ -197,6 +209,7 @@ def test_a_viewer_who_played_sees_the_listed_players_change() -> None:
     opponent = players[Team.B][0]
     for player, delta in ((listed, 0.1), (partner, 0.2), (opponent, -0.3)):
         live(player, match, delta=delta)
+    newest(listed, match, delta=0.1)
 
     for viewer in (listed, partner, opponent):
         assert changes(viewer, listed)[match.public_code]["delta"] == 0.1
@@ -233,7 +246,7 @@ def test_each_match_gets_its_own_change(stranger: Player) -> None:
 def test_a_match_that_does_not_count_shows_no_change(status: str) -> None:
     # Only the player's own list holds such a match.
     match, listed, _ = _singles()
-    live(listed, match)
+    newest(listed, match)
     assert changes(listed, listed)[match.public_code] is not None
     raw_update(match, status=status)
 
@@ -243,8 +256,9 @@ def test_a_match_that_does_not_count_shows_no_change(status: str) -> None:
 def test_a_held_match_shows_no_change(stranger: Player) -> None:
     match, listed, opponent = _singles()
     other, _, _ = _singles({Team.A: [listed], Team.B: [opponent]}, day=1)
-    live(listed, match)
-    live(listed, other)
+    for made in (match, other):
+        live(listed, made)
+        newest(listed, made)
     MatchFlag.objects.create(
         match=other, duplicate_of=match, reason=FlagReason.POSSIBLE_DUPLICATE
     )
@@ -278,6 +292,7 @@ def test_an_inactive_singles_opponent_hides_the_change(stranger: Player) -> None
     match, listed, opponent = _singles()
     shown, _, _ = _singles({Team.A: [listed], Team.B: [PlayerFactory.create()]}, day=1)
     live(listed, match, delta=0.1)
+    newest(listed, match, delta=0.1)
     live(listed, shown, delta=0.2)
     deactivate(opponent)
 
@@ -297,6 +312,7 @@ def test_one_inactive_player_in_a_doubles_match_hides_the_change(
     match, players = saved_match()
     listed = players[Team.A][0]
     live(listed, match, delta=0.1)
+    newest(listed, match, delta=0.1)
     hidden = players[team][index]
     deactivate(hidden)
 
@@ -320,6 +336,7 @@ def test_the_preview_shows_what_another_signed_in_player_sees(
     )
     live(listed, match, delta=0.1)
     live(listed, hidden, delta=0.2)
+    newest(listed, hidden, delta=0.2)
     deactivate(gone)
 
     preview = changes(listed, listed, view_as="signed_in")

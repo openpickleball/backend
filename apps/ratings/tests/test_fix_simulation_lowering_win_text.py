@@ -55,5 +55,5 @@ def test_an_underdogs_win_with_fewer_points_is_explained_by_its_share() -> None:
     assert body["change"] < 0
     assert body["explanation"] == (
         "Your rating follows the share of points you win. You were expected to "
-        "win a larger share, so this win would lower it slightly."
+        "win a larger share, so this win would lower it."
     )

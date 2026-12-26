@@ -50,11 +50,12 @@ singles Match confirmed now, while the opponent's Account is active, so
 their current ratings and rating history are shown to it, ADR 0097).
 
 ``MatchRatingChangeOut`` is the change one match made to a player's rating
-(issue #465, ADR 0101): the stored delta and provisional label of the
-player's live update history row for that match, in singles or overall
-doubles, labeled ``demonstration: true``. The player is the viewer on
-their own matches, and the listed player on a player's match list (issue
-#787, ADR 0156).
+(issue #465, ADR 0101): a stored delta in singles or overall doubles and
+its provisional label, labeled ``demonstration: true``. The player gets it
+from the match's current ``MatchUpdate`` row, and anyone else from the live
+update in the player's rating history (issue #702, ADR 0166).
+The player is the viewer on their own matches, and the listed player on a
+player's match list (issue #787, ADR 0156).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
@@ -136,6 +137,7 @@ from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
 from apps.public_ids.api import PublicCodePath
 from apps.public_ids.codes import CodeType
+from apps.ratings.match_changes import MatchRatingChange
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.peaks import Peak, PeakRatings, PeakReplay
 from apps.ratings.performance import PERFORMANCE_MINIMUM, Performance
@@ -1124,41 +1126,43 @@ class MatchRatingChangeOut(Schema):
     """The change one match made to a player's rating (issue #465).
 
     On a player's match list it is the listed player's change, and on the
-    signed-in player's own matches it is theirs. It is the live update row
-    of that player's rating history for the match, in ``singles`` or overall
-    ``doubles``: the stored engine ``delta`` and the row's ``provisional``
-    label, never computed here (hard rule 2). Every rating is a
-    demonstration rating while the engine is a demonstration package.
+    signed-in player's own matches it is theirs. It is the engine's stored
+    ``delta`` in ``singles`` or overall ``doubles``, never computed here
+    (hard rule 2). The player gets the one from OPEN's newest calculation of
+    the match. Anyone else gets the one from the live update that first
+    rated it, as the rating history shows it, so the two can see different
+    numbers for one match. Every rating is a demonstration rating while the
+    engine is a demonstration package.
     """
 
     delta: float = Field(
         description=(
             "The change the match made to the player's rating, in singles or "
-            "overall doubles, as the engine gave it: the delta stored in their "
-            "rating history for this match in that rating format. 0 when the "
-            "match left the rating the same."
+            "overall doubles, as the engine gave it. For the player it is from "
+            "the newest calculation of the match, so it can move when OPEN "
+            "recalculates ratings, for example after a late match, a "
+            "correction, or a void. For anyone else it is the delta in the "
+            "player's rating history, from when the match was first rated, "
+            "which does not move, so the two can differ. 0 when the match "
+            "left the rating the same."
         )
     )
     provisional: bool = Field(
         description=(
-            "The provisional label of the rating this change produced, as the "
-            "player's rating history shows it: true when that rating held live updates "
-            "not yet confirmed by a replay of the ledger, or was never "
-            "replayed. A provisional rating can change at the next replay."
+            "True when the change comes from a live update, false when it "
+            "comes from a replay of the ledger. For the player, a true one can "
+            "still change at the next replay, and a later replay can change a "
+            "false one after other matches change. Anyone else always gets the "
+            "live update's change, so for them it stays true after a replay."
         )
     )
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
 
 
-def match_rating_change_out(row: RatingHistory) -> MatchRatingChangeOut:
-    """``row``, a live update history row, as a match's rating change."""
-    if row.delta is None:
-        # The database lets a live update row hold no delta. Such a row
-        # shows a null delta in the history, so it shows no change here.
-        raise ValueError("A rating change needs a stored delta.")
+def match_rating_change_out(change: MatchRatingChange) -> MatchRatingChangeOut:
     return MatchRatingChangeOut(
-        delta=row.delta,
-        provisional=row.provisional,
+        delta=change.delta,
+        provisional=change.provisional,
         demonstration=DEMONSTRATION_RATINGS,
     )
 
@@ -1881,7 +1885,7 @@ SIMULATION_SINGLES_NOTE: Final = (
 )
 SIMULATION_LOWERING_WIN: Final = (
     "Your rating follows the share of points you win. You were expected to "
-    "win a larger share, so this win would lower it slightly."
+    "win a larger share, so this win would lower it."
 )
 SIMULATION_REPEAT_LIMIT: Final = (
     "This match would not count, so it would not change your rating. The "

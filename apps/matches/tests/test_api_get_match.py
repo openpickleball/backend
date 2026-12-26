@@ -16,7 +16,7 @@ from apps.accounts.models import User
 from apps.clubs.tests.factories import OrganizerMemberFactory
 from apps.events.models import Event
 from apps.matches.models import Match, MatchStatus
-from apps.matches.my_matches import my_match_out
+from apps.matches.my_matches import my_match_page_out
 from apps.matches.schemas import with_match_details
 from apps.matches.tests.factories import (
     DoublesMatchFactory,
@@ -25,7 +25,7 @@ from apps.matches.tests.factories import (
 )
 from apps.matches.workflow import confirm_match, dispute_match
 from apps.players.models import Player
-from apps.ratings.match_changes import viewer_rating_changes
+from apps.ratings.explanations import own_match_change
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +33,7 @@ MATCHES = "/api/v1/matches/"
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 # Session, Account, the two-factor requirement check (ADR 0043), the
 # Match by code, the Account's active check, the viewer's Player, the
-# viewer's rating change for the match (#500), the viewer's Player id for
+# viewer's rating change and its reason (#500, #501), the viewer's Player id for
 # ``viewer_state`` (#423), the Match again, then its participants, games,
 # confirmations, and void disputes.
 QUERIES = 13
@@ -47,8 +47,9 @@ def signed_in(account: Any) -> Client:
 
 def expected(match: Match, viewer: User) -> dict[str, Any]:
     loaded = with_match_details(Match.objects.filter(pk=match.pk), viewer).get()
-    change = viewer_rating_changes(viewer, [match.pk]).get(match.pk)
-    body = my_match_out(loaded, viewer, change).model_dump(mode="json")
+    player = Player.objects.get(account=viewer)
+    own = own_match_change(player, viewer, match)
+    body = my_match_page_out(loaded, viewer, own).model_dump(mode="json")
     body.pop("created_at")
     return body
 

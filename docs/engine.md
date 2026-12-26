@@ -209,13 +209,14 @@ until a full replay runs (ADR 0161). Until then:
   0146). When it is off, they answer 404 as always. Score simulations do the
   same under `RATING_SIMULATIONS_ENABLED` (ADR 0160).
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
-  release's too, and so is every answer that reads them, such as a player's
-  results against what their rating predicted, their highlights, and their match
-  map. They match the ratings beside them.
+  release's too, and so is every answer that reads them, such as the rating
+  change on a player's own matches (ADR 0166), a player's results against what their rating
+  predicted, their highlights, and their match map. They match the ratings beside them.
 - A match that is confirmed changes no rating by itself. It asks for a full
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
-  and moves every rating to the new engine in one transaction. The match list
-  shows no rating change for that match (ADR 0101). No rating change email
+  and moves every rating to the new engine in one transaction. Until then, the
+  match shows no rating change, and after it only its own players see one, each
+  their own (ADR 0166). No rating change email
   goes out for it either, or for any other match that replay is the first to
   rate, unless it gives the player a first rating.
 - The weekly scheduled replay moves every rating too, if no match comes first.
@@ -271,7 +272,11 @@ engine version. The same replay fills both. Until one runs:
   `GET /api/v1/players/{code}/stats/partners`,
   `GET /api/v1/me/insights/highlights`, and
   `GET /api/v1/me/insights/match-map`, only counts a player's matches as left
-  out, apart from those a live update has rated since. No player has a peak
+  out, apart from those a live update has rated since. The
+  matches left out show the player no rating change, and the page of one says
+  that OPEN has no rating change to show for it (ADR 0166). Other viewers
+  of a player's match list still see the live updates' changes. No player has a
+  peak
   rating (`GET /api/v1/players/{code}/peak-ratings`, and `include_peaks` in the
   partner lookup): peaks count only a replay's match updates.
 - A rating's `reliability_path` is null, until a match updates that rating.
@@ -289,7 +294,8 @@ If you go back to a release without them, its live updates and replays do not
 change the match updates and paths that are already stored. After you go
 forward again, run the recompute in the same way. Until then the peak ratings
 miss the matches confirmed meanwhile, and can still hold the effect of one
-voided meanwhile. A path can be older than its rating, and a live update can
+voided meanwhile. The rating changes a player sees on their own matches do the
+same: a match confirmed meanwhile shows none, and the others keep the old ones. A path can be older than its rating, and a live update can
 fail when an old match update is in its way. The failed task asks for a
 replay, which repairs all of these.
 

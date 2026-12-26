@@ -2,10 +2,11 @@
 
 ``GET /api/v1/matches/{code}`` gives the match ``rating_change``, the
 same object each item of ``GET /api/v1/me/matches`` carries (ADR 0101):
-the viewer's own live update row for that match, in singles for a
-singles match and in overall doubles for every doubles match, as their
-rating history stores it. Never computed (hard rule 2). Null when the
-match does not count now or no live update of the viewer names it.
+the viewer's own change in what the newest calculation stored for that
+match, in singles for a singles match and in overall doubles for every
+doubles match (ADR 0166). Never computed (hard rule 2). Null when the
+match does not count now or nothing is stored for it. The page's
+explanation of the change is in ``apps/ratings/tests/test_explanations.py``.
 Made-up data only.
 """
 
@@ -31,10 +32,10 @@ from apps.matches.models import (
 from apps.matches.tests.factories import raw_update
 from apps.players.models import GenderDivision, Player
 from apps.ratings.match_changes import viewer_rating_changes
-from apps.ratings.models import RatingChangeKind, RatingHistory
+from apps.ratings.models import MatchUpdate, RatingChangeKind, RatingReplay
 from apps.ratings.services import update_ratings_for_match
 from apps.ratings.tests.builders import MIXED, saved_match
-from apps.ratings.tests.factories import make_history
+from apps.ratings.tests.factories import make_history, make_match_update
 from config.api import api
 
 pytestmark = pytest.mark.django_db
@@ -72,23 +73,33 @@ def change(viewer: Player, match: Match) -> Any:
     return body["rating_change"]
 
 
+def rated(
+    match: Match,
+    deltas: dict[Player, float],
+    *,
+    rating_format: str | None = None,
+    replay: RatingReplay | None = None,
+) -> MatchUpdate:
+    """What the engine stored for ``match``, with each player's change, by
+    default in the format ``rating_change`` reads: singles, or overall
+    doubles. With no ``replay`` it is a live update's row."""
+    return make_match_update(
+        match,
+        replay,
+        dict.fromkeys(deltas, (3.5, 50.0)),
+        rating_format=rating_format or match.format,
+        deltas=deltas,
+    )
+
+
 def live(
     player: Player,
     match: Match,
     rating_format: str | None = None,
-    delta: float | None = 0.125,
-    **values: Any,
-) -> RatingHistory:
-    """A live update row of ``player`` for ``match``, by default in the
-    format ``rating_change`` reads: singles, or overall doubles."""
-    return make_history(
-        player,
-        kind=RatingChangeKind.LIVE_UPDATE,
-        match=match,
-        rating_format=rating_format or match.format,
-        delta=delta,
-        **values,
-    )
+    delta: float = 0.125,
+) -> MatchUpdate:
+    """``rated()`` by a live update, with only ``player``'s change."""
+    return rated(match, {player: delta}, rating_format=rating_format)
 
 
 def _singles(**kwargs: Any) -> tuple[Match, Player, Player]:
@@ -100,17 +111,16 @@ def _singles(**kwargs: Any) -> tuple[Match, Player, Player]:
 
 def test_a_live_update_shows_its_stored_delta_and_labels() -> None:
     match, viewer, _ = _singles()
-    row = live(viewer, match, delta=-0.0371, live_updates_since_recalculation=1)
+    live(viewer, match, delta=-0.0371)
 
     shown_change = change(viewer, match)
 
     assert set(shown_change) == CHANGE_KEYS
     assert shown_change == {
         "delta": -0.0371,
-        "provisional": row.provisional,
+        "provisional": True,
         "demonstration": True,
     }
-    assert shown_change["provisional"] is True
 
 
 def _own_history_item(viewer: Player, match: Match, rating_format: str) -> Any:
@@ -248,25 +258,30 @@ def test_a_held_match_shows_no_change() -> None:
     assert change(viewer, other) is None
 
 
-def test_a_counted_match_with_no_live_update_shows_no_change() -> None:
-    # Not applied yet, or rated only by a replay, whose rows name no match.
+def test_a_counted_match_with_no_update_shows_no_change() -> None:
+    # Not applied yet, or the engine did not count it.
     match, viewer, _ = _singles()
     make_history(viewer, rating_format=RatingFormat.SINGLES)
 
     assert change(viewer, match) is None
 
 
-def test_a_live_update_with_no_stored_delta_shows_no_change() -> None:
+def test_a_change_only_in_the_rating_history_is_not_shown() -> None:
     match, viewer, _ = _singles()
-    live(viewer, match, delta=None)
+    make_history(
+        viewer,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+        rating_format=RatingFormat.SINGLES,
+        delta=0.5,
+    )
 
     assert change(viewer, match) is None
 
 
 def test_each_participant_sees_only_their_own_change() -> None:
     match, viewer, opponent = _singles()
-    live(viewer, match, delta=0.3)
-    live(opponent, match, delta=-0.2)
+    rated(match, {viewer: 0.3, opponent: -0.2})
 
     assert change(viewer, match)["delta"] == 0.3
     assert change(opponent, match)["delta"] == -0.2
@@ -294,7 +309,7 @@ def test_a_non_participant_still_gets_404() -> None:
 def test_the_read_gives_an_outsider_no_change_even_when_a_participant_has_one() -> None:
     # A future widening of who may read the match would still show an
     # outsider nothing: the read filters on the viewer's own Account, not
-    # on having a Player or a live update row somewhere.
+    # on having a Player or a stored change somewhere.
     match, viewer, _ = _singles()
     live(viewer, match, delta=0.3)
     other_match, outsider, _ = _singles()
@@ -322,7 +337,7 @@ def test_the_operation_documents_the_rating_change() -> None:
     schema = api.get_openapi_schema()
     item = _ok_schema(schema, PATH, "get")
 
-    assert item["title"] == "MyMatchOut"
+    assert item["title"] == "MyMatchPageOut"
     field = item["properties"]["rating_change"]
     change_schema = _component(schema, field["anyOf"][0])
     assert set(change_schema["properties"]) == CHANGE_KEYS

@@ -2,9 +2,10 @@
 
 ``list_player_matches`` returns ``PlayerMatchOut``: the ``MatchOut`` every
 match response shows, plus ``rating_change``, the change the match made to
-the listed player's own rating as their rating history stores it
-(``apps.ratings.match_changes``, ADR 0156). It is never the viewer's, also
-when the viewer played in the match. The signed-in player's own list and
+the listed player's own rating (``apps.ratings.match_changes``): for the
+player from OPEN's newest calculation, and for anyone else, the player's
+preview included, from the live update in the rating history (ADR 0156, ADR
+0166). It is never the viewer's, also when the viewer played in the match. The signed-in player's own list and
 the single-match read carry the viewer's change instead
 (``apps.matches.my_matches``).
 
@@ -27,8 +28,7 @@ from apps.matches.pagination import (
 )
 from apps.matches.schemas import MatchOut, match_out
 from apps.players.models import Player
-from apps.ratings.match_changes import player_rating_changes
-from apps.ratings.models import RatingHistory
+from apps.ratings.match_changes import MatchRatingChange, player_rating_changes
 from apps.ratings.schemas import MatchRatingChangeOut, match_rating_change_out
 
 if TYPE_CHECKING:
@@ -49,17 +49,20 @@ class PlayerMatchOut(MatchOut):
             "The change this match made to the rating of the player whose "
             "list this is, never your own unless the list is yours: in "
             "singles for a singles match, and in overall doubles for every "
-            "doubles match (plain, mixed, men's, or women's). It is the delta "
-            "stored in the player's rating history for this match's live "
-            "update in that rating format, never worked out again, and it is "
-            "0 when the match left the rating the same. Null when no change "
-            "can be shown: the match does not count now (pending, disputed, "
-            "voided, or on hold), no live update of the player's rating in "
-            "that format names it (not applied yet, or rated only by a replay "
-            "of the ledger, whose changes name no match for now), or, for "
-            "anyone but the player, another player in the match has an "
-            "inactive Account. Null never means that the rating did not "
-            "change."
+            "doubles match (plain, mixed, men's, or women's). On your own list "
+            "it is the delta from OPEN's newest calculation of the match, as "
+            "in GET /api/v1/me/matches, so a replay of the ledger can move it. "
+            "On another player's list, and in the view_as preview, it is the "
+            "delta stored in the player's rating history when a live update "
+            "first rated the match, and a replay does not move it. So the "
+            "player and another viewer can see different numbers. 0 when the "
+            "match left the rating the same. Null when no change can be "
+            "shown: the match does not count now (pending, disputed, voided, "
+            "or on hold), or no change is stored for it (OPEN has not rated "
+            "it yet, or did not count it). For anyone but the player it is "
+            "also null when only a replay rated the match, and when another "
+            "player in the match has an inactive Account. Null never means "
+            "that the rating did not change."
         )
     )
 
@@ -94,11 +97,10 @@ class PlayerMatchPagination(MatchHistoryPagination):
 
 
 def player_match_out(
-    match: Match, viewer: "_User", change: RatingHistory | None
+    match: Match, viewer: "_User", change: MatchRatingChange | None
 ) -> PlayerMatchOut:
-    """``match`` as ``viewer`` sees it, with ``change``, the listed
-    player's live update history row for it that ``viewer`` may see, or
-    None."""
+    """``match`` as ``viewer`` sees it, with ``change``, the change it made
+    to the listed player's rating, None when ``viewer`` may not see one."""
     return PlayerMatchOut(
         **dict(match_out(match, viewer)),
         rating_change=None if change is None else match_rating_change_out(change),

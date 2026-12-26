@@ -162,8 +162,9 @@ def partner_peaks(
     )
 
 
-def _own_value(key: str) -> Cast:
-    """The participant's own ``key`` from the update row's ``players``."""
+def own_value(key: str) -> Cast:
+    """The participant's own ``key`` from the update row's ``players``, for
+    a query on ``MatchParticipant`` (``apps.ratings.match_changes`` too)."""
     return Cast(
         Func(
             F("match__rating_updates__players"),
@@ -205,8 +206,8 @@ def _rows(
             in_window=ExpressionWrapper(
                 Q(match__played_on__gte=window_start), output_field=BooleanField()
             ),
-            rating=_own_value("rating_after"),
-            reliability=_own_value("reliability_after"),
+            rating=own_value("rating_after"),
+            reliability=own_value("reliability_after"),
             reached_on=reached_on,
             **{
                 f"replay_{field}": F(f"match__rating_updates__replay__{field}")
