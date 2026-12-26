@@ -73,7 +73,7 @@ Only 20 matches in the first group and 5 in the hidden one fit, and the team wit
 ### What the rule itself shows
 
 - **The date.** A new release says that at least 20 more matches of both charts were recorded and replayed by that day. Between two runs of one week, it also says that there were fewer the day before. That is a number of matches and names nobody. Someone who adds matches of their own can turn it into the exact number of the others.
-- **A date that does not move.** Someone who knows every new match, and counts 20 of them, learns that one is not in both charts. It may be held, voided, waiting for a replay, or even. If they can rule out the rest, it was even, before any release shows it. This is case 3 again: the same reader, who must know all the others, learns about the chance of one match. Counting even matches too would close it, but then a release could change the upset rate by a single match.
+- **A date that does not move.** Someone who knows every new match, and counts 20 of them, learns that one is not in both charts. It may be held, voided, waiting for a replay, left out by the engine, or even. If they can rule out the rest, it was even, before any release shows it. This is case 3 again: the same reader, who must know all the others, learns about the chance of one match. Counting even matches too would close it, but then a release could change the upset rate by a single match.
 - **A chart that is null** says only that it was withdrawn, or never made.
 
 ## Consequences
