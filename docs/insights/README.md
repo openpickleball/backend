@@ -173,7 +173,7 @@ The steps are small because a small gap already matters. With the engine setting
 
 **Hidden players.** A match with a partner or an opponent whose Account is inactive or deleted is in no list, count, or group. The stored values would let you work out a rating you may not look up. `matches_left_out` counts it together with the matches that have no stored values, and never says which is which.
 
-The rows are read in `apps/ratings/own_matches.py`, which applies the rules about hidden players and doubles for every insight and for `get_player_performance`. Peak ratings are read on their own (`apps/ratings/peaks.py`), because they count every match. Build on it, never on `MatchUpdate` itself, when an insight needs the stored values of a player's own matches.
+The rows are read in `apps/ratings/own_matches.py`, which applies the rules about hidden players and doubles for every insight and for `get_player_performance`. Build on it, never on `MatchUpdate` itself, when an insight needs the stored values of a player's own matches. Peak ratings have a read of their own, `apps/ratings/peaks.py`, because they count every match.
 
 ## Prediction results
 

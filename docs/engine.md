@@ -278,11 +278,12 @@ process of the old release has stopped, because an old worker can still change
 a rating and leave its path as it was.
 
 If you go back to a release without them, its live updates and replays do not
-change the match updates and paths that are already stored, so peak ratings
-do not change either, not even after a void. After you go
-forward again, run the recompute in the same way. Until then a path can be
-older than its rating, and a live update can fail when an old match update is
-in its way. The failed task asks for a replay, which repairs both.
+change the match updates and paths that are already stored. After you go
+forward again, run the recompute in the same way. Until then the peak ratings
+miss the matches confirmed meanwhile, and can still hold the effect of one
+voided meanwhile. A path can be older than its rating, and a live update can
+fail when an old match update is in its way. The failed task asks for a
+replay, which repairs all of these.
 
 ## The recompute
 

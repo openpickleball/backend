@@ -29,13 +29,13 @@ Each peak comes with its **reliability**, from 0 to 100. Always show it next to 
 
 - **New matches take up to about a week.** Peaks come from a full recalculation of every match, which normally runs about once a week. After a recent win, the current rating can be higher than the peak. That is why you look at both.
 - **No peak does not mean a low rating.** A player whose first matches are from this week has a current rating and no peak yet.
-- **A disputed match does not count.** Any player in a match can dispute it. The match then leaves the peak, and the rating, until the dispute is settled, withdrawn, or expires. OPEN does not show you that this happened. If a peak dropped shortly before your event, ask the player. If the match was at your own event, a verified organizer can usually settle the dispute.
+- **A disputed match does not count.** Any player in a match can dispute it. The match then leaves the peak, and the rating. It comes back if the player withdraws the dispute, or if the organizer of that event confirms the result. If nobody settles the dispute within 30 days, the match is voided and stays out. The peak does not tell you that this happened, so if it dropped shortly before your event, ask the player. If the match was at your own event, a verified organizer can usually settle the dispute.
 - **Voided and corrected matches are gone.** Once the ratings are recalculated, normally within minutes, no peak rests on a voided match or on wrong scores.
 - **Peaks can change without a new match.** Every recalculation rates all matches again, so a correction to one match can move the ratings after it.
 
 ## Who can see peaks
 
-Everyone who can see a player's current rating can see their peaks: every signed-in player, while the player's account is active. This includes the ratings of players aged 13 to 17.
+Every signed-in player can see them, while the player's account is active. This includes the peaks of players aged 13 to 17.
 
 The player also sees the date of the match behind each peak. Others see it only for singles, and only when they can see the opponent's ratings.
 
