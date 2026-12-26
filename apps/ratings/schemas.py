@@ -464,8 +464,8 @@ _WINDOW_PEAK = (
     "week to count here, so a rating that just went up can be higher than this "
     "peak until then. OPEN does not decide who may enter an event. Null when "
     "no match in this rating format played in the window reached "
-    "minimum_reliability. That means not enough reliable matches in it yet, not a low rating: look at "
-    "the current rating and its reliability. OPEN never fills it from the "
+    "minimum_reliability. That means not enough reliable matches in it yet, "
+    "not a low rating: look at the current rating and its reliability. OPEN never fills it from the "
     "current rating or lifetime_high."
 )
 _LIFETIME_HIGH = (
@@ -568,8 +568,8 @@ class PlayerPeakRatingsOut(Schema):
             "singles and doubles are the two official OPEN ratings. "
             "mixed_doubles, doubles_men, and doubles_women are category stats, "
             "not official OPEN ratings (official is false). Anyone but the "
-            "player gets the category stats only while the player's gender division setting shows them "
-            "the division."
+            "player gets the category stats only while the player's gender "
+            "division setting shows them the division."
         )
     )
 
