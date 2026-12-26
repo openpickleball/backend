@@ -325,16 +325,6 @@ def test_the_last_day_is_18_calendar_months_later(
 # Refusals
 
 
-def test_the_shipped_command_refuses_until_a_policy_version_is_published(
-    runner: "_User", tmp_path: Path
-) -> None:
-    """Unpatched on purpose. Setting the constant needs the published
-    version's number, and then this test changes with it."""
-    assert evaluation_export.MIN_PRIVACY_VERSION is None
-
-    _assert_refused(runner, tmp_path / "export", "No published Privacy Policy")
-
-
 def test_it_refuses_while_open_does_not_ask_for_that_version(
     players: list[Player], runner: "_User", tmp_path: Path, settings: "Settings"
 ) -> None:
@@ -347,6 +337,27 @@ def _accept_only(account: "_User", *versions: int) -> None:
     AgreementAcceptance.objects.filter(account=account).delete()
     for version in versions:
         record_acceptance(account, {Agreement.PRIVACY_POLICY.value: version}, NOW)
+
+
+def test_the_shipped_command_needs_an_acceptance_of_version_29(
+    clock: Callable[[datetime], None], runner: "_User", tmp_path: Path
+) -> None:
+    """``MIN_PRIVACY_VERSION`` is unpatched on purpose: 29 is the first
+    published version that describes the export, and 28 does not."""
+    player: Player = PlayerFactory.create()
+    saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [player], Team.B: [PlayerFactory.create()]},
+        event=EventFactory.create(),
+        submitted_by_user=player.account,
+    )
+    _accept_only(player.account, 28)
+    _assert_refused(runner, tmp_path / "export", "has not accepted")
+
+    _accept_only(player.account, 29)
+    _run(runner, tmp_path / "export")
+
+    assert len(_events()) == 1
 
 
 def test_it_refuses_when_a_player_has_not_accepted_that_version(
@@ -443,12 +454,16 @@ def test_it_asks_for_the_key_with_a_hidden_prompt_on_a_terminal(
 
 
 def test_it_does_not_ask_for_the_key_before_the_other_refusals(
-    runner: "_User", tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    runner: "_User",
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: "Settings",
 ) -> None:
+    settings.PRIVACY_POLICY_VERSION = 28
     asked: list[str] = []
     monkeypatch.setattr("getpass.getpass", asked.append)
 
-    with pytest.raises(CommandError, match="No published Privacy Policy"):
+    with pytest.raises(CommandError, match="does not ask"):
         _run(runner, tmp_path / "export", stdin=_Terminal)
 
     assert asked == []

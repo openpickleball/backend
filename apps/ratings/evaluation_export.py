@@ -70,10 +70,11 @@ from apps.ratings.evaluation_chains import (
 )
 
 # The first published Privacy Policy version with the section on checking
-# how well ratings predict matches. None until that version is published:
-# then a pull request sets its number here, and never before (answers 1 A
-# and 9 A of the review). While it is None, every export is refused.
-MIN_PRIVACY_VERSION: int | None = None
+# how well ratings predict matches. A new field that the policy does not
+# name raises it, and only to a version that is published (answers 1 A and
+# 9 A of the review). It does not say that an export may run:
+# docs/runbooks/evaluation-export.md does.
+MIN_PRIVACY_VERSION = 29
 # The last possible day of deletion, in calendar months after the export.
 KEEP_MONTHS = 18
 MATCHES_FILE = "matches.csv"
@@ -362,10 +363,6 @@ class EvaluationExportNotWritten(Exception):
         )
 
 
-_NOT_PUBLISHED = (
-    "No published Privacy Policy version describes this export yet, so it "
-    "may not run (docs/privacy/evaluation-export-review.md)."
-)
 _NOT_ASKED = (
     "OPEN does not ask players to accept the Privacy Policy version that "
     "describes this export."
@@ -559,10 +556,8 @@ def _check_time(
 
 
 def _policy_version() -> int:
-    """The first Privacy Policy version that describes the export, once it
-    is published and asked for."""
-    if MIN_PRIVACY_VERSION is None:
-        raise EvaluationExportRefused(_NOT_PUBLISHED)
+    """The first Privacy Policy version that describes the export, when OPEN
+    asks for it or a later one."""
     if settings.PRIVACY_POLICY_VERSION < MIN_PRIVACY_VERSION:
         raise EvaluationExportRefused(_NOT_ASKED)
     return MIN_PRIVACY_VERSION
