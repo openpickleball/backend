@@ -37,15 +37,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from django.conf import settings
-
 from apps.matches.models import OfficialRatingFormat
 from apps.players.models import Player
 from apps.ratings import engine_adapter
 from apps.ratings.models import RatingState
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
-    PILOT_PREDICTION_NOTE,
     PREDICTION_NOTE,
     PREDICTION_SINGLES_NOTE,
     MatchPredictionOut,
@@ -218,9 +215,9 @@ def predict_match(viewer: "_User", query: MatchPredictionQuery) -> MatchPredicti
             rating=None if state is None else rating_out(state, own=own),
         )
 
-    note = PILOT_PREDICTION_NOTE if settings.PILOT_OPEN else PREDICTION_NOTE
+    note = PREDICTION_NOTE
     if query.format == OfficialRatingFormat.SINGLES:
-        note = f"{note} {PREDICTION_SINGLES_NOTE}"
+        note = f"{PREDICTION_NOTE} {PREDICTION_SINGLES_NOTE}"
     return MatchPredictionOut(
         format=query.format,
         scoring_type=query.scoring_type,

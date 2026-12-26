@@ -1,1 +1,1 @@
-{% autoescape off %}Your {% if pilot_open %}pilot{% else %}OPEN{% if demonstration %} demonstration{% endif %}{% endif %} rating{{ lines|pluralize }} changed{% endautoescape %}
+{% autoescape off %}Your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed{% endautoescape %}

@@ -2,7 +2,7 @@
 
 Plain HTML with no script, in the OPEN app's own display: Doubles first,
 each rating with its reliability level, its provisional status, and the
-demonstration label, in every theme and size. Made-up data only.
+pilot label, in every theme and size. Made-up data only.
 """
 
 import re
@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 from django.test import Client
-from pytest_django.fixtures import Settings
 
 import apps.embed
 from apps.embed.tests.cards import (
@@ -26,7 +25,6 @@ from apps.embed.tests.cards import (
 from apps.matches.models import RatingFormat
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.schemas import rating_out
 
 pytestmark = pytest.mark.django_db
 
@@ -92,9 +90,9 @@ def test_the_card_shows_the_code_and_the_rating_with_its_labels() -> None:
     text = _page(player).text
 
     assert text == (
-        f"OPEN {player.public_code} Ratings Demonstration "
-        "Doubles 3.51 Demonstration rating Reliability: Building Provisional "
-        "Singles 4.13 Demonstration rating Reliability: Reliable "
+        f"OPEN {player.public_code} Ratings Pilot rating "
+        "Doubles 3.51 Pilot rating Reliability: Building Provisional "
+        "Singles 4.13 Pilot rating Reliability: Reliable "
         "Last updated 18 Dec 2026 See this player on OPEN (opens in a new tab)"
     )
 
@@ -113,7 +111,7 @@ def test_no_theme_or_size_shows_a_rating_without_its_labels(
     assert root["class"] == f"theme-{theme} size-{size}"
     assert page.text.count("3.51") == 2
     assert page.text.count("Reliability: Building") == 2
-    assert page.text.count("Demonstration rating ") == 2
+    assert page.text.count(" Pilot rating Reliability: ") == 2
     assert [a.get("class") for a in page.named("p")].count("badge") == 1
     assert page.text.count("Provisional") == 2
 
@@ -160,79 +158,42 @@ def test_the_full_card_dates_each_rating_and_explains_the_labels() -> None:
     ]
     assert "Last updated 2 Nov 2026" in page.text
     for line in (
-        # The app's own words, which it keeps behind an info button.
-        "These numbers are for trying things out while the rating method is "
-        "being built.",
+        # The app's own words, cut to fit the card.
+        "Pilot ratings are for testing, and they may change as we refine the system.",
         "Reliability is how settled a rating is, and how much varied play it rests on.",
     ):
         assert line in page.text
         assert line not in _page(player).text
 
 
-PILOT_LINE = (
-    "Pilot ratings can change. Confirmed matches will count toward official ratings."
-)
-
-
+@pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize("size", SIZES)
-def test_the_pilot_card_says_pilot_rating(settings: Settings, size: str) -> None:
-    settings.PILOT_OPEN = True
+def test_the_words_promise_nothing(theme: str, size: str) -> None:
+    """They never call the rating official or OPEN's own. Until the pilot
+    reset (#711) they also never say that matches will count."""
     player = shown_player()
     add_rating(player, RatingFormat.SINGLES)
 
-    html = _html(player, f"?size={size}")
-    page = _page(player, f"?size={size}")
+    html = _html(player, f"?theme={theme}&size={size}")
 
-    assert page.text.startswith(f"OPEN {player.public_code} Ratings Pilot rating ")
-    # The badge, and each number's label for a screen reader.
-    assert page.text.count("3.51 Pilot rating Reliability: ") == 2
-    assert page.text.count("Pilot rating ") == 3
-    assert [a.get("class") for a in page.named("p")].count("badge") == 1
-    assert page.text.count(PILOT_LINE) == (1 if size == "full" else 0)
     assert "<title>OPEN pilot rating card</title>" in html
-    assert "demonstration" not in html.lower()
-    assert "trying things out" not in html
-    assert "open rating" not in html.lower()
+    for words in (
+        "demonstration",
+        "open rating",
+        "official",
+        "permanent",
+        "will count",
+    ):
+        assert words not in html.lower(), words
 
 
 @pytest.mark.parametrize("size", SIZES)
-def test_the_neutral_card_is_the_same_for_everyone_in_the_pilot(
-    settings: Settings, size: str
-) -> None:
-    settings.PILOT_OPEN = True
-    hidden = _html(PlayerFactory.create(), f"?size={size}")
+def test_the_neutral_card_has_the_same_title(size: str) -> None:
+    html = _html(PlayerFactory.create(), f"?size={size}")
 
-    assert "Rating not available" in hidden
-    assert "<title>OPEN pilot rating card</title>" in hidden
-    assert "demonstration" not in hidden.lower()
-    response = Client().get(f"/embed/v1/players/unknown/card?size={size}")
-    assert response.content.decode() == hidden
-
-
-def test_the_title_does_not_say_pilot_before_it_opens() -> None:
-    assert "<title>OPEN rating card</title>" in _html(shown_player())
-    assert "<title>OPEN rating card</title>" in _html(PlayerFactory.create())
-
-
-def test_without_the_label_the_pilot_card_has_no_label(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``PILOT_OPEN`` words a label. Official ratings have none."""
-    settings.PILOT_OPEN = True
-    monkeypatch.setattr(
-        "apps.embed.views.rating_out",
-        lambda state, own: rating_out(state, own=own).model_copy(
-            update={"demonstration": False}
-        ),
-    )
-    monkeypatch.setattr("apps.embed.views.DEMONSTRATION_RATINGS", False)
-    player = shown_player()
-
-    text = _page(player, "?size=full").text
-
-    assert "3.51 Reliability: " in text
-    assert "demonstration" not in text.lower()
-    assert "pilot" not in _html(player, "?size=full").lower()
+    assert "Rating not available" in html
+    assert html.count("<title>OPEN pilot rating card</title>") == 1
+    assert html.lower().count("pilot") == 1
 
 
 @pytest.mark.parametrize(

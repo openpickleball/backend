@@ -174,12 +174,10 @@ def test_the_second_script_takes_every_token_open_makes() -> None:
     assert f"{{1,{TOKEN_MAX_LENGTH}}}" in SOURCES["/embed/v2/card.js"].read_text()
 
 
-@pytest.mark.parametrize("count", [0, 2])
-def test_the_pilot_script_needs_the_frame_title_exactly_once(count: int) -> None:
-    """Raised at import, so an edit to the script cannot drop the title."""
-    title = b'frame.title = "OPEN rating";'
+def test_the_second_script_calls_the_frame_a_pilot_rating() -> None:
+    """A screen reader reads the title out (#858). The first script's card
+    never shows a rating."""
+    script = Client().get("/embed/v2/card.js").content.decode()
 
-    with pytest.raises(RuntimeError, match="frame title"):
-        views._pilot_script(title * count)
-
-    assert views._pilot_script(title) == b'frame.title = "Pilot rating from OPEN";'
+    assert script.count("frame.title = ") == 1
+    assert 'frame.title = "Pilot rating from OPEN";' in script

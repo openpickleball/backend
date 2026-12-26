@@ -145,7 +145,7 @@
       // A new frame, not a new address for the old one: that would add a step
       // to the visitor's Back button.
       const frame = document.createElement("iframe");
-      frame.title = "OPEN rating";
+      frame.title = "Pilot rating from OPEN";
       frame.className = size;
       frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
       frame.setAttribute("loading", "lazy");

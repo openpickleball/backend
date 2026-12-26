@@ -1,12 +1,12 @@
 {% extends "emails/base_message.html" %}
-{% block title %}Your {% if pilot_open %}pilot{% else %}OPEN{% if demonstration %} demonstration{% endif %}{% endif %} rating{{ lines|pluralize }} changed{% endblock title %}
+{% block title %}Your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed{% endblock title %}
 {% block content %}
-<p style="margin: 0 0 16px;">Your {% if pilot_open %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed.</p>
+<p style="margin: 0 0 16px;">Your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed.</p>
 {% for line in lines %}
 {% include "emails/rating_card.html" with name=line.name change=line.change reliability=line.reliability provisional=line.provisional %}
 {% endfor %}
-{% if demonstration %}<p style="margin: 0;">{% if pilot_open %}{% if lines|length == 1 %}Your pilot rating is calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your number may change as we refine the system.{% else %}Your pilot ratings are calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your numbers may change as we refine the system.{% endif %}{% else %}{% if lines|length == 1 %}This is a demonstration rating, not an official OPEN rating.{% else %}These are demonstration ratings, not official OPEN ratings.{% endif %}{% endif %}</p>
+{% if demonstration %}<p style="margin: 0;">{% if lines|length == 1 %}Your pilot rating is calculated from your match results. It is for testing, and it may change as we refine the system. Every match that counts helps build and improve OPEN.{% else %}Your pilot ratings are calculated from your match results. They are for testing, and they may change as we refine the system. Every match that counts helps build and improve OPEN.{% endif %}</p>
 {% endif %}
 {% include "emails/action_link.html" with url=url label="See your ratings" %}
 {% endblock content %}
-{% block reason %}You received this email because your {% if pilot_open %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed. You can turn off rating change emails in your settings: {% include "emails/text_link.html" with url=settings_url %}{% endblock reason %}
+{% block reason %}You received this email because your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed. You can turn off rating change emails in your settings: {% include "emails/text_link.html" with url=settings_url %}{% endblock reason %}

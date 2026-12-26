@@ -1,12 +1,12 @@
 {% extends "emails/base_message.txt" %}
-{% block content %}Your {% if pilot_open %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed.
+{% block content %}Your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed.
 {% for line in lines %}
 {{ line.name }}
 {{ line.change }}
 Reliability: {{ line.reliability }}{% if line.provisional %}
 Provisional: this rating can still change when OPEN recalculates ratings and as you play more matches.{% endif %}
 {% endfor %}{% if demonstration %}
-{% if pilot_open %}{% if lines|length == 1 %}Your pilot rating is calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your number may change as we refine the system.{% else %}Your pilot ratings are calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your numbers may change as we refine the system.{% endif %}{% else %}{% if lines|length == 1 %}This is a demonstration rating, not an official OPEN rating.{% else %}These are demonstration ratings, not official OPEN ratings.{% endif %}{% endif %}
+{% if lines|length == 1 %}Your pilot rating is calculated from your match results. It is for testing, and it may change as we refine the system. Every match that counts helps build and improve OPEN.{% else %}Your pilot ratings are calculated from your match results. They are for testing, and they may change as we refine the system. Every match that counts helps build and improve OPEN.{% endif %}
 {% endif %}
 See your ratings: {{ url }}{% endblock content %}
-{% block reason %}You received this email because your {% if pilot_open %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed. You can turn off rating change emails in your settings: {{ settings_url }}{% endblock reason %}
+{% block reason %}You received this email because your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed. You can turn off rating change emails in your settings: {{ settings_url }}{% endblock reason %}
