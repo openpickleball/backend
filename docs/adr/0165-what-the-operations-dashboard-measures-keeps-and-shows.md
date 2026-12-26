@@ -57,14 +57,14 @@ Each rule has a number, so code and tests can name it (`test_od3_...`). A number
 
 **OD10. When in doubt, leave it out.** A panel that cannot be built inside these rules is not built, and its issue says so.
 
-**OD32. All staff see no count that is mostly sign-ups or sign-ins.** They see only whether that work goes well. The count itself is daily at the finest and needs `accounts.view_user`. Today this covers:
+**OD32. All staff see no count that is mostly sign-ups or sign-ins.** They see only whether that work goes well. The count itself is shown daily at the finest and needs `accounts.view_user`. Today this covers:
 
 - **The sign-in area (#808).** All staff see its server errors, and p50 and p95 by the hour. They do not see how many requests it had, or the counts behind p50 and p95. The total of all requests leaves this area out and says so, or it could be worked out.
 - **Email (#811).** All staff see one total of emails sent, failed, and retried. The split by group is limited, because the account group is mostly sign-up and sign-in email.
 - **The breached-password check (#820).** Its tile shows only working, failing, or no calls in the past 7 days. It shows no time of the last success, because that is when somebody last set a password.
 - **Database tables (#809).** Each table shows its size. Rows waiting for cleanup are one total for the database, because each sign-in leaves one in the accounts table.
 
-Totals that mix many kinds of work, such as all emails or all tasks of one name, stay open to all staff. The Privacy section says what they can still hint at.
+Totals that mix many kinds of work, such as all emails, stay open to all staff. The Privacy section says what they can still hint at.
 
 ### Where it is stored
 
@@ -116,7 +116,7 @@ At the limit that is about 515 MB, 5% of the smallest disk. On a development com
 
 ### Who sees what
 
-**OD26. Every metric names who may see it:** all staff, one existing admin permission, or superusers. There is no default, so a metric cannot be registered without one. A metric that counts records names the permission that guards those records in the admin. A record with no admin page uses its own view permission. Work OPEN does itself, such as tasks run, emails or webhooks sent, and how many endpoints are resting or failing, is service health. A tab, chart, or overview tile that a staff member may not see is left out, and its address answers 403.
+**OD26. Every metric names who may see it:** all staff, one existing admin permission, or superusers. There is no default, so a metric cannot be registered without one. A metric that counts records names the permission that guards those records in the admin. A record with no admin page uses its own view permission. Work OPEN does itself, such as tasks run, emails or webhooks sent, and how many endpoints are resting or failing, is service health. So all staff see how often each task ran, even a task that runs once for each results file or data export. Finding a failing task needs that, and it names nobody. A tab, chart, or overview tile that a staff member may not see is left out, and its address answers 403.
 
 | Area | Who sees it |
 | --- | --- |
@@ -177,7 +177,7 @@ No change is needed, for these reasons:
 Two places need care while OPEN has few players:
 
 - **Weekly totals.** A weekly total of one new Account or one deletion can point at a person for staff who know who joined. So totals of Accounts, new Accounts, and deletions are weekly and need `accounts.view_user`, and those staff can already see when each Account joined. Moderators may see the weekly total of Players, and can already open the list of players.
-- **Mixed totals.** One email sent in a quiet hour is probably a sign-up, a password reset, or a new sign-in. All staff can see that it happened, but not who it was. Hiding this would mean hiding whether email works. It fades as OPEN grows, and is part of choice 3.
+- **Mixed totals and task runs.** One email sent in a quiet hour is probably a sign-up, a password reset, or a new sign-in. A run of the export task means somebody asked for their data. All staff can see that it happened, but not who it was. Hiding this would mean hiding whether email and tasks work. It fades as OPEN grows, and is part of choice 3.
 
 ## Left out on purpose
 
