@@ -33,7 +33,9 @@ doubles category.
 
 A player's peak ratings (``get_player_peak_ratings``, issue #174, ADR 0079)
 follow the rating lookup's visibility exactly, formats included. The values
-are the same for every viewer (``apps.ratings.peaks``). The dates are the
+are the same for every viewer (``apps.ratings.peaks``), and only a match that
+left the player with a reliability of ``RELIABLE_FROM`` or more counts, which
+the answer gives as ``minimum_reliability`` (issue #866). The dates are the
 player's own; another Account, and the preview, get one only on ``singles``,
 and only when the opponent's ratings are shown to them. Never decide here,
 or anywhere, who may enter a division.
@@ -132,7 +134,7 @@ Organizer that owns or granted the application; every refusal is
 decided from the request and that Organizer alone, before any Player or
 link is read (``apps.ratings.partner_reads``). ``include_peaks`` on either
 batch operation adds each found player's singles and doubles peak ratings,
-with no date (#174).
+from the same matches as the player's own (#866), with no date (#174).
 
 A match prediction (``get_match_prediction``, on ``me_router``, mounted at
 /api/v1/me/, #261, ADR 0146) gives the signed-in player's team its chance
@@ -464,13 +466,20 @@ def get_player_peak_ratings(
     newest replay of the match ledger, which `replay` names. A match counts
     in the window by the date it was played.
 
+    Only matches after which the player's reliability was
+    `minimum_reliability` or more count, so a guess from a player's first
+    matches is never a peak. No peak means not enough reliable matches yet,
+    not a low rating: look at the current rating and its reliability.
+
     A new match sets no peak until the next replay. That can take up to
     about a week, though a change such as a void, a dispute, a correction,
     or a match entered late asks for a replay at once. A match that a player
     disputes, or that is held as a possible duplicate, does not count while
     that is open, and never again if it ends voided. So a peak can go down.
     A voided match sets no peak. After the next replay nothing is left of
-    it, or of the wrong scores of a corrected match, in any peak.
+    it, or of the wrong scores of a corrected match, in any peak. That replay
+    can also lower the reliability after later matches, so that they stop
+    counting for a peak.
 
     Each peak comes with its own reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it. No OPEN
@@ -1146,15 +1155,18 @@ def lookup_partner_ratings(
     the player's gender division.
 
     With `include_peaks`, each found player also has `peak_ratings`: their
-    highest singles and doubles ratings, each with its own reliability.
-    `window_peak` is from the matches they played in the last `window_days`
-    days. Use it to check which division a player may enter; OPEN does not
-    decide that. Look at the current rating in `ratings` too: a new match can
-    take up to about a week to count in a peak, so a rating that just went up
-    can be higher than the peak until then. A match that a player disputes,
-    or that is held as a possible duplicate, does not count while that is
-    open, and never again if it ends voided. So a peak can go down. No date
-    of a peak is given, and a player not found has no peaks.
+    highest singles and doubles ratings, each with its own reliability. Only
+    matches after which the player's reliability was `minimum_reliability` or
+    more count. No peak means not enough reliable matches yet, not a low rating:
+    look at the current rating and its reliability. `window_peak` is from the
+    matches they played in the last `window_days` days. Use it to check which
+    division a player may enter; OPEN does not decide that. Look at the current
+    rating in `ratings` too: a new match can take up to about a week to count in
+    a peak, so a rating that just went up can be higher than the peak until
+    then. A match that a player disputes, or that is held as a possible
+    duplicate, does not count while that is open, and never again if it ends
+    voided. Later matches can then fall below the minimum too. So a peak can go
+    down. No date of a peak is given, and a player not found has no peaks.
 
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
@@ -1216,15 +1228,18 @@ def lookup_partner_ratings_by_body(
     category stat would name the player's gender division.
 
     With `include_peaks`, each found player also has `peak_ratings`: their
-    highest singles and doubles ratings, each with its own reliability.
-    `window_peak` is from the matches they played in the last `window_days`
-    days. Use it to check which division a player may enter; OPEN does not
-    decide that. Look at the current rating in `ratings` too: a new match can
-    take up to about a week to count in a peak, so a rating that just went up
-    can be higher than the peak until then. A match that a player disputes,
-    or that is held as a possible duplicate, does not count while that is
-    open, and never again if it ends voided. So a peak can go down. No date
-    of a peak is given, and a player not found has no peaks.
+    highest singles and doubles ratings, each with its own reliability. Only
+    matches after which the player's reliability was `minimum_reliability` or
+    more count. No peak means not enough reliable matches yet, not a low rating:
+    look at the current rating and its reliability. `window_peak` is from the
+    matches they played in the last `window_days` days. Use it to check which
+    division a player may enter; OPEN does not decide that. Look at the current
+    rating in `ratings` too: a new match can take up to about a week to count in
+    a peak, so a rating that just went up can be higher than the peak until
+    then. A match that a player disputes, or that is held as a possible
+    duplicate, does not count while that is open, and never again if it ends
+    voided. Later matches can then fall below the minimum too. So a peak can go
+    down. No date of a peak is given, and a player not found has no peaks.
 
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is

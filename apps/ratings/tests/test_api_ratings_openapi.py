@@ -388,10 +388,12 @@ def test_reliability_says_self_reported_matches_count_less(
         assert "but less than matches from an organized event" in text, name
         if name in PEAK_SCHEMAS:
             assert "does not say whether the rating was established" in text, name
+            # Every replay replaces the rows a peak is read from (#866).
+            assert OLDER_VALUE not in text, name
         else:
             assert "not established labeled as provisional" in text, name
+            assert OLDER_VALUE in text, name
         assert SELF_REPORTED_CAP in text.lower(), name
-        assert OLDER_VALUE in text, name
 
 
 def test_reliability_level_says_what_60_needs(
@@ -520,3 +522,41 @@ def test_the_window_peak_says_what_it_is_for(document: dict[str, Any]) -> None:
     assert "which division" in window_peak
     assert "Null when" in window_peak
     assert "OPEN does not decide who may enter" in window_peak
+
+
+@pytest.mark.parametrize("name", ["PlayerPeakRatingsOut", "PartnerPeakRatingsOut"])
+def test_the_peaks_state_the_minimum_reliability(
+    document: dict[str, Any], name: str
+) -> None:
+    """Issue #866: the minimum is in the answer, so no app keeps its own."""
+    schema = _schema(document, name)
+    field = schema["properties"]["minimum_reliability"]
+
+    assert "minimum_reliability" in schema["required"]
+    assert field["type"] == "number"
+    text = _flat(field["description"])
+    assert "lowest reliability a match must leave the player with" in text
+    assert "same for every player and rating format" in text
+    peaks = _flat(schema["properties"]["peaks"]["description"])
+    assert "not enough reliable matches yet, not a low rating" in peaks
+
+
+@pytest.mark.parametrize("name", ["FormatPeaksOut", "PartnerFormatPeaksOut"])
+def test_both_peaks_name_the_minimum_reliability(
+    document: dict[str, Any], name: str
+) -> None:
+    for field in _schema(document, name)["properties"].values():
+        assert "minimum_reliability or more" in _flat(field["description"])
+
+
+@pytest.mark.parametrize(
+    ("path", "method"),
+    [(PEAKS, "get"), (PARTNER_LOOKUP, "get"), (PARTNER_LOOKUP_POST, "post")],
+)
+def test_the_peak_operations_say_which_matches_count(
+    document: dict[str, Any], path: str, method: str
+) -> None:
+    text = _flat(document["paths"][path][method]["description"])
+
+    assert "reliability was `minimum_reliability` or more" in text
+    assert "not enough reliable matches yet" in text

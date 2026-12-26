@@ -2,7 +2,9 @@
 
 ``player_peaks()`` and ``partner_peaks()`` give the highest stored
 ``rating_after`` of a player's match updates, per rating format: one from
-matches played in the window, and one over all of them. Made-up rows only:
+matches played in the window, and one over all of them. Only a match that
+left the player with a reliability of ``RELIABLE_FROM`` or more counts
+(#866). Made-up rows only:
 ``test_peaks_after_void_and_correction.py`` uses real matches and replays.
 """
 
@@ -35,6 +37,7 @@ from apps.ratings.peaks import (
     partner_peaks,
     player_peaks,
 )
+from apps.ratings.reliability import RELIABLE_FROM
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_match_update, make_replay
 
@@ -65,7 +68,7 @@ def rated(
     rating: float,
     *,
     on: date = RECENT,
-    reliability: float = 50.0,
+    reliability: float = 80.0,
     opponent: Player | None = None,
     theirs: tuple[float, float] = (3.0, 20.0),
     **match: Any,
@@ -98,11 +101,11 @@ def singles(me: Player, today: date = TODAY) -> FormatPeaks:
 def test_a_peak_is_the_highest_stored_rating_with_its_own_reliability(
     me: Player, replay: RatingReplay
 ) -> None:
-    rated(me, replay, 3.5, reliability=40.0)
-    rated(me, replay, 4.125, reliability=55.5, on=RECENT + ONE_DAY)
-    rated(me, replay, 3.75, reliability=70.0, on=RECENT + 2 * ONE_DAY)
+    rated(me, replay, 3.5, reliability=70.0)
+    rated(me, replay, 4.125, reliability=85.5, on=RECENT + ONE_DAY)
+    rated(me, replay, 3.75, reliability=95.0, on=RECENT + 2 * ONE_DAY)
 
-    best = Peak(rating=4.125, reliability=55.5, reached_on=RECENT + ONE_DAY)
+    best = Peak(rating=4.125, reliability=85.5, reached_on=RECENT + ONE_DAY)
     assert singles(me) == FormatPeaks(window_peak=best, lifetime_high=best)
 
 
@@ -110,10 +113,10 @@ def test_an_older_higher_peak_is_only_the_lifetime_high(
     me: Player, replay: RatingReplay
 ) -> None:
     rated(me, replay, 4.5, reliability=61.0, on=OLD)
-    rated(me, replay, 4.0, reliability=48.0)
+    rated(me, replay, 4.0, reliability=78.0)
 
     assert singles(me) == FormatPeaks(
-        window_peak=Peak(4.0, 48.0, RECENT), lifetime_high=Peak(4.5, 61.0, OLD)
+        window_peak=Peak(4.0, 78.0, RECENT), lifetime_high=Peak(4.5, 61.0, OLD)
     )
 
 
@@ -164,7 +167,7 @@ def test_values_are_compared_as_stored(me: Player, replay: RatingReplay) -> None
     low, high = 4.123456789012344, 4.123456789012345
     rated(me, replay, high, on=RECENT + ONE_DAY)
     rated(me, replay, low, on=RECENT)
-    rated(me, replay, 10.0, on=RECENT - ONE_DAY, reliability=12.5)
+    rated(me, replay, 10.0, on=RECENT - ONE_DAY, reliability=62.5)
     rated(me, replay, 9.5, on=RECENT - 2 * ONE_DAY)
 
     # 10 comes after 9.5: a number, not text.
@@ -181,20 +184,98 @@ def test_a_negative_rating_is_a_peak_too(me: Player, replay: RatingReplay) -> No
     assert singles(me).lifetime_high.rating == -0.5
 
 
+# The minimum reliability (#866)
+
+
+@pytest.mark.parametrize("on", [RECENT, OLD])
+def test_a_match_counts_from_the_minimum_reliability(
+    me: Player, replay: RatingReplay, on: date
+) -> None:
+    rated(me, replay, 4.5, reliability=59.9, on=on)
+    assert own(me).formats == {}
+    assert own(me).replay is None
+
+    rated(me, replay, 4.0, reliability=60.0, on=on)
+
+    best = Peak(4.0, 60.0, on)
+    assert singles(me) == FormatPeaks(best if on == RECENT else None, best)
+
+
+def test_a_higher_unreliable_match_leaves_the_highest_reliable_one(
+    me: Player, replay: RatingReplay
+) -> None:
+    rated(me, replay, 6.0, reliability=12.0, on=RECENT - ONE_DAY)
+    rated(me, replay, 5.0, reliability=59.9, on=RECENT)
+    rated(me, replay, 4.0, reliability=61.5, on=RECENT + ONE_DAY)
+    rated(me, replay, 3.5, reliability=75.0, on=RECENT + 2 * ONE_DAY)
+
+    best = Peak(4.0, 61.5, RECENT + ONE_DAY)
+    assert singles(me) == FormatPeaks(best, best)
+    partners = partner_peaks({me.pk}, today=TODAY)[me.pk]
+    undated = Peak(4.0, 61.5, None)
+    assert partners.formats == {SINGLES: FormatPeaks(undated, undated)}
+
+
+def test_each_format_is_held_to_its_own_reliability(
+    me: Player, replay: RatingReplay
+) -> None:
+    # One match, reliable in overall doubles and not yet in its category.
+    _mixed(me, replay, category=(4.5, 59.9))
+    assert set(own(me).formats) == {DOUBLES}
+
+    _mixed(me, replay, category=(4.25, 60.0), on=RECENT + ONE_DAY)
+
+    best = Peak(4.25, 60.0, RECENT + ONE_DAY)
+    assert own(me).formats[RatingFormat.MIXED_DOUBLES] == FormatPeaks(best, best)
+
+
+def test_an_unreliable_match_in_the_window_is_no_window_peak(
+    me: Player, replay: RatingReplay
+) -> None:
+    rated(me, replay, 4.0, reliability=70.0, on=OLD)
+    rated(me, replay, 5.0, reliability=59.9)
+
+    assert singles(me) == FormatPeaks(None, Peak(4.0, 70.0, OLD))
+    partners = partner_peaks({me.pk}, today=TODAY)[me.pk]
+    assert partners.formats == {SINGLES: FormatPeaks(None, Peak(4.0, 70.0, None))}
+
+
+def test_only_the_players_own_reliability_counts(
+    me: Player, replay: RatingReplay
+) -> None:
+    opponent: Player = PlayerFactory.create()
+    rated(me, replay, 4.0, reliability=59.9, opponent=opponent, theirs=(3.0, 90.0))
+
+    assert own(me).formats == {}
+    assert singles(opponent).lifetime_high == Peak(3.0, 90.0, RECENT)
+
+
+def test_the_answer_states_the_minimum_also_with_no_peak(
+    me: Player, replay: RatingReplay
+) -> None:
+    assert own(me).minimum_reliability == RELIABLE_FROM
+    assert partner_peaks({me.pk})[me.pk].minimum_reliability == RELIABLE_FROM
+
+    rated(me, replay, 4.0)
+
+    assert own(me).minimum_reliability == RELIABLE_FROM
+    assert partner_peaks({me.pk})[me.pk].minimum_reliability == RELIABLE_FROM
+
+
 # Ties go to the earliest match
 
 
 def test_a_tie_goes_to_the_earliest_match(me: Player, replay: RatingReplay) -> None:
-    rated(me, replay, 4.0, reliability=60.0, on=RECENT + ONE_DAY)
-    rated(me, replay, 4.0, reliability=50.0, on=RECENT)
+    rated(me, replay, 4.0, reliability=90.0, on=RECENT + ONE_DAY)
+    rated(me, replay, 4.0, reliability=80.0, on=RECENT)
 
-    assert singles(me).window_peak == Peak(4.0, 50.0, RECENT)
+    assert singles(me).window_peak == Peak(4.0, 80.0, RECENT)
 
 
 def test_a_tie_on_one_day_goes_to_the_first_in_order_of_play(
     me: Player, replay: RatingReplay
 ) -> None:
-    for hour, reliability in ((15, 60.0), (9, 50.0)):
+    for hour, reliability in ((15, 90.0), (9, 80.0)):
         rated(
             me,
             replay,
@@ -203,22 +284,22 @@ def test_a_tie_on_one_day_goes_to_the_first_in_order_of_play(
             played_at=datetime(2026, 5, 1, hour, tzinfo=UTC),
             played_at_utc_offset=0,
         )
-    assert singles(me).lifetime_high.reliability == 50.0
+    assert singles(me).lifetime_high.reliability == 80.0
     # A match with no time comes before a timed one.
-    rated(me, replay, 4.0, reliability=45.0, sequence=1)
-    assert singles(me).lifetime_high.reliability == 45.0
-    rated(me, replay, 4.0, reliability=40.0, sequence=0)
-    assert singles(me).lifetime_high.reliability == 40.0
+    rated(me, replay, 4.0, reliability=75.0, sequence=1)
+    assert singles(me).lifetime_high.reliability == 75.0
+    rated(me, replay, 4.0, reliability=70.0, sequence=0)
+    assert singles(me).lifetime_high.reliability == 70.0
 
 
 def test_a_tie_across_the_window_goes_to_the_older_match(
     me: Player, replay: RatingReplay
 ) -> None:
-    rated(me, replay, 4.0, reliability=50.0, on=OLD)
-    rated(me, replay, 4.0, reliability=60.0)
+    rated(me, replay, 4.0, reliability=80.0, on=OLD)
+    rated(me, replay, 4.0, reliability=90.0)
 
     assert singles(me) == FormatPeaks(
-        window_peak=Peak(4.0, 60.0, RECENT), lifetime_high=Peak(4.0, 50.0, OLD)
+        window_peak=Peak(4.0, 90.0, RECENT), lifetime_high=Peak(4.0, 80.0, OLD)
     )
 
 
@@ -237,7 +318,11 @@ def test_with_only_a_live_update_there_is_no_peak(me: Player) -> None:
     rated(me, None, 5.0)
 
     assert own(me) == PeakRatings(
-        window_days=365, window_start=WINDOW_START, replay=None, formats={}
+        window_days=365,
+        window_start=WINDOW_START,
+        minimum_reliability=RELIABLE_FROM,
+        replay=None,
+        formats={},
     )
 
 
@@ -254,7 +339,7 @@ def test_a_match_that_does_not_count_sets_no_peak(
         players={Team.A: [me], Team.B: [opponent]},
         played_on=RECENT,
     )
-    make_match_update(match, replay, {me: (5.0, 50.0)}, rating_format=SINGLES)
+    make_match_update(match, replay, {me: (5.0, 80.0)}, rating_format=SINGLES)
     assert singles(me).lifetime_high.rating == 5.0
 
     raw_update(match, status=status)
@@ -272,7 +357,7 @@ def test_a_match_held_as_a_possible_duplicate_sets_no_peak(
         players={Team.A: [me], Team.B: [opponent]},
         played_on=RECENT,
     )
-    make_match_update(match, replay, {me: (5.0, 50.0)}, rating_format=SINGLES)
+    make_match_update(match, replay, {me: (5.0, 80.0)}, rating_format=SINGLES)
     assert own(me).formats
 
     other, _ = saved_match(match_format=MatchFormat.SINGLES)
@@ -291,31 +376,38 @@ def test_only_the_players_own_values_are_read(me: Player, replay: RatingReplay) 
     make_match_update(
         match,
         replay,
-        {partner: (6.0, 90.0), one: (5.5, 80.0), me: (3.25, 30.0), two: (5.0, 70.0)},
+        {partner: (6.0, 90.0), one: (5.5, 80.0), me: (3.25, 60.0), two: (5.0, 70.0)},
         rating_format=DOUBLES,
     )
 
-    assert own(me).formats[DOUBLES].lifetime_high == Peak(3.25, 30.0, RECENT)
+    assert own(me).formats[DOUBLES].lifetime_high == Peak(3.25, 60.0, RECENT)
     found = partner_peaks({me.pk, partner.pk})
-    assert found[me.pk].formats[DOUBLES].lifetime_high == Peak(3.25, 30.0, None)
+    assert found[me.pk].formats[DOUBLES].lifetime_high == Peak(3.25, 60.0, None)
     assert found[partner.pk].formats[DOUBLES].lifetime_high == Peak(6.0, 90.0, None)
 
 
 # Rating formats
 
 
-def _mixed(me: Player, replay: RatingReplay) -> list[Player]:
+def _mixed(
+    me: Player,
+    replay: RatingReplay,
+    *,
+    category: tuple[float, float] = (4.5, 80.0),
+    on: date = RECENT,
+) -> list[Player]:
     """A mixed doubles match of ``me``, with its two rows."""
     others: list[Player] = [PlayerFactory.create() for _ in range(3)]
     match, _ = saved_match(
         players={Team.A: [me, others[0]], Team.B: others[1:]},
-        played_on=RECENT,
+        played_on=on,
         rating_format=RatingFormat.MIXED_DOUBLES,
     )
-    for rating_format, rating in ((DOUBLES, 4.0), (RatingFormat.MIXED_DOUBLES, 4.5)):
-        make_match_update(
-            match, replay, {me: (rating, 50.0)}, rating_format=rating_format
-        )
+    for rating_format, values in (
+        (DOUBLES, (4.0, 80.0)),
+        (RatingFormat.MIXED_DOUBLES, category),
+    ):
+        make_match_update(match, replay, {me: values}, rating_format=rating_format)
     return others
 
 
@@ -352,11 +444,11 @@ def test_another_account_gets_a_date_only_on_singles(
 
     found = player_peaks(me, viewer, formats=tuple(RatingFormat), today=TODAY).formats
 
-    assert found[SINGLES].window_peak == Peak(4.0, 50.0, RECENT)
+    assert found[SINGLES].window_peak == Peak(4.0, 80.0, RECENT)
     # A doubles date could name the match's category.
-    doubles = Peak(4.0, 50.0, None)
+    doubles = Peak(4.0, 80.0, None)
     assert found[DOUBLES] == FormatPeaks(doubles, doubles)
-    mixed = Peak(4.5, 50.0, None)
+    mixed = Peak(4.5, 80.0, None)
     assert found[RatingFormat.MIXED_DOUBLES] == FormatPeaks(mixed, mixed)
 
 
@@ -372,7 +464,7 @@ def test_a_hidden_player_takes_away_only_the_date_of_their_match(
     found = player_peaks(me, UserFactory.create(), formats=(SINGLES,), today=TODAY)
 
     assert found.formats[SINGLES] == FormatPeaks(
-        window_peak=Peak(4.0, 50.0, RECENT), lifetime_high=Peak(4.5, 50.0, None)
+        window_peak=Peak(4.0, 80.0, RECENT), lifetime_high=Peak(4.5, 80.0, None)
     )
     assert singles(me).lifetime_high.reached_on == OLD
 
@@ -443,15 +535,19 @@ def test_a_partner_gets_singles_and_doubles_with_no_date(
 
     found = partner_peaks({me.pk, others[0].pk}, today=TODAY)
 
-    doubles = Peak(4.0, 50.0, None)
+    doubles = Peak(4.0, 80.0, None)
     assert found[me.pk].formats == {
-        SINGLES: FormatPeaks(Peak(3.5, 50.0, None), Peak(4.25, 50.0, None)),
+        SINGLES: FormatPeaks(Peak(3.5, 80.0, None), Peak(4.25, 80.0, None)),
         DOUBLES: FormatPeaks(doubles, doubles),
     }
     assert found[me.pk].replay == own(me).replay
     # A player with no stored value has an answer with no peak.
     assert found[others[0].pk] == PeakRatings(
-        window_days=365, window_start=WINDOW_START, replay=None, formats={}
+        window_days=365,
+        window_start=WINDOW_START,
+        minimum_reliability=RELIABLE_FROM,
+        replay=None,
+        formats={},
     )
 
 
