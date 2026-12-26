@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
+from pytest_django.fixtures import Settings
 
 from apps.embed.cards import TOKEN_MAX_LENGTH, card_token
 from apps.embed.tests.browser import Open, Site
@@ -546,7 +547,7 @@ const measure = async (tokens, sizes, widths) => {
         rows.push({
           size, theme, kind, heights,
           ratings: inside.querySelectorAll(".value").length,
-          badge: inside.querySelectorAll(".badge").length,
+          badge: [...inside.querySelectorAll(".badge")].map((e) => e.textContent),
           needs: needsOf(frame, widths),
         });
         frame.remove();
@@ -556,6 +557,13 @@ const measure = async (tokens, sizes, widths) => {
   return rows;
 };
 """
+
+
+@pytest.fixture(params=[False, True], ids=["before", "pilot"])
+def label(request: pytest.FixtureRequest, settings: Settings) -> str:
+    """The badge's words, before OPEN's pilot opens and after."""
+    settings.PILOT_OPEN = request.param
+    return "Pilot rating" if request.param else "Demonstration"
 
 
 def _measure(
@@ -583,7 +591,7 @@ def _measure(
 
 @pytest.mark.parametrize("text_size", [16, 20, 24])
 def test_every_card_fits_the_height(
-    open_page: Open, site: tuple[Site, str], text_size: int
+    open_page: Open, site: tuple[Site, str], text_size: int, label: str
 ) -> None:
     """The frame's height at each width holds the real card, whoever it is of."""
     widths = list(range(240, 601))
@@ -595,7 +603,8 @@ def test_every_card_fits_the_height(
         ratings = {"two": 2, "settled": 2, "doubles": 1, "singles": 1}.get(
             row["kind"], 0
         )
-        assert (row["ratings"], row["badge"]) == (ratings, min(ratings, 1)), name
+        badge = [label] if ratings else []
+        assert (row["ratings"], row["badge"]) == (ratings, badge), name
         assert not [w for w in widths if needs[w] > heights[w]], name
         # The size never says anything about the player.
         unavailable = next(
@@ -629,6 +638,7 @@ def test_every_card_fits_the_height(
             assert max(spare) <= (4 if text_size == 16 else 7), name
 
 
+@pytest.mark.usefixtures("label")
 def test_the_compact_card_is_short(open_page: Open, site: tuple[Site, str]) -> None:
     rows = _measure(open_page, site[1], ["compact"], [271, 272, 320, 343, 500])
     # The room below the content, at most. The neutral card is in the middle,
@@ -660,6 +670,7 @@ def test_the_compact_card_is_short(open_page: Open, site: tuple[Site, str]) -> N
 OLD_HEIGHTS = ((0, 42.5), (14, 37), (15, 35), (30.1, 24.375))
 
 
+@pytest.mark.usefixtures("label")
 @pytest.mark.parametrize("text_size", [16, 20, 24])
 def test_the_card_fits_the_heights_already_in_use(
     open_page: Open, site: tuple[Site, str], text_size: int

@@ -1376,13 +1376,13 @@ def list_my_matches(
     singles for a singles match and in overall doubles for every doubles
     match (plain, mixed, men's, or women's; overall doubles is the official
     rating, and the mixed, men's, and women's values are category stats),
-    from OPEN's newest calculation of the match, with its provisional label
-    and the demonstration label. It can move when OPEN recalculates ratings,
-    and it can differ from the delta your rating history kept from when the
-    match was first rated. Every rating is a demonstration rating while the
-    engine is a demonstration package. It is null when the match does not
-    count now (pending, disputed, voided, or on hold) and when no change is
-    stored for it: OPEN has not rated it yet, or did not count it.
+    from OPEN's newest calculation of the match, with its provisional label. No
+    OPEN rating is live yet, so the change carries ``demonstration: true`` and
+    is not final. rating_change can move when OPEN recalculates ratings, and it
+    can differ from the delta your rating history kept from when the match was
+    first rated. rating_change is null when the match does not count now
+    (pending, disputed, voided, or on hold) and when no change is stored for
+    it: OPEN has not rated it yet, or did not count it.
     """
     viewer = request_account(request)
     player = Player.objects.filter(account=viewer).first()

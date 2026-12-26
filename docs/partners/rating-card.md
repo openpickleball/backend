@@ -1,6 +1,6 @@
 # The rating card
 
-Show a player's OPEN rating on your own website. OPEN hosts the card, so it always has the current rating with its reliability. It shows a rating only for a player who linked your app with OPEN and let it see their ratings, and only on the websites you register.
+Show a player's rating from OPEN on your own website. OPEN hosts the card, so it always has the current rating with its reliability. It shows a rating only for a player who linked your app with OPEN and let it see their ratings, and only on the websites you register.
 
 On production, every card says "Rating not available" until OPEN turns rating cards on. You can build and try yours in the partner sandbox now.
 
@@ -96,7 +96,7 @@ Use an iframe with the `url` your server got from OPEN, and choose its height yo
 ```html
 <iframe
   src="https://api.openpb.org/embed/v2/cards/<card token>"
-  title="OPEN rating"
+  title="Rating from OPEN"
   width="500"
   height="320"
   style="border: 0"
@@ -125,7 +125,7 @@ Use a width of at least 320 with these heights. A taller frame also works: the c
 - How reliable each rating is: New, Building, or Reliable.
 - "Provisional" when a rating may still change soon.
 - When the ratings were last updated: one date, the latest, on the `compact` card, and a date for each rating on the `full` card.
-- "Demonstration": these numbers are for trying things out while the rating method is being built. They are not official OPEN ratings, so do not present them as official.
+- A label, "Demonstration" until OPEN's pilot opens and "Pilot rating" after. No OPEN rating is live yet, and these numbers can change, so do not present them as official.
 
 ## "Rating not available"
 

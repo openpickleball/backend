@@ -23,6 +23,7 @@ PERFORMANCE = "/api/v1/players/{code}/stats/performance"
 HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
+NOT_LIVE = "No OPEN rating is live yet"
 RELIABILITY_NOTE = "requires any app that shows an OPEN rating to show its reliability"
 # ADR 0161: the engine's rule for a player with only self-reported matches.
 SELF_REPORTED_CAP = (
@@ -145,7 +146,7 @@ def test_demonstration_is_required_and_always_true(
 
     assert "demonstration" in schema["required"]
     assert schema["properties"]["demonstration"]["const"] is True
-    assert "demonstration package" in _flat(schema["description"])
+    assert NOT_LIVE in _flat(schema["description"])
 
 
 def test_the_ratings_object_is_keyed_by_rating_format(
@@ -180,7 +181,7 @@ def test_operation_descriptions_name_reliability_and_demonstration(
     description = _flat(document["paths"][path]["get"]["description"])
 
     assert RELIABILITY_NOTE in description
-    assert "demonstration rating" in description
+    assert NOT_LIVE in description
 
 
 def test_no_rating_schema_holds_an_id_a_delta_or_a_match(
@@ -228,7 +229,7 @@ def test_the_stats_are_documented_with_sign_in(document: dict[str, Any]) -> None
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/PlayerStatsOut"
     }
-    assert "demonstration rating" in _flat(operation["description"])
+    assert NOT_LIVE in _flat(operation["description"])
 
 
 def test_the_stats_object_is_keyed_by_rating_format(document: dict[str, Any]) -> None:
@@ -246,7 +247,7 @@ def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) ->
 
     assert "demonstration" in schema["required"]
     assert schema["properties"]["demonstration"]["const"] is True
-    assert "demonstration package" in _flat(schema["description"])
+    assert NOT_LIVE in _flat(schema["description"])
     assert not set(schema["properties"]) & {"id", "player_id", "display_name"}
 
 
@@ -465,7 +466,7 @@ def test_the_performance_is_a_demonstration_and_says_values_can_change(
     assert set(schema["required"]) == set(schema["properties"])
     assert set(match["required"]) == set(match["properties"])
     assert "rating_format" not in match["properties"]
-    assert "demonstration rating" in description
+    assert NOT_LIVE in description
     assert "can change" in description
     for name, found in {**schema["properties"], **match["properties"]}.items():
         assert found.get("description"), name

@@ -563,7 +563,7 @@ class HighlightMatchOut(Schema):
         description="Who you played against: one player in singles, two in doubles."
     )
     opponent_rating: float = Field(
-        description="The other team's demonstration rating just before the match: "
+        description="The other team's rating just before the match: "
         "in doubles, the plain mean of the two players' ratings."
     )
     opponent_reliability: float = Field(
@@ -668,8 +668,7 @@ class RatingGapOut(Schema):
 class HighlightsOut(Schema):
     """Your upsets, best wins, and results by rating gap, in one format.
 
-    Every chance and rating is a demonstration value while the rating engine
-    is a demonstration package.
+    Every chance and rating can change: no OPEN rating is live yet.
     """
 
     format: MatchFormat = Field(description="The match format asked for.")
@@ -691,8 +690,8 @@ class HighlightsOut(Schema):
         "much_lower to much_higher."
     )
     demonstration: Literal[True] = Field(
-        description="Always true: every chance and rating is a demonstration value "
-        "while the rating engine is a demonstration package."
+        description="Always true: no OPEN rating is live yet, so every chance and "
+        "rating can change."
     )
 
 
@@ -764,7 +763,7 @@ class MatchMapItemOut(Schema):
         "neither when both won as many, or the match has no game."
     )
     opponent_rating: float = Field(
-        description="The other team's demonstration rating just before the match: "
+        description="The other team's rating just before the match: "
         "in doubles, the plain mean of the two players' ratings."
     )
     opponent_reliability: float = Field(
@@ -782,8 +781,7 @@ class MatchMapItemOut(Schema):
 class MatchMapOut(Schema):
     """Your matches by the other team's rating at the time, in one format.
 
-    Every rating is a demonstration value while the rating engine is a
-    demonstration package.
+    Every rating can change: no OPEN rating is live yet.
     """
 
     format: MatchFormat = Field(description="The match format asked for.")
@@ -815,8 +813,8 @@ class MatchMapOut(Schema):
         f"in the order played, oldest first. Empty under {MATCH_MAP_MINIMUM}."
     )
     demonstration: Literal[True] = Field(
-        description="Always true: every rating is a demonstration value while the "
-        "rating engine is a demonstration package."
+        description="Always true: no OPEN rating is live yet, so every rating can "
+        "change."
     )
 
 
@@ -997,8 +995,8 @@ class LivePredictionsOut(Schema):
         description="The version of the rounding and hiding rules that made it."
     )
     demonstration: bool = Field(
-        description="Whether the chances come from demonstration ratings: label "
-        "them when true."
+        description="True when the chances come from ratings that are not final, as "
+        "while no OPEN rating is live: say so where you show them."
     )
     engine_version: str | None = Field(
         description="The version of the rating engine that worked out every "
@@ -1100,8 +1098,8 @@ class CommunityChartOut(Schema):
         description="The version of the rounding and hiding rules that made it."
     )
     demonstration: bool = Field(
-        description="Whether the chart shows demonstration ratings or "
-        "predictions. False for a chart of plain match counts."
+        description="Whether the chart shows ratings or predictions that are not "
+        "final: no OPEN rating is live yet. False for a chart of plain match counts."
     )
     progress: CommunityProgressOut | None = Field(
         description="Set only on a sparse rating_spread or chart of matches. "

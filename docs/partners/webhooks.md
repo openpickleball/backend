@@ -148,7 +148,7 @@ The values here are made up. The names mean the same as in the partner rating re
 - `old_rating` and `old_reliability` are the values before the change. Both are null for a first rating.
 - `match` is the OPEN Code of the match behind the change, only if you submitted that match and can read it. It is null for any other match, one the players reported and your submission confirmed included. It is also null when OPEN recalculated every rating, since no one match is behind that.
 
-Always show the reliability next to the rating, the old one included. Every rating is a demonstration rating for now, so `demonstration` is always true.
+Always show the reliability next to the rating, the old one included. No OPEN rating is live yet, so `demonstration` is always true: the rating is not final and can change.
 
 A recalculation can remove a rating, for example after a player's only match is voided. Then `rating`, `reliability`, `reliability_level`, `provisional`, and `established` are null, and the old pair is set. Stop showing that rating.
 

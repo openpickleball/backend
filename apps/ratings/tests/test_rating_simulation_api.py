@@ -21,6 +21,7 @@ from django.db import connection, transaction
 from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from pytest_django.fixtures import Settings
 
 from apps.accounts.tests.factories import UserFactory
 from apps.events.models import EventKind
@@ -320,6 +321,29 @@ def test_a_self_reported_answer_says_what_it_assumes(
     assert body["change"] is not None
     assert body["note"] == (
         f"{SIMULATION_NOTE} {SIMULATION_SELF_REPORTED_NOTE} {SIMULATION_SINGLES_NOTE}"
+    )
+
+
+def test_the_note_says_pilot_ratings_once_the_pilot_opens(
+    client: Client, settings: Settings, four: list[Player]
+) -> None:
+    settle(four[:2], four[2:])
+    doubles = params(four[:2], four[2:])
+    singles = params([four[0]], [four[2]], match_type="self_reported")
+    before = ask(client, doubles).json()
+
+    settings.PILOT_OPEN = True
+    after = ask(client, doubles).json()
+
+    pilot = (
+        "An estimate from pilot ratings, not a promise. The real change can "
+        "differ: any match rated first changes the starting point, and a later "
+        "recalculation can too."
+    )
+    assert after == {**before, "note": pilot}
+    assert after["demonstration"] is True
+    assert ask(client, singles).json()["note"] == (
+        f"{pilot} {SIMULATION_SELF_REPORTED_NOTE} {SIMULATION_SINGLES_NOTE}"
     )
 
 

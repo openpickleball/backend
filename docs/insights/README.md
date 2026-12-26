@@ -30,7 +30,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 - **Counted match.** A match that is confirmed and not held as a possible duplicate: `Match.objects.counted()`. Pending, disputed, voided, and held matches are left out everywhere.
 - **Date.** Always `played_on`, the date recorded with the match. It is never worked out from a time or converted to another time zone.
-- **Demonstration.** OPEN's ratings are demonstration ratings for now. An answer that shows ratings or predictions says so in its `demonstration` field.
+- **Demonstration.** No OPEN rating is live yet, so every rating is not final and can change. An answer that shows ratings or predictions says so in its `demonstration` field.
 
 ## Your own insights
 

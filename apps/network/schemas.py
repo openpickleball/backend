@@ -32,9 +32,7 @@ class NetworkStatusOut(Schema):
     generated_at: datetime = Field(
         description="When OPEN counted. It counts about every 15 minutes."
     )
-    demonstration: bool = Field(
-        description="true while OPEN ratings are demonstration ratings."
-    )
+    demonstration: bool = Field(description="true while no OPEN rating is live.")
     matches_total: NetworkCountOut = Field(
         description=(
             "Matches that count toward ratings: confirmed, and not disputed, "

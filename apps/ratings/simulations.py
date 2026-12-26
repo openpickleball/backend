@@ -31,6 +31,7 @@ the snapshot row is read without a row lock.
 import hashlib
 from typing import TYPE_CHECKING, Final, Literal, cast
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -47,6 +48,7 @@ from apps.ratings.predictions import (
 )
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    PILOT_SIMULATION_NOTE,
     SIMULATION_LOWERING_WIN,
     SIMULATION_NOT_COUNTED,
     SIMULATION_NOTE,
@@ -132,7 +134,7 @@ def _outcome(
 
 
 def _note(query: RatingSimulationQuery) -> str:
-    parts = [SIMULATION_NOTE]
+    parts = [PILOT_SIMULATION_NOTE if settings.PILOT_OPEN else SIMULATION_NOTE]
     if query.match_type == MatchType.SELF_REPORTED:
         parts.append(SIMULATION_SELF_REPORTED_NOTE)
     if query.format == OfficialRatingFormat.SINGLES:

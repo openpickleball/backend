@@ -211,10 +211,10 @@ def get_my_season_recap(
 
     The state is empty, sparse (under 5 matches: plain counts, no ratings),
     or ready, with how many more matches it needs. The ratings before and
-    after the year are stored demonstration ratings, each with its
-    reliability. OPEN works out no difference between them. A format is
-    left out when OPEN has no stored rating for that time that still
-    matches your matches.
+    after the year are stored ratings, each with its reliability, and none is
+    final yet. OPEN works out no difference between them. A format is left out
+    when OPEN has no stored rating for that time that still matches your
+    matches.
 
     It covers your own matches only, and is empty when you have no player
     yet. Not stored by clients: the answer is sent with Cache-Control:
@@ -243,10 +243,10 @@ def get_my_month_recap(
 
     The state is empty, sparse (under 3 matches: plain counts, no ratings),
     or ready, with how many more matches it needs. The ratings before and
-    after the month are stored demonstration ratings, each with its
-    reliability. OPEN works out no difference between them. A format is
-    left out when OPEN has no stored rating for that time that still
-    matches your matches.
+    after the month are stored ratings, each with its reliability, and none is
+    final yet. OPEN works out no difference between them. A format is left out
+    when OPEN has no stored rating for that time that still matches your
+    matches.
 
     It covers your own matches only, and is empty when you have no player
     yet. Not stored by clients: the answer is sent with Cache-Control:
@@ -381,8 +381,8 @@ def get_my_highlights(
     Every chance and rating is the one the rating engine worked out from the
     ratings just before the match. Every recalculation works them out again,
     so they can change for a past match. A value marked provisional has not
-    been through one yet. These are demonstration ratings, so label them,
-    and show opponent_reliability with opponent_rating.
+    been through one yet. No OPEN rating is live yet, so label these as not
+    final, and show opponent_reliability with opponent_rating.
 
     matches_left_out counts the matches that are in no part: one whose
     values are not worked out yet, one the engine did not count, or one with
@@ -420,8 +420,8 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
     Every rating is the one the rating engine had just before the match,
     never a current one. Every recalculation works them out again, so they
     can change for a past match. A match marked provisional has not been
-    through one yet. These are demonstration ratings, so label them, and
-    show opponent_reliability with opponent_rating.
+    through one yet. No OPEN rating is live yet, so label these as not final,
+    and show opponent_reliability with opponent_rating.
 
     matches_left_out counts the matches that are never listed: one whose
     values are not worked out yet, one the engine did not count, or one with
@@ -506,8 +506,8 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
     an established rating that is up to date count: a rating that changed
     since the last full recalculation is left out until the next one. A
     player leaves the chart by setting ranking_visibility to private, from
-    the next release on. Players aged 13 to 17 are never in it. These are
-    demonstration ratings, so label them.
+    the next release on. Players aged 13 to 17 are never in it. No OPEN rating
+    is live yet, so label these as not final.
 
     A band holds its lower end, and the last one also holds 8.0. A band with
     too few players is merged with its neighbor, so bands can differ in width

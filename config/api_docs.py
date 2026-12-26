@@ -60,9 +60,9 @@ The [partner docs]({_PARTNER_DOCS}) have the rest. \
 Every error code a partner can get is in the \
 [error code reference](https://partner.openpb.org/error-codes/).
 
-**Demonstration ratings.** No OPEN rating is live yet: any rating this API \
-serves is a demonstration rating. The OPEN standard requires any app that \
-shows an OPEN rating to show its reliability next to it.
+**No OPEN rating is live yet.** Every rating this API serves carries \
+`demonstration: true`: it is not final and can change. The OPEN standard \
+requires any app that shows an OPEN rating to show its reliability next to it.
 
 **The partner contract** is the operations that accept PartnerAuth, with \
 /oauth/token/. Once a partner is in production, a breaking change to it is \

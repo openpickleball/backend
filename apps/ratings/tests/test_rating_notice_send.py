@@ -230,6 +230,105 @@ def test_the_demonstration_label_follows_the_api(
     assert "demonstration" not in message.body + _html(message)
 
 
+PILOT_ONE = (
+    "Your pilot rating is calculated from your real matches. Every match that "
+    "counts helps build and improve OPEN, and your confirmed matches will count "
+    "when official ratings launch. Your number may change as we refine the system."
+)
+PILOT_TWO = (
+    "Your pilot ratings are calculated from your real matches. Every match that "
+    "counts helps build and improve OPEN, and your confirmed matches will count "
+    "when official ratings launch. Your numbers may change as we refine the system."
+)
+
+
+def _assert_only_pilot_words(message: Any) -> None:
+    """No old label, and nothing that calls a pilot rating OPEN's own."""
+    for text in (message.subject, message.body, _html(message)):
+        assert "demonstration" not in text.lower()
+        assert "open rating" not in text.lower()
+
+
+def test_the_pilot_email_says_pilot_rating(settings: Settings) -> None:
+    settings.PILOT_OPEN = True
+    player = verified_player()
+    _told(player)
+    replayed(player, 3.514, matches_played=2, reliability=41.5, established=True)
+
+    run_notices()
+
+    [message] = mail.outbox
+    code = player.public_code
+    front = django_settings.FRONTEND_URL
+    assert message.subject == "Your pilot rating changed"
+    assert message.body == (
+        "OPEN\n\n"
+        "Your pilot rating changed.\n\n"
+        "Doubles\n"
+        "3.42 to 3.51\n"
+        "Reliability: Building\n\n"
+        f"{PILOT_ONE}\n\n"
+        f"See your ratings: {front}/players/{code}\n\n"
+        "You received this email because your pilot rating changed. You can "
+        f"turn off rating change emails in your settings: {front}/settings\n"
+        "This is an automated message from OPEN, the Open Pickleball "
+        "Evaluation Network."
+    )
+    html = _html(message)
+    for text in (
+        "<title>Your pilot rating changed</title>",
+        ">Your pilot rating changed.</p>",
+        f">{PILOT_ONE}</p>",
+        "You received this email because your pilot rating changed.",
+        "3.42 to 3.51",
+        "Reliability: Building",
+    ):
+        assert text in html
+    _assert_only_pilot_words(message)
+    assert_clean_message(message)
+
+
+def test_the_pilot_email_with_two_ratings_is_plural(settings: Settings) -> None:
+    settings.PILOT_OPEN = True
+    player = verified_player()
+    replayed(player, 3.5, matches_played=1)
+    replayed(player, 3.1, matches_played=1, rating_format="singles")
+
+    run_notices()
+
+    [message] = mail.outbox
+    html = _html(message)
+    assert message.subject == "Your pilot ratings changed"
+    assert "OPEN\n\nYour pilot ratings changed.\n\n" in message.body
+    assert f"\n\n{PILOT_TWO}\n\nSee your ratings: " in message.body
+    assert "<title>Your pilot ratings changed</title>" in html
+    assert ">Your pilot ratings changed.</p>" in html
+    assert f">{PILOT_TWO}</p>" in html
+    for text in (message.body, html):
+        assert "because your pilot ratings changed." in text
+    _assert_only_pilot_words(message)
+    assert_clean_message(message)
+
+
+def test_without_the_label_the_pilot_changes_no_email(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``PILOT_OPEN`` words a label. Official ratings have none."""
+    settings.PILOT_OPEN = True
+    monkeypatch.setattr(notices, "DEMONSTRATION_RATINGS", False)
+    player = verified_player()
+    replayed(player, 3.5, matches_played=1)
+
+    run_notices()
+
+    [message] = mail.outbox
+    assert message.subject == "Your OPEN rating changed"
+    assert "Your OPEN rating changed.\n\n" in message.body
+    text = (message.body + _html(message)).lower()
+    assert "demonstration" not in text
+    assert "pilot" not in text
+
+
 def test_the_email_names_nobody_and_no_match_or_category() -> None:
     event = EventFactory.create(kind=EventKind.TOURNAMENT)
     match, players = saved_match(

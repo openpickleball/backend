@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OPEN rating card</title>
+<title>OPEN {% if pilot_open %}pilot {% endif %}rating card</title>
 <link rel="stylesheet" href="{% static 'embed/card.css' %}">
 </head>
 <body>
@@ -15,7 +15,7 @@
 {% if code %}
 <div class="heading">
 <h1>Ratings</h1>
-{% if demonstration %}<p class="badge">Demonstration</p>{% endif %}
+{% if demonstration %}<p class="badge">{% if pilot_open %}Pilot rating{% else %}Demonstration{% endif %}</p>{% endif %}
 </div>
 <div class="room">
 <ul class="tiles">
@@ -24,7 +24,7 @@
 <h2>{{ tile.name }}</h2>
 {% if tile.rating %}
 <div class="score">
-<p class="value">{{ tile.rating.rating }}{% if tile.rating.demonstration %} <span class="unseen">Demonstration rating</span>{% endif %}</p>
+<p class="value">{{ tile.rating.rating }}{% if tile.rating.demonstration %} <span class="unseen">{% if pilot_open %}Pilot{% else %}Demonstration{% endif %} rating</span>{% endif %}</p>
 <p class="meter {{ tile.rating.level|lower }}"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">{% for path, filled in tile.rating.ring %}<path class="{% if filled %}filled{% else %}open{% endif %}" d="{{ path }}"/>{% endfor %}</svg><span class="unseen">Reliability: </span>{{ tile.rating.level }}</p>
 </div>
 {% if tile.rating.provisional %}<p class="small">Provisional</p>{% endif %}
@@ -38,7 +38,7 @@
 </div>
 {% if updated_at %}
 {% if size == "full" %}
-{% if demonstration %}<p class="small">These numbers are for trying things out while the rating method is being built.</p>{% endif %}
+{% if demonstration %}<p class="small">{% if pilot_open %}Pilot ratings can change. Confirmed matches will count toward official ratings.{% else %}These numbers are for trying things out while the rating method is being built.{% endif %}</p>{% endif %}
 <p class="small">Reliability is how settled a rating is, and how much varied play it rests on.</p>
 {% else %}
 <p class="small">Last updated {% include "embed/date.html" with when=updated_at only %}</p>

@@ -2,7 +2,7 @@
 
 This page is for organizers who set division rules for their events. It explains the peak ratings OPEN publishes and how OPEN recommends using them (#174, [ADR 0079](adr/0079-peak-ratings.md)).
 
-Every OPEN rating is a demonstration rating for now, and so is every peak. Do not decide who may enter an event with them until OPEN publishes ratings.
+No OPEN rating is live yet, so every rating, and every peak, is not final and can change. Do not decide who may enter an event with them until OPEN publishes ratings.
 
 ## The short version
 
