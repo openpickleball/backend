@@ -158,8 +158,9 @@ def test_the_full_card_dates_each_rating_and_explains_the_labels() -> None:
     ]
     assert "Last updated 2 Nov 2026" in page.text
     for line in (
-        # The app's own words, cut to fit the card.
-        "Pilot ratings are for testing, and they may change as we refine the system.",
+        # The email's words, cut to fit the card's fixed heights.
+        "Pilot ratings can change. Confirmed matches will count toward official "
+        "ratings.",
         "Reliability is how settled a rating is, and how much varied play it rests on.",
     ):
         assert line in page.text
@@ -168,22 +169,16 @@ def test_the_full_card_dates_each_rating_and_explains_the_labels() -> None:
 
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize("size", SIZES)
-def test_the_words_promise_nothing(theme: str, size: str) -> None:
-    """They never call the rating official or OPEN's own. Until the pilot
-    reset (#711) they also never say that matches will count."""
+def test_the_card_uses_pilot_words_only(theme: str, size: str) -> None:
+    """They never call it an OPEN rating or say that it carries over:
+    official ratings are calculated again from the whole Ledger."""
     player = shown_player()
     add_rating(player, RatingFormat.SINGLES)
 
     html = _html(player, f"?theme={theme}&size={size}")
 
     assert "<title>OPEN pilot rating card</title>" in html
-    for words in (
-        "demonstration",
-        "open rating",
-        "official",
-        "permanent",
-        "will count",
-    ):
+    for words in ("demonstration", "open rating", "carry over", "carries over"):
         assert words not in html.lower(), words
 
 

@@ -38,7 +38,7 @@
 </div>
 {% if updated_at %}
 {% if size == "full" %}
-{% if demonstration %}<p class="small">Pilot ratings are for testing, and they may change as we refine the system.</p>{% endif %}
+{% if demonstration %}<p class="small">Pilot ratings can change. Confirmed matches will count toward official ratings.</p>{% endif %}
 <p class="small">Reliability is how settled a rating is, and how much varied play it rests on.</p>
 {% else %}
 <p class="small">Last updated {% include "embed/date.html" with when=updated_at only %}</p>

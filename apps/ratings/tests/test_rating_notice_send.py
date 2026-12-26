@@ -56,14 +56,14 @@ PROVISIONAL = (
     "and as you play more matches."
 )
 PILOT_ONE = (
-    "Your pilot rating is calculated from your match results. It is for testing, "
-    "and it may change as we refine the system. Every match that counts helps "
-    "build and improve OPEN."
+    "Your pilot rating is calculated from your real matches. Every match that "
+    "counts helps build and improve OPEN, and your confirmed matches will count "
+    "when official ratings launch. Your number may change as we refine the system."
 )
 PILOT_TWO = (
-    "Your pilot ratings are calculated from your match results. They are for "
-    "testing, and they may change as we refine the system. Every match that "
-    "counts helps build and improve OPEN."
+    "Your pilot ratings are calculated from your real matches. Every match that "
+    "counts helps build and improve OPEN, and your confirmed matches will count "
+    "when official ratings launch. Your numbers may change as we refine the system."
 )
 
 
@@ -94,17 +94,11 @@ def _html(message: Any) -> str:
     return str(html)
 
 
-def _assert_no_promise(message: Any) -> None:
-    """The words never call the rating official or OPEN's own. Until the
-    pilot reset (#711) they also never say that matches will count."""
+def _assert_pilot_words_only(message: Any) -> None:
+    """The words never call it an OPEN rating or say that it carries over:
+    official ratings are calculated again from the whole Ledger."""
     for text in (message.subject, message.body, _html(message)):
-        for words in (
-            "demonstration",
-            "open rating",
-            "official",
-            "permanent",
-            "will count",
-        ):
+        for words in ("demonstration", "open rating", "carry over", "carries over"):
             assert words not in text.lower(), words
 
 
@@ -183,7 +177,7 @@ def test_the_email_says_everything_a_rating_must_carry() -> None:
     ):
         assert text in html
     assert "Provisional" not in message.body + html
-    _assert_no_promise(message)
+    _assert_pilot_words_only(message)
     assert_clean_message(message)
 
 
@@ -249,7 +243,7 @@ def test_two_ratings_share_one_email_with_a_plural_subject() -> None:
         "because your pilot ratings changed.",
     ):
         assert text in html
-    _assert_no_promise(message)
+    _assert_pilot_words_only(message)
     assert_clean_message(message)
 
 
