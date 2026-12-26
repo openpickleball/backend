@@ -42,6 +42,11 @@ empty engine, adds only the players in the match with their stored
 ratings, and returns the engine's own win probability. It never loads the
 ``EngineSnapshot``.
 
+A score simulation (``simulate_change``, #736, ADR 0160) does load it: a
+change depends on each player's true rating deviation, which the engine
+accepts only in its own saved state. It records the made-up match on a
+copy that is thrown away, and returns one player's change.
+
 A full replay (``run_replay``) also returns what the engine reported for
 each match that counted (``MatchUpdateValues``, #55), and a live update
 (``record_live``) returns the same values for its match.
@@ -57,6 +62,7 @@ engine refuses subclasses, so every value passed is a plain ``str``,
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from typing import ClassVar
 
 import open_engine
 from django.conf import settings
@@ -985,6 +991,18 @@ def _seeded_player(
     )
 
 
+def _uncapped_game_format(
+    scoring_type: str, game_target: int, win_by: int, what: str
+) -> open_engine.GameFormat:
+    """The engine's game format, with no score cap. ``what`` names the match
+    in an ``EngineMappingError``."""
+    return open_engine.GameFormat(
+        scoring=_look_up(_SCORING_TYPES, scoring_type, "scoring type", what),
+        points_to=_look_up_number(_GAME_TARGETS, game_target, "game target", what),
+        win_by=_look_up_number(_WIN_BY, win_by, "win by", what),
+    )
+
+
 def predict_match_win(
     rating_format: str,
     team: Sequence[tuple[str, float]],
@@ -1008,13 +1026,7 @@ def predict_match_win(
     engine_format = _look_up(
         _RATING_FORMATS, rating_format, "rating format", _PREDICTION
     )
-    game_format = open_engine.GameFormat(
-        scoring=_look_up(_SCORING_TYPES, scoring_type, "scoring type", _PREDICTION),
-        points_to=_look_up_number(
-            _GAME_TARGETS, game_target, "game target", _PREDICTION
-        ),
-        win_by=_look_up_number(_WIN_BY, win_by, "win by", _PREDICTION),
-    )
+    game_format = _uncapped_game_format(scoring_type, game_target, win_by, _PREDICTION)
     matches = _look_up_number(_BEST_OF, best_of, "best of", _PREDICTION)
     cfg = load_config()
     engine = open_engine.RatingEngine(cfg)
@@ -1030,3 +1042,105 @@ def predict_match_win(
             matches,
         )
     )
+
+
+# Score simulations (#736, ADR 0160).
+
+# The made-up match's id. An OPEN Code never looks like it.
+_SIMULATION = "simulation"
+
+
+class SimulationStateError(Exception):
+    """The saved engine state cannot answer a simulation. Fixed text."""
+
+    message: ClassVar[str] = "The saved engine state cannot answer a simulation."
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
+
+
+@dataclass(frozen=True)
+class SimulatedChange:
+    """One player's change for a made-up match, as the engine gives it.
+
+    ``change`` is None when the match would not count, and ``reason`` is then
+    the engine's own reason.
+    """
+
+    change: float | None
+    reason: str | None
+
+
+def simulate_change(
+    snapshot: Mapping[str, object],
+    rating_format: str,
+    *,
+    player: str,
+    team: Sequence[str],
+    opponents: Sequence[str],
+    games: Sequence[tuple[int, int]],
+    match_type: str,
+    scoring_type: str,
+    game_target: int,
+    win_by: int,
+    best_of: int,
+    today: date,
+) -> SimulatedChange:
+    """What a finished score would do to ``player``'s rating in ``rating_format``.
+
+    ``snapshot`` is a stored ``to_snapshot()`` output. The engine loads it
+    into a new engine, which shares nothing with it, and records the match
+    there, live and confirmed by everyone. ``games`` gives ``team``'s points
+    first. The match is dated ``today``, or the date of the players' latest
+    match in the format when that is later. That date can show when someone
+    else last played, so it is never returned, nor is anyone else's change.
+
+    Raises ``SimulationStateError`` for a snapshot the engine refuses, and
+    when a player has no stored state in the format: the engine would
+    otherwise use a new player's. A value the tables above do not know
+    raises ``EngineMappingError``.
+    """
+    engine_format = _look_up(
+        _MATCH_FORMATS, rating_format, "rating format", _SIMULATION
+    )
+    engine_type = _look_up(_MATCH_TYPES, match_type, "match type", _SIMULATION)
+    game_format = _uncapped_game_format(scoring_type, game_target, win_by, _SIMULATION)
+    games_in_match = _look_up_number(_BEST_OF, best_of, "best of", _SIMULATION)
+    try:
+        engine = open_engine.RatingEngine.from_snapshot(snapshot, load_config())
+    except (open_engine.SnapshotError, open_engine.ConfigError):
+        # The engine's text can repeat a value from the snapshot.
+        raise SimulationStateError from None
+
+    codes = [str(code) for code in (*team, *opponents)]
+    played_on = _plain_date(today)
+    for code in codes:
+        held = engine.players.get(code)
+        state = None if held is None else held.ratings.get(engine_format)
+        if state is None:
+            raise SimulationStateError
+        if state.last_played is not None:
+            played_on = max(played_on, state.last_played)
+
+    result = engine.record(
+        open_engine.Match(
+            match_id=_SIMULATION,
+            # Sorted, as ``to_engine_match`` gives a real match's teams.
+            team_a=tuple(sorted(str(code) for code in team)),
+            team_b=tuple(sorted(str(code) for code in opponents)),
+            games=tuple((int(ours), int(theirs)) for ours, theirs in games),
+            played_on=played_on,
+            rating_format=engine_format,
+            match_type=engine_type,
+            best_of=games_in_match,
+            game_format=game_format,
+            confirmed_by=frozenset(codes),
+            status=open_engine.MatchStatus.COMPLETED,
+        )
+    )
+    if not result.counted:
+        return SimulatedChange(
+            change=None,
+            reason=None if result.reason is None else str(result.reason.value),
+        )
+    return SimulatedChange(change=float(result.deltas[str(player)]), reason=None)
