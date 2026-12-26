@@ -27,7 +27,9 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   (``config.admin_autocomplete``, issue #161): ``register`` gives every
   admin and its inlines safe autocomplete widgets, and fixed error text
   on their choice and many-to-many fields (issue #162).
-- A staff Account's own password change records ``password.change``.
+- A staff Account's own password change records ``password.change``. It
+  locks the Account first, and is refused when its session ended while it
+  waited (#859).
 - The login page takes no password. Its script
   (``apps/accounts/static/accounts/admin_login.js``) signs in through
   allauth's headless browser client (``auth/login``, then
@@ -58,6 +60,7 @@ from django.contrib import admin
 from django.contrib.auth import REDIRECT_FIELD_NAME
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import (
     Http404,
@@ -223,12 +226,31 @@ class OpenAdminSite(admin.AdminSite):
     ) -> TemplateResponse:
         """Django's own password change, recording ``password.change`` in
         the change's transaction when it succeeds (a redirect), and nothing
-        when the form is refused."""
-        # Imported here: it loads allauth's user session model.
-        from apps.accounts.sessions import end_sessions_after_password_change
+        when the form is refused.
+
+        A POST locks the Account first and reads it and the session again,
+        since another request may have ended the session or changed the
+        Account while this one waited (#859). A session that no longer
+        signs in gets 403, and an Account no longer staff 404. Django's
+        form then checks and saves the Account read under the lock.
+        """
+        # Imported here: they load allauth's models.
+        from apps.accounts.sessions import (
+            end_sessions_after_password_change,
+            signed_in_account,
+        )
+        from apps.accounts.social_adapter import lock_account
 
         old_key = request.session.session_key
+        loaded = _account(request)
         with transaction.atomic():
+            if request.method == "POST" and loaded is not None:
+                lock_account(loaded.pk)
+                stored = signed_in_account(request, loaded.pk)
+                if stored is None:
+                    raise PermissionDenied
+                request.user = stored
+                self._refuse_non_staff(request)
             response = super().password_change(request, extra_context)
             account = _account(request)
             if (
