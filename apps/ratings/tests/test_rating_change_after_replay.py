@@ -1,8 +1,9 @@
 """The rating change of a match follows the newest calculation (#702, ADR 0166).
 
-The match page, the player's own list, and a player's match list all show
-the change the engine stored for the match: a live update's until a replay
-runs, then the replay's. These tests run the real thing, with the workflow,
+The match page and both of the player's own lists show them the change the
+engine stored for the match: a live update's until a replay runs, then the
+replay's. What others see does not follow a replay
+(``test_fix_others_keep_live_rating_change.py``). These tests run the real thing, with the workflow,
 live updates, and full replays. Made-up data only.
 """
 
@@ -57,12 +58,11 @@ def _clear_cache() -> Iterator[None]:
 
 @dataclass(frozen=True)
 class World:
-    """Two singles players, a player who only looks, and an Event whose
-    Organizer has a member who settles its matches."""
+    """Two singles players, and an Event whose Organizer has a member who
+    settles its matches."""
 
     me: Player
     rival: Player
-    stranger: Player
     event: Event
     member: User
 
@@ -76,24 +76,20 @@ class World:
         )
         return match
 
-    def _get(self, viewer: Player, path: str) -> Any:
+    def _get(self, path: str) -> Any:
         client = Client()
-        client.force_login(viewer.account)
+        client.force_login(self.me.account)
         response = client.get(f"/api/v1/{path}")
         assert response.status_code == 200, response.content
         return response.json()
 
     def change(self, match: Match) -> Any:
-        """My change for ``match``, which every read must agree on."""
+        """My change for ``match``, which each of my reads must agree on."""
         code = match.public_code
-        page = self._get(self.me, f"matches/{code}")["rating_change"]
-        reads = [(self.me, "me/matches")]
-        if Match.objects.counted().filter(pk=match.pk).exists():
-            reads.append((self.stranger, f"players/{self.me.public_code}/matches"))
-        for viewer, path in reads:
+        page = self._get(f"matches/{code}")["rating_change"]
+        for path in ("me/matches", f"players/{self.me.public_code}/matches"):
             listed = {
-                item["code"]: item["rating_change"]
-                for item in self._get(viewer, path)["items"]
+                item["code"]: item["rating_change"] for item in self._get(path)["items"]
             }
             assert listed[code] == page
         return page
@@ -104,11 +100,10 @@ def world() -> World:
     organizer = verified_organizer()
     member: User = UserFactory.create()
     OrganizerMemberFactory.create(organizer=organizer, account=member)
-    me, rival, stranger = (PlayerFactory.create() for _ in range(3))
+    me, rival = PlayerFactory.create(), PlayerFactory.create()
     return World(
         me=me,
         rival=rival,
-        stranger=stranger,
         event=EventFactory.create(kind=EventKind.TOURNAMENT, organizer=organizer),
         member=member,
     )
@@ -228,3 +223,23 @@ def test_a_match_that_counts_again_shows_its_change_after_the_replay(
     replay()
 
     assert world.change(match) == stored(world, match, provisional=False)
+
+
+def test_a_match_that_counts_again_before_a_replay_shows_its_change_at_once(
+    world: World,
+) -> None:
+    match = world.play(0)
+    assert rate(match) == LiveUpdateOutcome.UPDATED
+    before = world.change(match)
+    dispute_match(match, actor=world.me.account)
+    assert world.change(match) is None
+
+    resolve_dispute(
+        Match.objects.get(pk=match.pk),
+        actor=world.member,
+        outcome=MatchStatus.CONFIRMED,
+        reason=REASON,
+    )
+
+    assert before is not None
+    assert world.change(match) == before
