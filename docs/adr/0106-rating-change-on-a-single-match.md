@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: `list_player_matches` also carries a `rating_change`, the listed player's; `get_match` still shows only the viewer's own)
+- Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#501, #702: `get_match` returns `MyMatchPageOut`, which adds `rating_change_explanation`, and the change comes from the match's current engine update)
 
 This answers issue #500. It amends [ADR 0101](0101-rating-change-on-my-matches.md), which limited `rating_change` to the player's own match list, and builds on [ADR 0015](0015-first-party-match-endpoints.md) (who reads one match).
 
@@ -15,7 +16,7 @@ ADR 0101 put `rating_change` on each item of `GET /api/v1/me/matches` only. The 
 ## Decision
 
 - **`get_match` returns `MyMatchOut`.** Its 200 response is the same schema the list's items use: `MatchOut` plus `rating_change` (`MatchRatingChangeOut`: `delta`, `provisional`, `demonstration`). No second shape.
-- **The same value and the same null rules as the list.** The change is read with `apps.ratings.match_changes.viewer_rating_changes(viewer, [match.pk])`: the viewer's own `live_update` rating history row for the match, in `singles` or overall `doubles`, with a stored delta, for a match that counts now. It is never computed (hard rule 2). Every null case of ADR 0101 applies unchanged.
+- **The same value and the same null rules as the list.** The change is read with `apps.ratings.match_changes.viewer_rating_changes(viewer, [match.pk])`: the viewer's own `live_update` rating history row for the match, in `singles` or overall `doubles`, with a stored delta, for a match that counts now. It is never computed (hard rule 2). Every null case of ADR 0101 applies unchanged. Since ADR 0166 the change and its explanation come from one read of the match's current engine update, through `apps.ratings.explanations.own_match_change`.
 - **Only the viewer's own change.** The read filters on the viewer's own Account, so a participant with no row of their own gets null even when another player in the match has one. Who may read the match does not change: a non-participant still gets 404. If a later decision widens that read, the field still never shows another player's change.
 - **No other match response changes.** The operations that change a match (confirm, dispute, correct, and the rest) still return `MatchOut`, without `rating_change`.
 

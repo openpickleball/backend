@@ -15,7 +15,7 @@ They come from the [privacy review](../privacy/evaluation-export-review.md):
 
 ## Before the first export ever
 
-**Nothing may be exported yet.** These conditions are still open: the corrected pilot notice (2), the release in production (3), the reset (4), and the policy's line that no file has been made (5). The command does not check that they are met, and it can run before they are. Only this list stops an early export. When a condition is met, mark it here: this is the only list of what is open.
+**Nothing may be exported yet.** The first export also waits until January 30, 2027, when Privacy Policy version 31 takes effect, even if everything else is done sooner. These conditions are still open: the corrected pilot notice (2), the release in production (3), the reset (4), and the policy's line that no file has been made (5). The command does not check that they are met, and it can run before they are. Only this list stops an early export. When a condition is met, mark it here: this is the only list of what is open.
 
 1. Done: `METHOD.md` and `open-eval` read this format (openpickleball/evaluation#31).
 2. Two texts are published:

@@ -209,13 +209,13 @@ until a full replay runs (ADR 0161). Until then:
   0146). When it is off, they answer 404 as always. Score simulations do the
   same under `RATING_SIMULATIONS_ENABLED` (ADR 0160).
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
-  release's too, and so is every answer that reads them, such as a player's
-  results against what their rating predicted, their highlights, and their match
-  map. They match the ratings beside them.
+  release's too, and so is every answer that reads them, such as the rating
+  change on a match (ADR 0166), a player's results against what their rating
+  predicted, their highlights, and their match map. They match the ratings beside them.
 - A match that is confirmed changes no rating by itself. It asks for a full
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
-  and moves every rating to the new engine in one transaction. The match list
-  shows no rating change for that match (ADR 0101). No rating change email
+  and moves every rating to the new engine in one transaction. Until then, the
+  match shows no rating change (ADR 0166). No rating change email
   goes out for it either, or for any other match that replay is the first to
   rate, unless it gives the player a first rating.
 - The weekly scheduled replay moves every rating too, if no match comes first.
