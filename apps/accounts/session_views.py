@@ -12,8 +12,11 @@ clients, ahead of allauth's URLconf.
 - ``ChangePasswordView`` (``account/password/change``): allauth's change
   or first set, then one ``password.change`` Audit Event (``method``
   ``change`` or ``set``) and the end of the Account's
-  other sessions and app tokens, all in one transaction. The session
-  that made the change stays signed in.
+  other sessions and app tokens, all in one transaction that locks the
+  Account first. The session that made the change stays signed in. A
+  change whose session ended, or whose Account got another password or
+  was deactivated, while it waited for that lock is refused with 401
+  (#859).
 - ``ResetPasswordView`` (``auth/password/reset``): allauth's reset from a
   key, checked again once the Account is locked so that one key resets
   one time (#768), then one ``password.change`` Audit Event, the removal
@@ -28,7 +31,9 @@ clients, ahead of allauth's URLconf.
 
 A refused input changes nothing and records nothing: allauth answers it
 before ``post`` runs, and ``ResetPasswordView`` answers a key that no
-longer holds under the lock the same way, before it writes anything.
+longer holds under the lock the same way, before it writes anything. A
+request whose session ended while it waited gets
+``apps.accounts.ended_session``'s answer, which leaves the cookie alone.
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -43,10 +48,10 @@ from allauth.headless.base.response import APIResponse, AuthenticationResponse
 from allauth.headless.internal.restkit import inputs
 from allauth.headless.usersessions.views import SessionsView as BaseSessionsView
 from allauth.usersessions.models import UserSession
-from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from apps.accounts.ended_session import ended_session_answer
 from apps.accounts.passkeys import remove_passkeys_after_reset
 from apps.accounts.sessions import (
     end_all_sessions,
@@ -54,13 +59,13 @@ from apps.accounts.sessions import (
     end_sessions_by_player,
     public_session_id,
     sessions_by_public_id,
+    signed_in_account,
 )
 from apps.accounts.social_adapter import (
     disconnect_providers_after_reset,
     lock_account,
     provider_proven_by_session,
 )
-from apps.accounts.social_callback import unread_session
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.notifications.subscriptions import follow_session_key
@@ -156,15 +161,11 @@ class SessionsView(BaseSessionsView):
                 end_sessions_by_player(
                     request, account, [left[pk] for pk in chosen if pk in left]
                 )
-            else:
-                request.user = AnonymousUser()
+        if not live:
+            return ended_session_answer(request)
         if request.user.is_authenticated:
             return self._respond_session_list()
         ended: HttpResponseBase = AuthenticationResponse(request)
-        if not live:
-            # Last: building the answer read the session, and the session
-            # middleware deletes the cookie of one that loads empty.
-            unread_session(request, key)
         return ended
 
     def _respond_session_list(self) -> SessionsResponse:
@@ -178,8 +179,27 @@ class ChangePasswordView(BaseChangePasswordView):
     """allauth's password change, audited, ending the other sessions."""
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
-        account = _account(request.user)
+        """Change or set the password, with the Account locked first.
+
+        This request may wait for one that ends its session or changes the
+        Account, so both are read again under the lock (#859). A session
+        that ended, a password that changed, or an Account no longer active
+        writes nothing and answers signed out. allauth saves every field of
+        the Account, so it gets the one read under the lock.
+        """
+        loaded = _account(request.user)
         with transaction.atomic():
+            lock_account(loaded.pk)
+            # The loaded Account's hash, not the session's: checking the
+            # current password may have stored the same password again with
+            # a newer hasher, which the session's hash no longer matches.
+            # The loaded one is what that check was made against.
+            account = signed_in_account(
+                request, loaded.pk, auth_hash=loaded.get_session_auth_hash()
+            )
+            if account is None:
+                return ended_session_answer(request)
+            request.user = account
             # No current password is allauth's set path (a first password).
             method = (
                 "change" if self.input.cleaned_data.get("current_password") else "set"

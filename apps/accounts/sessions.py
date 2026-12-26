@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING
 from allauth.usersessions.internal.flows import sessions as allauth_sessions
 from allauth.usersessions.models import UserSession
 from django.conf import settings
-from django.contrib.auth import SESSION_KEY
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY, get_user_model
 from django.contrib.sessions.backends.base import SessionBase
 from django.contrib.sessions.models import Session
 from django.utils import timezone
@@ -182,6 +182,30 @@ def auth_hash_matches(account: "AbstractBaseUser", held: object) -> bool:
         constant_time_compare(held, fallback)
         for fallback in account.get_session_auth_fallback_hash()
     )
+
+
+def signed_in_account(
+    request: "HttpRequest", pk: int, *, auth_hash: str | None = None
+) -> "_User | None":
+    """The Account ``pk`` read again, or None when ``request``'s session no
+    longer signs it in.
+
+    Call it under the Account's lock: a request that waited for the lock
+    loaded its Account and session before the wait. The Account must be
+    active, the session's row must still exist, and the Account's password
+    must be the one ``auth_hash`` was made from, by default the hash the
+    session holds, as ``django.contrib.auth.get_user`` checks it (#859).
+    Takes no lock itself.
+    """
+    account = get_user_model()._default_manager.filter(pk=pk, is_active=True).first()
+    session = getattr(request, "session", None)
+    if account is None or session is None:
+        return None
+    key = session.session_key
+    if not key or not session.exists(key):
+        return None
+    held = session.get(HASH_SESSION_KEY) if auth_hash is None else auth_hash
+    return account if auth_hash_matches(account, held) else None
 
 
 def end_session(session: SessionBase) -> None:
