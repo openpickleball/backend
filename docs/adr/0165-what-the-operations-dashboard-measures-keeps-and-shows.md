@@ -1,6 +1,6 @@
 # 0165. What the operations dashboard measures, keeps, and shows
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
 
@@ -8,16 +8,16 @@ This answers issue #803, the first step of epic #802. Nothing is built yet.
 
 The dashboard measures services, never people. It needs no change to the Privacy Policy or the Terms, no new service, and no added hosting cost.
 
-## What the owner chooses
+## What the owner chose
 
-| Choice | Recommendation | What another answer means |
+The owner made these four choices on 2026-12-26.
+
+| Question | Choice | What was not chosen |
 | --- | --- | --- |
-| 1. May OPEN count requests, tasks, and records as totals, while the Privacy Policy says it adds "no tracking or analytics of its own"? | Yes, inside the rules below. A total says how a service is doing, not what a person did | If any counting feels like analytics to you, drop the Requests, Activity, and Security tabs. The rest still works |
+| 1. May OPEN count requests, tasks, and records as totals, while the Privacy Policy says it adds "no tracking or analytics of its own"? | Yes, inside the rules below. A total says how a service is doing, not what a person did | Dropping the Requests, Activity, and Security tabs |
 | 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 515 MB of the 10 GiB disk | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
-| 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin | Showing everything to all staff is simpler, but tells moderators things their role does not need. Hiding service health means only you can tell that something is down. With few players, a quiet hour with one email hints that somebody signed up or signed in, but never who |
-| 4. Who sees the Security tab (failed sign-ins, refused requests)? | Superusers only | A permission of its own lets you give it to one trusted person without making them a superuser. It can be added later |
-
-Choice 1 matters most.
+| 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin. With few players, a quiet hour with one email hints that somebody signed up or signed in, but never who | Showing everything to all staff tells moderators things their role does not need. Hiding service health means only the owner can tell that something is down |
+| 4. Who sees the Security tab (failed sign-ins, refused requests)? | Superusers only | A permission of its own, for one trusted person who is not a superuser. It can be added later |
 
 ## Context
 
