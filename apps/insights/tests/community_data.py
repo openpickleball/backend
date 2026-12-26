@@ -1,12 +1,13 @@
 """Made-up matches, ratings, and releases for the community chart tests
-(#722, #723, #733), and a second way to build the detail charts: the state
+(#722, #723, #733, #735), and a second way to build the detail charts: the state
 chart, which no release builds yet, and the others to compare with."""
 
 from collections.abc import Collection, Mapping
-from datetime import date
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 from apps.accounts.tests.factories import UserFactory
+from apps.insights.community import chosen_team
 from apps.insights.disclosure import (
     AgePlayer,
     CommunityChart,
@@ -19,11 +20,19 @@ from apps.insights.disclosure import (
     ratings_by_division,
 )
 from apps.insights.models import CommunityRelease, ReleaseCadence
-from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat
-from apps.matches.tests.factories import MatchFactory
+from apps.matches.models import (
+    Game,
+    Match,
+    MatchFormat,
+    MatchStatus,
+    RatingFormat,
+    Team,
+)
+from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.players.age import is_adult
 from apps.players.models import Player, Visibility
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.percentiles import percentile_population
 from apps.ratings.tests.factories import make_state
 
@@ -47,6 +56,61 @@ def matches(count: int, played_on: date, **values: Any) -> list[Match]:
         )
         for _ in range(count)
     ]
+
+
+def record(played: Match, day: date, at: time = time(12)) -> None:
+    """As if ``played`` had been recorded on ``day``, in UTC."""
+    raw_update(played, created_at=datetime.combine(day, at, UTC))
+
+
+def store_update(
+    played: Match,
+    chance_a: float | None,
+    replay: RatingReplay | None,
+    rating_format: str | None = None,
+) -> None:
+    """What a replay, or a live update with no ``replay``, stores for a match:
+    team A's chance to win. No chart reads the players' values."""
+    MatchUpdate.objects.create(
+        match=played,
+        replay=replay,
+        rating_format=rating_format or played.format,
+        expected_a=0.5,
+        actual_a=0.5,
+        win_probability_a=chance_a,
+        players={},
+    )
+
+
+def play_game(played: Match, winner: Team | None) -> None:
+    """The one game of a match. With no ``winner`` it is even, which no real
+    counted match is."""
+    a, b = {Team.A: (11, 7), Team.B: (7, 11), None: (7, 7)}[winner]
+    Game.objects.create(match=played, game_number=1, team_a_score=a, team_b_score=b)
+
+
+def predicted_matches(
+    count: int,
+    chance: float,
+    replay: RatingReplay | None,
+    *,
+    wins: int = 0,
+    team: Team | None = None,
+    played_on: date = date(2026, 6, 1),
+    recorded_on: date | None = None,
+    **values: Any,
+) -> list[Match]:
+    """Counted matches in which ``team`` had ``chance`` to win, and won the
+    first ``wins`` of them. Without a ``team`` it is the one that the live
+    predictions count. Recorded on the day they were played, unless told."""
+    played = matches(count, played_on, **values)
+    for number, match in enumerate(played):
+        side = team or chosen_team(match.public_code)
+        other = Team.B if side == Team.A else Team.A
+        record(match, recorded_on or played_on)
+        play_game(match, side if number < wins else other)
+        store_update(match, chance if side == Team.A else 1 - chance, replay)
+    return played
 
 
 def rate(

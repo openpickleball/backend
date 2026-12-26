@@ -99,10 +99,10 @@ recaps (#782) at /api/v1/me/insights/recap/month and
 /api/v1/me/insights/opponents, their upsets, best wins, and results by
 rating gap (#731) at /api/v1/me/insights/highlights, and their matches by
 the other team's rating at the time (#786) at /api/v1/me/insights/match-map.
-How the engine's published predictions turned out
-(`apps.insights.api.router`, #724), the same for everyone signed in, is
-at /api/v1/insights/predictions, and the weekly and monthly community
-charts (#722, #723, #733) are at /api/v1/insights/community.
+How the engine's predictions turned out, in the published evaluation and in
+OPEN's own matches (`apps.insights.api.router`, #724, #735), the same for
+everyone signed in, is at /api/v1/insights/predictions, and the weekly and
+monthly community charts (#722, #723, #733) are at /api/v1/insights/community.
 
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the

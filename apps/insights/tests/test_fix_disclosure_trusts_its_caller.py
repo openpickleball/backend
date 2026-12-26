@@ -48,6 +48,8 @@ def predicted(
         chance_to=chance_to,
         matches=matches,
         hits=hits,
+        # Only a group with a match has a mean.
+        mean_chance=0.45 if matches else None,
         version=VERSION,
     )
 
@@ -64,9 +66,9 @@ def test_cs20_a_prediction_group_that_is_not_passed_shows_as_small(
     assert isinstance(chart, PublishedChart)
     small = RoundedCount(at_least=None, fewer_than=20)
     assert chart.groups == tuple(
-        PredictionGroup(name, RoundedCount(at_least=200, fewer_than=None), 40)
+        PredictionGroup(name, RoundedCount(at_least=200, fewer_than=None), 40, 45)
         if name == "40 to 50"
-        else PredictionGroup(name, small, None)
+        else PredictionGroup(name, small, None, None)
         for name in names
     )
 

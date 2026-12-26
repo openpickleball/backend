@@ -48,8 +48,9 @@ and names nobody.
 
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
-evaluation (``apps.insights.published_predictions``), so the answer reads
-no match and no player. The community charts (``get_community_insights``,
+evaluation (``apps.insights.published_predictions``), and beside it the last
+release of the live predictions and the upset rate in OPEN's own matches
+(#735, ADR 0164). The community charts (``get_community_insights``,
 #722, #723, #733, ADR 0153) are the last weekly release of how the ratings
 are spread and of rounded match counts, and the last monthly release of the
 ratings by age and by division, over all of OPEN. They are read from the
@@ -65,7 +66,7 @@ from ninja.decorators import decorate_view
 from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.insights import published_predictions
-from apps.insights.community import community_insights
+from apps.insights.community import community_insights, own_prediction_results
 from apps.insights.highlights import highlights
 from apps.insights.match_map import match_map
 from apps.insights.milestones import milestones
@@ -441,19 +442,36 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
 )
 @decorate_view(never_cache)
 def get_prediction_results(request: HttpRequest) -> PredictionResultsOut:
-    """How often the engine's predictions came true in the published evaluation.
+    """How often the engine's predictions came true: in the published
+    evaluation, and in the matches recorded in OPEN.
 
-    A fixed table from OPEN's published evaluation report, the same for
-    everyone. Each group holds the matches the engine gave a similar
-    chance, with the mean chance it gave, how often that came true, and the
-    95% range of that rate. Chances and rates are fractions from 0 to 1.
+    The same for everyone, and never about your matches. Chances and rates
+    are fractions from 0 to 1. Keep the two apart, and never add or compare
+    their numbers as one result: the engine settings differ.
 
-    It covers doubles matches at one club, with engine settings tuned for
-    the test that are not the ones OPEN uses now. It is not about your
-    matches or about matches recorded in OPEN. Show the limits with the
-    results, and mark a small group: its win rate says little. Not stored
-    by clients: the answer is sent with Cache-Control: no-store.
+    The evaluation is a fixed table from OPEN's published report, in groups
+    and the fields about it. Each group holds the matches the engine gave a
+    similar chance, with the mean chance it gave, how often that came true,
+    and the 95% range of that rate. It covers doubles matches at one club,
+    with engine settings tuned for the test that are not the ones OPEN uses
+    now. Show the limits with it, and mark a small group: its win rate says
+    little.
+
+    live_predictions and upset_rate are OPEN's own results. They are made at
+    most once a week, and only after at least 20 more matches, so they can be
+    weeks old. Show released_on, the method, and the engine version with them.
+    Each is in one of three states:
+
+    - null: not available now, which can last for weeks. Say so, and do not show an empty chart.
+    - sparse: too few matches yet. Show the progress toward the minimum.
+    - published: show the groups. One with fewer than 20 matches has no
+      rates: show "fewer than 20", never zero or a missing group. Counts are
+      rounded down, so do not add them up: matches says how many the chart
+      covers, at the least.
+
+    Not stored by clients: the answer is sent with Cache-Control: no-store.
     """
+    own = own_prediction_results()
     return PredictionResultsOut(
         demonstration=DEMONSTRATION_RATINGS,
         matches_count=published_predictions.MATCHES_COUNT,
@@ -467,6 +485,8 @@ def get_prediction_results(request: HttpRequest) -> PredictionResultsOut:
         groups=[
             PredictionGroupOut.from_orm(group) for group in published_predictions.GROUPS
         ],
+        live_predictions=own.live_predictions,
+        upset_rate=own.upset_rate,
     )
 
 

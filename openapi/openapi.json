@@ -4678,6 +4678,172 @@
         "title": "LiveOut",
         "type": "object"
       },
+      "LivePredictionGroupOut": {
+        "description": "The matches in OPEN with a similar chance, and how they turned out.\n\nEvery chance and rate is a fraction from 0 to 1.",
+        "properties": {
+          "chance_from": {
+            "description": "The lower edge of the group's predicted chances.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Chance From",
+            "type": "number"
+          },
+          "chance_to": {
+            "description": "The upper edge of the group's predicted chances.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Chance To",
+            "type": "number"
+          },
+          "matches": {
+            "$ref": "#/components/schemas/RoundedCountOut",
+            "description": "The rounded number of matches. \"Fewer than 20\" can be none: never show it as zero."
+          },
+          "predicted_chance": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mean chance of winning the engine gave the counted team, rounded to 0.01. Null in a group with fewer than 20 matches.",
+            "title": "Predicted Chance"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often that team won, rounded to 0.01. In upset_rate it is the share of upsets. Null in a group with fewer than 20 matches.",
+            "title": "Win Rate"
+          }
+        },
+        "required": [
+          "chance_from",
+          "chance_to",
+          "predicted_chance",
+          "win_rate",
+          "matches"
+        ],
+        "title": "LivePredictionGroupOut",
+        "type": "object"
+      },
+      "LivePredictionsOut": {
+        "description": "One chart of how predictions turned out in OPEN, as of its last release.",
+        "properties": {
+          "demonstration": {
+            "description": "Whether the chances come from demonstration ratings: label them when true.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "engine_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the rating engine that worked out every chance. Null in a sparse chart.",
+            "title": "Engine Version"
+          },
+          "groups": {
+            "description": "Every group, lowest chance first. Empty in a sparse chart. Do not add their matches up: they are rounded down.",
+            "items": {
+              "$ref": "#/components/schemas/LivePredictionGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "matches": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundedCountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many matches the chart covers, at the least: show 200 as \"200 or more\". Null in a sparse chart, which has progress."
+          },
+          "method": {
+            "description": "What the chart counts and how, in short plain sentences. Show them with the chart.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Method",
+            "type": "array"
+          },
+          "methods_version": {
+            "description": "The version of the rounding and hiding rules that made it.",
+            "title": "Methods Version",
+            "type": "string"
+          },
+          "parameters_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fingerprint of the engine settings behind every chance. Null in a sparse chart.",
+            "title": "Parameters Version"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommunityProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How close a sparse chart is to its minimum. Null in a published one."
+          },
+          "released_on": {
+            "description": "The UTC date the chart was made. It is made again at most once a week, and only after enough new matches, so it can be weeks old: show the date.",
+            "format": "date",
+            "title": "Released On",
+            "type": "string"
+          },
+          "status": {
+            "description": "published: show the groups. sparse: OPEN has too few predicted matches yet, so show the progress.",
+            "enum": [
+              "published",
+              "sparse"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "released_on",
+          "methods_version",
+          "demonstration",
+          "engine_version",
+          "parameters_version",
+          "progress",
+          "matches",
+          "method",
+          "groups"
+        ],
+        "title": "LivePredictionsOut",
+        "type": "object"
+      },
       "LookupRatingOut": {
         "description": "A player's current rating in the rating lookup, with its percentile.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change. The percentile (issue #57) is a\nstat, not a rating.",
         "properties": {
@@ -10693,7 +10859,7 @@
         "type": "object"
       },
       "PredictionResultsOut": {
-        "description": "How the engine's predictions turned out in the published evaluation.",
+        "description": "How the engine's predictions turned out, in the published evaluation and\nin OPEN's own matches.\n\nEvery field but live_predictions and upset_rate is about the evaluation.",
         "properties": {
           "clubs_count": {
             "description": "How many clubs the matches come from.",
@@ -10726,6 +10892,17 @@
             "title": "Limits",
             "type": "array"
           },
+          "live_predictions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivePredictionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often predictions came true in OPEN's own matches. Null when there is no release of it now: say that it is not available."
+          },
           "matches_count": {
             "description": "How many matches the results cover.",
             "title": "Matches Count",
@@ -10750,6 +10927,17 @@
             "description": "A group with fewer matches than this is marked small.",
             "title": "Small Group Matches",
             "type": "integer"
+          },
+          "upset_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivePredictionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often the team with the lower chance won, in OPEN's own matches, in groups up to 0.5. Null as for live_predictions."
           }
         },
         "required": [
@@ -10762,7 +10950,9 @@
           "report_url",
           "method_url",
           "small_group_matches",
-          "groups"
+          "groups",
+          "live_predictions",
+          "upset_rate"
         ],
         "title": "PredictionResultsOut",
         "type": "object"
@@ -16151,7 +16341,7 @@
     },
     "/api/v1/insights/predictions": {
       "get": {
-        "description": "How often the engine's predictions came true in the published evaluation.\n\nA fixed table from OPEN's published evaluation report, the same for\neveryone. Each group holds the matches the engine gave a similar\nchance, with the mean chance it gave, how often that came true, and the\n95% range of that rate. Chances and rates are fractions from 0 to 1.\n\nIt covers doubles matches at one club, with engine settings tuned for\nthe test that are not the ones OPEN uses now. It is not about your\nmatches or about matches recorded in OPEN. Show the limits with the\nresults, and mark a small group: its win rate says little. Not stored\nby clients: the answer is sent with Cache-Control: no-store.",
+        "description": "How often the engine's predictions came true: in the published\nevaluation, and in the matches recorded in OPEN.\n\nThe same for everyone, and never about your matches. Chances and rates\nare fractions from 0 to 1. Keep the two apart, and never add or compare\ntheir numbers as one result: the engine settings differ.\n\nThe evaluation is a fixed table from OPEN's published report, in groups\nand the fields about it. Each group holds the matches the engine gave a\nsimilar chance, with the mean chance it gave, how often that came true,\nand the 95% range of that rate. It covers doubles matches at one club,\nwith engine settings tuned for the test that are not the ones OPEN uses\nnow. Show the limits with it, and mark a small group: its win rate says\nlittle.\n\nlive_predictions and upset_rate are OPEN's own results. They are made at\nmost once a week, and only after at least 20 more matches, so they can be\nweeks old. Show released_on, the method, and the engine version with them.\nEach is in one of three states:\n\n- null: not available now, which can last for weeks. Say so, and do not show an empty chart.\n- sparse: too few matches yet. Show the progress toward the minimum.\n- published: show the groups. One with fewer than 20 matches has no\n  rates: show \"fewer than 20\", never zero or a missing group. Counts are\n  rounded down, so do not add them up: matches says how many the chart\n  covers, at the least.\n\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "get_prediction_results",
         "parameters": [],
         "responses": {
@@ -32415,7 +32605,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, how the engine's predictions turned out in the published evaluation and in OPEN's own matches, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

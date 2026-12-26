@@ -71,6 +71,9 @@ plain data. It does no rating math.
   dataclass. `record_live()` gives the same values for one live match, through
   the engine's public calls. A test compares the two, so an upgrade that
   changes one of them fails it.
+- `win_prediction_groups()` groups chances and results with the engine's
+  `group_win_predictions` (#735, ADR 0164), for the live predictions and the
+  upset rate. It returns plain values, and leaves out a group with no match.
 - `predict_match_win()` answers a match prediction (#261, ADR 0146). It
   builds an empty engine, adds only the players in the match, each a
   provisional seed of their stored rating, and returns the engine's own win

@@ -1,4 +1,4 @@
-"""Releases of the community charts (#722, #723, #733, ADR 0153).
+"""Releases of the community charts (#722, #723, #733, #735, ADR 0153).
 
 ``release_weekly_charts()`` and ``release_monthly_charts()`` (the beat tasks)
 read the ratings and count the matches, pass them through
@@ -12,6 +12,11 @@ the players of ``percentile_population()`` and nobody else (CS1), so a player
 who leaves rankings is gone at the next release (CS5). A detail chart also
 leaves out a player who hides that detail (CS2).
 
+The live predictions and the upset rate (#735, ADR 0164) read the chances
+the newest replay stored. The engine groups them (hard rule 2). They have a
+release of their own, ``release_prediction_charts()``, which is made again only
+after ``NEW_PREDICTED_MATCHES`` more matches.
+
 A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
 in place and may be repeated. ``withdraw_chart()`` takes a wrong or unsafe
@@ -19,15 +24,16 @@ chart out of the answer until its next release.
 
 ``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
 It reads the stored rows and never a match or a rating, and it is cached
-until a release or a withdrawal commits.
+until a release or a withdrawal commits. ``own_prediction_results()`` gives the
+two prediction charts the same way, for ``GET /api/v1/insights/predictions``.
 """
 
 import hashlib
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 
 from django.db import connection, transaction
@@ -42,26 +48,41 @@ from apps.insights.disclosure import (
     Disclosure,
     DivisionPlayer,
     EngineVersion,
+    PredictedMatches,
+    live_predictions,
     matches_by_format,
     matches_by_month,
     matches_by_weekday,
     rating_spread,
     ratings_by_age,
     ratings_by_division,
+    upset_rate,
 )
 from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import (
     SERVED_CHARTS,
+    SERVED_PREDICTION_CHARTS,
     CommunityChartOut,
     CommunityGroupOut,
     CommunityInsightsOut,
+    LivePredictionGroupOut,
+    LivePredictionsOut,
+    StoredPredictionsOut,
 )
-from apps.matches.models import Match, OfficialRatingFormat
+from apps.matches.models import (
+    Match,
+    MatchParticipant,
+    MatchQuerySet,
+    OfficialRatingFormat,
+    Team,
+)
 from apps.players.age import is_adult
 from apps.players.models import Visibility
 from apps.ratings.cache import cached_schema, invalidate_on_commit
-from apps.ratings.models import RatingReplay
+from apps.ratings.engine_adapter import win_prediction_groups
+from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.percentiles import percentile_population
+from apps.ratings.stats import Outcome, games_won, outcome
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +91,42 @@ MONTHS_SHOWN: Final = 12
 
 # The cache scope of everything read from a release.
 COMMUNITY_SCOPE: Final = "insights:community"
+
+# How many matches must be new before the two prediction charts are made again
+# (ADR 0164). One or two known matches would else show about what chance the
+# engine gave them.
+NEW_PREDICTED_MATCHES: Final = 20
+
+# What each prediction chart counts, in the answer beside it. Change them with
+# what ``prediction_charts()`` counts.
+_WHICH_MATCHES: Final = (
+    "This covers every singles and doubles match in OPEN that counted toward "
+    "ratings when it was made.",
+    "Each chance is worked out from the matches before that match, never from "
+    "its own result.",
+    "OPEN works out every chance again at each full recalculation, with the "
+    "engine and settings it uses then. So a chance can differ from what OPEN "
+    "showed on the day.",
+    "It leaves out matches that had not been through a full recalculation when "
+    "it was made, and matches the engine gives no chance.",
+    "New players are included, and their ratings are still uncertain.",
+    "OPEN makes this again only after at least "
+    f"{NEW_PREDICTED_MATCHES} more matches, so it can be some weeks old. Newer "
+    "matches are not in it, and a match that was voided since can still be.",
+)
+PREDICTION_METHODS: Final[dict[str, tuple[str, ...]]] = {
+    CommunityChart.LIVE_PREDICTIONS: (
+        *_WHICH_MATCHES,
+        "Each match counts once, for one team that is picked without looking at "
+        "the result.",
+    ),
+    CommunityChart.UPSET_RATE: (
+        *_WHICH_MATCHES,
+        "Each match counts once, for the team with the lower chance. It is an "
+        "upset when that team wins.",
+        "Matches with even chances are left out.",
+    ),
+}
 
 # A fixed Postgres advisory lock key (signed 64 bits) that serializes
 # releases and withdrawals of every cadence. Taken from a digest, like the
@@ -80,14 +137,15 @@ _LOCK_KEY: Final = int.from_bytes(
     signed=True,
 )
 
-type Build = Callable[[date], Sequence[Disclosure]]
+# None keeps the last release.
+type Build = Callable[[date], Sequence[Disclosure] | None]
 
 
 def period_start(cadence: ReleaseCadence, day: date) -> date:
-    """The first day of ``day``'s week, a Monday, or of its month."""
-    if cadence == ReleaseCadence.WEEKLY:
-        return day - timedelta(days=day.weekday())
-    return day.replace(day=1)
+    """The first day of ``day``'s month, or of its week, a Monday."""
+    if cadence == ReleaseCadence.MONTHLY:
+        return day.replace(day=1)
+    return day - timedelta(days=day.weekday())
 
 
 def _first_month(today: date) -> date:
@@ -110,11 +168,12 @@ def _last_replay_version() -> EngineVersion | None:
 
 
 def _one_version(versions: Collection[EngineVersion]) -> EngineVersion | None:
-    """The one version of the ratings that were read (CS22).
+    """The one version of the ratings or chances that were read (CS22).
 
     A replay writes the versions of every rating, and a rating with a later
     live update is provisional and not counted, so all rows have one version.
-    Two raise, and the last release stays. With no rating to count, the newest
+    A replay also replaces every stored chance (ADR 0162).
+    Two raise, and the last release stays. With nothing to count, the newest
     replay gives the version, so that a stored release never tells nobody from
     a few (CS17).
     """
@@ -305,6 +364,176 @@ def match_charts(today: date) -> list[Disclosure]:
     ]
 
 
+def chosen_team(match_code: str) -> Team:
+    """The team whose chance and result the live predictions count (ADR 0164).
+
+    A match counts once, so for one team, chosen without looking at the
+    result. Always team A would not do: an organizer may list the winners
+    first. One bit of a digest of the OPEN Code, which is random and is issued
+    before anyone sees it, is the same in every release.
+    """
+    digest = hashlib.sha256(match_code.encode()).digest()
+    return Team.B if digest[0] & 1 else Team.A
+
+
+def _is_even(chance: float) -> bool:
+    """Whether neither team has the lower chance. The rounding only removes
+    float noise."""
+    return round(chance, 9) == 0.5
+
+
+def _predicted(
+    predictions: list[tuple[float, bool]], version: EngineVersion | None
+) -> list[PredictedMatches]:
+    """The engine's groups of ``predictions``. With none, one empty group,
+    since a chart takes its version from a group."""
+    return [
+        PredictedMatches(
+            chance_from=group.chance_from,
+            chance_to=group.chance_to,
+            matches=group.matches,
+            hits=group.wins,
+            mean_chance=group.mean_predicted,
+            version=version,
+        )
+        for group in win_prediction_groups(predictions)
+    ] or [
+        PredictedMatches(
+            chance_from=0,
+            chance_to=10,
+            matches=0,
+            hits=0,
+            mean_chance=None,
+            version=version,
+        )
+    ]
+
+
+def _line_ups(matches: MatchQuerySet) -> dict[int, tuple[date, frozenset[int]]]:
+    """The day and the players of each match that has any, by row id. The teams
+    are left out."""
+    days: dict[int, date] = {}
+    players: defaultdict[int, set[int]] = defaultdict(set)
+    rows = MatchParticipant.objects.filter(match__in=matches).values_list(
+        "match_id", "match__played_on", "player_id"
+    )
+    for match_id, played_on, player_id in rows.iterator():
+        days[match_id] = played_on
+        players[match_id].add(player_id)
+    return {pk: (days[pk], frozenset(found)) for pk, found in players.items()}
+
+
+def _recorded_before(new: list[int], last: date) -> int:
+    """How many of the ``new`` matches repeat one that was recorded by the last
+    release's day: the same players on the same day (ADR 0164).
+
+    A match voided and sent again is one that left the charts and came back,
+    and enough of them would let one really new match stand alone. Nothing
+    links the two rows. The score, the teams, and the status of the earlier
+    one are not looked at, and neither is a match with other players: that
+    would tell something about it.
+    """
+    line_ups = _line_ups(Match.objects.filter(pk__in=new))
+    next_day = datetime.combine(last + timedelta(days=1), time.min, UTC)
+    earlier = _line_ups(
+        Match.objects.filter(
+            created_at__lt=next_day,
+            played_on__in={played_on for played_on, _ in line_ups.values()},
+        )
+    )
+    before = set(earlier.values())
+    return sum(line_up in before for line_up in line_ups.values())
+
+
+def prediction_charts(today: date) -> list[Disclosure] | None:
+    """How often the engine's chances came true, then how often the team with
+    the lower chance won (#735, ADR 0164). None when the last release stays:
+    fewer than ``NEW_PREDICTED_MATCHES`` matches of both charts are new.
+
+    The chances of the newest replay for every counted match (CS4), singles
+    and doubles together. The engine works each out from the matches before
+    it. A live update's row is provisional and names no version, so it waits
+    for the next replay. A doubles match counts by its overall ``doubles`` row:
+    its category row names a division. Left out: a match the engine gave no
+    chance, and one without a winner, which no counted match is. An even match
+    is left out of the upset rate only.
+
+    A match is new when it was recorded on a later UTC day than the last
+    release, and not recorded again (``_recorded_before()``). One recorded that
+    day or before is not, though it may have been confirmed or replayed since.
+    An even match is not in both charts, so it is not new either. Never store,
+    log, or return the count.
+
+    One query for the matches, so the two charts and the count cannot disagree
+    about one.
+    """
+    last = (
+        CommunityRelease.objects.filter(cadence=ReleaseCadence.PREDICTIONS)
+        .values_list("released_on", flat=True)
+        .first()
+    )
+    rows = (
+        MatchUpdate.objects.filter(
+            match__in=Match.objects.counted(),
+            replay__isnull=False,
+            rating_format__in=OfficialRatingFormat.values,
+            win_probability_a__isnull=False,
+        )
+        .order_by()
+        .values(
+            "pk",
+            "match__public_code",
+            "match_id",
+            "match__created_at",
+            "match__corrects",
+            "win_probability_a",
+            "replay__engine_version",
+            "replay__parameter_fingerprint",
+        )
+        .annotate(**games_won())
+    )
+    live: list[tuple[float, bool]] = []
+    upsets: list[tuple[float, bool]] = []
+    new: list[int] = []
+    versions: set[EngineVersion] = set()
+    for row in rows.iterator():
+        versions.add(
+            EngineVersion(
+                engine_version=row["replay__engine_version"],
+                parameters_version=row["replay__parameter_fingerprint"],
+            )
+        )
+        chance_a = row["win_probability_a"]
+        result = outcome({**row, "team": Team.A})
+        if chance_a is None or result == Outcome.NEITHER:
+            continue
+        a_won = result == Outcome.WIN
+        # The other team's chance is 1 minus team A's, as in ``own_matches``.
+        by_team = {
+            Team.A: (chance_a, a_won),
+            Team.B: (1 - chance_a, not a_won),
+        }
+        live.append(by_team[chosen_team(row["match__public_code"])])
+        if not _is_even(chance_a):
+            upsets.append(min(by_team.values()))
+            if (
+                last
+                and row["match__corrects"] is None
+                and row["match__created_at"].astimezone(UTC).date() > last
+            ):
+                new.append(row["match_id"])
+    if last and (
+        len(new) < NEW_PREDICTED_MATCHES
+        or len(new) - _recorded_before(new, last) < NEW_PREDICTED_MATCHES
+    ):
+        return None
+    version = _one_version(versions)
+    return [
+        live_predictions(_predicted(live, version)),
+        upset_rate(_predicted(upsets, version)),
+    ]
+
+
 def weekly_charts(today: date) -> list[Disclosure]:
     """Every chart of the weekly release (CS21)."""
     return [*rating_spreads(), *match_charts(today)]
@@ -341,7 +570,8 @@ def release_charts(
 ) -> None:
     """Replace ``cadence``'s release with ``build(today)``, once a period.
 
-    Does nothing when the period has a release (CS21). The lock comes before
+    Does nothing when the period has a release (CS21), or when ``build`` gives
+    None. The lock comes before
     the row is read and the day is taken, so of two runs at once, the second
     sees the first one's release. An error rolls back and leaves the last
     release. Returns nothing and logs fixed text (CS22). ``today`` is the UTC
@@ -362,6 +592,9 @@ def release_charts(
             logger.info("Community charts already released for this period.")
             return
         disclosures = build(today)
+        if disclosures is None:
+            logger.info("Too few new matches to release these charts again.")
+            return
         CommunityRelease.objects.update_or_create(
             cadence=cadence,
             defaults={
@@ -378,9 +611,15 @@ def release_charts(
 
 
 def release_weekly_charts() -> None:
-    """This week's release of the rating spread and the match charts, unless
-    it has one."""
+    """This week's release of the rating spread and the match charts, unless it
+    has one."""
     release_charts(ReleaseCadence.WEEKLY, weekly_charts)
+
+
+def release_prediction_charts() -> None:
+    """A new release of the live predictions and the upset rate, unless this
+    week has one or too few matches are new (ADR 0164)."""
+    release_charts(ReleaseCadence.PREDICTIONS, prediction_charts)
 
 
 def release_monthly_charts() -> None:
@@ -396,8 +635,9 @@ def withdraw_chart(chart: CommunityChart) -> bool:
     not marked, and so are its large enough groups, which then start again
     (CS12). A release keeps its date, so the chart comes back with the first
     run of a period that has no release: the next period when the release is
-    from this one, or the next run when it is older. False when no release
-    has the chart.
+    from this one, or the next run when it is older. A prediction chart also
+    waits for ``NEW_PREDICTED_MATCHES`` new matches since that date (ADR 0164).
+    False when no release has the chart.
     """
     withdrawn = False
     with transaction.atomic():
@@ -475,4 +715,67 @@ def community_insights() -> CommunityInsightsOut:
         variant="account",
         schema=CommunityInsightsOut,
         build=_stored_charts,
+    )
+
+
+def _prediction_group_out(group: dict[str, Any]) -> LivePredictionGroupOut:
+    """A stored group, with its whole percents as fractions."""
+
+    def fraction(percent: int | None) -> float | None:
+        return None if percent is None else percent / 100
+
+    # One of the fixed names of ``disclosure.CHANCE_GROUPS``.
+    low, high = group["name"].split(" to ")
+    return LivePredictionGroupOut(
+        chance_from=int(low) / 100,
+        chance_to=int(high) / 100,
+        predicted_chance=fraction(group["mean_chance"]),
+        win_rate=fraction(group["percentage"]),
+        matches=group["matches"],
+    )
+
+
+def _stored_predictions() -> StoredPredictionsOut:
+    """The stored prediction charts, each None when no release has it.
+
+    Never loads ``large_enough``. A sparse chart leaves out its versions: a
+    missing one would tell that no replay ever ran from a few matches (CS17).
+    """
+    found: dict[str, LivePredictionsOut | None] = dict.fromkeys(
+        SERVED_PREDICTION_CHARTS
+    )
+    for release in CommunityRelease.objects.values(
+        "released_on", "methods_version", "charts"
+    ):
+        for stored in release["charts"]:
+            if stored["chart"] not in found:
+                continue
+            published = stored["status"] == "published"
+            version = (stored["version"] if published else None) or {}
+            found[stored["chart"]] = LivePredictionsOut(
+                status=stored["status"],
+                released_on=release["released_on"],
+                methods_version=release["methods_version"],
+                demonstration=stored["demonstration"],
+                engine_version=version.get("engine_version"),
+                parameters_version=version.get("parameters_version"),
+                progress=stored.get("progress"),
+                matches=stored.get("matches"),
+                method=list(PREDICTION_METHODS[stored["chart"]]),
+                groups=[
+                    _prediction_group_out(group) for group in stored.get("groups", [])
+                ],
+            )
+    return StoredPredictionsOut(**found)
+
+
+def own_prediction_results() -> StoredPredictionsOut:
+    """How predictions turned out in OPEN's own matches, the same for every
+    Account."""
+    return cached_schema(
+        namespace="own-prediction-results",
+        scopes=(COMMUNITY_SCOPE,),
+        variant="account",
+        schema=StoredPredictionsOut,
+        build=_stored_predictions,
     )

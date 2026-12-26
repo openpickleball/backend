@@ -1,8 +1,9 @@
 """Take a wrong or unsafe community chart out of the answer (#722, ADR 0153).
 
 CS21: the chart's stored values are deleted, and it stays out until its next
-weekly or monthly release. Ship the fix before then, or the same chart comes
-back (``docs/runbook.md``). The output is fixed text and shows no value.
+release (weekly, monthly, or, for a prediction chart, after enough new
+matches). Ship the fix before then, or the same chart comes back
+(``docs/runbook.md``). The output is fixed text and shows no value.
 """
 
 from typing import Any
