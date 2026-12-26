@@ -272,9 +272,9 @@ engine version. The same replay fills both. Until one runs:
   `GET /api/v1/players/{code}/stats/partners`,
   `GET /api/v1/me/insights/highlights`, and
   `GET /api/v1/me/insights/match-map`, only counts a player's matches as left
-  out, apart from those a live update has rated since. Those
-  matches show the player no rating change, and the page of one that counts
-  says that OPEN has no rating change to show for it (ADR 0166). Other viewers
+  out, apart from those a live update has rated since. The
+  matches left out show the player no rating change, and the page of one says
+  that OPEN has no rating change to show for it (ADR 0166). Other viewers
   of a player's match list still see the live updates' changes. No player has a
   peak
   rating (`GET /api/v1/players/{code}/peak-ratings`, and `include_peaks` in the

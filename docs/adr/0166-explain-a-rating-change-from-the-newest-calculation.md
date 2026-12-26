@@ -85,7 +85,7 @@ The live update's changes do not add up like that once a replay has moved rating
 - **On the player's own matches, a past match's number can move** after a late match, a correction, a void, or an engine release. ADR 0101 avoided that. The number is now the one that fits the current ratings.
 - A match only a replay rated shows the player its change: a late match, a correction, a match that counts again after a dispute, and the first match after an engine release.
 - **The player sees no change for a match with no row.** That is so after the deploy until the first replay, for matches rated before ADR 0162. Production has no matches yet, so nobody sees that.
-- **A match that counts again** shows its stored change at once when no replay ran in between, because its row is still there. When a replay ran without it, it shows the player none until the next replay rates it. Until then, everyone else still sees the live update's change, which the rating history kept.
+- **A match that counts again** shows its stored change at once when no replay ran in between, because its row is still there. When a replay ran without it, it shows the player none until the next replay rates it. Everyone else sees the live update's change all along, which the rating history kept.
 - A fifth self-reported match between the same two teams in 90 days does not count toward ratings. OPEN does not store that reason for a player, so the text says there is no change to show.
 - `get_match` returns `MyMatchPageOut`, so a generated client sees a new type name.
 
