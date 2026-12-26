@@ -14,7 +14,7 @@ The dashboard measures services, never people. It needs no change to the Privacy
 | --- | --- | --- |
 | 1. May OPEN count requests, tasks, and records as totals, while the Privacy Policy says it adds "no tracking or analytics of its own"? | Yes, inside the rules below. A total says how a service is doing, not what a person did | If any counting feels like analytics to you, drop the Requests, Activity, and Security tabs. The rest still works |
 | 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 515 MB of the 10 GiB disk | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
-| 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin | Showing everything to all staff is simpler, but tells moderators things their role does not need. Hiding service health means only you can tell that something is down |
+| 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin | Showing everything to all staff is simpler, but tells moderators things their role does not need. Hiding service health means only you can tell that something is down. With few players, a quiet hour with one email hints that somebody signed up or signed in, but never who |
 | 4. Who sees the Security tab (failed sign-ins, refused requests)? | Superusers only | A permission of its own lets you give it to one trusted person without making them a superuser. It can be added later |
 
 Choice 1 matters most.
@@ -45,7 +45,7 @@ Each rule has a number, so code and tests can name it (`test_od3_...`). A number
 
 **OD4. Nothing that follows a person.** A counter takes a metric, a label, and a number, and nothing else. So it cannot count different people, only events. No metric reads `last_login`, a session, or a device.
 
-**OD5. Requests are counted by area, not by screen.** The areas are app API, partner API, sign-in, public, admin, and other. The `operation_id` is used only for server errors and slow requests. Ordinary requests for each operation are not counted, because that would show which screens players open. The sign-in area shows only all its requests, server errors, and response times. It never shows how many were accepted or refused, and is never split into sign-ins, sign-ups, or resets. Sign-in refusals are on the Security tab only, where they may be split by the name of the limit or check that refused them.
+**OD5. Requests are counted by area, not by screen.** The areas are app API, partner API, sign-in, public, admin, and other. The `operation_id` is used only for server errors and slow requests. Ordinary requests for each operation are not counted, because that would show which screens players open. The sign-in area has its own limits (OD32), and is never split into sign-ins, sign-ups, or resets. Sign-in refusals are on the Security tab only, where they may be split by the name of the limit or check that refused them.
 
 **OD6. No breakdown of players.** No count is split by age, gender division, place, club, or rating, and none is about players under 18. Counts by singles or doubles are allowed.
 
@@ -57,10 +57,14 @@ Each rule has a number, so code and tests can name it (`test_od3_...`). A number
 
 **OD10. When in doubt, leave it out.** A panel that cannot be built inside these rules is not built, and its issue says so.
 
-**OD32. No service metric stands in for sign-ups or sign-ins.** Where OPEN does a kind of work mostly because somebody signed up, signed in, or set a password, all staff see only whether it works. Its counts are daily at the finest and need `accounts.view_user`. This covers two panels as they are written now:
+**OD32. All staff see no count that is mostly sign-ups or sign-ins.** They see only whether that work goes well. The count itself is daily at the finest and needs `accounts.view_user`. Today this covers:
 
-- **Email (#811).** All staff see one total of emails sent, failed, and retried. The split by group needs `accounts.view_user` and is daily, because the account group is mostly sign-up and sign-in email.
-- **The breached-password check (#820).** Its tile shows only working, failing, or no recent calls. It shows no time of the last success, because that is when somebody last set a password.
+- **The sign-in area (#808).** All staff see its server errors, and p50 and p95 by the hour. They do not see how many requests it had, or the counts behind p50 and p95. The total of all requests leaves this area out and says so, or it could be worked out.
+- **Email (#811).** All staff see one total of emails sent, failed, and retried. The split by group is limited, because the account group is mostly sign-up and sign-in email.
+- **The breached-password check (#820).** Its tile shows only working, failing, or no calls in the past 7 days. It shows no time of the last success, because that is when somebody last set a password.
+- **Database tables (#809).** Each table shows its size. Rows waiting for cleanup are one total for the database, because each sign-in leaves one in the accounts table.
+
+Totals that mix many kinds of work, such as all emails or all tasks of one name, stay open to all staff. The Privacy section says what they can still hint at.
 
 ### Where it is stored
 
@@ -170,7 +174,10 @@ No change is needed, for these reasons:
 - **No new company receives data.** OD31 sends nothing about people.
 - **The published pages do not change.** No number here becomes public (ADR 0112).
 
-One place needs care: with few players, a weekly total of one new Account or one deletion can point at a person for staff who know who joined. So totals of Accounts, new Accounts, and deletions are weekly and need `accounts.view_user`, and those staff can already see when each Account joined. Moderators may see the weekly total of Players, and can already open the list of players.
+Two places need care while OPEN has few players:
+
+- **Weekly totals.** A weekly total of one new Account or one deletion can point at a person for staff who know who joined. So totals of Accounts, new Accounts, and deletions are weekly and need `accounts.view_user`, and those staff can already see when each Account joined. Moderators may see the weekly total of Players, and can already open the list of players.
+- **Mixed totals.** One email sent in a quiet hour is probably a sign-up, a password reset, or a new sign-in. All staff can see that it happened, but not who it was. Hiding this would mean hiding whether email works. It fades as OPEN grows, and is part of choice 3.
 
 ## Left out on purpose
 
@@ -187,8 +194,8 @@ One place needs care: with few players, a weekly total of one new Account or one
 
 ## Consequences
 
-- #804 builds OD1, OD2, and OD11 to OD25. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
-- The issues for some panels ask for more than these rules allow. #808 cannot show errors by result or 429 answers for the sign-in area (OD5). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
+- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- The issues for some panels ask for more than these rules allow. #808 shows all staff only server errors, p50, and p95 for the sign-in area (OD32). #809 shows rows waiting for cleanup as one total (OD32). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
 - The pilot reset (#711, ADR 0152) erases the history. That is accepted.
 - The dashboard is down when OPEN is down. The status page, App Platform alerts, and Sentry stay the first alarm.
