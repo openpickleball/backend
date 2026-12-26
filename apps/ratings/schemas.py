@@ -52,9 +52,9 @@ their current ratings and rating history are shown to it, ADR 0097).
 ``MatchRatingChangeOut`` is the change one match made to a player's rating
 (issue #465, ADR 0101): the player's delta in the match's current
 ``MatchUpdate`` row, in singles or overall doubles, and whether a replay
-has confirmed it (issue #702, ADR 0166), labeled ``demonstration: true``. The player is the viewer on
-their own matches, and the listed player on a player's match list (issue
-#787, ADR 0156).
+has confirmed it (issue #702, ADR 0166), labeled ``demonstration: true``.
+The player is the viewer on their own matches, and the listed player on a
+player's match list (issue #787, ADR 0156).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,

@@ -232,9 +232,10 @@ def list_player_matches(
     rating the same has a delta of 0. Null never means that: it means no
     change can be shown. It is null while the match does not count (pending,
     disputed, voided, or on hold), and while no change is stored for it: OPEN
-    has not rated it yet, or did not count it. For anyone but the player, it is also null
-    while another player in the match has an inactive Account. Every rating
-    is a demonstration rating while the engine is a demonstration package.
+    has not rated it yet, or did not count it. For anyone but the player, it
+    is also null while another player in the match has an inactive Account.
+    Every rating is a demonstration rating while the engine is a
+    demonstration package.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     # The page's matches are shown as this viewer too.
