@@ -127,6 +127,7 @@ def test_an_error_in_the_prediction_charts_leaves_the_weekly_release(
 def test_cs22_a_worker_failure_raises_fixed_text_only(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, name: str
 ) -> None:
+    monkeypatch.setattr(community, "release_prediction_charts", lambda: None)
     monkeypatch.setattr(community, name, _fail)
 
     with (
