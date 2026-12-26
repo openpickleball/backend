@@ -1,9 +1,9 @@
 """The rating change on each match of a player's match list (issue #787).
 
 ``GET /api/v1/players/{code}/matches`` gives each match ``rating_change``:
-the listed player's own live update row for that match, in singles for a
-singles match and in overall doubles for every doubles match, as their
-rating history stores it (ADR 0156). Never the viewer's, never computed
+the listed player's own change in what the newest calculation stored for
+that match, in singles for a singles match and in overall doubles for every
+doubles match (ADR 0156, ADR 0166). Never the viewer's, never computed
 (hard rule 2). Anyone but the player gets null when another player in the
 match has an inactive Account. Made-up data only.
 """
@@ -33,9 +33,13 @@ from apps.matches.schemas import with_match_details
 from apps.matches.tests.factories import raw_update
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.models import RatingChangeKind, RatingHistory
+from apps.ratings.models import MatchUpdate, RatingChangeKind, RatingReplay
 from apps.ratings.tests.builders import MIXED, saved_match
-from apps.ratings.tests.factories import make_history
+from apps.ratings.tests.factories import (
+    make_history,
+    make_match_update,
+    make_replay,
+)
 from config.api import api
 
 pytestmark = pytest.mark.django_db
@@ -76,23 +80,33 @@ def changes(viewer: Player, listed: Player, **params: Any) -> dict[str, Any]:
     return {item["code"]: item["rating_change"] for item in response.json()["items"]}
 
 
+def rated(
+    match: Match,
+    deltas: dict[Player, float],
+    *,
+    rating_format: str | None = None,
+    replay: RatingReplay | None = None,
+) -> MatchUpdate:
+    """What the engine stored for ``match``, with each player's change, by
+    default in the format ``rating_change`` reads: singles, or overall
+    doubles. With no ``replay`` it is a live update's row."""
+    return make_match_update(
+        match,
+        replay,
+        dict.fromkeys(deltas, (3.5, 50.0)),
+        rating_format=rating_format or match.format,
+        deltas=deltas,
+    )
+
+
 def live(
     player: Player,
     match: Match,
     rating_format: str | None = None,
-    delta: float | None = 0.125,
-    **values: Any,
-) -> RatingHistory:
-    """A live update row of ``player`` for ``match``, by default in the
-    format ``rating_change`` reads: singles, or overall doubles."""
-    return make_history(
-        player,
-        kind=RatingChangeKind.LIVE_UPDATE,
-        match=match,
-        rating_format=rating_format or match.format,
-        delta=delta,
-        **values,
-    )
+    delta: float = 0.125,
+) -> MatchUpdate:
+    """``rated()`` by a live update, with only ``player``'s change."""
+    return rated(match, {player: delta}, rating_format=rating_format)
 
 
 def deactivate(player: Player) -> None:
@@ -114,7 +128,7 @@ def test_another_player_sees_the_stored_change_of_a_singles_match(
     stranger: Player,
 ) -> None:
     match, listed, _ = _singles()
-    live(listed, match, delta=-0.0371, live_updates_since_recalculation=1)
+    live(listed, match, delta=-0.0371)
 
     assert changes(stranger, listed)[match.public_code] == {
         "delta": -0.0371,
@@ -123,14 +137,9 @@ def test_another_player_sees_the_stored_change_of_a_singles_match(
     }
 
 
-def test_the_provisional_label_is_the_rows_own(stranger: Player) -> None:
+def test_a_replays_change_is_not_provisional(stranger: Player) -> None:
     match, listed, _ = _singles()
-    live(
-        listed,
-        match,
-        calculated_as_of=FIRST_DAY,
-        live_updates_since_recalculation=0,
-    )
+    rated(match, {listed: 0.125}, replay=make_replay())
 
     assert changes(stranger, listed)[match.public_code]["provisional"] is False
 
@@ -195,8 +204,7 @@ def test_a_viewer_who_played_sees_the_listed_players_change() -> None:
     match, players = saved_match()
     listed, partner = players[Team.A]
     opponent = players[Team.B][0]
-    for player, delta in ((listed, 0.1), (partner, 0.2), (opponent, -0.3)):
-        live(player, match, delta=delta)
+    rated(match, {listed: 0.1, partner: 0.2, opponent: -0.3})
 
     for viewer in (listed, partner, opponent):
         assert changes(viewer, listed)[match.public_code]["delta"] == 0.1
@@ -224,7 +232,7 @@ def test_each_match_gets_its_own_change(stranger: Player) -> None:
     assert shown[third.public_code]["delta"] == -0.3
 
 
-# Null: the match does not count now, or no live update names it
+# Null: the match does not count now, or no update is stored for it
 
 
 @pytest.mark.parametrize(
@@ -256,7 +264,8 @@ def test_a_held_match_shows_no_change(stranger: Player) -> None:
         }
 
 
-def test_a_match_rated_only_by_a_replay_shows_no_change(stranger: Player) -> None:
+def test_a_match_with_no_update_shows_no_change(stranger: Player) -> None:
+    # Not applied yet, or the engine did not count it.
     match, listed, _ = _singles()
     make_history(listed, rating_format=RatingFormat.SINGLES)
 
@@ -264,11 +273,20 @@ def test_a_match_rated_only_by_a_replay_shows_no_change(stranger: Player) -> Non
         assert changes(viewer, listed)[match.public_code] is None
 
 
-def test_a_live_update_with_no_stored_delta_shows_no_change(stranger: Player) -> None:
+def test_a_change_only_in_the_rating_history_is_not_shown(stranger: Player) -> None:
+    # The history keeps what the live update stored. The next replay
+    # replaces the match's update, and may leave none.
     match, listed, _ = _singles()
-    live(listed, match, delta=None)
+    make_history(
+        listed,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+        rating_format=RatingFormat.SINGLES,
+        delta=0.5,
+    )
 
-    assert changes(stranger, listed)[match.public_code] is None
+    for viewer in (stranger, listed):
+        assert changes(viewer, listed)[match.public_code] is None
 
 
 # Another player in the match whose Account is inactive
@@ -362,7 +380,7 @@ def test_an_empty_page_reads_no_changes(stranger: Player) -> None:
     with CaptureQueriesContext(connection) as queries:
         assert changes(stranger, listed, offset=5) == {}
 
-    table = RatingHistory._meta.db_table
+    table = MatchUpdate._meta.db_table
     assert not [q for q in queries if table in q["sql"]]
 
 
