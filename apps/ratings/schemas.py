@@ -207,8 +207,8 @@ _ESTABLISHED = (
 )
 _SPEC_VERSION = "The OPEN rating spec version the rating follows."
 _DEMONSTRATION = (
-    "Always true: every rating is a demonstration rating while the rating "
-    "engine is a demonstration package."
+    "Always true: no OPEN rating is live yet. Where you show these numbers, "
+    "say that they are not final and can change."
 )
 # Singles and doubles are the only official OPEN ratings; mixed, men's,
 # and women's doubles are category stats (ADR 0103).
@@ -329,8 +329,8 @@ class RatingOut(Schema):
     """A player's current rating in one rating format, with its reliability.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
-    reliability next to it. Every rating is a demonstration rating while
-    the engine is a demonstration package.
+    reliability next to it. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change.
     """
 
     rating: float = Field(description="The rating, as the engine gave it.")
@@ -353,7 +353,7 @@ _PERCENTILE = (
     "is lower, from 0 to 100: 100 only when the rating is above every other "
     "player's in the population, 0 when no other rating is lower; equal "
     "ratings get the same value. A stat, not a rating, counted from "
-    "demonstration ratings. Only singles and doubles have one. Null on mixed, "
+    "ratings that are not final. Only singles and doubles have one. Null on mixed, "
     "men's, and women's doubles, and whenever the player is not in the "
     "population: a rating that is not established or is provisional, a "
     "player not in rankings (a player aged 13 to 17 is not, while the "
@@ -368,8 +368,8 @@ class LookupRatingOut(RatingOut):
     """A player's current rating in the rating lookup, with its percentile.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
-    reliability next to it. Every rating is a demonstration rating while
-    the engine is a demonstration package. The percentile (issue #57) is a
+    reliability next to it. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. The percentile (issue #57) is a
     stat, not a rating.
     """
 
@@ -380,8 +380,8 @@ class PlayerRatingsOut(Schema):
     """A player's current ratings, one per rating format the player has.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
-    reliability next to it. Every rating is a demonstration rating while
-    the engine is a demonstration package.
+    reliability next to it. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change.
     """
 
     code: str = Field(description="The player's OPEN Code.")
@@ -406,8 +406,8 @@ class PlayerRatingLookupOut(Schema):
     The same as ``PlayerRatingsOut``, which partner reads keep, plus each
     rating's percentile (issue #57, ADR 0109). The OPEN standard requires
     any app that shows an OPEN rating to show its reliability next to it.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package.
+    No OPEN rating is live yet, so every rating carries ``demonstration: true``
+    and can change.
     """
 
     code: str = Field(description="The player's OPEN Code.")
@@ -500,8 +500,8 @@ class PeakRatingOut(Schema):
     """One peak: a stored rating right after one match, with its reliability.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
-    reliability next to it. Every rating is a demonstration rating while
-    the engine is a demonstration package.
+    reliability next to it. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change.
     """
 
     rating: float = Field(description="The rating, as the engine gave it.")
@@ -527,8 +527,8 @@ class PlayerPeakRatingsOut(Schema):
     """A player's peak ratings, by rating format.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
-    reliability next to it. Every rating is a demonstration rating while
-    the engine is a demonstration package.
+    reliability next to it. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change.
     """
 
     code: str = Field(description="The player's OPEN Code.")
@@ -600,9 +600,8 @@ class RatingHistoryItemOut(Schema):
     values are then the ones removed). A live update names its match and
     the change it made; a replay or removed row names neither. The OPEN
     standard requires any app
-    that shows an OPEN rating to show its reliability next to it. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package.
+    that shows an OPEN rating to show its reliability next to it. No OPEN rating
+    is live yet, so every rating carries ``demonstration: true`` and can change.
     """
 
     rating_format: RatingFormat
@@ -806,8 +805,8 @@ class PartnerPeakRatingOut(Schema):
 
     It never says which match, or when it was played. The OPEN standard
     requires any app that shows an OPEN rating to show its reliability next
-    to it. Every rating is a demonstration rating while the engine is a
-    demonstration package.
+    to it. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change.
     """
 
     rating: float = Field(description="The rating, as the engine gave it.")
@@ -831,8 +830,8 @@ class PartnerFormatPeaksOut(Schema):
 class PartnerPeakRatingsOut(Schema):
     """A player's singles and doubles peak ratings, for a partner.
 
-    Every rating is a demonstration rating while the engine is a
-    demonstration package.
+    No OPEN rating is live yet, so every rating carries ``demonstration: true``
+    and can change.
     """
 
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -933,8 +932,8 @@ class PartnerRatingsOut(Schema):
     """A partner's batch rating lookup: one result per value sent.
 
     The results are in request order: every ``player`` value first, then
-    every ``platform_player_id`` value. Every rating is a demonstration
-    rating while the engine is a demonstration package.
+    every ``platform_player_id`` value. No OPEN rating is live yet, so every
+    rating carries ``demonstration: true`` and can change.
     """
 
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -948,8 +947,8 @@ class PartnerRatingHistoryItemOut(Schema):
     the ledger, or its removal by a replay that no longer produces it (the
     values are then the ones removed). A live update gives the change it
     made; no item names a match. The OPEN standard requires any app that
-    shows an OPEN rating to show its reliability next to it. Every rating
-    is a demonstration rating while the engine is a demonstration package.
+    shows an OPEN rating to show its reliability next to it. No OPEN rating is
+    live yet, so every rating carries ``demonstration: true`` and can change.
     """
 
     rating_format: RatingFormat
@@ -1131,8 +1130,8 @@ class MatchRatingChangeOut(Schema):
     (hard rule 2). The player gets the one from OPEN's newest calculation of
     the match. Anyone else gets the one from the live update that first
     rated it, as the rating history shows it, so the two can see different
-    numbers for one match. Every rating is a demonstration rating while the
-    engine is a demonstration package.
+    numbers for one match. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change.
     """
 
     delta: float = Field(
@@ -1187,9 +1186,8 @@ class FormatStatsOut(Schema):
     Counts, sums, and plain means of the stored game scores, and plain
     means of other players' stored current ratings, each with the mean
     reliability of the same players: the OPEN standard requires any app
-    that shows an OPEN rating to show its reliability next to it. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package.
+    that shows an OPEN rating to show its reliability next to it. No OPEN rating
+    is live yet, so every rating carries ``demonstration: true`` and can change.
     """
 
     matches_played: int = Field(description="Counted matches played.")
@@ -1229,9 +1227,9 @@ class PlayerStatsOut(Schema):
 
     A doubles match counts under its own rating format and under overall
     doubles. Another player gets only ``singles`` and ``doubles``: mixed,
-    men's, and women's doubles name the players' gender divisions. Every
-    rating is a demonstration rating while the engine is a
-    demonstration package.
+    men's, and women's doubles name the players' gender divisions. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change.
     """
 
     code: str = Field(description="The player's OPEN Code.")
@@ -1286,8 +1284,8 @@ class PartnershipVersusExpectedOut(Schema):
     """Your results with one partner against what the rating engine expected.
 
     These are your team's results in matches you played together. It does
-    not rate you or your partner. Every value rests on demonstration ratings
-    while the engine is a demonstration package.
+    not rate you or your partner. Every value rests on ratings that are not
+    final: no OPEN rating is live yet.
     """
 
     matches_compared: int = Field(
@@ -1487,8 +1485,7 @@ class MatchPerformanceOut(Schema):
 class PlayerPerformanceOut(Schema):
     """Your results against what your rating predicted, in one format.
 
-    Every value rests on demonstration ratings while the engine is a
-    demonstration package.
+    Every value rests on ratings that are not final: no OPEN rating is live yet.
     """
 
     code: str = Field(description="Your OPEN Code.")
@@ -1601,8 +1598,8 @@ _RANKING_NOTE = (
     "provisional says whether its rating holds live updates not yet "
     "replayed, and a page can shift while live updates and replays land. "
     "The OPEN standard requires any app that shows an OPEN rating to show "
-    "its reliability next to it. Every rating is a demonstration rating "
-    "while the rating engine is a demonstration package."
+    "its reliability next to it. No OPEN rating is live yet, so every "
+    "rating carries demonstration: true and can change."
 )
 
 

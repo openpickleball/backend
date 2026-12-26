@@ -7,6 +7,7 @@ and names the server a copied example should call.
 
 import json
 import re
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -147,11 +148,42 @@ def test_the_description_links_the_partner_docs(client: Client) -> None:
 def test_the_description_keeps_the_promises(client: Client) -> None:
     description = _document(client)["info"]["description"]
 
-    assert "demonstration rating" in description
+    assert "No OPEN rating is live yet" in description
+    assert "`demonstration: true`" in description
     assert "reliability" in description
     assert "six months" in description
     assert "Try it out" in description
     assert "Authorize" in description
+
+
+OLD_LABEL = re.compile(
+    r"demonstration (rating|value|label|prediction|number)s?", re.IGNORECASE
+)
+
+
+def _texts(node: object, path: str = "") -> Iterator[tuple[str, str]]:
+    """Every ``description`` and ``summary`` text, with where it is."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("description", "summary") and isinstance(value, str):
+                yield f"{path}/{key}", " ".join(value.split())
+            else:
+                yield from _texts(value, f"{path}/{key}")
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _texts(value, f"{path}/{index}")
+
+
+def test_no_text_calls_a_rating_a_demonstration(client: Client) -> None:
+    texts = list(_texts(_document(client)))
+    found = [path for path, text in texts if OLD_LABEL.search(text)]
+
+    assert len(texts) > 100
+    assert not found, (
+        "Readers see 'Pilot rating' once PILOT_OPEN is on, and this document "
+        "does not change with it. Use words that are true before and after, "
+        f"such as 'No OPEN rating is live yet': {found}"
+    )
 
 
 def test_info_names_the_contact_and_license(client: Client) -> None:

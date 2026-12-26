@@ -6,7 +6,7 @@ is active, with no setting, players aged 13 to 17 included
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097), so the answer never
 changes on a birthday. A player whose Account is inactive gets the same
 404 as an unknown or malformed code. Every rating comes
-with its reliability and is labeled a demonstration rating. The lookup
+with its reliability and ``demonstration: true``. The lookup
 shares the per-Account throttle of every signed-in operation. Made-up
 data only.
 """

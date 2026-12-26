@@ -327,7 +327,7 @@ def test_the_description_says_who_counts_and_how_to_leave() -> None:
 
     assert "ranking_visibility" in text
     assert "next release" in text
-    assert "demonstration ratings" in text
+    assert "No OPEN rating is live yet, so label these as not final." in text
     for part in (
         "age_group_visibility",
         "gender_division_visibility",

@@ -784,7 +784,7 @@
             "type": "string"
           },
           "demonstration": {
-            "description": "Whether the chart shows demonstration ratings or predictions. False for a chart of plain match counts.",
+            "description": "Whether the chart shows ratings or predictions that are not final: no OPEN rating is live yet. False for a chart of plain match counts.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -3131,7 +3131,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -3286,7 +3286,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -3908,7 +3908,7 @@
         "type": "object"
       },
       "FormatStatsOut": {
-        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. No OPEN rating\nis live yet, so every rating carries ``demonstration: true`` and can change.",
         "properties": {
           "average_opponent_rating": {
             "anyOf": [
@@ -3984,7 +3984,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -4226,7 +4226,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's demonstration rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -4287,14 +4287,14 @@
         "type": "object"
       },
       "HighlightsOut": {
-        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nEvery chance and rating is a demonstration value while the rating engine\nis a demonstration package.",
+        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nEvery chance and rating can change: no OPEN rating is live yet.",
         "properties": {
           "best_wins": {
             "$ref": "#/components/schemas/BestWinsOut"
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every chance and rating is a demonstration value while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet, so every chance and rating can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -4679,11 +4679,11 @@
         "type": "object"
       },
       "LookupRatingOut": {
-        "description": "A player's current rating in the rating lookup, with its percentile.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package. The percentile (issue #57) is a\nstat, not a rating.",
+        "description": "A player's current rating in the rating lookup, with its percentile.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change. The percentile (issue #57) is a\nstat, not a rating.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -4733,7 +4733,7 @@
                 "type": "null"
               }
             ],
-            "description": "The share of the other players in this rating's population whose rating is lower, from 0 to 100: 100 only when the rating is above every other player's in the population, 0 when no other rating is lower; equal ratings get the same value. A stat, not a rating, counted from demonstration ratings. Only singles and doubles have one. Null on mixed, men's, and women's doubles, and whenever the player is not in the population: a rating that is not established or is provisional, a player not in rankings (a player aged 13 to 17 is not, while the ranking setting is locked before 18), or a rating format with fewer than 20 players in it. Refreshed every 15 minutes, so it can lag the rating; it turns null at once when the player leaves the population. Every viewer gets the same value.",
+            "description": "The share of the other players in this rating's population whose rating is lower, from 0 to 100: 100 only when the rating is above every other player's in the population, 0 when no other rating is lower; equal ratings get the same value. A stat, not a rating, counted from ratings that are not final. Only singles and doubles have one. Null on mixed, men's, and women's doubles, and whenever the player is not in the population: a rating that is not established or is provisional, a player not in rankings (a player aged 13 to 17 is not, while the ranking setting is locked before 18), or a rating format with fewer than 20 players in it. Refreshed every 15 minutes, so it can lag the rating; it turns null at once when the player leaves the population. Every viewer gets the same value.",
             "title": "Percentile"
           },
           "provisional": {
@@ -5085,7 +5085,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's demonstration rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -5122,11 +5122,11 @@
         "type": "object"
       },
       "MatchMapOut": {
-        "description": "Your matches by the other team's rating at the time, in one format.\n\nEvery rating is a demonstration value while the rating engine is a\ndemonstration package.",
+        "description": "Your matches by the other team's rating at the time, in one format.\n\nEvery rating can change: no OPEN rating is live yet.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration value while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet, so every rating can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -5450,7 +5450,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -5620,7 +5620,7 @@
         "type": "object"
       },
       "MatchRatingChangeOut": {
-        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the engine's stored\n``delta`` in ``singles`` or overall ``doubles``, never computed here\n(hard rule 2). The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. Every rating is a demonstration rating while the\nengine is a demonstration package.",
+        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the engine's stored\n``delta`` in ``singles`` or overall ``doubles``, never computed here\n(hard rule 2). The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "delta": {
             "description": "The change the match made to the player's rating, in singles or overall doubles, as the engine gave it. For the player it is from the newest calculation of the match, so it can move when OPEN recalculates ratings, for example after a late match, a correction, or a void. For anyone else it is the delta in the player's rating history, from when the match was first rated, which does not move, so the two can differ. 0 when the match left the rating the same.",
@@ -5629,7 +5629,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -6222,7 +6222,7 @@
         "type": "string"
       },
       "MyMatchOut": {
-        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change from OPEN's newest calculation of this\nmatch, in singles or in overall doubles, with its provisional label and\nthe demonstration label. It is null when no change can be shown, which\ndoes not mean that your rating stayed the same: a match that left it\nthe same has a delta of 0.",
+        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change from OPEN's newest calculation of this\nmatch, in singles or in overall doubles, with its provisional label and\n``demonstration: true``. It is null when no change can be shown, which does\nnot mean that your rating stayed the same: a match that left it the same has\na delta of 0.",
         "properties": {
           "another_match": {
             "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
@@ -6838,7 +6838,7 @@
         "description": "Network stats for all of OPEN.\n\nNo breakdown by region, club, age, or gender division, and no name or\nOPEN Code.",
         "properties": {
           "demonstration": {
-            "description": "true while OPEN ratings are demonstration ratings.",
+            "description": "true while no OPEN rating is live.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -8797,11 +8797,11 @@
         "type": "object"
       },
       "PartnerPeakRatingOut": {
-        "description": "One peak of a player, for a partner: a stored rating right after one\nmatch, with its reliability.\n\nIt never says which match, or when it was played. The OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. Every rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "description": "One peak of a player, for a partner: a stored rating right after one\nmatch, with its reliability.\n\nIt never says which match, or when it was played. The OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -8837,11 +8837,11 @@
         "type": "object"
       },
       "PartnerPeakRatingsOut": {
-        "description": "A player's singles and doubles peak ratings, for a partner.\n\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "description": "A player's singles and doubles peak ratings, for a partner.\n\nNo OPEN rating is live yet, so every rating carries ``demonstration: true``\nand can change.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -8890,7 +8890,7 @@
         "type": "object"
       },
       "PartnerRatingHistoryItemOut": {
-        "description": "One change to a player's singles or doubles rating, for a partner.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update gives the change it\nmade; no item names a match. The OPEN standard requires any app that\nshows an OPEN rating to show its reliability next to it. Every rating\nis a demonstration rating while the engine is a demonstration package.",
+        "description": "One change to a player's singles or doubles rating, for a partner.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update gives the change it\nmade; no item names a match. The OPEN standard requires any app that\nshows an OPEN rating to show its reliability next to it. No OPEN rating is\nlive yet, so every rating carries ``demonstration: true`` and can change.",
         "properties": {
           "delta": {
             "anyOf": [
@@ -8906,7 +8906,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -9112,11 +9112,11 @@
         "type": "object"
       },
       "PartnerRatingsOut": {
-        "description": "A partner's batch rating lookup: one result per value sent.\n\nThe results are in request order: every ``player`` value first, then\nevery ``platform_player_id`` value. Every rating is a demonstration\nrating while the engine is a demonstration package.",
+        "description": "A partner's batch rating lookup: one result per value sent.\n\nThe results are in request order: every ``player`` value first, then\nevery ``platform_player_id`` value. No OPEN rating is live yet, so every\nrating carries ``demonstration: true`` and can change.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -9179,7 +9179,7 @@
         "type": "object"
       },
       "PartnershipVersusExpectedOut": {
-        "description": "Your results with one partner against what the rating engine expected.\n\nThese are your team's results in matches you played together. It does\nnot rate you or your partner. Every value rests on demonstration ratings\nwhile the engine is a demonstration package.",
+        "description": "Your results with one partner against what the rating engine expected.\n\nThese are your team's results in matches you played together. It does\nnot rate you or your partner. Every value rests on ratings that are not\nfinal: no OPEN rating is live yet.",
         "properties": {
           "average_difference": {
             "anyOf": [
@@ -9195,7 +9195,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -9241,11 +9241,11 @@
         "type": "object"
       },
       "PeakRatingOut": {
-        "description": "One peak: a stored rating right after one match, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package.",
+        "description": "One peak: a stored rating right after one match, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -9902,7 +9902,7 @@
         "type": "object"
       },
       "PlayerPeakRatingsOut": {
-        "description": "A player's peak ratings, by rating format.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package.",
+        "description": "A player's peak ratings, by rating format.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "code": {
             "description": "The player's OPEN Code.",
@@ -9911,7 +9911,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -9961,7 +9961,7 @@
         "type": "object"
       },
       "PlayerPerformanceOut": {
-        "description": "Your results against what your rating predicted, in one format.\n\nEvery value rests on demonstration ratings while the engine is a\ndemonstration package.",
+        "description": "Your results against what your rating predicted, in one format.\n\nEvery value rests on ratings that are not final: no OPEN rating is live yet.",
         "properties": {
           "average_difference": {
             "anyOf": [
@@ -9982,7 +9982,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -10178,7 +10178,7 @@
         "type": "object"
       },
       "PlayerRatingLookupOut": {
-        "description": "A player's current ratings in the rating lookup, with percentiles.\n\nThe same as ``PlayerRatingsOut``, which partner reads keep, plus each\nrating's percentile (issue #57, ADR 0109). The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "description": "A player's current ratings in the rating lookup, with percentiles.\n\nThe same as ``PlayerRatingsOut``, which partner reads keep, plus each\nrating's percentile (issue #57, ADR 0109). The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nNo OPEN rating is live yet, so every rating carries ``demonstration: true``\nand can change.",
         "properties": {
           "code": {
             "description": "The player's OPEN Code.",
@@ -10187,7 +10187,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -10218,7 +10218,7 @@
         "type": "object"
       },
       "PlayerRatingsOut": {
-        "description": "A player's current ratings, one per rating format the player has.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package.",
+        "description": "A player's current ratings, one per rating format the player has.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "code": {
             "description": "The player's OPEN Code.",
@@ -10227,7 +10227,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -10420,7 +10420,7 @@
         "type": "object"
       },
       "PlayerStatsOut": {
-        "description": "A player's stats, one entry per rating format with a counted match.\n\nA doubles match counts under its own rating format and under overall\ndoubles. Another player gets only ``singles`` and ``doubles``: mixed,\nmen's, and women's doubles name the players' gender divisions. Every\nrating is a demonstration rating while the engine is a\ndemonstration package.",
+        "description": "A player's stats, one entry per rating format with a counted match.\n\nA doubles match counts under its own rating format and under overall\ndoubles. Another player gets only ``singles`` and ``doubles``: mixed,\nmen's, and women's doubles name the players' gender divisions. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange.",
         "properties": {
           "code": {
             "description": "The player's OPEN Code.",
@@ -10429,7 +10429,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -11063,7 +11063,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -11134,7 +11134,7 @@
                 "type": "null"
               }
             ],
-            "description": "The date the latest replay of the ledger rated as of; null before any replay. Ratings are provisional between replays of the ledger: each entry's provisional says whether its rating holds live updates not yet replayed, and a page can shift while live updates and replays land. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "The date the latest replay of the ledger rated as of; null before any replay. Ratings are provisional between replays of the ledger: each entry's provisional says whether its rating holds live updates not yet replayed, and a page can shift while live updates and replays land. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. No OPEN rating is live yet, so every rating carries demonstration: true and can change.",
             "title": "As Of"
           },
           "city": {
@@ -11151,7 +11151,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -11462,7 +11462,7 @@
         "type": "object"
       },
       "RatingHistoryItemOut": {
-        "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update names its match and\nthe change it made; a replay or removed row names neither. The OPEN\nstandard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update names its match and\nthe change it made; a replay or removed row names neither. The OPEN\nstandard requires any app\nthat shows an OPEN rating to show its reliability next to it. No OPEN rating\nis live yet, so every rating carries ``demonstration: true`` and can change.",
         "properties": {
           "delta": {
             "anyOf": [
@@ -11478,7 +11478,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -11560,11 +11560,11 @@
         "type": "object"
       },
       "RatingOut": {
-        "description": "A player's current rating in one rating format, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package.",
+        "description": "A player's current rating in one rating format, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -11683,7 +11683,7 @@
           },
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -12886,7 +12886,7 @@
         "properties": {
           "demonstration": {
             "const": true,
-            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
             "title": "Demonstration",
             "type": "boolean"
           },
@@ -13924,7 +13924,7 @@
       "name": "OPEN",
       "url": "https://github.com/openpickleball/.github/blob/main/SUPPORT.md"
     },
-    "description": "The free and open API of OPEN, the Open Pickleball Evaluation Network.\n\n**Start here.** Connect your app with the [quick start](https://partner.openpb.org/guides/quick-start/). To send matches, follow the [integration steps](https://partner.openpb.org/guides/integration/#the-steps). The [partner docs](https://partner.openpb.org/) have the rest. Every error code a partner can get is in the [error code reference](https://partner.openpb.org/error-codes/).\n\n**Demonstration ratings.** No OPEN rating is live yet: any rating this API serves is a demonstration rating. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.\n\n**The partner contract** is the operations that accept PartnerAuth, with /oauth/token/. Once a partner is in production, a breaking change to it is announced at least six months ahead, except a security or privacy fix ([versioning and deprecation policy](https://github.com/openpickleball/backend/blob/main/docs/adr/0121-partner-api-versioning-and-deprecation.md)). The other operations serve the OPEN app and may change without notice; their tags say so.\n\n**Try it out** sends only GET requests on api.openpb.org, since every request reaches real records, so the POST rating lookup and every write can be tried only in the [partner sandbox](https://partner.openpb.org/guides/sandbox/), which runs on your own computer and sends every method.\n\n**Authorize.** Get an access token from POST /oauth/token/ (see PartnerAuth under Authorize), choose Authorize, and paste only the token. The page keeps it in memory, never in storage.\n\nService status: [status.openpb.org](https://status.openpb.org/). Account sign-up, login, and email verification have their own [account API reference](https://api.openpb.org/_allauth/openapi.html). Report a security problem as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says, never in a public issue.\n",
+    "description": "The free and open API of OPEN, the Open Pickleball Evaluation Network.\n\n**Start here.** Connect your app with the [quick start](https://partner.openpb.org/guides/quick-start/). To send matches, follow the [integration steps](https://partner.openpb.org/guides/integration/#the-steps). The [partner docs](https://partner.openpb.org/) have the rest. Every error code a partner can get is in the [error code reference](https://partner.openpb.org/error-codes/).\n\n**No OPEN rating is live yet.** Every rating this API serves carries `demonstration: true`: it is not final and can change. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.\n\n**The partner contract** is the operations that accept PartnerAuth, with /oauth/token/. Once a partner is in production, a breaking change to it is announced at least six months ahead, except a security or privacy fix ([versioning and deprecation policy](https://github.com/openpickleball/backend/blob/main/docs/adr/0121-partner-api-versioning-and-deprecation.md)). The other operations serve the OPEN app and may change without notice; their tags say so.\n\n**Try it out** sends only GET requests on api.openpb.org, since every request reaches real records, so the POST rating lookup and every write can be tried only in the [partner sandbox](https://partner.openpb.org/guides/sandbox/), which runs on your own computer and sends every method.\n\n**Authorize.** Get an access token from POST /oauth/token/ (see PartnerAuth under Authorize), choose Authorize, and paste only the token. The page keeps it in memory, never in storage.\n\nService status: [status.openpb.org](https://status.openpb.org/). Account sign-up, login, and email verification have their own [account API reference](https://api.openpb.org/_allauth/openapi.html). Report a security problem as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says, never in a public issue.\n",
     "license": {
       "name": "Apache-2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0"
@@ -16081,7 +16081,7 @@
     },
     "/api/v1/insights/community": {
       "get": {
-        "description": "Charts about OPEN as a whole: how players are rated, and matches played.\n\nThe same for everyone signed in, and no chart names anybody.\n\nrating_spread comes twice, for singles and for doubles (rating_format),\nand counts players by rating in bands. Only players in the rankings with\nan established rating that is up to date count: a rating that changed\nsince the last full recalculation is left out until the next one. A\nplayer leaves the chart by setting ranking_visibility to private, from\nthe next release on. Players aged 13 to 17 are never in it. These are\ndemonstration ratings, so label them.\n\nA band holds its lower end, and the last one also holds 8.0. A band with\ntoo few players is merged with its neighbor, so bands can differ in width\nand change from one release to the next: read rating_from and rating_to.\nUse them to mark where the viewer's own rating falls. Compare the rating\nas the API gives it, before rounding it for display: a rating of 3.496\nis in 3.0 to 3.5, even when the app shows it as 3.50.\n\nratings_by_age and ratings_by_division also come twice, and show how the\nplayers of each group are rated: the median and the middle half, rounded\nto 0.1, and a size range. They count the players of rating_spread who\nalso show that detail and are 18 or older. A player leaves ratings_by_age\nby setting age_group_visibility to private, and ratings_by_division by\nsetting gender_division_visibility to private, from the next release on.\nSetting ranking_visibility to private leaves both.\n\nAge is the age on January 1 of the year of released_on, so a birthday\nmoves nobody during the year. Age bands with too few players are merged\nwith a neighbor, so they can change from one release to the next.\nratings_by_division shows both groups or neither. Show its note.\n\nA player who turns 18 can first be counted in ratings_by_division from\nthe next release, and in ratings_by_age from the year after. Neither\nhappens by itself: a player who joined at 13 to 17 starts with these\nsettings private, and is counted only once they set ranking_visibility\nand the setting for that detail to signed_in.\n\nWhen one of these two is sparse, there is no progress. Say only that\nthere is not enough data yet, and do not say which group is too small:\nthe answer does not tell. A difference between groups does not mean that\nage or division causes it, so do not say that it does.\n\nThe other charts count every match that counts toward ratings, singles\nand doubles together. matches_by_month covers 12 calendar months. The\nlast one was not over on released_on, so mark it as so far. The other\ntwo match charts cover every match so far. Each match goes by the date\nplayed as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nratings_by_age and ratings_by_division are made at most once a month, and\nthe others at most once a week. They are never live, so a new match,\nrating, or setting shows up with the next release. A chart is sparse\nuntil OPEN has enough players or matches for it. A chart that is missing\nfrom the list has no release now, because none was made yet or because it\nwas withdrawn: say that it is not available, not that there are too few\nplayers or matches. The list can be empty. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
+        "description": "Charts about OPEN as a whole: how players are rated, and matches played.\n\nThe same for everyone signed in, and no chart names anybody.\n\nrating_spread comes twice, for singles and for doubles (rating_format),\nand counts players by rating in bands. Only players in the rankings with\nan established rating that is up to date count: a rating that changed\nsince the last full recalculation is left out until the next one. A\nplayer leaves the chart by setting ranking_visibility to private, from\nthe next release on. Players aged 13 to 17 are never in it. No OPEN rating\nis live yet, so label these as not final.\n\nA band holds its lower end, and the last one also holds 8.0. A band with\ntoo few players is merged with its neighbor, so bands can differ in width\nand change from one release to the next: read rating_from and rating_to.\nUse them to mark where the viewer's own rating falls. Compare the rating\nas the API gives it, before rounding it for display: a rating of 3.496\nis in 3.0 to 3.5, even when the app shows it as 3.50.\n\nratings_by_age and ratings_by_division also come twice, and show how the\nplayers of each group are rated: the median and the middle half, rounded\nto 0.1, and a size range. They count the players of rating_spread who\nalso show that detail and are 18 or older. A player leaves ratings_by_age\nby setting age_group_visibility to private, and ratings_by_division by\nsetting gender_division_visibility to private, from the next release on.\nSetting ranking_visibility to private leaves both.\n\nAge is the age on January 1 of the year of released_on, so a birthday\nmoves nobody during the year. Age bands with too few players are merged\nwith a neighbor, so they can change from one release to the next.\nratings_by_division shows both groups or neither. Show its note.\n\nA player who turns 18 can first be counted in ratings_by_division from\nthe next release, and in ratings_by_age from the year after. Neither\nhappens by itself: a player who joined at 13 to 17 starts with these\nsettings private, and is counted only once they set ranking_visibility\nand the setting for that detail to signed_in.\n\nWhen one of these two is sparse, there is no progress. Say only that\nthere is not enough data yet, and do not say which group is too small:\nthe answer does not tell. A difference between groups does not mean that\nage or division causes it, so do not say that it does.\n\nThe other charts count every match that counts toward ratings, singles\nand doubles together. matches_by_month covers 12 calendar months. The\nlast one was not over on released_on, so mark it as so far. The other\ntwo match charts cover every match so far. Each match goes by the date\nplayed as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nratings_by_age and ratings_by_division are made at most once a month, and\nthe others at most once a week. They are never live, so a new match,\nrating, or setting shows up with the next release. A chart is sparse\nuntil OPEN has enough players or matches for it. A chart that is missing\nfrom the list has no release now, because none was made yet or because it\nwas withdrawn: say that it is not available, not that there are too few\nplayers or matches. The list can be empty. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
         "operationId": "get_community_insights",
         "parameters": [],
         "responses": {
@@ -18311,7 +18311,7 @@
     },
     "/api/v1/me/insights/highlights": {
       "get": {
-        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each.\n\nEvery chance and rating is the one the rating engine worked out from the\nratings just before the match. Every recalculation works them out again,\nso they can change for a past match. A value marked provisional has not\nbeen through one yet. These are demonstration ratings, so label them,\nand show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each.\n\nEvery chance and rating is the one the rating engine worked out from the\nratings just before the match. Every recalculation works them out again,\nso they can change for a past match. A value marked provisional has not\nbeen through one yet. No OPEN rating is live yet, so label these as not\nfinal, and show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
         "operationId": "get_my_highlights",
         "parameters": [
           {
@@ -18407,7 +18407,7 @@
     },
     "/api/v1/me/insights/match-map": {
       "get": {
-        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own ratings are\nnot in it: for a line of those, use list_player_rating_history, whose\nchanges are dated by when they were recorded, not by the date played.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one the rating engine had just before the match,\nnever a current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. These are demonstration ratings, so label them, and\nshow opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own ratings are\nnot in it: for a line of those, use list_player_rating_history, whose\nchanges are dated by when they were recorded, not by the date played.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one the rating engine had just before the match,\nnever a current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. No OPEN rating is live yet, so label these as not final,\nand show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
         "operationId": "get_my_match_map",
         "parameters": [
           {
@@ -18643,7 +18643,7 @@
     },
     "/api/v1/me/insights/recap": {
       "get": {
-        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when OPEN has no stored rating for that time that still\nmatches your matches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored ratings, each with its reliability, and none is\nfinal yet. OPEN works out no difference between them. A format is left out\nwhen OPEN has no stored rating for that time that still matches your\nmatches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_my_season_recap",
         "parameters": [
           {
@@ -18847,7 +18847,7 @@
     },
     "/api/v1/me/insights/recap/month": {
       "get": {
-        "description": "One calendar month of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The month goes by the date played as recorded with the match,\nand the month now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 3 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the month are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when OPEN has no stored rating for that time that still\nmatches your matches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "One calendar month of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The month goes by the date played as recorded with the match,\nand the month now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 3 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the month are stored ratings, each with its reliability, and none is\nfinal yet. OPEN works out no difference between them. A format is left out\nwhen OPEN has no stored rating for that time that still matches your\nmatches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_my_month_recap",
         "parameters": [
           {
@@ -19523,7 +19523,7 @@
     },
     "/api/v1/me/match-prediction": {
       "get": {
-        "description": "Your team's chance to win a match, from the players' current ratings.\n\nSend your team in team (your own OPEN Code included) and the other\nteam in opponents: one code each for singles, two each for doubles.\nDoubles uses each player's overall doubles rating; mixed, men's, and\nwomen's doubles have no prediction. Side-out scoring only: no rally\nparameters are published yet. Games to 11, 15, or 21, won by 1 or 2,\nbest of 1, 3, or 5.\n\nThe answer is an estimate from demonstration ratings, not a promise:\nwin_percent is a whole percent from 1 to 99. Each player comes with\ntheir rating and its reliability, the same as the rating lookup shows.\nRatings are provisional between replays, and provisional is true when\nany rating used is. Singles odds have not been checked on singles\nmatches yet.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, or a team without your own player gets 422. A player\nwith no rating in the format gives no percent and is listed in\nunrated. While ratings are being recalculated after an engine change,\nthe answer is 503: try again later. Nothing about the request is\nstored. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "Your team's chance to win a match, from the players' current ratings.\n\nSend your team in team (your own OPEN Code included) and the other\nteam in opponents: one code each for singles, two each for doubles.\nDoubles uses each player's overall doubles rating; mixed, men's, and\nwomen's doubles have no prediction. Side-out scoring only: no rally\nparameters are published yet. Games to 11, 15, or 21, won by 1 or 2,\nbest of 1, 3, or 5.\n\nThe answer is an estimate from ratings that are not final, not a promise:\nwin_percent is a whole percent from 1 to 99. Each player comes with their\nrating and its reliability, the same as the rating lookup shows. Ratings are\nprovisional between replays, and provisional is true when any rating used\nis. Singles odds have not been checked on singles matches yet.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, or a team without your own player gets 422. A player\nwith no rating in the format gives no percent and is listed in\nunrated. While ratings are being recalculated after an engine change,\nthe answer is 503: try again later. Nothing about the request is\nstored. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_match_prediction",
         "parameters": [
           {
@@ -19753,7 +19753,7 @@
     },
     "/api/v1/me/matches": {
       "get": {
-        "description": "The matches you played in, newest first, filtered by state and format.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending, or it\n  is a confirmed self-reported match (no Event and no Club) that is\n  rated only once each team has confirmed it, and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and neither your team nor the app that sent it\n  directly has vouched for it. Only a match with no Event and no\n  Club, one an app sent directly, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team, or the app that sent it directly, has vouched for\n  it, or your team cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once.\n\nAdd format to list only your singles or only your doubles matches. It\ntakes one value and combines with show: a match is listed when it has\nthe format and any of the states. Without format, both are listed.\n\ncount is the number of matches listed. An unknown value gets a 422.\nOnly matches you played in are listed. An Account with no player gets\nan empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nfrom OPEN's newest calculation of the match, with its provisional label\nand the demonstration label. It can move when OPEN recalculates ratings,\nand it can differ from the delta your rating history kept from when the\nmatch was first rated. Every rating is a demonstration rating while the\nengine is a demonstration package. It is null when the match does not\ncount now (pending, disputed, voided, or on hold) and when no change is\nstored for it: OPEN has not rated it yet, or did not count it.",
+        "description": "The matches you played in, newest first, filtered by state and format.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending, or it\n  is a confirmed self-reported match (no Event and no Club) that is\n  rated only once each team has confirmed it, and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and neither your team nor the app that sent it\n  directly has vouched for it. Only a match with no Event and no\n  Club, one an app sent directly, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team, or the app that sent it directly, has vouched for\n  it, or your team cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once.\n\nAdd format to list only your singles or only your doubles matches. It\ntakes one value and combines with show: a match is listed when it has\nthe format and any of the states. Without format, both are listed.\n\ncount is the number of matches listed. An unknown value gets a 422.\nOnly matches you played in are listed. An Account with no player gets\nan empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nfrom OPEN's newest calculation of the match, with its provisional label and\n``demonstration: true``. It can move when OPEN recalculates ratings, and it\ncan differ from the delta your rating history kept from when the match was\nfirst rated. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change. It is null when the match does not\ncount now (pending, disputed, voided, or on hold) and when no change is\nstored for it: OPEN has not rated it yet, or did not count it.",
         "operationId": "list_my_matches",
         "parameters": [
           {
@@ -22407,7 +22407,7 @@
     },
     "/api/v1/me/rating-simulation": {
       "get": {
-        "description": "What a finished score would do to your own rating.\n\nSend your team in team (your own OPEN Code included), the other team in\nopponents, the kind of match in match_type, and the score of each game in\ngames, your team's points first: games=11-7. Repeat games for a match of\nseveral games. The games must finish the match under the rules for a\nrecorded match. Side-out scoring only, games to 11, 15, or 21, won by 1\nor 2, best of 1, 3, or 5, with no score cap.\n\nchange is your own change alone, as the rating engine gives it. No other\nplayer's change is returned. A rating follows the share of points a team\nwins, so a win can lower it: explanation then says why. A self-reported\nmatch is taken as confirmed by both teams, and one the engine would no\nlonger count, because the same two teams reported several already, has no\nchange. Singles changes have not been checked on singles matches yet.\n\nThe answer is an estimate from demonstration ratings, not a promise. The\nreal change can differ: any match rated first changes the starting\npoint, and a later recalculation can too. provisional is true when any\nrating used is.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, a team without your own player, or a score that is not\nfinished or not possible gets 422. A player with no rating in the format\ngives no change and is listed in unrated. The answer is 503 while ratings\nare being recalculated after an engine change, and when another score is\nbeing tried at the same moment: try again shortly. The limit on requests\nis lower than for other operations. Nothing about the request is stored.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "What a finished score would do to your own rating.\n\nSend your team in team (your own OPEN Code included), the other team in\nopponents, the kind of match in match_type, and the score of each game in\ngames, your team's points first: games=11-7. Repeat games for a match of\nseveral games. The games must finish the match under the rules for a\nrecorded match. Side-out scoring only, games to 11, 15, or 21, won by 1\nor 2, best of 1, 3, or 5, with no score cap.\n\nchange is your own change alone, as the rating engine gives it. No other\nplayer's change is returned. A rating follows the share of points a team\nwins, so a win can lower it: explanation then says why. A self-reported\nmatch is taken as confirmed by both teams, and one the engine would no\nlonger count, because the same two teams reported several already, has no\nchange. Singles changes have not been checked on singles matches yet.\n\nThe answer is an estimate from ratings that are not final, not a promise.\nThe real change can differ: any match rated first changes the starting\npoint, and a later recalculation can too. provisional is true when any\nrating used is.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, a team without your own player, or a score that is not\nfinished or not possible gets 422. A player with no rating in the format\ngives no change and is listed in unrated. The answer is 503 while ratings\nare being recalculated after an engine change, and when another score is\nbeing tried at the same moment: try again shortly. The limit on requests\nis lower than for other operations. Nothing about the request is stored.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "get_rating_simulation",
         "parameters": [
           {
@@ -28825,7 +28825,7 @@
     },
     "/api/v1/partner/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to one player's singles and doubles ratings, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. No item names a match; a live update shows the change it made\nin `delta`. A player OPEN does not share with partners gets the same 404\nas an unknown or malformed code. A player aged 13 to 17 is shown like an\nadult.",
+        "description": "Every change to one player's singles and doubles ratings, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. No item names a match; a live update shows the change it made in\n`delta`. A player OPEN does not share with partners gets the same 404 as an\nunknown or malformed code. A player aged 13 to 17 is shown like an adult.",
         "operationId": "list_partner_player_rating_history",
         "parameters": [
           {
@@ -28974,7 +28974,7 @@
     },
     "/api/v1/partner/players/{code}/ratings": {
       "get": {
-        "description": "One player's current OPEN ratings, one per rating format they have.\n\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Only the singles and doubles ratings are shown, the two\nofficial OPEN ratings: a mixed, men's, or women's doubles category stat\nwould name the player's gender division. A player OPEN does not share\nwith partners gets the same 404 as an unknown or malformed code. A\nplayer aged 13 to 17 is shown like an adult.",
+        "description": "One player's current OPEN ratings, one per rating format they have.\n\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. Only the singles and doubles ratings are shown, the two official\nOPEN ratings: a mixed, men's, or women's doubles category stat would name\nthe player's gender division. A player OPEN does not share with partners\ngets the same 404 as an unknown or malformed code. A player aged 13 to 17 is\nshown like an adult.",
         "operationId": "get_partner_player_ratings",
         "parameters": [
           {
@@ -29099,7 +29099,7 @@
     },
     "/api/v1/partner/ratings": {
       "get": {
-        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying why.\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Only the singles and doubles ratings are shown, the two\nofficial OPEN ratings: a mixed, men's, or women's doubles category stat\nwould name the player's gender division.\n\nWith `include_peaks`, each found player also has `peak_ratings`: their\nhighest singles and doubles ratings, each with its own reliability.\n`window_peak` is from the matches they played in the last `window_days`\ndays. Use it to check which division a player may enter; OPEN does not\ndecide that. Look at the current rating in `ratings` too: a new match can\ntake up to about a week to count in a peak, so a rating that just went up\ncan be higher than the peak until then. A match that a player disputes,\nor that is held as a possible duplicate, does not count while that is\nopen, and never again if it ends voided. So a peak can go down. No date\nof a peak is given, and a player not found has no peaks.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding, with `include_peaks=true` or without it. Longer IDs, or IDs\nwith characters that must be percent encoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
+        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying why.\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. Only the singles and doubles ratings are shown, the two official\nOPEN ratings: a mixed, men's, or women's doubles category stat would name\nthe player's gender division.\n\nWith `include_peaks`, each found player also has `peak_ratings`: their\nhighest singles and doubles ratings, each with its own reliability.\n`window_peak` is from the matches they played in the last `window_days`\ndays. Use it to check which division a player may enter; OPEN does not\ndecide that. Look at the current rating in `ratings` too: a new match can\ntake up to about a week to count in a peak, so a rating that just went up\ncan be higher than the peak until then. A match that a player disputes,\nor that is held as a possible duplicate, does not count while that is\nopen, and never again if it ends voided. So a peak can go down. No date\nof a peak is given, and a player not found has no peaks.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding, with `include_peaks=true` or without it. Longer IDs, or IDs\nwith characters that must be percent encoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
         "operationId": "lookup_partner_ratings",
         "parameters": [
           {
@@ -29269,7 +29269,7 @@
     },
     "/api/v1/partner/ratings/lookup": {
       "post": {
-        "description": "Current OPEN ratings for up to 100 players, with the values in a\nJSON body.\n\nThe same lookup as `GET /api/v1/partner/ratings`, for values that do not\nfit in a request line, such as long platform player IDs. It only reads:\nit changes nothing. Name players by OPEN Code (`player`), by your own\nplatform player IDs (`platform_player_id`, with the `organizer` whose\nlinks they use), or both, up to 100 values in total, repeats counted.\nThe answer has one result per value, in the order sent: every `player`\nfirst, then every `platform_player_id`. A player OPEN does not share\nwith partners is listed as not found, exactly like an unknown player,\nwithout saying why. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Reliability for a player with only\nself-reported matches stays below 60, however many they play: 60 or more\nneeds at least 3 matches from a tournament, a league, or verified rec\nplay in the same rating format. A value stored before this rule started\ncan show more. Every rating is a demonstration rating while the engine\nis a demonstration package. Only the singles and doubles ratings are\nshown, the two official OPEN ratings: a mixed, men's, or women's doubles\ncategory stat would name the player's gender division.\n\nWith `include_peaks`, each found player also has `peak_ratings`: their\nhighest singles and doubles ratings, each with its own reliability.\n`window_peak` is from the matches they played in the last `window_days`\ndays. Use it to check which division a player may enter; OPEN does not\ndecide that. Look at the current rating in `ratings` too: a new match can\ntake up to about a week to count in a peak, so a rating that just went up\ncan be higher than the peak until then. A match that a player disputes,\nor that is held as a possible duplicate, does not count while that is\nopen, and never again if it ends voided. So a peak can go down. No date\nof a peak is given, and a player not found has no peaks.\n\nA 422 refuses no values, more than 100 (before any value is read),\nplatform player IDs without an organizer, and an organizer that is\nunknown or does not own or grant your application. The organizer is\nchecked whenever it is sent, also with OPEN Codes only. These\nrefusals never depend on the players.",
+        "description": "Current OPEN ratings for up to 100 players, with the values in a\nJSON body.\n\nThe same lookup as `GET /api/v1/partner/ratings`, for values that do not\nfit in a request line, such as long platform player IDs. It only reads:\nit changes nothing. Name players by OPEN Code (`player`), by your own\nplatform player IDs (`platform_player_id`, with the `organizer` whose\nlinks they use), or both, up to 100 values in total, repeats counted.\nThe answer has one result per value, in the order sent: every `player`\nfirst, then every `platform_player_id`. A player OPEN does not share\nwith partners is listed as not found, exactly like an unknown player,\nwithout saying why. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Reliability for a player with only\nself-reported matches stays below 60, however many they play: 60 or more\nneeds at least 3 matches from a tournament, a league, or verified rec\nplay in the same rating format. A value stored before this rule started\ncan show more. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change. Only the singles and doubles ratings\nare shown, the two official OPEN ratings: a mixed, men's, or women's doubles\ncategory stat would name the player's gender division.\n\nWith `include_peaks`, each found player also has `peak_ratings`: their\nhighest singles and doubles ratings, each with its own reliability.\n`window_peak` is from the matches they played in the last `window_days`\ndays. Use it to check which division a player may enter; OPEN does not\ndecide that. Look at the current rating in `ratings` too: a new match can\ntake up to about a week to count in a peak, so a rating that just went up\ncan be higher than the peak until then. A match that a player disputes,\nor that is held as a possible duplicate, does not count while that is\nopen, and never again if it ends voided. So a peak can go down. No date\nof a peak is given, and a player not found has no peaks.\n\nA 422 refuses no values, more than 100 (before any value is read),\nplatform player IDs without an organizer, and an organizer that is\nunknown or does not own or grant your application. The organizer is\nchecked whenever it is sent, also with OPEN Codes only. These\nrefusals never depend on the players.",
         "operationId": "lookup_partner_ratings_by_body",
         "parameters": [],
         "requestBody": {
@@ -30234,7 +30234,7 @@
     },
     "/api/v1/players/search": {
       "get": {
-        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\nwithout the lookup's percentile (your own result also has your doubles\ncategory stats). A player who joined at 13 to 17 shows no city or\nregion, at 18 too, until they change that setting. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. Reliability for a\nplayer with only self-reported matches stays below 60, however many they\nplay: 60 or more needs at least 3 matches from a tournament, a league,\nor verified rec play in the same rating format. A value stored before\nthis rule started can show more. Every rating is a demonstration rating\nwhile the engine is a demonstration package.",
+        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\nwithout the lookup's percentile (your own result also has your doubles\ncategory stats). A player who joined at 13 to 17 shows no city or\nregion, at 18 too, until they change that setting. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. Reliability for a\nplayer with only self-reported matches stays below 60, however many they\nplay: 60 or more needs at least 3 matches from a tournament, a league,\nor verified rec play in the same rating format. A value stored before\nthis rule started can show more. No OPEN rating is live yet, so every rating\ncarries ``demonstration: true`` and can change.",
         "operationId": "search_players",
         "parameters": [
           {
@@ -30467,7 +30467,7 @@
     },
     "/api/v1/players/{code}/matches": {
       "get": {
-        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.\n\nEach match's rating_change is the change it made to the rating of the\nplayer whose list this is, not to yours: in their singles rating for a\nsingles match, and in their overall doubles rating for every doubles\nmatch. The player gets the change from OPEN's newest calculation of the\nmatch, so a replay of the ledger can move it. Anyone else, and\n``view_as``, gets the change their rating history kept from when a live\nupdate first rated the match, which a replay does not move. So the two\ncan see different numbers for one match. A match that left the rating the\nsame has a delta of 0. Null never means that: it means no change can be\nshown. It is null while the match does not count (pending, disputed,\nvoided, or on hold), and while no change is stored for it: OPEN has not\nrated it yet, or did not count it. For anyone but the player, it is also\nnull when only a replay rated the match, and while another player in the\nmatch has an inactive Account. Every rating is a demonstration rating\nwhile the engine is a demonstration package.",
+        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.\n\nEach match's rating_change is the change it made to the rating of the\nplayer whose list this is, not to yours: in their singles rating for a\nsingles match, and in their overall doubles rating for every doubles\nmatch. The player gets the change from OPEN's newest calculation of the\nmatch, so a replay of the ledger can move it. Anyone else, and\n``view_as``, gets the change their rating history kept from when a live\nupdate first rated the match, which a replay does not move. So the two\ncan see different numbers for one match. A match that left the rating the\nsame has a delta of 0. Null never means that: it means no change can be\nshown. It is null while the match does not count (pending, disputed,\nvoided, or on hold), and while no change is stored for it: OPEN has not\nrated it yet, or did not count it. For anyone but the player, it is also\nnull when only a replay rated the match, and while another player in the\nmatch has an inactive Account. No OPEN rating is live yet, so every rating\ncarries ``demonstration: true`` and can change.",
         "operationId": "list_player_matches",
         "parameters": [
           {
@@ -30618,7 +30618,7 @@
     },
     "/api/v1/players/{code}/peak-ratings": {
       "get": {
-        "description": "A player's highest ratings, in each rating format they have one in.\n\nTwo peaks for each format. `window_peak` is the highest rating from a\nmatch played in the last `window_days` days. An organizer can use it to\ncheck which division a player may enter, since it stays up when the\nrating drops, until the match that set it leaves the window. Look at the\ncurrent rating too: after a new match it can be higher than the peak.\n`lifetime_high` is the highest from any match, a stat for a profile.\nOPEN does not decide who may enter an event.\n\nA peak is the rating the engine stored right after one match, from the\nnewest replay of the match ledger, which `replay` names. A match counts\nin the window by the date it was played.\n\nA new match sets no peak until the next replay. That can take up to\nabout a week, though a change such as a void, a dispute, a correction,\nor a match entered late asks for a replay at once. A match that a player\ndisputes, or that is held as a possible duplicate, does not count while\nthat is open, and never again if it ends voided. So a peak can go down.\nA voided match sets no peak. After the next replay nothing is left of\nit, or of the wrong scores of a corrected match, in any peak.\n\nEach peak comes with its own reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Singles and doubles are the two official OPEN ratings. Anyone\nbut the player gets the mixed, men's, and women's doubles category\nstats only while the player's gender division setting shows them the\ndivision, since those formats name it.\n\nEvery signed-in player sees the peaks, of players aged 13 to 17 too.\n`reached_on`, the date of the match, is for the player. Anyone else gets\nit only on singles, and only when they can see the opponent's ratings:\na doubles date could name the category of the match. An unknown or\nmalformed code and a player whose Account is inactive get the same 404.\nWith ``view_as=signed_in``, the player sees their own peaks as another\nsigned-in player sees them.",
+        "description": "A player's highest ratings, in each rating format they have one in.\n\nTwo peaks for each format. `window_peak` is the highest rating from a\nmatch played in the last `window_days` days. An organizer can use it to\ncheck which division a player may enter, since it stays up when the\nrating drops, until the match that set it leaves the window. Look at the\ncurrent rating too: after a new match it can be higher than the peak.\n`lifetime_high` is the highest from any match, a stat for a profile.\nOPEN does not decide who may enter an event.\n\nA peak is the rating the engine stored right after one match, from the\nnewest replay of the match ledger, which `replay` names. A match counts\nin the window by the date it was played.\n\nA new match sets no peak until the next replay. That can take up to\nabout a week, though a change such as a void, a dispute, a correction,\nor a match entered late asks for a replay at once. A match that a player\ndisputes, or that is held as a possible duplicate, does not count while\nthat is open, and never again if it ends voided. So a peak can go down.\nA voided match sets no peak. After the next replay nothing is left of\nit, or of the wrong scores of a corrected match, in any peak.\n\nEach peak comes with its own reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. Singles and doubles are the two official OPEN ratings. Anyone but\nthe player gets the mixed, men's, and women's doubles category stats only\nwhile the player's gender division setting shows them the division, since\nthose formats name it.\n\nEvery signed-in player sees the peaks, of players aged 13 to 17 too.\n`reached_on`, the date of the match, is for the player. Anyone else gets\nit only on singles, and only when they can see the opponent's ratings:\na doubles date could name the category of the match. An unknown or\nmalformed code and a player whose Account is inactive get the same 404.\nWith ``view_as=signed_in``, the player sees their own peaks as another\nsigned-in player sees them.",
         "operationId": "get_player_peak_ratings",
         "parameters": [
           {
@@ -31024,7 +31024,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nSingles and doubles are the two official OPEN ratings. Changes in mixed,\nmen's, and women's doubles are changes to category stats, not to an\nofficial OPEN rating: each item's official says which.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. Every signed-in player sees it, players aged 13 to 17 included;\na player whose Account is inactive gets 404, as for an unknown code.\nAnyone else gets the changes in mixed, men's, and women's doubles only\nwhile the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles, and the\ncount leaves the others out.\n\nA live update names the match behind it and the change it made. The\nplayer sees the match code, except in a preview with ``view_as``.\nAnyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.\n\nWith ``view_as=signed_in``, the player sees their own history as\nanother signed-in player sees it.",
+        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nSingles and doubles are the two official OPEN ratings. Changes in mixed,\nmen's, and women's doubles are changes to category stats, not to an\nofficial OPEN rating: each item's official says which.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Reliability for a player with only self-reported matches stays\nbelow 60, however many they play: 60 or more needs at least 3 matches\nfrom a tournament, a league, or verified rec play in the same rating\nformat. A value stored before this rule started can show more. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. Every signed-in player sees it, players aged 13 to 17 included; a\nplayer whose Account is inactive gets 404, as for an unknown code. Anyone\nelse gets the changes in mixed, men's, and women's doubles only while the\nplayer's gender division setting shows them the division, since those\nformats name it; otherwise only singles and doubles, and the count leaves\nthe others out.\n\nA live update names the match behind it and the change it made. The\nplayer sees the match code, except in a preview with ``view_as``.\nAnyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.\n\nWith ``view_as=signed_in``, the player sees their own history as\nanother signed-in player sees it.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {
@@ -31175,7 +31175,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's, and\nwomen's doubles are category stats, not official OPEN ratings: each\nitem's official says which, so the app can show the category stats\napart. Every signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles category stats\nonly while the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. A rating\nthat is not established is shown as provisional. Confirmed self-reported\nmatches count, but less than matches from an organized event.\nReliability for a player with only self-reported matches stays below 60,\nhowever many they play: 60 or more needs at least 3 matches from a\ntournament, a league, or verified rec play in the same rating format. A\nvalue stored before this rule started can show more. Every rating is a\ndemonstration rating while the engine is a demonstration package. Each\nrating also gives how many matches it rests on, the date of the latest\none, and an estimate of what would raise its reliability: the player\nsees all three, except in a preview with view_as; anyone else sees them\nonly on the singles and doubles ratings, and gets null on mixed, men's,\nand women's doubles. An unknown or malformed code\nand a player whose Account is inactive get the same 404. With\n``view_as=signed_in``, the player sees their own ratings as another\nsigned-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100: 100\nonly when the rating is above every other player's in the population,\n0 when no other rating is lower; equal ratings get the same value. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player not in rankings, or fewer\nthan 20 players in the rating format. A player aged 13 to 17 is not in\nrankings, because the ranking setting is private and locked before\n18.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's, and\nwomen's doubles are category stats, not official OPEN ratings: each\nitem's official says which, so the app can show the category stats\napart. Every signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles category stats\nonly while the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. A rating\nthat is not established is shown as provisional. Confirmed self-reported\nmatches count, but less than matches from an organized event.\nReliability for a player with only self-reported matches stays below 60,\nhowever many they play: 60 or more needs at least 3 matches from a\ntournament, a league, or verified rec play in the same rating format. A\nvalue stored before this rule started can show more. No OPEN rating is live\nyet, so every rating carries ``demonstration: true`` and can change. Each\nrating also gives how many matches it rests on, the date of the latest one,\nand an estimate of what would raise its reliability: the player sees all\nthree, except in a preview with view_as; anyone else sees them only on the\nsingles and doubles ratings, and gets null on mixed, men's, and women's\ndoubles. An unknown or malformed code and a player whose Account is inactive\nget the same 404. With ``view_as=signed_in``, the player sees their own\nratings as another signed-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100: 100\nonly when the rating is above every other player's in the population,\n0 when no other rating is lower; equal ratings get the same value. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player not in rankings, or fewer\nthan 20 players in the rating format. A player aged 13 to 17 is not in\nrankings, because the ranking setting is private and locked before\n18.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -31302,7 +31302,7 @@
     },
     "/api/v1/players/{code}/stats": {
       "get": {
-        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean. Singles\nand doubles are the two official OPEN ratings; mixed, men's, and\nwomen's doubles entries are category stats.\n\nThe player sees their own stats, in every rating format, unless they\nask for a preview with ``view_as``.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions. With ``view_as=signed_in``, the player sees\ntheir own stats as another signed-in player sees them.",
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. No OPEN rating\nis live yet, so every rating carries ``demonstration: true`` and can change.\nA doubles match counts under its own rating format and under overall\ndoubles. Only ratings the viewer may see go into a mean. Singles and doubles\nare the two official OPEN ratings; mixed, men's, and women's doubles entries\nare category stats.\n\nThe player sees their own stats, in every rating format, unless they\nask for a preview with ``view_as``.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions. With ``view_as=signed_in``, the player sees\ntheir own stats as another signed-in player sees them.",
         "operationId": "get_player_stats",
         "parameters": [
           {
@@ -31575,7 +31575,7 @@
     },
     "/api/v1/players/{code}/stats/partners": {
       "get": {
-        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one item with no code, last. It is named\n\"Deleted player\" when all of those accounts were deleted, else\n\"Inactive player\".\n\nThe player sees their own, unless they ask for a preview with\n``view_as``. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.\n\nOnly in your own list, each partner with a code also has\n`versus_expected`: your team's results in matches you played together,\nagainst what the rating engine expected. The average is the plain mean\nof the differences, once at least 5 matches can be compared. It does\nnot rate you or your partner, and it never changes the order. Anyone\nelse's answer, and your preview, have no such field. Every rating is a\ndemonstration rating while the engine is a demonstration package. Your\nown list is sent with Cache-Control: no-store.",
+        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one item with no code, last. It is named\n\"Deleted player\" when all of those accounts were deleted, else\n\"Inactive player\".\n\nThe player sees their own, unless they ask for a preview with\n``view_as``. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.\n\nOnly in your own list, each partner with a code also has\n`versus_expected`: your team's results in matches you played together,\nagainst what the rating engine expected. The average is the plain mean\nof the differences, once at least 5 matches can be compared. It does\nnot rate you or your partner, and it never changes the order. Anyone\nelse's answer, and your preview, have no such field. No OPEN rating is live\nyet, so every rating carries ``demonstration: true`` and can change. Your\nown list is sent with Cache-Control: no-store.",
         "operationId": "list_player_partner_stats",
         "parameters": [
           {
@@ -31702,7 +31702,7 @@
     },
     "/api/v1/players/{code}/stats/performance": {
       "get": {
-        "description": "How you did against what your rating predicted, match by match.\n\nFor each of your matches that count toward ratings, in singles or in\ndoubles: the share of the points the rating engine expected your team\nto win, and the share it rated your team on. The average is the plain\nmean of the differences, once at least 5 matches can be compared.\n\nThe expected share comes from the ratings before the match, as the\nnewest recalculation has them. A recalculation rates every match\nagain, so a value for a past match can change. Every rating is a\ndemonstration rating while the engine is a demonstration package.\n\nYou see your own only. Any other player's code gets 404, as for an\nunknown code. A match with a player whose account is inactive is not\nlisted, only counted.\n\nLeave out both dates for the last year. A range is at most 366 days,\nboth ends included. A longer one, or an end before its start, gets\n422. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "How you did against what your rating predicted, match by match.\n\nFor each of your matches that count toward ratings, in singles or in\ndoubles: the share of the points the rating engine expected your team\nto win, and the share it rated your team on. The average is the plain\nmean of the differences, once at least 5 matches can be compared.\n\nThe expected share comes from the ratings before the match, as the\nnewest recalculation has them. A recalculation rates every match\nagain, so a value for a past match can change. No OPEN rating is live yet,\nso every rating carries ``demonstration: true`` and can change.\n\nYou see your own only. Any other player's code gets 404, as for an\nunknown code. A match with a player whose account is inactive is not\nlisted, only counted.\n\nLeave out both dates for the last year. A range is at most 366 days,\nboth ends included. A longer one, or an end before its start, gets\n422. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_player_performance",
         "parameters": [
           {
@@ -31935,7 +31935,7 @@
     },
     "/api/v1/rankings": {
       "get": {
-        "description": "The established ratings in one official rating, best first.\n\nOnly the two official OPEN ratings, singles and doubles, have rankings.\nMixed, men's, and women's doubles are category stats and have none:\nrating_format mixed_doubles, doubles_men, or doubles_women gets 422. Optionally only players in one region, or one\ncity in a region, who show their city and region to signed-in players.\nA player appears only while their Account is active, they have not left\nrankings (privacy ranking_visibility, and area_ranking_visibility for an\narea), and the engine labels their rating established. Players aged 13 to 17 never\nappear: ranking_visibility starts private for them and cannot be\nchanged to signed_in before 18. Turning 18 adds no one: a player\nappears only once they choose to join rankings. The viewer's own\nentry follows the same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own.\nReliability for a player with only self-reported matches stays below 60,\nhowever many they play: 60 or more needs at least 3 matches from a\ntournament, a league, or verified rec play in the same rating format.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Limited per Account (30 a minute and 300 a day by\ndefault); past that the answer is 429 with a Retry-After header. Not\nstored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "The established ratings in one official rating, best first.\n\nOnly the two official OPEN ratings, singles and doubles, have rankings.\nMixed, men's, and women's doubles are category stats and have none:\nrating_format mixed_doubles, doubles_men, or doubles_women gets 422. Optionally only players in one region, or one\ncity in a region, who show their city and region to signed-in players.\nA player appears only while their Account is active, they have not left\nrankings (privacy ranking_visibility, and area_ranking_visibility for an\narea), and the engine labels their rating established. Players aged 13 to 17 never\nappear: ranking_visibility starts private for them and cannot be\nchanged to signed_in before 18. Turning 18 adds no one: a player\nappears only once they choose to join rankings. The viewer's own\nentry follows the same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own.\nReliability for a player with only self-reported matches stays below 60,\nhowever many they play: 60 or more needs at least 3 matches from a\ntournament, a league, or verified rec play in the same rating format.\nNo OPEN rating is live yet, so every rating carries ``demonstration: true``\nand can change. Limited per Account (30 a minute and 300 a day by default);\npast that the answer is 429 with a Retry-After header. Not stored by\nclients: the answer is sent with Cache-Control: no-store.",
         "operationId": "list_rankings",
         "parameters": [
           {

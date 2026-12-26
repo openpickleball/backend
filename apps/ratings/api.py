@@ -366,16 +366,15 @@ def get_player_ratings(
     Reliability for a player with only self-reported matches stays below 60,
     however many they play: 60 or more needs at least 3 matches from a
     tournament, a league, or verified rec play in the same rating format. A
-    value stored before this rule started can show more. Every rating is a
-    demonstration rating while the engine is a demonstration package. Each
-    rating also gives how many matches it rests on, the date of the latest
-    one, and an estimate of what would raise its reliability: the player
-    sees all three, except in a preview with view_as; anyone else sees them
-    only on the singles and doubles ratings, and gets null on mixed, men's,
-    and women's doubles. An unknown or malformed code
-    and a player whose Account is inactive get the same 404. With
-    ``view_as=signed_in``, the player sees their own ratings as another
-    signed-in player sees them.
+    value stored before this rule started can show more. No OPEN rating is live
+    yet, so every rating carries ``demonstration: true`` and can change. Each
+    rating also gives how many matches it rests on, the date of the latest one,
+    and an estimate of what would raise its reliability: the player sees all
+    three, except in a preview with view_as; anyone else sees them only on the
+    singles and doubles ratings, and gets null on mixed, men's, and women's
+    doubles. An unknown or malformed code and a player whose Account is inactive
+    get the same 404. With ``view_as=signed_in``, the player sees their own
+    ratings as another signed-in player sees them.
 
     Singles and doubles also carry a percentile: the share of the other
     players in that rating's population rated lower, from 0 to 100: 100
@@ -474,12 +473,12 @@ def get_player_peak_ratings(
     it, or of the wrong scores of a corrected match, in any peak.
 
     Each peak comes with its own reliability: the OPEN standard requires any
-    app that shows an OPEN rating to show its reliability next to it. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package. Singles and doubles are the two official OPEN ratings. Anyone
-    but the player gets the mixed, men's, and women's doubles category
-    stats only while the player's gender division setting shows them the
-    division, since those formats name it.
+    app that shows an OPEN rating to show its reliability next to it. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change. Singles and doubles are the two official OPEN ratings. Anyone but
+    the player gets the mixed, men's, and women's doubles category stats only
+    while the player's gender division setting shows them the division, since
+    those formats name it.
 
     Every signed-in player sees the peaks, of players aged 13 to 17 too.
     `reached_on`, the date of the match, is for the player. Anyone else gets
@@ -525,14 +524,14 @@ def list_player_rating_history(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package. Every signed-in player sees it, players aged 13 to 17 included;
-    a player whose Account is inactive gets 404, as for an unknown code.
-    Anyone else gets the changes in mixed, men's, and women's doubles only
-    while the player's gender division setting shows them the division,
-    since those formats name it; otherwise only singles and doubles, and the
-    count leaves the others out.
+    format. A value stored before this rule started can show more. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change. Every signed-in player sees it, players aged 13 to 17 included; a
+    player whose Account is inactive gets 404, as for an unknown code. Anyone
+    else gets the changes in mixed, men's, and women's doubles only while the
+    player's gender division setting shows them the division, since those
+    formats name it; otherwise only singles and doubles, and the count leaves
+    the others out.
 
     A live update names the match behind it and the change it made. The
     player sees the match code, except in a preview with ``view_as``.
@@ -628,12 +627,12 @@ def get_player_stats(
     share of points won, plus the mean current rating of the player's
     partners and opponents in doubles formats, each with the mean
     reliability of the same players: the OPEN standard requires any app
-    that shows an OPEN rating to show its reliability next to it. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package. A doubles match counts under its own rating format and under
-    overall doubles. Only ratings the viewer may see go into a mean. Singles
-    and doubles are the two official OPEN ratings; mixed, men's, and
-    women's doubles entries are category stats.
+    that shows an OPEN rating to show its reliability next to it. No OPEN rating
+    is live yet, so every rating carries ``demonstration: true`` and can change.
+    A doubles match counts under its own rating format and under overall
+    doubles. Only ratings the viewer may see go into a mean. Singles and doubles
+    are the two official OPEN ratings; mixed, men's, and women's doubles entries
+    are category stats.
 
     The player sees their own stats, in every rating format, unless they
     ask for a preview with ``view_as``.
@@ -703,8 +702,8 @@ def list_player_partner_stats(
     against what the rating engine expected. The average is the plain mean
     of the differences, once at least 5 matches can be compared. It does
     not rate you or your partner, and it never changes the order. Anyone
-    else's answer, and your preview, have no such field. Every rating is a
-    demonstration rating while the engine is a demonstration package. Your
+    else's answer, and your preview, have no such field. No OPEN rating is live
+    yet, so every rating carries ``demonstration: true`` and can change. Your
     own list is sent with Cache-Control: no-store.
     """
     viewer = read_viewer(request_account(request), code, view_as)
@@ -788,8 +787,8 @@ def get_player_performance(
 
     The expected share comes from the ratings before the match, as the
     newest recalculation has them. A recalculation rates every match
-    again, so a value for a past match can change. Every rating is a
-    demonstration rating while the engine is a demonstration package.
+    again, so a value for a past match can change. No OPEN rating is live yet,
+    so every rating carries ``demonstration: true`` and can change.
 
     You see your own only. Any other player's code gets 404, as for an
     unknown code. A match with a player whose account is inactive is not
@@ -850,10 +849,10 @@ def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOu
     Reliability for a player with only self-reported matches stays below 60,
     however many they play: 60 or more needs at least 3 matches from a
     tournament, a league, or verified rec play in the same rating format.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package. Limited per Account (30 a minute and 300 a day by
-    default); past that the answer is 429 with a Retry-After header. Not
-    stored by clients: the answer is sent with Cache-Control: no-store.
+    No OPEN rating is live yet, so every rating carries ``demonstration: true``
+    and can change. Limited per Account (30 a minute and 300 a day by default);
+    past that the answer is 429 with a Retry-After header. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
     """
     page = ranking_page(
         query.rating_format,
@@ -941,12 +940,11 @@ def get_match_prediction(
     parameters are published yet. Games to 11, 15, or 21, won by 1 or 2,
     best of 1, 3, or 5.
 
-    The answer is an estimate from demonstration ratings, not a promise:
-    win_percent is a whole percent from 1 to 99. Each player comes with
-    their rating and its reliability, the same as the rating lookup shows.
-    Ratings are provisional between replays, and provisional is true when
-    any rating used is. Singles odds have not been checked on singles
-    matches yet.
+    The answer is an estimate from ratings that are not final, not a promise:
+    win_percent is a whole percent from 1 to 99. Each player comes with their
+    rating and its reliability, the same as the rating lookup shows. Ratings are
+    provisional between replays, and provisional is true when any rating used
+    is. Singles odds have not been checked on singles matches yet.
 
     A malformed or unknown code, and a player whose Account is inactive or
     deleted, get the same 404, which names no code. A wrong team size, a
@@ -995,8 +993,8 @@ def get_rating_simulation(
     longer count, because the same two teams reported several already, has no
     change. Singles changes have not been checked on singles matches yet.
 
-    The answer is an estimate from demonstration ratings, not a promise. The
-    real change can differ: any match rated first changes the starting
+    The answer is an estimate from ratings that are not final, not a promise.
+    The real change can differ: any match rated first changes the starting
     point, and a later recalculation can too. provisional is true when any
     rating used is.
 
@@ -1141,11 +1139,11 @@ def lookup_partner_ratings(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package. Only the singles and doubles ratings are shown, the two
-    official OPEN ratings: a mixed, men's, or women's doubles category stat
-    would name the player's gender division.
+    format. A value stored before this rule started can show more. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change. Only the singles and doubles ratings are shown, the two official
+    OPEN ratings: a mixed, men's, or women's doubles category stat would name
+    the player's gender division.
 
     With `include_peaks`, each found player also has `peak_ratings`: their
     highest singles and doubles ratings, each with its own reliability.
@@ -1212,9 +1210,9 @@ def lookup_partner_ratings_by_body(
     self-reported matches stays below 60, however many they play: 60 or more
     needs at least 3 matches from a tournament, a league, or verified rec
     play in the same rating format. A value stored before this rule started
-    can show more. Every rating is a demonstration rating while the engine
-    is a demonstration package. Only the singles and doubles ratings are
-    shown, the two official OPEN ratings: a mixed, men's, or women's doubles
+    can show more. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. Only the singles and doubles ratings
+    are shown, the two official OPEN ratings: a mixed, men's, or women's doubles
     category stat would name the player's gender division.
 
     With `include_peaks`, each found player also has `peak_ratings`: their
@@ -1270,13 +1268,13 @@ def get_partner_player_ratings(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package. Only the singles and doubles ratings are shown, the two
-    official OPEN ratings: a mixed, men's, or women's doubles category stat
-    would name the player's gender division. A player OPEN does not share
-    with partners gets the same 404 as an unknown or malformed code. A
-    player aged 13 to 17 is shown like an adult.
+    format. A value stored before this rule started can show more. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change. Only the singles and doubles ratings are shown, the two official
+    OPEN ratings: a mixed, men's, or women's doubles category stat would name
+    the player's gender division. A player OPEN does not share with partners
+    gets the same 404 as an unknown or malformed code. A player aged 13 to 17 is
+    shown like an adult.
     """
     player = _partner_player(code)
     if not ratings_shared_with_partners(player):
@@ -1316,12 +1314,11 @@ def list_partner_player_rating_history(
     event. Reliability for a player with only self-reported matches stays
     below 60, however many they play: 60 or more needs at least 3 matches
     from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package. No item names a match; a live update shows the change it made
-    in `delta`. A player OPEN does not share with partners gets the same 404
-    as an unknown or malformed code. A player aged 13 to 17 is shown like an
-    adult.
+    format. A value stored before this rule started can show more. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change. No item names a match; a live update shows the change it made in
+    `delta`. A player OPEN does not share with partners gets the same 404 as an
+    unknown or malformed code. A player aged 13 to 17 is shown like an adult.
     """
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):
