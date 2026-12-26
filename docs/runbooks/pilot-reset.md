@@ -450,14 +450,17 @@ Check: each is done and noted on #711, within 30 days of the drop.
 
 Do this on the opening date, when the pilot opens. It does not wait for step 35's 30 days. Never do it before step 31 has passed: the words promise that confirmed matches will count, which is false before the reset.
 
-It turns "demonstration" into "pilot rating" in the rating change email, on the rating card, and in the notes of match predictions and score simulations (#858). The live release must be one that reads `PILOT_OPEN`.
+It turns "demonstration" into "pilot rating" in the rating change email, on the rating card (and in the name its script gives the frame), and in the notes of match predictions and score simulations (#858). The live release must be one that reads `PILOT_OPEN`.
 
-1. Add `PILOT_OPEN` with the value `"true"` and the scope `RUN_TIME` to the app-level `envs` of the live spec, with README's steps for a spec change ("Releases and deploys"). Put it at app level, not on one component: `web` renders the card and the notes, and `worker` renders the email.
-2. Add the same entry to `.do/production.yaml` in a pull request, so the repository's spec agrees. `config/tests/test_pilot_settings.py` holds that no spec turns it on: change that test in the same pull request.
+1. Add `PILOT_OPEN` with the value `"true"` and the scope `RUN_TIME` to the app-level `envs` of the live spec, with README's steps for a spec change ("Releases and deploys"). Put it at app level, not on one component: `web` renders the card, its script, and the notes, and `worker` renders the email.
+2. Add the same entry to `.do/production.yaml` in a pull request, so the repository's spec agrees. CI needs these in the same pull request:
+   - `config/tests/test_app_spec.py`: add `"PILOT_OPEN": "true"` to `LITERALS`.
+   - `README.md`, the environment variable table: change the Production column of the `PILOT_OPEN` row from `default` to `spec` (`config/tests/test_env_var_table.py` checks it).
+   - `config/tests/test_pilot_settings.py`: remove `test_no_app_platform_spec_turns_it_on`, which holds that no spec names the setting, and the `Path` import only it uses.
 
-To turn it off again, set the value to `"false"` in both places.
+To turn it off again, set the value to `"false"` in the live spec, and in a pull request in `.do/production.yaml` and in `LITERALS`.
 
-Check: the deployment is `ACTIVE`. If match predictions or score simulations are on, the note of an answer says "pilot ratings". If rating cards are on, a card of a player who linked the app says "Pilot rating" (a browser may keep an old card for five minutes). If none of them is on, there is nothing to see yet beyond the deployment.
+Check: the deployment is `ACTIVE`. If match predictions or score simulations are on, the note of an answer says "pilot ratings". If rating cards are on, a card of a player who linked the app says "Pilot rating" (a browser may keep an old card for five minutes, and the card's script, which names the frame for screen readers, for an hour). If rating change emails are on, the next ones, sent from 23:20 UTC, say "pilot rating". If none of these is on, there is nothing to see yet beyond the deployment.
 
 ## Rollback
 
