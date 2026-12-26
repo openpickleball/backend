@@ -94,11 +94,16 @@ a calendar year in one official rating (issue #737), each a
 ``StoredRatingOut``, with no difference between them (ADR 0101).
 ``MonthRatingOut`` is the same for a calendar month (issue #782).
 
+``RatingSimulationOut`` is what a finished score would do to the signed-in
+player's own rating (issue #736, ADR 0160): their change alone, never
+another player's change, rating, or last match date.
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code. ``engine_version``
 is the installed engine's version (#482, ADR 0096).
 """
 
+import re
 from dataclasses import asdict
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
@@ -126,7 +131,7 @@ from apps.matches.models import (
     WinBy,
 )
 from apps.matches.played_range import ACTIVITY_MAX_DAYS, ActivityRange
-from apps.matches.schemas import ParticipantOut
+from apps.matches.schemas import MAX_GAME_ENTRIES, ParticipantOut, _at_most
 from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
 from apps.public_ids.api import PublicCodePath
@@ -1853,6 +1858,122 @@ class MatchPredictionOut(Schema):
     )
     players: list[PredictionPlayerOut] = Field(
         description="Your team, then the opponents, in the order you sent them."
+    )
+    unrated: list[str] = Field(
+        description="The OPEN Codes of the players with no rating in the format."
+    )
+    provisional: bool = Field(description="True when any rating used is provisional.")
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    note: str = Field(description="Plain words to show with the estimate.")
+
+
+# Score simulations (#736, ADR 0160).
+
+SIMULATION_NOTE: Final = (
+    "An estimate from demonstration ratings, not a promise. The real change "
+    "can differ: any match rated first changes the starting point, and a "
+    "later recalculation can too."
+)
+SIMULATION_SELF_REPORTED_NOTE: Final = "It assumes that both teams confirm the match."
+SIMULATION_SINGLES_NOTE: Final = (
+    "The change has not been checked on singles matches yet: the parameters "
+    "were fitted on doubles matches."
+)
+SIMULATION_LOWERING_WIN: Final = (
+    "Your rating follows the share of points you win. You were expected to "
+    "win by more, so this win would lower it slightly."
+)
+SIMULATION_REPEAT_LIMIT: Final = (
+    "This match would not count, so it would not change your rating. The "
+    "same two teams have already reported as many matches themselves as OPEN "
+    "counts in 90 days."
+)
+SIMULATION_NOT_COUNTED: Final = (
+    "This match would not count, so it would not change your rating."
+)
+SIMULATION_UNAVAILABLE_MESSAGE: Final = (
+    "A score can't be tried right now. Try again in a moment."
+)
+
+# The document shows the pattern, but ``validate_match`` refuses a game that
+# breaks it, so its 422 is a match submission's and names the game.
+_GAME_PATTERN: Final = r"[0-9]{1,3}-[0-9]{1,3}"
+_SIMULATED_GAMES = Annotated[
+    list[Annotated[str, Field(json_schema_extra={"pattern": f"^{_GAME_PATTERN}$"})]],
+    BeforeValidator(
+        _at_most(MAX_GAME_ENTRIES, f"Enter at most {MAX_GAME_ENTRIES} games.")
+    ),
+    Field(json_schema_extra={"maxItems": MAX_GAME_ENTRIES}),
+]
+
+
+class RatingSimulationQuery(_OwnMatchQuery):
+    """The finished match to try: the teams, the kind of match, and the score."""
+
+    format: OfficialRatingFormat = Field(
+        description="singles or doubles. Doubles means your overall doubles "
+        "rating. A mixed, men's, or women's doubles match changes that rating "
+        "by the same amount, so no category is asked for."
+    )
+    match_type: MatchType = Field(
+        description="The kind of match. A tournament counts most, then a "
+        "league, then verified rec play (rec_verified), then a match the "
+        "players report themselves (self_reported), which is taken as "
+        "confirmed by both teams."
+    )
+    games: _SIMULATED_GAMES = Field(
+        description="The score of each game in order, your team's points "
+        "first, such as 11-7. Repeat it for each game. The games must finish "
+        "the match."
+    )
+
+    def scores(self) -> list[tuple[int, ...]]:
+        """Each game's points, the caller's team first. Empty for a game that
+        is not two scores, which ``validate_match`` refuses by its place."""
+        return [
+            tuple(int(points) for points in game.split("-"))
+            if re.fullmatch(_GAME_PATTERN, game)
+            else ()
+            for game in self.games
+        ]
+
+
+class SimulatedGameOut(Schema):
+    """One game's points."""
+
+    team: int = Field(description="Your team's points.")
+    opponents: int = Field(description="The other team's points.")
+
+
+class RatingSimulationOut(Schema):
+    """What a finished score would do to your own rating. It names no other
+    player's change."""
+
+    format: OfficialRatingFormat
+    match_type: MatchType
+    scoring_type: Literal["side_out"]
+    game_target: int
+    win_by: int
+    best_of: int
+    games: list[SimulatedGameOut] = Field(
+        description="The score you sent, in the order you sent it."
+    )
+    outcome: Literal["estimated", "unrated", "repeat_limit", "not_counted"] = Field(
+        description="estimated: change holds the estimate. unrated: a player "
+        "has no rating in the format. repeat_limit: the same two teams have "
+        "already reported as many matches themselves as OPEN counts in 90 "
+        "days, so this one would not count. not_counted: the match would not "
+        "count for another reason."
+    )
+    change: float | None = Field(
+        description="The change to your rating in the format, up or down, as "
+        "the rating engine gives it and not rounded for display. Null unless "
+        "outcome is estimated."
+    )
+    explanation: str | None = Field(
+        description="Plain words to show with the outcome: why a win would "
+        "lower your rating, or why the match would not count. Null when there "
+        "is nothing to explain."
     )
     unrated: list[str] = Field(
         description="The OPEN Codes of the players with no rating in the format."

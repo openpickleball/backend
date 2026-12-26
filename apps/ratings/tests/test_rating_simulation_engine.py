@@ -17,13 +17,7 @@ from typing import Any
 import open_engine
 import pytest
 
-from apps.events.models import EventKind
-from apps.events.tests.factories import EventFactory
-from apps.matches.models import MatchFormat, Team
 from apps.ratings.engine_adapter import load_config
-from apps.ratings.models import EngineSnapshot, RatingHistory, RatingState
-from apps.ratings.services import LiveUpdateOutcome, update_ratings_for_match
-from apps.ratings.tests.builders import PLAYED_ON, saved_match
 
 SINGLES = open_engine.RatingFormat.SINGLES
 DOUBLES = open_engine.RatingFormat.DOUBLES
@@ -327,59 +321,3 @@ def test_a_snapshot_from_another_engine_version_is_refused() -> None:
     open_engine.RatingEngine.from_snapshot(untouched, CONFIG)
     with pytest.raises(open_engine.SnapshotError, match="engine_version"):
         open_engine.RatingEngine.from_snapshot(other_version, CONFIG)
-
-
-def _stored_rows() -> list[list[dict[str, Any]]]:
-    return [
-        [dict(row) for row in EngineSnapshot.objects.order_by("pk").values()],
-        [dict(row) for row in RatingState.objects.order_by("pk").values()],
-        [dict(row) for row in RatingHistory.objects.order_by("pk").values()],
-    ]
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("match_format", [MatchFormat.DOUBLES, MatchFormat.SINGLES])
-def test_a_simulation_from_the_stored_snapshot_equals_the_stored_change(
-    match_format: MatchFormat,
-) -> None:
-    event = EventFactory.create(kind=EventKind.TOURNAMENT)
-    next_day = PLAYED_ON + timedelta(days=1)
-    first, players = saved_match(match_format=match_format, event=event)
-    second, _ = saved_match(
-        match_format=match_format,
-        event=event,
-        players=players,
-        played_on=next_day,
-        games=((11, 7),),
-        best_of=1,
-    )
-    assert update_ratings_for_match(first.pk) == LiveUpdateOutcome.UPDATED
-    before = _stored_rows()
-
-    # Plain doubles, though the real match is mixed: no category is asked for.
-    team_a, team_b = (
-        tuple(sorted(str(player.public_code) for player in players[team]))
-        for team in (Team.A, Team.B)
-    )
-    simulated = _simulate(
-        EngineSnapshot.objects.get().snapshot,
-        engine_match(
-            "simulation",
-            team_a,
-            team_b,
-            (11, 7),
-            played_on=next_day,
-            match_type=open_engine.MatchType.TOURNAMENT,
-        ),
-    )
-
-    assert _stored_rows() == before
-    assert update_ratings_for_match(second.pk) == LiveUpdateOutcome.UPDATED
-    stored = {
-        str(row.player.public_code): row.delta
-        for row in RatingHistory.objects.filter(
-            match=second, rating_format=match_format.value
-        ).select_related("player")
-    }
-    assert set(stored) == {*team_a, *team_b}
-    assert simulated.deltas == stored

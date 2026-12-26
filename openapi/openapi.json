@@ -11450,6 +11450,229 @@
         "title": "RatingOut",
         "type": "object"
       },
+      "RatingSimulationOut": {
+        "description": "What a finished score would do to your own rating. It names no other\nplayer's change.",
+        "properties": {
+          "best_of": {
+            "title": "Best Of",
+            "type": "integer"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change to your rating in the format, up or down, as the rating engine gives it and not rounded for display. Null unless outcome is estimated.",
+            "title": "Change"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain words to show with the outcome: why a win would lower your rating, or why the match would not count. Null when there is nothing to explain.",
+            "title": "Explanation"
+          },
+          "format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat"
+          },
+          "game_target": {
+            "title": "Game Target",
+            "type": "integer"
+          },
+          "games": {
+            "description": "The score you sent, in the order you sent it.",
+            "items": {
+              "$ref": "#/components/schemas/SimulatedGameOut"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "match_type": {
+            "$ref": "#/components/schemas/MatchType"
+          },
+          "note": {
+            "description": "Plain words to show with the estimate.",
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "estimated: change holds the estimate. unrated: a player has no rating in the format. repeat_limit: the same two teams have already reported as many matches themselves as OPEN counts in 90 days, so this one would not count. not_counted: the match would not count for another reason.",
+            "enum": [
+              "estimated",
+              "unrated",
+              "repeat_limit",
+              "not_counted"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "provisional": {
+            "description": "True when any rating used is provisional.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "scoring_type": {
+            "const": "side_out",
+            "title": "Scoring Type",
+            "type": "string"
+          },
+          "unrated": {
+            "description": "The OPEN Codes of the players with no rating in the format.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unrated",
+            "type": "array"
+          },
+          "win_by": {
+            "title": "Win By",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "match_type",
+          "scoring_type",
+          "game_target",
+          "win_by",
+          "best_of",
+          "games",
+          "outcome",
+          "change",
+          "explanation",
+          "unrated",
+          "provisional",
+          "demonstration",
+          "note"
+        ],
+        "title": "RatingSimulationOut",
+        "type": "object"
+      },
+      "RatingSimulationQuery": {
+        "description": "The finished match to try: the teams, the kind of match, and the score.",
+        "properties": {
+          "best_of": {
+            "allOf": [
+              {
+                "description": "How many games a Match is played to (decision F15 in #1).",
+                "enum": [
+                  1,
+                  3,
+                  5
+                ],
+                "title": "BestOf",
+                "type": "integer"
+              }
+            ],
+            "default": 1,
+            "description": "How many games a match is."
+          },
+          "format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "singles or doubles. Doubles means your overall doubles rating. A mixed, men's, or women's doubles match changes that rating by the same amount, so no category is asked for."
+          },
+          "game_target": {
+            "allOf": [
+              {
+                "description": "The points a game is played to (decision F15 in #1).\n\nThe values are the points in the engine's ``ALL_GAME_FORMATS``.",
+                "enum": [
+                  11,
+                  15,
+                  21
+                ],
+                "title": "GameTarget",
+                "type": "integer"
+              }
+            ],
+            "default": 11,
+            "description": "The points a game is played to."
+          },
+          "games": {
+            "description": "The score of each game in order, your team's points first, such as 11-7. Repeat it for each game. The games must finish the match.",
+            "items": {
+              "pattern": "^[0-9]{1,3}-[0-9]{1,3}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Games",
+            "type": "array"
+          },
+          "match_type": {
+            "$ref": "#/components/schemas/MatchType",
+            "description": "The kind of match. A tournament counts most, then a league, then verified rec play (rec_verified), then a match the players report themselves (self_reported), which is taken as confirmed by both teams."
+          },
+          "opponents": {
+            "description": "The other team's OPEN Codes. Repeat it for doubles. One code for singles, two for doubles.",
+            "items": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "type": "string"
+            },
+            "title": "Opponents",
+            "type": "array"
+          },
+          "scoring_type": {
+            "const": "side_out",
+            "default": "side_out",
+            "description": "Side-out scoring only. Rally scoring has no published parameters yet.",
+            "title": "Scoring Type",
+            "type": "string"
+          },
+          "team": {
+            "description": "Your team's OPEN Codes, yours included. Repeat it for your doubles partner. One code for singles, two for doubles.",
+            "items": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "type": "string"
+            },
+            "title": "Team",
+            "type": "array"
+          },
+          "win_by": {
+            "allOf": [
+              {
+                "description": "The margin a game is won by (#564). The engine's ``GameFormat.win_by``.",
+                "enum": [
+                  1,
+                  2
+                ],
+                "title": "WinBy",
+                "type": "integer"
+              }
+            ],
+            "default": 2,
+            "description": "The margin a game is won by."
+          }
+        },
+        "required": [
+          "format",
+          "team",
+          "opponents",
+          "match_type",
+          "games"
+        ],
+        "title": "RatingSimulationQuery",
+        "type": "object"
+      },
       "RatingStatusOut": {
         "description": "Whether ratings are keeping up with confirmed matches.\n\nTimes, an age, and versions only: no rating, no player, match, club, or\nevent code. For the public status page.",
         "properties": {
@@ -12410,6 +12633,27 @@
           "region"
         ],
         "title": "SignupDetailsOut",
+        "type": "object"
+      },
+      "SimulatedGameOut": {
+        "description": "One game's points.",
+        "properties": {
+          "opponents": {
+            "description": "The other team's points.",
+            "title": "Opponents",
+            "type": "integer"
+          },
+          "team": {
+            "description": "Your team's points.",
+            "title": "Team",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "team",
+          "opponents"
+        ],
+        "title": "SimulatedGameOut",
         "type": "object"
       },
       "SizeRange": {
@@ -21946,6 +22190,269 @@
         "summary": "Register Push Subscription",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/me/rating-simulation": {
+      "get": {
+        "description": "What a finished score would do to your own rating.\n\nSend your team in team (your own OPEN Code included), the other team in\nopponents, the kind of match in match_type, and the score of each game in\ngames, your team's points first: games=11-7. Repeat games for a match of\nseveral games. The games must finish the match under the rules for a\nrecorded match. Side-out scoring only, games to 11, 15, or 21, won by 1\nor 2, best of 1, 3, or 5, with no score cap.\n\nchange is your own change alone, as the rating engine gives it. No other\nplayer's change is returned. A rating follows the share of points a team\nwins, so a win can lower it: explanation then says why. A self-reported\nmatch is taken as confirmed by both teams, and one the engine would no\nlonger count, because the same two teams reported several already, has no\nchange. Singles changes have not been checked on singles matches yet.\n\nThe answer is an estimate from demonstration ratings, not a promise. The\nreal change can differ: any match rated first changes the starting\npoint, and a later recalculation can too. provisional is true when any\nrating used is.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, a team without your own player, or a score that is not\nfinished or not possible gets 422. A player with no rating in the format\ngives no change and is listed in unrated. The answer is 503 while ratings\nare being recalculated after an engine change, and when another score is\nbeing tried at the same moment: try again shortly. The limit on requests\nis lower than for other operations. Nothing about the request is stored.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_rating_simulation",
+        "parameters": [
+          {
+            "description": "singles or doubles. Doubles means your overall doubles rating. A mixed, men's, or women's doubles match changes that rating by the same amount, so no category is asked for.",
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "description": "singles or doubles. Doubles means your overall doubles rating. A mixed, men's, or women's doubles match changes that rating by the same amount, so no category is asked for.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "OfficialRatingFormat",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your team's OPEN Codes, yours included. Repeat it for your doubles partner. One code for singles, two for doubles.",
+            "in": "query",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "Your team's OPEN Codes, yours included. Repeat it for your doubles partner. One code for singles, two for doubles.",
+              "items": {
+                "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+                "examples": [
+                  "P-7K3M-QX9H"
+                ],
+                "type": "string"
+              },
+              "title": "Team",
+              "type": "array"
+            }
+          },
+          {
+            "description": "The other team's OPEN Codes. Repeat it for doubles. One code for singles, two for doubles.",
+            "in": "query",
+            "name": "opponents",
+            "required": true,
+            "schema": {
+              "description": "The other team's OPEN Codes. Repeat it for doubles. One code for singles, two for doubles.",
+              "items": {
+                "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+                "examples": [
+                  "P-7K3M-QX9H"
+                ],
+                "type": "string"
+              },
+              "title": "Opponents",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Side-out scoring only. Rally scoring has no published parameters yet.",
+            "in": "query",
+            "name": "scoring_type",
+            "required": false,
+            "schema": {
+              "const": "side_out",
+              "default": "side_out",
+              "description": "Side-out scoring only. Rally scoring has no published parameters yet.",
+              "title": "Scoring Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The points a game is played to.",
+            "in": "query",
+            "name": "game_target",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "description": "The points a game is played to (decision F15 in #1).\n\nThe values are the points in the engine's ``ALL_GAME_FORMATS``.",
+                  "enum": [
+                    11,
+                    15,
+                    21
+                  ],
+                  "title": "GameTarget",
+                  "type": "integer"
+                }
+              ],
+              "default": 11,
+              "description": "The points a game is played to."
+            }
+          },
+          {
+            "description": "The margin a game is won by.",
+            "in": "query",
+            "name": "win_by",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "description": "The margin a game is won by (#564). The engine's ``GameFormat.win_by``.",
+                  "enum": [
+                    1,
+                    2
+                  ],
+                  "title": "WinBy",
+                  "type": "integer"
+                }
+              ],
+              "default": 2,
+              "description": "The margin a game is won by."
+            }
+          },
+          {
+            "description": "How many games a match is.",
+            "in": "query",
+            "name": "best_of",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "description": "How many games a Match is played to (decision F15 in #1).",
+                  "enum": [
+                    1,
+                    3,
+                    5
+                  ],
+                  "title": "BestOf",
+                  "type": "integer"
+                }
+              ],
+              "default": 1,
+              "description": "How many games a match is."
+            }
+          },
+          {
+            "description": "The kind of match. A tournament counts most, then a league, then verified rec play (rec_verified), then a match the players report themselves (self_reported), which is taken as confirmed by both teams.",
+            "in": "query",
+            "name": "match_type",
+            "required": true,
+            "schema": {
+              "description": "The kind of match. A tournament counts most, then a league, then verified rec play (rec_verified), then a match the players report themselves (self_reported), which is taken as confirmed by both teams.",
+              "enum": [
+                "tournament",
+                "league",
+                "rec_verified",
+                "self_reported"
+              ],
+              "title": "MatchType",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The score of each game in order, your team's points first, such as 11-7. Repeat it for each game. The games must finish the match.",
+            "in": "query",
+            "name": "games",
+            "required": true,
+            "schema": {
+              "description": "The score of each game in order, your team's points first, such as 11-7. Repeat it for each game. The games must finish the match.",
+              "items": {
+                "pattern": "^[0-9]{1,3}-[0-9]{1,3}$",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "title": "Games",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingSimulationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Rating Simulation",
+        "tags": [
+          "ratings"
         ]
       }
     },

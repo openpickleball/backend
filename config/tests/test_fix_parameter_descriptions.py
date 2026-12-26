@@ -70,9 +70,11 @@ def test_every_parameter_shows_its_own_fields_description() -> None:
     [
         ("get_my_insights", "query", "format"),
         ("get_match_prediction", "query", "format"),
+        ("get_rating_simulation", "query", "format"),
+        ("get_rating_simulation", "query", "match_type"),
         ("list_rankings", "query", "rating_format"),
     ],
 )
 def test_a_required_enum_parameter_is_checked(key: tuple[str, str, str]) -> None:
-    """The three that showed the enum's docstring are among those compared."""
+    """Those that would show the enum's docstring are among those compared."""
     assert key in _described_fields()
