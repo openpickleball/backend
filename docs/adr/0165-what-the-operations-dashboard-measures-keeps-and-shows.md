@@ -1,0 +1,198 @@
+# 0165. What the operations dashboard measures, keeps, and shows
+
+- Status: Proposed
+- Date: 2026-12-26
+- Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
+
+This answers issue #803, the first step of epic #802. Nothing is built yet.
+
+The dashboard measures services, never people. It needs no change to the Privacy Policy or the Terms, no new service, and no added hosting cost.
+
+## What the owner chooses
+
+| Choice | Recommendation | What another answer means |
+| --- | --- | --- |
+| 1. May OPEN count requests, tasks, and records as totals, while the Privacy Policy says it adds "no tracking or analytics of its own"? | Yes, inside the rules below. A total says how a service is doing, not what a person did | If any counting feels like analytics to you, drop the Requests, Activity, and Security tabs. The rest still works |
+| 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 460 MB of the 10 GiB disk | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
+| 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin | Showing everything to all staff is simpler, but tells moderators things their role does not need. Hiding service health means only you can tell that something is down |
+| 4. Who sees the Security tab (failed sign-ins, refused requests)? | Superusers only | A permission of its own lets you give it to one trusted person without making them a superuser. It can be added later |
+
+Choice 1 matters most.
+
+## Context
+
+The Operations page (#141, ADR 0066) shows current values and keeps none, so it cannot show a trend. Charts need stored history, and history needs rules on what is kept, for how long, and who sees it.
+
+What limits the design, checked in the code on 2026-12-26:
+
+- **One worker runs one task at a time** (`--concurrency 1`). A full replay, or reading a results file, may take up to 30 minutes (`time_limit=1800`). Nothing else runs on the worker meanwhile.
+- **Every component has 0.5 GB of memory.** The database has 1 GiB of memory and starts at 10 GiB of disk. Valkey has 1 GiB and holds the cache and the task queues.
+- **Valkey can lose data.** A cache clear empties it, queued tasks included. When it is full it drops keys that have an expiry (`volatile-lru`).
+- **The Content Security Policy** (ADR 0040) allows no inline script, no inline style, and no other host.
+- **Moderators hold** the permissions to view matches, players, Organizers, their reports and verification work, partner applications and their reviews, picture reports, and webhook deliveries. They do not hold `audit.view_auditevent` or `accounts.view_user`.
+
+## Decision
+
+Each rule has a number, so code and tests can name it (`test_od3_...`). A number is never reused. "Metric" means one named measurement. "Series" means one metric with one label, such as the length of the `email` queue.
+
+### What may be measured
+
+**OD1. A sample is a number.** It holds a metric name, one label, a time, and a number. There is no text field.
+
+**OD2. Names and labels come from code.** Each metric lists its allowed labels in a registry. The list may be built from code when OPEN starts, such as queue names, task names, the API's `operation_id` values, or OPEN's own table names. It is never built from a request, a row, or an answer from another service. A name or label that is not on the list is refused, or counted as `other` where the metric says so.
+
+**OD3. Nothing that identifies anyone or any record.** Never a name, email address, OPEN Code, row id, IP address, location, user agent, path as requested, typed text, host name, or partner application, nor a hash of any of them. This covers samples, cache keys and values, logs, and pages.
+
+**OD4. Nothing that follows a person.** A counter takes a metric, a label, and a number, and nothing else. So it cannot count different people, only events. No metric reads `last_login`, a session, or a device.
+
+**OD5. Requests are counted by area, not by screen.** The areas are app API, partner API, sign-in, public, admin, and other. The `operation_id` is used only for server errors and slow requests. Ordinary requests for each operation are not counted, because that would show which screens players open. The sign-in area is one total of its requests. It is never split into sign-ins, sign-ups, or resets.
+
+**OD6. No breakdown of players.** No count is split by age, gender division, place, club, or rating, and none is about players under 18. Counts by singles or doubles are allowed.
+
+**OD7. Audit Events are read by action and time only.** Every `AuditAction` belongs to one fixed group or is on a short list that is left out. Two are left out everywhere, group totals included: `player.underage_remove`, which counts children, and `session.end`, which is about sessions.
+
+**OD8. Coarser times for counts of records.** Service metrics may be sampled every 5 minutes. A count of matches, uploads, deliveries, reviews, or refused sign-ins is hourly at the finest. Audit Events and totals of Accounts, Players, Organizers, Clubs, Events, and partner applications are daily. New Accounts and Account deletions are weekly. A 5-minute total would show the minute somebody joined.
+
+**OD9. Ratings.** Only counts, times, and versions, taken from stored rows or the engine's own output. No player's rating and no spread of ratings. The tab says that these are demonstration ratings.
+
+**OD10. When in doubt, leave it out.** A panel that cannot be built inside these rules is not built, and its issue says so.
+
+### Where it is stored
+
+**OD11. In OPEN's Postgres,** in two tables, samples and daily rows. Backups already cover them. They have no foreign key to any other table.
+
+**OD12. Releases need a third, small table.** A commit or a version is text, so OD1 does not fit it. A marker holds a kind from a fixed list, a time, and a value that must look like a commit hash or a version number. The issue that shows releases (#817) adds it. Other events on a timeline, such as replays, are read from the rows that already record them.
+
+### How long it is kept
+
+**OD13. Samples for 30 days, daily rows and markers for 397 days,** which covers any 13 months. A daily task turns each finished UTC day into daily rows, then deletes old samples. It never deletes a day it has not turned into daily rows, and it catches up on days it missed.
+
+**OD14. A limit on the number of series:** 200 every 5 minutes, 800 every hour, and 1,000 in the daily rows. A test fails when the registry goes over. Raising a limit needs a new estimate in the pull request.
+
+The issue guessed about 100 series. The panels as written need more: roughly 140 every 5 minutes, and up to about 650 every hour, half of them for the two rankings of about 160 API operations. Sizes were measured on Postgres 18 with made-up rows, indexes included:
+
+| Kept | Rows | Disk |
+| --- | --- | --- |
+| 100 series, every 5 minutes, 30 days | 864,000 | 143 MB |
+| The limit: 200 every 5 minutes and 800 every hour, 30 days | 2,304,000 | 381 MB |
+| The limit: 1,000 daily rows, 397 days | 397,000 | 78 MB |
+
+At the limit that is about 460 MB, under 5% of the smallest disk. On a development computer, reading a week of 5-minute samples for 24 series took about 8 ms, and 13 months of daily rows for 120 series about 7 ms.
+
+### How a sample is taken
+
+**OD15. One task, every 5 minutes,** on the `default` queue. Its message expires before the next one is sent, so runs never pile up. A run takes the hourly and daily metrics that are due too. The whole run has a time limit of 90 seconds, because everything else waits for it. Each database check keeps ADR 0066's 2 second limit.
+
+**OD16. One sample for each series and time.** Times are rounded down to the 5 minutes, hour, or day. A database constraint enforces it, and a second run changes nothing.
+
+**OD17. Each collector stands alone.** One that fails stores nothing, logs its name and the exception class, and does not stop the others.
+
+**OD18. Counting never breaks or holds up the work it counts.** Requests and tasks add to counters in Valkey, one set for each 5 minutes, on a connection of their own. The cache's own timeouts are 5 seconds, which is too long here. A counter waits at most 0.25 seconds. After a failure that process stops counting for 30 seconds. Every error is swallowed and logged by class. The counters expire after 6 hours.
+
+**OD19. No collector loads the engine snapshot.** It grows with OPEN, and a run every 5 minutes would hold the worker's memory. The rating panel uses the cheaper check behind the public rating status (ADR 0069). The two differ for a match the engine refused, so refused matches get their own count.
+
+**OD20. Neither the sampling task nor the daily one has a Sentry cron monitor,** as `check-status-page-runs` has none. `worker-heartbeat` already runs every 5 minutes on the same queue and has one. An error in either task still reaches Sentry.
+
+### What a gap means
+
+**OD21. A missing row is a gap, never zero.** Zero is stored as zero. A chart breaks its line at a gap. A ranking is the one exception: it stores no zeros, and is never drawn as a line.
+
+**OD22. A long task leaves a gap in some charts only.** While a replay holds the worker, nobody reads the queue lengths, so those have a gap: up to about 30 minutes, or more when long tasks follow each other. Requests are still counted in Valkey, and the next run stores them at their true times. If the worker is down for more than 6 hours, the oldest of these are lost too.
+
+**OD23. A cleared cache is a gap too.** The task keeps the time that counting began beside the counters. If that is gone, it starts again, and every 5 minutes that began before it is a gap instead of a false zero. An hour with such a gap in it is a gap as well. A short Valkey outage makes a count too low, and that is accepted.
+
+**OD24. A partly sampled day says so.** Each daily row stores how many samples it holds. A day with under half of them is marked as incomplete.
+
+**OD25. Old data is a warning.** When the newest sample is over 15 minutes old, every tab says so. That is the limit the worker heartbeat already uses.
+
+### Who sees what
+
+**OD26. Every metric names who may see it:** all staff, one existing admin permission, or superusers. There is no default, so a metric cannot be registered without one. A metric that counts records names the permission that guards those records in the admin. Work OPEN does itself, such as tasks run and emails or webhooks sent, is service health. A tab, chart, or overview tile that a staff member may not see is left out, and its address answers 403.
+
+| Area | Who sees it |
+| --- | --- |
+| Requests, Tasks, Data stores, Hosting, Services, Delivery, Ratings, Release, backups | All staff |
+| Matches, uploads, disputes, bulk voids | `matches.view_match` |
+| Each review queue | The permission that guards its admin list |
+| Audit Events, and the timeline entries read from them | `audit.view_auditevent` |
+| Totals of Accounts, new Accounts, deletions, data exports | `accounts.view_user` |
+| Totals of Players and profile pictures | `players.view_player` |
+| Totals of Organizers, Clubs, Events, partner applications, webhook endpoints | The view permission of that record |
+| Security | Superusers |
+
+This changes today's page in one way. All staff now see its moderation counts. After this, staff without the matching permission do not. The Moderator group holds every one of them.
+
+**OD27. The admin's rules stay** (ADR 0045): active staff with two-factor, 404 for a signed-in Account that is not staff, GET and HEAD only, and `no-store`. The time limit on an admin session runs from the last two-factor step, so refreshing the page does not extend it. A refresh must also not move the session's "last seen" time, which today moves at most once an hour. Looking at the dashboard writes no Audit Event.
+
+### Charts
+
+**OD28. The server draws them as SVG** in Django templates, with positions as attributes and colors from a static stylesheet. No chart library, no change to the Content Security Policy, and nothing loaded from another host. A small static script may add hover values. Everything else works without it, and every chart has a table view.
+
+**OD29. Fewer points on longer ranges.** A line shows 24 hours in 5-minute steps, 7 days in hours, 30 days in 4-hour steps, and 13 months in days. Each metric says how its samples combine: added up, average, last, or highest. Queue lengths and ages use the highest, so a short spike does not disappear.
+
+**OD30. Response times are stored as counts in fixed ranges,** not as p50 and p95, because percentiles cannot be combined later. The page works p50 and p95 out from the ranges and says "about".
+
+### Outside services
+
+**OD31. Opening the page asks no outside service.** Only the worker does, through `apps/outbound_http`, and only for the panels below. No request sends anything about a player, an Organizer, or a partner.
+
+| Panel | Asks | What is sent |
+| --- | --- | --- |
+| Hosting (#810) | DigitalOcean, which already runs OPEN | A read-only metrics token, OPEN's own app or cluster id, the component name, and a time range |
+| Release (#817) | The web app's own site, for a small public version file | Nothing beyond the request |
+| Release (#817), the status check time | Nobody. It reads what the alert of #544 already stored from GitHub | Nothing |
+| Services (#820) | Nobody. It records the result and time of calls OPEN already makes | Nothing |
+| Backups (#821) | Nobody for now. Listing backups needs a wider token, which the owner has not agreed to | Nothing |
+
+The owner agreed to the metrics token on 2026-12-24 (#810). Which DigitalOcean API it uses is settled there and added to this record. With no token, the tab shows links.
+
+## Privacy
+
+Checked against **version 31** of the published [Privacy Policy](https://openpb.org/privacy/), effective January 30, 2027, read on 2026-12-26. It says:
+
+- "OPEN adds no tracking or analytics of its own."
+- "We collect only what we need to record your matches and run OPEN."
+- "OPEN uses no tracking or advertising cookies, and adds no analytics of its own."
+- "OPEN's server logs and error reports are kept for 30 days. We keep personal data, such as your name or email address, out of them."
+
+No change is needed, for these reasons:
+
+- **Nothing new is collected about anyone.** Totals of records come from rows OPEN already holds and the policy already describes. The new counters hold no person, so there is nothing to look up, export, or delete.
+- **It is not tracking.** OD4 and OD5 rule out following anyone or measuring what people use.
+- **Keeping totals for 13 months does not stretch the 30 days for logs.** A sample is not a log line, and holds no personal data.
+- **No new company receives data.** OD31 sends nothing about people.
+- **The published pages do not change.** No number here becomes public (ADR 0112).
+
+One place needs care: with few players, a weekly total of one new Account or one deletion can point at a person for staff who know who joined. So these totals need `accounts.view_user`, and those staff can already see when each Account joined.
+
+## Left out on purpose
+
+| Left out | Why |
+| --- | --- |
+| Active, returning, or lost players | It needs a record of who came back. That is tracking |
+| Sign-up funnels, screens opened, time spent, requests for each operation | They measure what people do in the app. That is analytics |
+| Any view of one player | The dashboard is about services. Staff who need one player's details use the player's admin page, under its own rules |
+| Sign-in history, sessions, devices | They describe people's habits. Failed sign-ins are counted as one total |
+| Players by age, gender division, place, or rating, and anything about players under 18 | A small count can point at one person. Community stats have their own rules (ADR 0153) |
+| Partner applications, endpoints, or moderators by name | It would be a report on a partner or a person |
+| Email opens and clicks, bounces and complaints | Opens and clicks are tracking. Bounces arrive with an address, and need their own privacy review |
+| Browser makers in push results | They describe the player's device |
+
+## Consequences
+
+- #804 builds OD1, OD2, and OD11 to OD25. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- The issues for some panels ask for more than these rules allow. #814 loses two Audit Event actions (OD7). #812 reads the oldest unrated match in a new way (OD19). #815's new Accounts and deletions stay weekly.
+- Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
+- The pilot reset (#711, ADR 0152) erases the history. That is accepted.
+- The dashboard is down when OPEN is down. The status page, App Platform alerts, and Sentry stay the first alarm.
+- Every new metric costs a line in the registry, a permission, and a reviewed name in #818's list. That is on purpose.
+
+## Alternatives considered
+
+- **Keep samples in Valkey only.** No table to manage, but a cache clear would erase 13 months, and the samples would compete for memory with the task queues.
+- **Send metrics to Sentry.** OPEN already uses it for errors, but the charts would live outside the admin, staff would need a Sentry account, and another company would hold the numbers. #142 may still use it for alerts.
+- **A hosted Grafana, or a time-series database.** A new vendor or a new server, for a few hundred series that Postgres holds easily.
+- **Keep every sample for 13 months.** About 13 times the rows, for detail nobody reads a year later.
+- **One row for each time, with every value in JSON.** Smaller, but the database could then not enforce one value for each series, and any text could get in.
+- **Take samples outside the worker,** in beat or a web process. Beat would run database queries it is not built for, and two web processes would sample twice. The gaps are honest: they show that the worker was busy.
+- **A chart library.** The ones that draw in the browser often set inline styles, which the policy refuses, and each adds a dependency to watch.
