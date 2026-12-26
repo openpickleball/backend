@@ -44,8 +44,8 @@ signup request still sends and checks the age itself. Under 13 gets the
 same fixed refusal as signup (`signup_refused`), and the session is
 flagged, so this check and every later signup in it get that refusal,
 whatever age they send. Every refusal also ends a provider signup that
-waits for its details, so `auth/provider/signup` then answers 409. A
-missing or malformed value gets a field error.
+waits for its details, so `auth/provider/signup` then answers 409 on the
+browser client. A missing or malformed value gets a field error.
 
 The check counts against signup's rate limit.
 """
