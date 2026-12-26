@@ -995,8 +995,8 @@ class LivePredictionsOut(Schema):
         description="The version of the rounding and hiding rules that made it."
     )
     demonstration: bool = Field(
-        description="Whether the chances come from ratings that are not final: no "
-        "OPEN rating is live yet. Say so where you show them."
+        description="True when the chances come from ratings that are not final, as "
+        "while no OPEN rating is live: say so where you show them."
     )
     engine_version: str | None = Field(
         description="The version of the rating engine that worked out every "

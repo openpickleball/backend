@@ -4742,7 +4742,7 @@
         "description": "One chart of how predictions turned out in OPEN, as of its last release.",
         "properties": {
           "demonstration": {
-            "description": "Whether the chances come from ratings that are not final: no OPEN rating is live yet. Say so where you show them.",
+            "description": "True when the chances come from ratings that are not final, as while no OPEN rating is live: say so where you show them.",
             "title": "Demonstration",
             "type": "boolean"
           },
