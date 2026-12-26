@@ -196,6 +196,8 @@ def test_empty(capsys: pytest.CaptureFixture[str]) -> None:
     assert not RatingState.objects.exists()
     assert len(_printed_logins(out)) == min(Player.objects.count(), DEV_LOGINS)
     assert "0 counted matches" in out
+    charts = _community_charts()
+    assert charts["live_predictions"] == charts["upset_rate"] == "sparse"
 
 
 @pytest.mark.django_db
@@ -214,6 +216,7 @@ def test_sparse(capsys: pytest.CaptureFixture[str]) -> None:
     assert RatingState.objects.exists()
     charts = _community_charts()
     assert charts["matches_by_weekday"] == charts["matches_by_format"] == "sparse"
+    assert charts["live_predictions"] == charts["upset_rate"] == "sparse"
     assert charts["rating_spread:singles"] == "sparse"
     assert charts["rating_spread:doubles"] == "sparse"
     for name in ("ratings_by_age", "ratings_by_division"):
@@ -407,5 +410,7 @@ def test_full(capsys: pytest.CaptureFixture[str]) -> None:
         "matches_by_month": "published",
         "matches_by_weekday": "published",
         "matches_by_format": "published",
+        "live_predictions": "published",
+        "upset_rate": "published",
     }
     _assert_special_cases(out)
