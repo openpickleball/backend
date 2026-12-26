@@ -14,6 +14,12 @@ from apps.insights.highlights import (
     UPSETS_LIMIT,
     Highlights,
 )
+from apps.insights.match_map import (
+    MATCH_MAP_LIMIT,
+    MATCH_MAP_MINIMUM,
+    MappedMatch,
+    MatchMap,
+)
 from apps.insights.milestones import MilestoneKind
 from apps.insights.opponents import (
     FREQUENT_OPPONENTS_LIMIT,
@@ -732,6 +738,122 @@ def highlights_out(found: Highlights) -> HighlightsOut:
             matches=[_highlight_match_out(match) for match in best_wins.matches],
         ),
         rating_gaps=[RatingGapOut.from_orm(group) for group in found.rating_gaps],
+        demonstration=DEMONSTRATION_RATINGS,
+    )
+
+
+class MatchMapQuery(Schema):
+    """The match format to map."""
+
+    format: MatchFormat = Field(
+        description="singles or doubles. Doubles covers every doubles match, "
+        "whatever its kind."
+    )
+
+
+class MatchMapItemOut(Schema):
+    """One of your matches, with the other team's rating and yours at the time.
+
+    The ratings are the rating engine's, as the newest recalculation has
+    them, so they can change for a past match.
+    """
+
+    code: str = Field(description="The match's OPEN Code.")
+    played_on: date = Field(description="The date played, as recorded.")
+    result: MatchResult = Field(
+        description="win when your team won more games, loss when it won fewer, "
+        "neither when both won as many, or the match has no game."
+    )
+    opponent_rating: float = Field(
+        description="The other team's demonstration rating just before the match: "
+        "in doubles, the plain mean of the two players' ratings."
+    )
+    opponent_reliability: float = Field(
+        description="The reliability of opponent_rating as of just after the "
+        "match, from 0 to 100: in doubles, the plain mean of the two players'. "
+        "The one before the match is not stored. Always show it with the rating."
+    )
+    own_rating: float = Field(
+        description="Your own demonstration rating just before the match. In "
+        "doubles too it is yours alone, not your team's."
+    )
+    own_reliability: float = Field(
+        description="The reliability of own_rating as of just after the match, "
+        "from 0 to 100. The one before the match is not stored. Always show it "
+        "with the rating."
+    )
+    provisional: bool = Field(
+        description="True when the values come from the update made when the "
+        "match was confirmed, not yet from a replay of the ledger. They can "
+        "change at the next replay."
+    )
+
+
+class MatchMapOut(Schema):
+    """Your matches by the other team's rating at the time, in one format.
+
+    Every rating is a demonstration value while the rating engine is a
+    demonstration package.
+    """
+
+    format: MatchFormat = Field(description="The match format asked for.")
+    state: ShownState = Field(
+        description="Goes by matches_compared: empty (none), sparse under the "
+        "minimum (matches is empty), or ready."
+    )
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    matches_compared: int = Field(
+        ge=0,
+        description="Your matches that count toward ratings and have ratings to "
+        "show, listed or not.",
+    )
+    matches_left_out: int = Field(
+        ge=0,
+        description="Matches that count toward ratings and are never listed: "
+        "their values are not worked out yet, the engine did not count the "
+        "match, or a player in it has an inactive account. It does not say which.",
+    )
+    older_matches_count: int = Field(
+        ge=0,
+        description="Matches of matches_compared that are older than the ones "
+        f"listed: 0 up to {MATCH_MAP_LIMIT} matches, and 0 until the state is "
+        "ready.",
+    )
+    matches: list[MatchMapItemOut] = Field(
+        description=f"The newest {MATCH_MAP_LIMIT} matches of matches_compared, "
+        f"in the order played, oldest first. Empty under {MATCH_MAP_MINIMUM}."
+    )
+    demonstration: Literal[True] = Field(
+        description="Always true: every rating is a demonstration value while the "
+        "rating engine is a demonstration package."
+    )
+
+
+def _match_map_item_out(match: MappedMatch) -> MatchMapItemOut:
+    stored = match.stored
+    return MatchMapItemOut(
+        code=stored.code,
+        played_on=stored.played_on,
+        result=MatchResult(stored.result.value),
+        opponent_rating=match.opposing_team.rating,
+        opponent_reliability=match.opposing_team.reliability,
+        own_rating=match.own.rating,
+        own_reliability=match.own.reliability,
+        provisional=stored.provisional,
+    )
+
+
+def match_map_out(found: MatchMap) -> MatchMapOut:
+    return MatchMapOut(
+        format=found.format,
+        state=found.state,
+        minimum=found.minimum,
+        needed=found.needed,
+        matches_compared=found.matches_compared,
+        matches_left_out=found.matches_left_out,
+        older_matches_count=found.older_matches_count,
+        matches=[_match_map_item_out(match) for match in found.matches],
         demonstration=DEMONSTRATION_RATINGS,
     )
 

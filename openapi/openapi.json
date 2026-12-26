@@ -5076,6 +5076,146 @@
         "title": "MatchFormat",
         "type": "string"
       },
+      "MatchMapItemOut": {
+        "description": "One of your matches, with the other team's rating and yours at the time.\n\nThe ratings are the rating engine's, as the newest recalculation has\nthem, so they can change for a past match.",
+        "properties": {
+          "code": {
+            "description": "The match's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "opponent_rating": {
+            "description": "The other team's demonstration rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "title": "Opponent Rating",
+            "type": "number"
+          },
+          "opponent_reliability": {
+            "description": "The reliability of opponent_rating as of just after the match, from 0 to 100: in doubles, the plain mean of the two players'. The one before the match is not stored. Always show it with the rating.",
+            "title": "Opponent Reliability",
+            "type": "number"
+          },
+          "own_rating": {
+            "description": "Your own demonstration rating just before the match. In doubles too it is yours alone, not your team's.",
+            "title": "Own Rating",
+            "type": "number"
+          },
+          "own_reliability": {
+            "description": "The reliability of own_rating as of just after the match, from 0 to 100. The one before the match is not stored. Always show it with the rating.",
+            "title": "Own Reliability",
+            "type": "number"
+          },
+          "played_on": {
+            "description": "The date played, as recorded.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "provisional": {
+            "description": "True when the values come from the update made when the match was confirmed, not yet from a replay of the ledger. They can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MatchResult",
+            "description": "win when your team won more games, loss when it won fewer, neither when both won as many, or the match has no game."
+          }
+        },
+        "required": [
+          "code",
+          "played_on",
+          "result",
+          "opponent_rating",
+          "opponent_reliability",
+          "own_rating",
+          "own_reliability",
+          "provisional"
+        ],
+        "title": "MatchMapItemOut",
+        "type": "object"
+      },
+      "MatchMapOut": {
+        "description": "Your matches by the other team's rating at the time, in one format.\n\nEvery rating is a demonstration value while the rating engine is a\ndemonstration package.",
+        "properties": {
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration value while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "The match format asked for."
+          },
+          "matches": {
+            "description": "The newest 200 matches of matches_compared, in the order played, oldest first. Empty under 5.",
+            "items": {
+              "$ref": "#/components/schemas/MatchMapItemOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "matches_compared": {
+            "description": "Your matches that count toward ratings and have ratings to show, listed or not.",
+            "minimum": 0,
+            "title": "Matches Compared",
+            "type": "integer"
+          },
+          "matches_left_out": {
+            "description": "Matches that count toward ratings and are never listed: their values are not worked out yet, the engine did not count the match, or a player in it has an inactive account. It does not say which.",
+            "minimum": 0,
+            "title": "Matches Left Out",
+            "type": "integer"
+          },
+          "minimum": {
+            "description": "How many it takes for the part to be ready.",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "How many more it takes to be ready: 0 once it is.",
+            "minimum": 0,
+            "title": "Needed",
+            "type": "integer"
+          },
+          "older_matches_count": {
+            "description": "Matches of matches_compared that are older than the ones listed: 0 up to 200 matches, and 0 until the state is ready.",
+            "minimum": 0,
+            "title": "Older Matches Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownState",
+            "description": "Goes by matches_compared: empty (none), sparse under the minimum (matches is empty), or ready."
+          }
+        },
+        "required": [
+          "format",
+          "state",
+          "minimum",
+          "needed",
+          "matches_compared",
+          "matches_left_out",
+          "older_matches_count",
+          "matches",
+          "demonstration"
+        ],
+        "title": "MatchMapOut",
+        "type": "object"
+      },
+      "MatchMapQuery": {
+        "description": "The match format to map.",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "singles or doubles. Doubles covers every doubles match, whatever its kind."
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "MatchMapQuery",
+        "type": "object"
+      },
       "MatchOut": {
         "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\na match an app sent with no Event, one a moderator released, or a\ncorrection, can be confirmed with both false, so read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.\n``void_dispute`` is the players' dispute of the organizer's void.\n``another_match`` is what the reporting player said about it.",
         "properties": {
@@ -17816,6 +17956,102 @@
           }
         ],
         "summary": "Get My Highlights",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/match-map": {
+      "get": {
+        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own rating just\nbefore each match is there too, to draw as a line.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one the rating engine had just before the match,\nnever a current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. These are demonstration ratings, so label them, and\nshow each reliability with its rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "operationId": "get_my_match_map",
+        "parameters": [
+          {
+            "description": "singles or doubles. Doubles covers every doubles match, whatever its kind.",
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "description": "singles or doubles. Doubles covers every doubles match, whatever its kind.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "MatchFormat",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchMapOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Match Map",
         "tags": [
           "insights"
         ]
@@ -31472,7 +31708,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, how the engine's published predictions turned out, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

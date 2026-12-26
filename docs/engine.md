@@ -204,8 +204,8 @@ until a full replay runs (ADR 0161). Until then:
   0146). When it is off, they answer 404 as always.
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
   release's too, and so is every answer that reads them, such as a player's
-  results against what their rating predicted and their highlights. They match
-  the ratings beside them.
+  results against what their rating predicted, their highlights, and their match
+  map. They match the ratings beside them.
 - A match that is confirmed changes no rating by itself. It asks for a full
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
   and moves every rating to the new engine in one transaction. The match list
@@ -261,8 +261,9 @@ engine version. The same replay fills both. Until one runs:
 
 - The table of match updates is empty. Every answer that reads it, such as
   `GET /api/v1/players/{code}/stats/performance`, `versus_expected` in
-  `GET /api/v1/players/{code}/stats/partners`, and
-  `GET /api/v1/me/insights/highlights`, only counts a player's matches as left
+  `GET /api/v1/players/{code}/stats/partners`,
+  `GET /api/v1/me/insights/highlights`, and
+  `GET /api/v1/me/insights/match-map`, only counts a player's matches as left
   out, apart from those a live update has rated since. No player has a peak
   rating (`GET /api/v1/players/{code}/peak-ratings`, and `include_peaks` in the
   partner lookup): peaks count only a replay's match updates.
