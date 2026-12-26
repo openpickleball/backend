@@ -105,8 +105,8 @@ _WHICH_MATCHES: Final = (
     "Each chance is worked out from the matches before that match, never from "
     "its own result.",
     "OPEN works out every chance again at each full recalculation, with the "
-    "engine settings named here. So a chance can differ from what OPEN showed "
-    "on the day.",
+    "engine and settings it uses then. So a chance can differ from what OPEN "
+    "showed on the day.",
     "It leaves out matches that had not been through a full recalculation when "
     "it was made, and matches the engine gives no chance.",
     "New players are included, and their ratings are still uncertain.",
