@@ -19,11 +19,16 @@ The maintainer decided on #174 (2026-11-29):
 - The backend applies no eligibility rule.
 - A voided or corrected match must never keep a peak inflated.
 
+On #866 (2026-12-26) the maintainer added one more: a match counts for a peak only when it left the player with a reliability of 60 or more. A rating moves a lot in a player's first matches, so without a minimum a lucky start could be a player's peak for a year.
+
 The last one ruled out the first design. A rating history row keeps what a replay stored, so a match voided later would have stayed in the peak. The decision named an engine change as the way to fix it. [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) has since stored what is needed: each player's rating after each match, all replaced by every replay.
 
 ## Decision
 
 - **A peak is the highest stored rating right after a match.** It is the highest `rating_after` among the player's `ratings.MatchUpdate` values in the format, with the same row's `reliability_after`. This is a maximum over stored values, compared as stored (hard rule 2). A tie goes to the earliest match.
+- **Only matches that left the player reliable.** The row's `reliability_after`, as stored, must be `RELIABLE_FROM` (60) or more. This is checked before the highest is picked, so a player with a higher unreliable rating and a lower reliable one gets the lower one, with its own reliability and date. It holds for both peaks, every rating format, and partners. When no match reaches the minimum there is no peak, and nothing stands in for it.
+- **Why 60.** It is the line OPEN already uses for a reliable rating ([ADR 0110](0110-reliability-levels.md)), so there is one number to explain. The engine keeps a player below 60 until they have 3 tournament, league, or verified rec matches in the format ([ADR 0161](0161-adopt-engine-1-1-0.md)), so self-reported matches alone never set a peak. There is no setting for it.
+- **The answer states the minimum.** `minimum_reliability` is in every answer, for players and partners, also when there is no peak. Apps show that number and keep no copy of it.
 - **Only a replay's rows, and only for matches that count now.** Every replay deletes all rows and stores its own, so after it nothing rests on a voided match or on wrong scores, later matches included. Until that replay, `Match.objects.counted()` already leaves out the match itself.
 - **The window goes by the date played.** A match counts in the window when `played_on` is on or after today (UTC) less the setting.
 - **One operation for players.** `GET /api/v1/players/{code}/peak-ratings` (`get_player_peak_ratings`) has the rating lookup's sign-in, throttle, visibility, formats, and 404 (ADR 0097), and takes `view_as` (ADR 0098).
@@ -37,10 +42,11 @@ The last one ruled out the first design. A rating history row keeps what a repla
 
 ## Consequences
 
-- **A new match can take about a week to count.** A confirmed match asks for no replay, and the scheduled one runs about weekly. Until then the current rating can be above the peak, and a new player has no peak. The guidance says to look at both.
-- **A player can take a match out of their peak by disputing it.** Any player of a confirmed match can dispute it once, with no time limit. The match then stops counting, for the peak as for the rating. It counts again only if the player withdraws the dispute or the event's organizer settles it as confirmed. A dispute that nobody settles voids the match after 30 days (by default), and nobody can settle one on a self-reported match without an event. So a player could lower their window peak just before an event, for a time or for good. The answer does not show this, because a dispute is not shown to others. The guidance says so. Counting a disputed match would break the rule above, that a bogus result never keeps a peak up. Telling organizers about open disputes would need its own decision.
-- **A first peak can be a guess.** A rating moves a lot in a player's first matches, so a high value with a low reliability can become the peak and stay for the window. The reliability beside it says so.
-- **The rating a player brought into the window does not count.** If it was reached before the window, the first match in the window is what counts. The difference is at most what that one match changed.
+- **A new match can take about a week to count.** A confirmed match asks for no replay, and the scheduled one runs about weekly. Until then the current rating can be above the peak, and a player who has only just reached the minimum has no peak. The guidance says to look at both.
+- **A player can take a match out of their peak by disputing it.** Any player of a confirmed match can dispute it once, with no time limit. The match then stops counting, for the peak as for the rating. It counts again only if the player withdraws the dispute or the event's organizer settles it as confirmed. A dispute that nobody settles voids the match after 30 days (by default), and nobody can settle one on a self-reported match without an event. A dispute also asks for a replay, and after it the reliability after every later match is lower too. So a dispute of any verified match, not only of the one behind the peak, can take later matches below the minimum and leave a lower peak or none. A player could do this just before an event, for a time or for good. The answer does not show this, because a dispute is not shown to others. The guidance says so. Counting a disputed match would break the rule above, that a bogus result never keeps a peak up. Telling organizers about open disputes would need its own decision.
+- **More players have no peak.** A new player, a player with only self-reported matches, and a player with few matches in a format have none. In a made-up test, a player needed 8 verified doubles matches with changing partners, and 13 verified singles matches against 4 opponents. The guidance says that no peak means "not enough reliable matches yet", and to look at the current rating with its reliability.
+- **The rating a player brought into the window does not count.** If it was reached before the window, the first match in the window that leaves them at the minimum or more is what counts. After a long break that can take several matches, because reliability falls while a player does not play. The rating can move over all of them.
+- **Changing `RELIABLE_FROM` changes peaks.** It takes effect at once, with no replay, because peaks are read on request.
 - **Someone who asks every day can work out a date.** When the window peak drops, its match may have just left the window. Any moving window tells this. It takes up to a year, and the API gives no date outright.
 - **Peaks move when the past is rated again.** A replay rates every match again, so a peak can change without a new match.
 - **The first deploy needs one replay.** Until then there are no peaks (`docs/engine.md`).
@@ -53,4 +59,5 @@ The last one ruled out the first design. A rating history row keeps what a repla
 - **Build on `apps/ratings/own_matches.py`.** Rejected: it leaves out matches with an inactive player and holds live rows. Both are right for a player's own insights and wrong for a peak.
 - **Add the peaks to the rating lookup.** Rejected: it is cached until a rating changes, while the window moves every day.
 - **Give others the `doubles` date.** Rejected for the reason above. It can be added later without breaking anyone.
+- **Let each app leave out unreliable peaks.** Rejected: an app gets only the highest rating. When that one is unreliable, it cannot see the reliable one below it.
 - **A 6-month window, a fallback to the current rating, or a division setting on Events.** Rejected by the maintainer and the issue.
