@@ -1881,7 +1881,7 @@ SIMULATION_SINGLES_NOTE: Final = (
 )
 SIMULATION_LOWERING_WIN: Final = (
     "Your rating follows the share of points you win. You were expected to "
-    "win by more, so this win would lower it slightly."
+    "win a larger share, so this win would lower it slightly."
 )
 SIMULATION_REPEAT_LIMIT: Final = (
     "This match would not count, so it would not change your rating. The "
