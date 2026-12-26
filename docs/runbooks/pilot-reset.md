@@ -431,7 +431,7 @@ Check: the comment is posted.
 
 ### 34. Tell the comment period issue
 
-Comment on openpickleball/.github#63 that the reset is done, so the opening date can be posted. On that date, do step 36.
+Comment on openpickleball/.github#63 that the reset is done, so the opening date can be posted.
 
 Check: the comment is posted.
 
@@ -446,21 +446,18 @@ The policy's promise (step 4), counted from the time the drop finished (step 13)
 
 Check: each is done and noted on #711, within 30 days of the drop.
 
-### 36. Turn on the pilot wording
+### 36. Say that matches count
 
-Do this on the opening date, when the pilot opens. It does not wait for step 35's 30 days. Never do it before step 31 has passed: the words promise that confirmed matches will count, which is false before the reset.
+Until the reset, every account and match will be erased, so no words for players say that matches are permanent or will count. After it they can. This is a text edit in a pull request, for the first release after step 31 has passed. Never ship it before the reset. It does not wait for step 35. There is no setting for it.
 
-It turns "demonstration" into "pilot rating" in the rating change email, on the rating card (and in the name its script gives the frame), and in the notes of match predictions and score simulations (#858). The live release must be one that reads `PILOT_OPEN`.
+The words may then say that confirmed matches will count when official ratings launch. They may never say that the rating carries over or is official. The app's words are in openpickleball/frontend#911: change both together. Edit:
 
-1. Add `PILOT_OPEN` with the value `"true"` and the scope `RUN_TIME` to the app-level `envs` of the live spec, with README's steps for a spec change ("Releases and deploys"). Put it at app level, not on one component: `web` renders the card, its script, and the notes, and `worker` renders the email.
-2. Add the same entry to `.do/production.yaml` in a pull request, so the repository's spec agrees. CI needs these in the same pull request:
-   - `config/tests/test_app_spec.py`: add `"PILOT_OPEN": "true"` to `LITERALS`.
-   - `README.md`, the environment variable table: change the Production column of the `PILOT_OPEN` row from `default` to `spec` (`config/tests/test_env_var_table.py` checks it).
-   - `config/tests/test_pilot_settings.py`: remove `test_no_app_platform_spec_turns_it_on`, which holds that no spec names the setting, and the `Path` import only it uses.
+- The line under the ratings in the rating change email: `templates/ratings/email/rating_change_message.txt` and `rating_change_message.html`. Read `rating_change_subject.txt` with them.
+- The full card's line in `apps/embed/templates/embed/card.html`. It must still fit the frame, whose heights are fixed: `apps/embed/tests/test_card_script_browser.py` checks it.
+- Their tests, which refuse these words until then: `apps/ratings/tests/test_rating_notice_send.py` and `apps/embed/tests/test_card.py`.
+- The Pilot Rating entry in `CONTEXT.md`, and the same rule in `.claude/rules/email.md` and `.claude/rules/embed.md`.
 
-To turn it off again, set the value to `"false"` in the live spec, and in a pull request in `.do/production.yaml` and in `LITERALS`.
-
-Check: the deployment is `ACTIVE`. If match predictions or score simulations are on, the note of an answer says "pilot ratings". If rating cards are on, a card of a player who linked the app says "Pilot rating" (a browser may keep an old card for five minutes, and the card's script, which names the frame for screen readers, for an hour). If rating change emails are on, the next ones, sent from 23:20 UTC, say "pilot rating". If none of these is on, there is nothing to see yet beyond the deployment.
+Check: the release is live, and the next rating change email and a full rating card, if they are on, show the new words.
 
 ## Rollback
 
