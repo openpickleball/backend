@@ -87,7 +87,7 @@ from apps.matches.models import (
 from apps.partners.auth import PartnerAuth
 from apps.partners.scopes import Scope
 from apps.players.models import Player, PlayerPrivacy, Visibility
-from apps.ratings.models import RatingState
+from apps.ratings.models import MatchUpdate, RatingState
 from apps.ratings.percentiles import percentile_population
 from config import urls
 from config.api import api
@@ -523,6 +523,16 @@ def _all_sizes(players: Community) -> None:
     check_sizes(released(FIRST_RELEASE, fresh=True))
 
 
+def _sizes_with_the_favorite_first(players: Community) -> None:
+    """With the higher chance on team A in every match, as an organizer may
+    send them. The OPEN Codes are random, so without this the counts of team A
+    could round to the same numbers by chance."""
+    rows: models.QuerySet[Any] = models.QuerySet(MatchUpdate)
+    chance_b = 1 - models.F("win_probability_a")
+    rows.filter(win_probability_a__lt=0.5).update(win_probability_a=chance_b)
+    _all_sizes(players)
+
+
 def _published_sizes(players: Community) -> None:
     """Without the sparse charts, whose progress would fail first."""
     release = released(FIRST_RELEASE, fresh=True)
@@ -876,7 +886,11 @@ def _rows(players: Community) -> None:
         (_skip_category_matches, check_left_out, "skips matches in "),
         (_show_groups_of_five, _published_sizes, "a small group shows"),
         (_show_ten_predicted_matches, _all_sizes, "'live_predictions'.*wrong count"),
-        (_always_count_team_a, _all_sizes, "'live_predictions'.*wrong count"),
+        (
+            _always_count_team_a,
+            _sizes_with_the_favorite_first,
+            "'live_predictions'.*wrong count",
+        ),
         (_count_the_raw_total, _all_sizes, "wrong total"),
         (_drop_a_rate, _predictions_answer, "upset_rate: groups is not as"),
         (_show_the_exact_total, _predictions_answer, "matches is not as published"),
@@ -933,6 +947,11 @@ def test_a_broken_rule_fails_its_check(
 
     with pytest.raises(AssertionError, match=failure):
         check(players)
+
+
+def test_the_sizes_hold_with_the_favorite_first(players: Community) -> None:
+    """So the broken rule above fails for the rule, not for the data."""
+    _sizes_with_the_favorite_first(players)
 
 
 PARTNER_TOO = [*account_auth, PartnerAuth(scopes=[Scope.RATINGS_READ])]
