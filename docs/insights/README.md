@@ -173,7 +173,7 @@ The steps are small because a small gap already matters. With the engine setting
 
 **Hidden players.** A match with a partner or an opponent whose Account is inactive or deleted is in no list, count, or group. The stored values would let you work out a rating you may not look up. `matches_left_out` counts it together with the matches that have no stored values, and never says which is which.
 
-The rows are read in `apps/ratings/own_matches.py`, which applies the rules about hidden players and doubles for every read of these values, such as `get_player_performance`. Build on it, never on `MatchUpdate` itself, when an insight needs the stored values of a player's own matches.
+The rows are read in `apps/ratings/own_matches.py`, which applies the rules about hidden players and doubles for every insight and for `get_player_performance`. Peak ratings are read on their own (`apps/ratings/peaks.py`), because they count every match. Build on it, never on `MatchUpdate` itself, when an insight needs the stored values of a player's own matches.
 
 ## Prediction results
 
@@ -281,6 +281,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 - **Percentile**, in `get_player_ratings`: the share of the other counted players with a lower rating. It counts the same players as the rating spread, and is refreshed every 15 minutes.
 - **Rating history**, in `list_player_rating_history`.
 - **Stats by format**, in `get_player_stats`.
+- **Peak ratings**, in `get_player_peak_ratings`: the highest rating in each format in the last 12 months, and ever ([guidance](../peak-ratings.md)).
 - **Results against what the rating predicted**, in `get_player_performance`: for the player only, the share of points the engine expected in each match, the share it rated their team on, and from 5 matches the mean difference ([ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)).
 - **Partner results**, in `list_player_partner_stats`: `versus_expected` on each partner, for the player only. It is the same mean difference over the doubles matches the two played together, from 5 compared matches. It describes the team, not the partner. The list is ordered by matches played, never by this value. A match with an inactive opponent, or with no stored values, is not compared. It still counts in the record, and in `matches_left_out`, which never says why. Inactive and deleted partners stay merged in one item, where it is null.
 

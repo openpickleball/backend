@@ -1,45 +1,46 @@
 # Peak ratings: guidance for organizers
 
-This page is for organizers who set division rules for their events. It explains the peak ratings OPEN publishes and how OPEN recommends using them (#174, ADR 0079).
+This page is for organizers who set division rules for their events. It explains the peak ratings OPEN publishes and how OPEN recommends using them (#174, [ADR 0079](adr/0079-peak-ratings.md)).
+
+Every OPEN rating is a demonstration rating for now, and so is every peak. Do not decide who may enter an event with them until OPEN publishes ratings.
 
 ## The short version
 
-- To decide who may enter a division, OPEN recommends using a player's **window peak**, not their current rating.
-- The window peak is the player's highest authoritative rating in a rating format over the last 12 months (the default window).
-- Using it is your choice. OPEN never checks divisions and never refuses an entry. Your division rules are yours.
+- To check which division a player may enter, look at their **window peak** and their **current rating**, and use the higher one.
+- The window peak is the player's highest rating from a match played in the last 12 months.
+- This is a recommendation. OPEN never checks divisions and never refuses an entry. Your division rules are yours.
 
-## Why the window peak
+## Why not only the current rating
 
-A current rating can go down. A player who wants to enter a lower division can lose matches on purpose before the event, then enter at the lower rating. This is sometimes called sandbagging.
-
-A window peak does not drop when the current rating drops. A player's rating has to stay lower for the whole window before their window peak comes down. The window is 12 months by default, so waiting out one season is not enough.
+A current rating can go down. A player who wants a lower division can lose matches on purpose before the event. The window peak stays up when that happens, until the match that set it is more than 12 months old.
 
 ## What OPEN publishes
 
-For each rating format a player has a rating in (singles, doubles, mixed doubles, men's doubles, women's doubles), OPEN publishes two peaks. A rating that no replay has counted yet (a new rating from matches since the last replay) has no peaks until the next replay.
+For singles and for doubles, OPEN publishes two peaks:
 
-- **Window peak.** The highest rating from a replay in the window (the last 12 months by default; the response gives `window_start`). Use this one for eligibility. It is empty when no replay of the player's ratings ran in the window. It is never filled in with the current rating.
-- **Lifetime high.** The highest rating from any replay, ever. It shows what a player has reached. It is labeled apart from the window peak and is not meant for eligibility: a rating from years ago may say little about how a player plays today.
+- **Window peak.** The highest rating the player had right after a match played in the window. Use this one for divisions. It is empty when no match counts in the window. OPEN never fills it in with another rating.
+- **Lifetime high.** The highest rating right after any match. It is a stat for a player's profile. A rating from years ago says little about how someone plays today, so don't use it for divisions.
 
-Each peak comes with:
+Mixed, men's, and women's doubles have peaks too, but those are category stats, not official OPEN ratings. You see them only when the player shows their gender division.
 
-- its **reliability**, as every OPEN rating does. Show it next to the rating;
-- the **date** of the replay that set it, and that replay's engine and config versions, so it can be checked (on mixed, men's, and women's doubles, only the player sees them; see below).
+Each peak comes with its **reliability**, from 0 to 100. Always show it next to the rating. A rating can swing a lot in a player's first matches, so a high peak with a low reliability may be a guess that came out too high.
 
-Peaks come only from replays: full recalculations of every counted match, run on a schedule and after a match changes. A rating change applied right after one match (a live update) is provisional and never becomes a peak.
+## What to watch for
 
-## Things to know
-
-- Peaks are taken from replays. OPEN normally replays every player's ratings about once a week (the rating engine's schedule), so a peak is usually at most about a week behind.
-- A peak keeps the value a replay published. If a match is voided or corrected after a replay counted it, the peak from that replay stays until it leaves the window (and in the lifetime high for good). If a player's peak looks wrong, talk to them before you decide, and check their match history if it is shown to you.
-- After OPEN changes its rating engine settings and recalculates everyone, peaks start again from the new calculation.
-
-Every OPEN rating is a demonstration rating for now, and peaks are too. Do not rely on them for real eligibility decisions until OPEN publishes ratings.
+- **New matches take up to about a week.** Peaks come from a full recalculation of every match, which normally runs about once a week. After a recent win, the current rating can be higher than the peak. That is why you look at both.
+- **No peak does not mean a low rating.** A player whose first matches are from this week has a current rating and no peak yet.
+- **A disputed match does not count.** Any player in a match can dispute it. The match then leaves the peak, and the rating, until the dispute is settled, withdrawn, or expires. OPEN does not show you that this happened. If a peak dropped shortly before your event, ask the player. If the match was at your own event, a verified organizer can usually settle the dispute.
+- **Voided and corrected matches are gone.** Once the ratings are recalculated, normally within minutes, no peak rests on a voided match or on wrong scores.
+- **Peaks can change without a new match.** Every recalculation rates all matches again, so a correction to one match can move the ratings after it.
 
 ## Who can see peaks
 
-Peaks follow the same privacy rule as a player's current rating. Any signed-in OPEN account can see the peaks of a player who joined at 18 or older, while the player's account is active. A player who joined OPEN at 13 to 17 keeps their ratings, and so their peaks, private until they choose to share them, which they can do from age 18. For mixed, men's, and women's doubles, other accounts see the peak rating and its reliability, but not the date it was set or the engine versions behind it.
+Everyone who can see a player's current rating can see their peaks: every signed-in player, while the player's account is active. This includes the ratings of players aged 13 to 17.
+
+The player also sees the date of the match behind each peak. Others see it only for singles, and only when they can see the opponent's ratings.
 
 ## For developers
 
-The API operation is `GET /api/v1/players/{code}/peak-ratings` (`get_player_peak_ratings`). The response gives `window_days` and `window_start`, the first day of the window. A deployment sets the window length with `OPEN_PEAK_RATING_WINDOW_DAYS` (default 365).
+- **In OPEN:** `GET /api/v1/players/{code}/peak-ratings` (`get_player_peak_ratings`). `window_days` and `window_start` give the window, and `replay` says which recalculation the peaks come from.
+- **For partner apps:** add `include_peaks=true` to the batch lookup, `GET /api/v1/partner/ratings`, or `"include_peaks": true` to the body of `POST /api/v1/partner/ratings/lookup`. Each player found then has `peak_ratings`, for singles and doubles, next to their current ratings. It needs the `ratings:read` scope and gives no dates of matches.
+- A deployment sets the window with `OPEN_PEAK_RATING_WINDOW_DAYS` (default 365).
