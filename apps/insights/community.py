@@ -22,7 +22,8 @@ chart out of the answer until its next release.
 
 ``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
 It reads the stored rows and never a match or a rating, and it is cached
-until a release or a withdrawal commits.
+until a release or a withdrawal commits. ``own_prediction_results()`` gives the
+two prediction charts the same way, for ``GET /api/v1/insights/predictions``.
 """
 
 import hashlib
@@ -58,9 +59,13 @@ from apps.insights.disclosure import (
 from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import (
     SERVED_CHARTS,
+    SERVED_PREDICTION_CHARTS,
     CommunityChartOut,
     CommunityGroupOut,
     CommunityInsightsOut,
+    LivePredictionGroupOut,
+    LivePredictionsOut,
+    StoredPredictionsOut,
 )
 from apps.matches.models import Match, OfficialRatingFormat, Team
 from apps.players.age import is_adult
@@ -78,6 +83,33 @@ MONTHS_SHOWN: Final = 12
 
 # The cache scope of everything read from a release.
 COMMUNITY_SCOPE: Final = "insights:community"
+
+# What each prediction chart counts, in the answer beside it. Change them with
+# what ``prediction_charts()`` counts.
+_WHICH_MATCHES: Final = (
+    "This covers every singles and doubles match in OPEN that counts toward ratings.",
+    "Each chance is worked out from the matches before that match, never from "
+    "its own result.",
+    "OPEN works out every chance again at each full recalculation, with the "
+    "engine settings named here. So a chance can differ from what OPEN showed "
+    "on the day.",
+    "Matches since the last full recalculation are not in it yet. Neither are "
+    "matches the engine gives no chance.",
+    "New players are included, and their ratings are still uncertain.",
+)
+PREDICTION_METHODS: Final[dict[str, tuple[str, ...]]] = {
+    CommunityChart.LIVE_PREDICTIONS: (
+        *_WHICH_MATCHES,
+        "Each match counts once, for one team that is picked without looking at "
+        "the result.",
+    ),
+    CommunityChart.UPSET_RATE: (
+        *_WHICH_MATCHES,
+        "Each match counts once, for the team with the lower chance. It is an "
+        "upset when that team wins.",
+        "Matches with even chances are left out.",
+    ),
+}
 
 # A fixed Postgres advisory lock key (signed 64 bits) that serializes
 # releases and withdrawals of every cadence. Taken from a digest, like the
@@ -591,4 +623,67 @@ def community_insights() -> CommunityInsightsOut:
         variant="account",
         schema=CommunityInsightsOut,
         build=_stored_charts,
+    )
+
+
+def _prediction_group_out(group: dict[str, Any]) -> LivePredictionGroupOut:
+    """A stored group, with its whole percents as fractions."""
+
+    def fraction(percent: int | None) -> float | None:
+        return None if percent is None else percent / 100
+
+    # One of the fixed names of ``disclosure.CHANCE_GROUPS``.
+    low, high = group["name"].split(" to ")
+    return LivePredictionGroupOut(
+        chance_from=int(low) / 100,
+        chance_to=int(high) / 100,
+        predicted_chance=fraction(group["mean_chance"]),
+        win_rate=fraction(group["percentage"]),
+        matches=group["matches"],
+    )
+
+
+def _stored_predictions() -> StoredPredictionsOut:
+    """The stored prediction charts, each None when no release has it.
+
+    Never loads ``large_enough``. A sparse chart leaves out its versions: a
+    missing one would tell that no replay ever ran from a few matches (CS17).
+    """
+    found: dict[str, LivePredictionsOut | None] = dict.fromkeys(
+        SERVED_PREDICTION_CHARTS
+    )
+    for release in CommunityRelease.objects.values(
+        "released_on", "methods_version", "charts"
+    ):
+        for stored in release["charts"]:
+            if stored["chart"] not in found:
+                continue
+            published = stored["status"] == "published"
+            version = (stored["version"] if published else None) or {}
+            found[stored["chart"]] = LivePredictionsOut(
+                status=stored["status"],
+                released_on=release["released_on"],
+                methods_version=release["methods_version"],
+                demonstration=stored["demonstration"],
+                engine_version=version.get("engine_version"),
+                parameters_version=version.get("parameters_version"),
+                progress=stored.get("progress"),
+                matches=stored.get("matches"),
+                method=list(PREDICTION_METHODS[stored["chart"]]),
+                groups=[
+                    _prediction_group_out(group) for group in stored.get("groups", [])
+                ],
+            )
+    return StoredPredictionsOut(**found)
+
+
+def own_prediction_results() -> StoredPredictionsOut:
+    """How predictions turned out in OPEN's own matches, the same for every
+    Account."""
+    return cached_schema(
+        namespace="own-prediction-results",
+        scopes=(COMMUNITY_SCOPE,),
+        variant="account",
+        schema=StoredPredictionsOut,
+        build=_stored_predictions,
     )

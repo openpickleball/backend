@@ -160,7 +160,13 @@ def test_the_weekly_release_is_dated_by_the_utc_day(
     release_weekly_charts()
 
     assert stored().released_on == SUNDAY
-    assert _names(stored()) == ["rating_spread", "rating_spread", *MATCH_CHARTS]
+    assert _names(stored()) == [
+        "rating_spread",
+        "rating_spread",
+        *MATCH_CHARTS,
+        "live_predictions",
+        "upset_rate",
+    ]
 
 
 # What is stored and logged

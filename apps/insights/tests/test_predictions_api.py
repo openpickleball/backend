@@ -1,25 +1,39 @@
-"""How the published predictions turned out, at
-/api/v1/insights/predictions (#724).
+"""How predictions turned out, at /api/v1/insights/predictions: in the
+published evaluation (#724) and in OPEN's own matches (#735, ADR 0164).
 
 The fixed table must equal the published report, so the report's own rows
-are kept here as they were published and parsed. Made-up Accounts only.
+are kept here as they were published and parsed. OPEN's own results are read
+from the last weekly release. Made-up Accounts and matches only.
 """
 
 import secrets
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
 from django.core.cache import cache
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.tests.factories import UserFactory
+from apps.insights.community import (
+    match_charts,
+    release_charts,
+    weekly_charts,
+    withdraw_chart,
+)
+from apps.insights.disclosure import CommunityChart
+from apps.insights.models import CommunityRelease, ReleaseCadence
+from apps.insights.tests.community_data import predicted_matches
 from apps.partners.scopes import Scope
 from apps.partners.tests.factories import approved_application
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.models import RatingReplay
+from apps.ratings.tests.factories import make_replay
 
 pytestmark = pytest.mark.django_db
 
@@ -127,6 +141,8 @@ def test_groups_under_20_matches_are_marked_small(client: Client) -> None:
 def test_the_answer_says_what_it_covers_and_its_limits(client: Client) -> None:
     body = answer(client)
     del body["groups"]
+    # OPEN's own results are apart from the evaluation's.
+    del body["live_predictions"], body["upset_rate"]
 
     assert body == {
         "demonstration": True,
@@ -152,6 +168,210 @@ def test_the_answer_says_what_it_covers_and_its_limits(client: Client) -> None:
         "method_url": f"{EVALUATION}/writeup.md",
         "small_group_matches": 20,
     }
+
+
+# OPEN's own results
+
+
+MONDAY = date(2026, 6, 29)
+NEXT_MONDAY = date(2026, 7, 6)
+CHARTS = ["live_predictions", "upset_rate"]
+FEWER = {"at_least": None, "fewer_than": 20}
+
+
+def release(today: date = MONDAY) -> None:
+    release_charts(ReleaseCadence.WEEKLY, weekly_charts, today=today)
+
+
+def enough_matches() -> RatingReplay:
+    """Under 50 percent for the counted team, so both charts are about the
+    same teams."""
+    replay = make_replay()
+    predicted_matches(180, 0.45, replay, wins=60)
+    predicted_matches(20, 0.35, replay, wins=5)
+    predicted_matches(19, 0.25, replay, wins=19)
+    return replay
+
+
+def own(client: Client) -> dict[str, Any]:
+    body = answer(client)
+    return {name: body[name] for name in CHARTS}
+
+
+def group(low: float, high: float, matches: Any = FEWER, **rates: Any) -> Any:
+    return {
+        "chance_from": low,
+        "chance_to": high,
+        "predicted_chance": None,
+        "win_rate": None,
+        "matches": matches,
+        **rates,
+    }
+
+
+def test_with_no_release_both_charts_are_null(client: Client) -> None:
+    assert own(client) == {"live_predictions": None, "upset_rate": None}
+
+
+def test_a_release_from_before_these_charts_gives_null(client: Client) -> None:
+    release_charts(ReleaseCadence.WEEKLY, match_charts, today=MONDAY)
+
+    assert own(client) == {"live_predictions": None, "upset_rate": None}
+
+
+def test_a_published_chart_shows_its_groups_as_fractions(client: Client) -> None:
+    replay = enough_matches()
+    release()
+
+    charts = own(client)
+
+    shown = [
+        group(0.0, 0.1),
+        group(0.1, 0.2),
+        group(0.2, 0.3),
+        group(
+            0.3,
+            0.4,
+            {"at_least": 20, "fewer_than": None},
+            predicted_chance=0.35,
+            win_rate=0.25,
+        ),
+        group(
+            0.4,
+            0.5,
+            {"at_least": 180, "fewer_than": None},
+            predicted_chance=0.45,
+            win_rate=0.33,
+        ),
+    ]
+    assert charts["upset_rate"]["groups"] == shown
+    assert charts["live_predictions"]["groups"] == [
+        *shown,
+        *(group(low / 10, (low + 1) / 10) for low in range(5, 10)),
+    ]
+    for chart in charts.values():
+        del chart["groups"]
+        assert chart.pop("method")
+        assert chart == {
+            "status": "published",
+            "released_on": "2026-06-29",
+            "methods_version": "2",
+            "demonstration": True,
+            "engine_version": replay.engine_version,
+            "parameters_version": replay.parameter_fingerprint,
+            "progress": None,
+            "matches": {"at_least": 200, "fewer_than": None},
+        }
+
+
+@pytest.mark.parametrize("replayed", [True, False])
+def test_cs17_a_sparse_chart_gives_only_rounded_progress(
+    client: Client, replayed: bool
+) -> None:
+    """The versions are null, or a missing one would tell that no replay ever
+    ran from a few matches."""
+    if replayed:
+        predicted_matches(9, 0.45, make_replay())
+    release()
+
+    for chart in own(client).values():
+        assert chart.pop("method")
+        assert chart == {
+            "status": "sparse",
+            "released_on": "2026-06-29",
+            "methods_version": "2",
+            "demonstration": True,
+            "engine_version": None,
+            "parameters_version": None,
+            "progress": {
+                "so_far": {"at_least": None, "fewer_than": 10},
+                "minimum": 200,
+            },
+            "matches": None,
+            "groups": [],
+        }
+
+
+def test_the_method_says_how_to_read_each_chart(client: Client) -> None:
+    release()
+
+    methods = {name: chart["method"] for name, chart in own(client).items()}
+
+    assert methods["live_predictions"] != methods["upset_rate"]
+    for sentences in methods.values():
+        assert all(text.endswith(".") and "\u2014" not in text for text in sentences)
+        text = " ".join(sentences)
+        for said in (
+            "singles and doubles",
+            "never from its own result",
+            "can differ from what OPEN showed on the day",
+            "since the last full recalculation",
+            "New players",
+            "counts once",
+        ):
+            assert said in text
+    assert "without looking at the result" in " ".join(methods["live_predictions"])
+    assert "lower chance" in " ".join(methods["upset_rate"])
+    assert "even" in " ".join(methods["upset_rate"])
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("name", CHARTS)
+def test_cs21_a_withdrawn_chart_is_null_until_the_next_release(name: str) -> None:
+    client = signed_in(PlayerFactory.create().account)
+    assert own(client)[name] is None
+
+    # Each change clears the cached answer.
+    release()
+    assert all(own(client).values())
+
+    withdraw_chart(CommunityChart(name))
+    after = own(client)
+    assert after.pop(name) is None
+    assert all(after.values())
+
+    release(NEXT_MONDAY)
+    assert own(client)[name]["released_on"] == "2026-07-06"
+
+
+def test_the_published_table_is_the_same_beside_a_release(client: Client) -> None:
+    before = answer(client)
+    enough_matches()
+    release()
+    cache.clear()
+
+    after = answer(client)
+
+    assert after["upset_rate"]
+    for name in set(before) - set(CHARTS):
+        assert after[name] == before[name]
+
+
+def test_the_second_answer_reads_no_release(client: Client) -> None:
+    release()
+
+    def reads() -> list[str]:
+        with CaptureQueriesContext(connection) as captured:
+            answer(client)
+        return [
+            query["sql"]
+            for query in captured
+            if f'FROM "{CommunityRelease._meta.db_table}"' in query["sql"]
+        ]
+
+    [first] = reads()
+    # The names of hidden groups are never loaded (CS22).
+    assert "large_enough" not in first
+    assert reads() == []
+
+
+def test_the_community_answer_does_not_give_these_charts(client: Client) -> None:
+    release()
+
+    response = client.get("/api/v1/insights/community")
+
+    assert response.status_code == 200
+    assert not {chart["chart"] for chart in response.json()["charts"]} & set(CHARTS)
 
 
 # Who may ask
