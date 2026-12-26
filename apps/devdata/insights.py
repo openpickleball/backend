@@ -30,9 +30,10 @@ change through the workflow services, the opt-outs through
 Ratings come from one ``recompute_ratings()`` after the last match, not
 from live updates, so they are the same in every run with one seed; then
 the percentiles and the network snapshot are refreshed, and the
-community charts are released: the weekly ones, the rating spread and the
-predictions included (#722, #723, #735), and the monthly ones, the
-ratings by age and by division (#733).
+community charts are released: the weekly ones, the rating spread included
+(#722, #723), the live predictions and the upset rate, which have a release
+of their own (#735, ADR 0164), and the monthly ones, the ratings by age and
+by division (#733).
 
 The scheduled matches are dated over the past year, past the 30-day
 limit on a new match (#594, ADR 0133). Each passes the day it was played

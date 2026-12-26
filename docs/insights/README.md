@@ -205,8 +205,8 @@ The same operation gives two charts from OPEN's own matches, in `live_prediction
 
 | Chart | Minimum | What it counts | Period | Groups | A group that is too small |
 | --- | --- | --- | --- | --- | --- |
-| `live_predictions` | 200 predicted matches | How often the engine's chances came true, for one team in each match, picked without looking at the result | Every counted match before the last full replay | Ten, by that team's chance | Shows "fewer than 20" and no rates |
-| `upset_rate` | 200 predicted matches | How often the team with the lower chance won. Even matches are left out | Every counted match before the last full replay | Five, by the lower chance, up to 50 percent | Shows "fewer than 20" and no rates |
+| `live_predictions` | 200 predicted matches | How often the engine's chances came true, for one team in each match, picked without looking at the result | Every match that counted at the release, up to the last full replay before it | Ten, by that team's chance | Shows "fewer than 20" and no rates |
+| `upset_rate` | 200 predicted matches | How often the team with the lower chance won. Even matches are left out | Every match that counted at the release, up to the last full replay before it | Five, by the lower chance, up to 50 percent | Shows "fewer than 20" and no rates |
 
 - **Each chance comes from the newest full replay**, which works it out from the matches before that match. So it can differ from what OPEN showed on the day.
 - **A chart is null** when no release has it, and `sparse` under its minimum.
@@ -261,9 +261,9 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 ### When charts are made
 
 - `apps.insights.tasks.release_weekly_charts` runs every day at 05:05 UTC. The first run of a week, which starts on Monday in UTC, makes the release. Later runs that week do nothing, so a failed Monday is repeated on Tuesday.
-- The same daily run then releases the two prediction charts, `live_predictions` and `upset_rate`, at most once a week, and only when at least 20 matches of both are new. New means recorded on a later UTC day than their last release. With fewer, the last release stays as it is, and the next day's run looks again. A new engine version, a voided match, or a deleted Account never causes one ([ADR 0164](../adr/0164-live-prediction-results.md)).
+- The same daily run then releases the two prediction charts, `live_predictions` and `upset_rate`, at most once a week, and only when at least 20 matches of both are new. New means recorded on a later UTC day than their last release, and not recorded again: a correction does not count, and neither does a match whose same players had one on the same day recorded by then. With fewer, the last release stays as it is, and the next day's run looks again. A new engine version, a voided match, or a deleted Account never causes one ([ADR 0164](../adr/0164-live-prediction-results.md)).
 - `apps.insights.tasks.release_monthly_charts` runs every day at 05:20 UTC and does the same for a calendar month in UTC. It makes the charts by age and by division.
-- Charts are never live. A week or a month that has a release never gets a second one. If one chart fails, the whole release of that cadence waits and the last one stays.
+- Charts are never live. A week or a month that has a release never gets a second one. If one chart fails, the whole release of that cadence waits and the last one stays. The weekly charts and the prediction charts are tried apart, so an error in one leaves the other, and the task fails when either does.
 - Only the latest release is kept: one `CommunityRelease` row for the weekly charts, one for the monthly ones, and one for the prediction charts. The API reads the stored releases, never a match, a player, or a rating.
 - A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release. A withdrawn prediction chart is null instead, and comes back only after 20 new matches.
 

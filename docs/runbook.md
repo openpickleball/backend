@@ -206,13 +206,13 @@ The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two 
    - A weekly chart from this week (from Monday, in UTC): next Monday at 05:05 UTC.
    - A monthly chart from this month (in UTC): the first of next month at 05:20 UTC.
    - A chart from before this week, or this month for a monthly one, because the run has not come yet or failed: the next daily run, at 05:05 UTC, or 05:20 UTC for a monthly one.
-   - A prediction chart: as a weekly chart, but not before 20 matches of both charts were recorded after the `released_on` day and replayed. That can take weeks. There is no way to bring it back sooner.
+   - A prediction chart: as a weekly chart, but not before 20 new matches of both charts were recorded after the `released_on` day and replayed. A correction, or a match sent again for the same players and day, is not new. That can take weeks. There is no way to bring it back sooner.
 
    If the fix is not ready, withdraw the chart again after that release.
 
 The other charts stay, and a week or a month that has a release gets no second one. A chart that shows a hidden group is a security bug: also follow [incident response](security/incident-response.md).
 
-If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The weekly run also makes the prediction charts, after the weekly release: when only they fail, the weekly charts have their new date and the task still fails. An old date on the prediction charts alone is normal. The worker then logs "Too few new matches to release these charts again." each day. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
+If the weekly charts are more than a week old, or the monthly ones are still from last month after 05:20 UTC on the first, look in the worker's runtime logs for "Community release task failed", with the error class. The task's name in the same log tells the weekly run from the monthly one. One chart that fails stops the whole release, so every chart of that release keeps its old date. The weekly run also makes the prediction charts, after the weekly release. It tries both, so one can have its new date while the other failed, and the task fails when either does. The log has one line for each error. An old date on the prediction charts alone is normal. The worker then logs "Too few new matches to release these charts again." each day. The last release stays until a run succeeds, and the tasks run again every day, at 05:05 UTC for the weekly charts and 05:20 UTC for the monthly ones.
 
 ### A staff member lost their two-factor method
 

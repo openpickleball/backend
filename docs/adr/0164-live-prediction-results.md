@@ -35,14 +35,16 @@ This answers issue #735. ADR 0153 already has the size rules for both charts. Th
 
 These two charts have a release of their own, apart from the other weekly charts. It is replaced at most once a week, and only when at least 20 matches of both charts are new (`NEW_PREDICTED_MATCHES`). Until then the last release stays as it is, with its date and its engine version. Why 20 is under case 3 below.
 
-- **A match is new when it was recorded on a later UTC day than the last release.** A match recorded that day or earlier, and confirmed or replayed only afterwards, enters the charts without counting. So the count can be too low, never too high.
+- **A match is new when it was recorded on a later UTC day than the last release.** A match recorded that day or earlier, and confirmed or replayed only afterwards, enters the charts without counting.
+- **A match recorded again is not new.** A correction, a restored match, or a voided upload sent again leaves the charts as one row and comes back as another. Twenty of those cancel out, and one really new match would stand alone. So a match does not count when it corrects another, or when a match with exactly the same players on the same day was recorded by the day of the last release. The teams, the score, and the status of that earlier match are not looked at.
+- **Both rules can leave out a match that is new,** such as a second match between the same players that day. One kind of repeat still counts: a match voided and sent again under another date or with another player, without a correction.
 - **Only a match that is in both charts now counts.** An even match does not: it is not in the upset rate. A pending, held, or voided match does not, and neither does one that waits for a replay.
 - **The rule holds for sparse charts and their progress too.** The two progress counts side by side could otherwise hint that a match had even chances.
 - **The first release waits for nothing.** There is no release to compare it with.
-- **Nothing else causes a release:** not a new engine or parameter version, a change to the methods, a voided match, or a deleted Account. A corrected match is recorded again, so it counts as new.
+- **Nothing else causes a release:** not a new engine or parameter version, a change to the methods, a voided match, or a deleted Account.
 - **A withdrawal keeps the release's date.** One withdrawn chart leaves the other. Both come back together, under the same rule, so a withdrawn chart can be gone for weeks.
 - **The number of new matches is compared in memory only.** It is never stored, logged, returned, or put in an error.
-- **The same daily task makes this release,** after the weekly one and in its own transaction. An error leaves the weekly release in place, fails the task, and is tried again the next day. So is a run with too few new matches.
+- **The same daily task makes this release,** after the weekly one and in its own transaction. It is tried also when the weekly release failed. An error in one leaves the other, fails the task, and is tried again the next day. So is a run with too few new matches.
 
 ### What the charts can still give away
 
@@ -58,22 +60,22 @@ The maintainer accepted these four cases on 2026-12-26. The first three give a c
 
 Only 20 matches in the first group and 5 in the hidden one fit, and the team with the higher chance lost all 5. In a rough simulation with made-up chances this happened in about 2 or 3 of 1,000 releases with 200 to 500 matches, and in fewer after that. The simulation did not use the mean chances, which can narrow it further.
 
-**Case 1: one chart alone, right at 200 matches.** A chart that shows has at least 200 matches. When the groups cannot hold more than 200 between them, each one is as large as it can be, and every hidden count follows. In the simulation: 2 of 80,000 made-up releases of exactly 200 matches, and none with more.
+**Case 1: one chart alone, right at 200 matches.** A chart that shows has at least 200 matches. When the groups cannot hold more than 200 between them, each one is as large as it can be, and every hidden count follows. In the simulation: 2 of 80,000 made-up releases of exactly 200 matches, and none with more. Two releases compared can do it above 200 as well: a reader who assumes that no match was voided can add 20 to the lowest total of the release before. That still gives counts only.
 
 **Case 2: the live predictions next to the matches by format.** The matches by format give a lowest and a highest total for the same matches, and the live percentages narrow the groups that show. Together they can leave one answer for a hidden group. The simulation found none. Since the matches by format move on every week and these charts may not, the two totals are often from different days, which makes it rarer still.
 
 **Case 3: two releases compared.** Someone who knows which matches are new, and the chances of all but one, can see which group the last one went to. That shows about what chance the engine gave that match. A match that is in the live predictions and not in the upset rate had even chances.
 
 - **What it reveals:** the chance is worked out from the ratings of the players, so it hints at a rating. Signed-in players can see most ratings anyway, and a player of the match already sees their own change. New is a hint about a player whose ratings nobody can see: one with a deleted or an inactive Account.
-- **What the 20 new matches do:** the last match is one of at least 20 that changed, not the only one. After a quiet week, one new match no longer stands alone.
+- **What the 20 new matches do:** the last match is one of at least 20 that were recorded since, not the only one. Repeats of the last kind above can still make up some of the 20. After a quiet week, one new match no longer stands alone.
 - **What they do not do:** stop someone who can work out the others. An organizer who records 19 matches knows those 19, and also chooses when the 20th arrives. The rule lowers the risk and does not remove it.
 
 `check_hidden_counts` excuses the pair by name, in one release and never over two. It excuses nothing for the other cases, since the made-up community of the tests does not reach them.
 
 ### What the rule itself shows
 
-- **The date.** A new release says that at least 20 more matches of both charts were recorded and replayed by that day. Between two runs of one week, it also says that there were fewer the day before. That is a number of matches and names nobody. Someone who adds matches of their own can turn it into the exact number of the others.
-- **A date that does not move.** Someone who knows every new match, and counts 20 of them, learns that one is not in both charts. It may be held, voided, waiting for a replay, left out by the engine, or even. If they can rule out the rest, it was even, before any release shows it. This is case 3 again: the same reader, who must know all the others, learns about the chance of one match. Counting even matches too would close it, but then a release could change the upset rate by a single match.
+- **The date.** A new release says that at least 20 more matches of both charts were recorded and replayed by that day. When a release could already have been made the day before, it also says that there were fewer that day. That is so within a week, and across its end when the last release is from an earlier week. That is a number of matches and names nobody. Someone who adds matches of their own can turn it into the exact number of the others.
+- **A date that does not move.** Someone who knows every new match, and counts 20 of them, learns that one is not in both charts. It may be held, voided, waiting for a replay, left out by the engine, recorded again (a correction, or the same players on the same day), or even. The same players on the same day can also be an earlier second match of theirs, one that counts or not. If they can rule out the rest, it was even, before any release shows it. This is case 3 again: the same reader, who must know all the others, learns about the chance of one match. Counting even matches too would close it, but then a release could change the upset rate by a single match.
 - **A chart that is null** says only that it was withdrawn, or never made.
 
 ## Consequences
@@ -94,5 +96,6 @@ Only 20 matches in the first group and 5 in the hidden one fit, and the team wit
 - **Show the rounded total of all matches.** Rejected: next to the groups it would narrow the hidden ones.
 - **Give percentages in only one of the two charts, or release only one.** Either removes nearly all of the pair case, or all of it. Rejected: that case names nobody, and both charts are what the issue asks for.
 - **Accept case 3 as it is,** with a release every week. Rejected: in a quiet week one new match would stand alone.
+- **Not count a match when one of its players has a pending, disputed, or voided match that day.** It would catch more repeats. Rejected: someone who knows every other new match could then tell from a date that does not move that X or Y, in the one match X against Y, has such a match with someone else. OPEN shows those only to the players in them.
 - **A higher minimum, such as 1,000 matches.** Rejected: it closes the charts for a long time, and two releases can be compared at any size.
 - **Leave out matches with a deleted or inactive player.** Rejected: the chart would change when an Account is deleted, and that change would show the same thing.
