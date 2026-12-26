@@ -1,9 +1,10 @@
 """A player's own counted matches with what the engine stored for each.
 
 The one read of ``MatchUpdate`` that lists a player's own matches (issue
-#731, ADR 0162). ``apps.ratings.performance`` and ``apps.insights.highlights``
-build on it, and a later read of the same values should too, because it is
-the one place that applies two rules:
+#731, ADR 0162). ``apps.ratings.performance``, ``apps.ratings.records``,
+``apps.insights.highlights``, and ``apps.insights.match_map`` build on it, and
+a later read of the same values should too, because it is the one place that
+applies two rules:
 
 - A doubles match uses its overall ``doubles`` row, whatever its category,
   so nothing read here names a category (ADR 0024).
@@ -80,7 +81,8 @@ class StoredMatches:
 
 @dataclass(frozen=True, slots=True)
 class TeamRating:
-    """The plain means of a team's stored values for one match.
+    """The plain means of a team's stored values for one match, or one
+    player's own values (``own_rating``).
 
     ``rating`` is from just before the match: the mean is what the engine
     itself compares. ``reliability`` is from just after it, because the one
@@ -224,6 +226,15 @@ def with_team_ratings(matches: Sequence[StoredMatch]) -> list[RatedMatch]:
             )
         )
     return found
+
+
+def own_rating(match: StoredMatch, player: Player) -> TeamRating:
+    """``player``'s own stored values for ``match``, never their team's mean.
+
+    ``match`` is one ``own_stored_matches()`` gave for the same ``player``.
+    """
+    values = PlayerMatchValues(**match.players[player.public_code])
+    return TeamRating(rating=values.rating_before, reliability=values.reliability_after)
 
 
 def _team_rating(match: StoredMatch, team: list[MatchPlayer]) -> TeamRating:
