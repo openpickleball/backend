@@ -1,14 +1,14 @@
-"""Live predictions and the upset rate in the weekly release (#735, ADR 0164).
+"""Live predictions and the upset rate, and their own release (#735, ADR 0164).
 
 The size rules have their own tests (``test_disclosure.py``). These check
-which stored chances go into the charts, for which team, and what a release
-keeps. Made-up matches only.
+which stored chances go into the charts, for which team, what a release
+keeps, and when the next one is made. Made-up matches only.
 """
 
 import json
 import logging
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from typing import Any
 
 import pytest
@@ -16,26 +16,28 @@ from django.db import connection, models
 from django.db.models import F
 from django.test.utils import CaptureQueriesContext
 
+from apps.accounts.deletion import delete_account
 from apps.insights import community
 from apps.insights.community import (
     chosen_team,
     prediction_charts,
     release_charts,
-    weekly_charts,
     withdraw_chart,
 )
 from apps.insights.disclosure import (
     MIXED_VERSIONS,
     CommunityChart,
+    Disclosure,
     PredictedMatches,
     PublishedPredictions,
     WithheldChart,
 )
-from apps.insights.models import ReleaseCadence
+from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.tests.community_data import (
     matches,
     play_game,
     predicted_matches,
+    record,
     store_update,
     stored,
 )
@@ -45,11 +47,13 @@ from apps.matches.models import (
     Match,
     MatchFlag,
     MatchFormat,
+    MatchParticipant,
     MatchStatus,
     RatingFormat,
     Team,
 )
 from apps.matches.tests.factories import MatchFactory, confirm_both_teams, raw_update
+from apps.players.tests.factories import PlayerFactory
 from apps.ratings.engine_adapter import engine_version
 from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.services import recompute_ratings
@@ -58,10 +62,12 @@ from apps.ratings.tests.factories import make_replay
 pytestmark = pytest.mark.django_db
 
 MONDAY = date(2026, 6, 29)
+TUESDAY = MONDAY + timedelta(days=1)
 NEXT_MONDAY = MONDAY + timedelta(days=7)
 DAY = date(2026, 6, 1)
 LIVE = CommunityChart.LIVE_PREDICTIONS
 UPSETS = CommunityChart.UPSET_RATE
+PREDICTIONS = ReleaseCadence.PREDICTIONS
 SINGLES, DOUBLES = MatchFormat.SINGLES, MatchFormat.DOUBLES
 FEWER = {"at_least": None, "fewer_than": 20}
 
@@ -96,10 +102,17 @@ def counts(monkeypatch: pytest.MonkeyPatch) -> Callable[[], tuple[Counts, Counts
     watch("upset_rate")
 
     def read() -> tuple[Counts, Counts]:
-        prediction_charts()
+        _charts()
         return passed["live_predictions"], passed["upset_rate"]
 
     return read
+
+
+def _charts() -> list[Disclosure]:
+    """The two charts, before any release."""
+    made = prediction_charts(MONDAY)
+    assert made is not None
+    return made
 
 
 def _total(found: Counts) -> int:
@@ -107,12 +120,12 @@ def _total(found: Counts) -> int:
 
 
 def _release(today: date = MONDAY) -> None:
-    release_charts(ReleaseCadence.WEEKLY, weekly_charts, today=today)
+    release_charts(PREDICTIONS, prediction_charts, today=today)
 
 
 def _stored(chart: CommunityChart) -> dict[str, Any]:
     found: dict[str, Any]
-    [found] = [made for made in stored().charts if made["chart"] == chart]
+    [found] = [made for made in stored(PREDICTIONS).charts if made["chart"] == chart]
     return found
 
 
@@ -292,30 +305,33 @@ def test_cs11_two_versions_fail_the_run_and_leave_the_last_release(
 ) -> None:
     predicted_matches(1, 0.45, replay)
     _release()
-    before = stored()
-    predicted_matches(1, 0.45, make_replay(**other))
+    before = stored(PREDICTIONS)
+    predicted_matches(20, 0.45, make_replay(**other), recorded_on=TUESDAY)
 
     with pytest.raises(ValueError, match=MIXED_VERSIONS):
         _release(NEXT_MONDAY)
 
-    assert (stored().released_on, stored().charts) == (MONDAY, before.charts)
+    assert (stored(PREDICTIONS).released_on, stored(PREDICTIONS).charts) == (
+        MONDAY,
+        before.charts,
+    )
 
 
 def test_two_replays_of_one_version_are_one_version(replay: RatingReplay) -> None:
     predicted_matches(1, 0.45, replay)
     predicted_matches(1, 0.45, make_replay())
 
-    assert len(prediction_charts()) == 2
+    assert len(_charts()) == 2
 
 
 def test_cs17_no_match_looks_like_fewer_than_10_with_the_version_too(
     replay: RatingReplay,
 ) -> None:
-    none = prediction_charts()
+    none = _charts()
 
     predicted_matches(9, 0.45, replay)
 
-    assert prediction_charts() == none
+    assert _charts() == none
     for found in none:
         assert found.chart.version is not None
         assert found.chart.version.engine_version == replay.engine_version
@@ -324,7 +340,7 @@ def test_cs17_no_match_looks_like_fewer_than_10_with_the_version_too(
 def test_with_no_replay_the_charts_are_sparse_with_no_version() -> None:
     predicted_matches(3, 0.45, None)
 
-    for found in prediction_charts():
+    for found in _charts():
         assert isinstance(found.chart, WithheldChart)
         assert found.chart.version is None
         assert found.chart.progress is not None
@@ -337,7 +353,7 @@ def test_with_no_replay_the_charts_are_sparse_with_no_version() -> None:
 def test_cs11_the_charts_open_at_200_matches(replay: RatingReplay) -> None:
     predicted_matches(180, 0.45, replay, wins=60)
     predicted_matches(19, 0.35, replay, wins=5)
-    for found in prediction_charts():
+    for found in _charts():
         assert isinstance(found.chart, WithheldChart)
         assert found.chart.progress is not None
         assert found.chart.progress.so_far.at_least == 190
@@ -345,18 +361,18 @@ def test_cs11_the_charts_open_at_200_matches(replay: RatingReplay) -> None:
     # The group of 19 becomes one of 20.
     predicted_matches(1, 0.35, replay)
 
-    for found in prediction_charts():
+    for found in _charts():
         assert isinstance(found.chart, PublishedPredictions)
 
 
-def test_the_weekly_release_ends_with_both_charts(replay: RatingReplay) -> None:
+def test_the_release_holds_both_charts(replay: RatingReplay) -> None:
     predicted_matches(181, 0.45, replay, wins=60)
     predicted_matches(20, 0.35, replay, wins=5)
     predicted_matches(19, 0.25, replay, wins=19)
 
     _release()
 
-    assert [chart["chart"] for chart in stored().charts][-2:] == [LIVE, UPSETS]
+    assert [chart["chart"] for chart in stored(PREDICTIONS).charts] == [LIVE, UPSETS]
     live, upsets = _stored(LIVE), _stored(UPSETS)
     assert (live["status"], live["demonstration"]) == ("published", True)
     assert live["version"] == {
@@ -381,7 +397,7 @@ def test_the_weekly_release_ends_with_both_charts(replay: RatingReplay) -> None:
     ]
     # Every chance here is under 50, so both charts are about the same teams.
     assert upsets["groups"] == live["groups"][:5]
-    assert stored().large_enough == {}
+    assert stored(PREDICTIONS).large_enough == {}
 
 
 def test_cs22_no_exact_count_or_match_is_stored_or_logged(
@@ -392,7 +408,7 @@ def test_cs22_no_exact_count_or_match_is_stored_or_logged(
     with caplog.at_level(logging.DEBUG):
         _release()
 
-    kept = json.dumps(stored().charts)
+    kept = json.dumps(stored(PREDICTIONS).charts)
     for private in ("237", "129", "4321", played[0].public_code):
         assert private not in kept
         # The SQL of the test itself is not the code's log.
@@ -412,20 +428,260 @@ def test_cs21_each_chart_can_be_withdrawn(
 
     assert withdraw_chart(chart)
 
-    names = {made["chart"] for made in stored().charts}
-    assert chart not in names
-    assert {LIVE, UPSETS} - {chart} <= names
+    names = {made["chart"] for made in stored(PREDICTIONS).charts}
+    assert names == {LIVE, UPSETS} - {chart}
 
 
 def test_both_charts_read_the_matches_in_one_query(replay: RatingReplay) -> None:
     for number in (1, 4):
         predicted_matches(number, 0.45, replay)
         with CaptureQueriesContext(connection) as captured:
-            prediction_charts()
+            _charts()
 
-        assert len(captured) == 1
+        # The other one reads the last release's date.
+        [_, captured_sql] = [query["sql"] for query in captured]
         # The players' ratings are not needed, so they are not read.
-        assert '"players"' not in captured[0]["sql"]
+        assert '"players"' not in captured_sql
+
+
+# When the next release is made
+
+
+NEW = 20
+
+
+def _shown() -> tuple[date, str, list[dict[str, Any]]]:
+    release = stored(PREDICTIONS)
+    return release.released_on, release.methods_version, release.charts
+
+
+@pytest.fixture
+def last(replay: RatingReplay) -> tuple[date, str, list[dict[str, Any]]]:
+    """A published release of last Monday."""
+    predicted_matches(180, 0.45, replay, wins=60)
+    predicted_matches(20, 0.35, replay, wins=5)
+    _release()
+    assert _stored(LIVE)["status"] == _stored(UPSETS)["status"] == "published"
+    return _shown()
+
+
+type Last = tuple[date, str, list[dict[str, Any]]]
+
+
+def _new(count: int, replay: RatingReplay | None, **values: Any) -> list[Match]:
+    """Matches since the last release, in a group that shows."""
+    return predicted_matches(
+        count, 0.45, replay, **{"recorded_on": TUESDAY, "wins": count, **values}
+    )
+
+
+def test_the_charts_are_made_again_only_with_20_new_matches(
+    replay: RatingReplay, last: Last
+) -> None:
+    _new(NEW - 1, replay)
+    _release(NEXT_MONDAY)
+    assert _shown() == last
+
+    # The next day's run tries again.
+    _new(1, replay, recorded_on=NEXT_MONDAY)
+    next_day = NEXT_MONDAY + timedelta(days=1)
+    _release(next_day)
+
+    assert stored(PREDICTIONS).released_on == next_day
+    assert _stored(LIVE)["groups"][4]["matches"]["at_least"] == 200
+
+
+def test_a_match_recorded_on_the_day_of_the_last_release_is_not_new(
+    replay: RatingReplay, last: Last
+) -> None:
+    """It may be in that release, so it never counts, whatever the hour."""
+    _new(NEW - 1, replay)
+    [played] = _new(1, replay)
+    record(played, MONDAY, time.max)
+    _release(NEXT_MONDAY)
+    assert _shown() == last
+
+    record(played, TUESDAY, time.min)
+    _release(NEXT_MONDAY)
+    assert stored(PREDICTIONS).released_on == NEXT_MONDAY
+
+
+def test_a_match_recorded_before_and_replayed_after_is_not_new(
+    replay: RatingReplay, last: Last
+) -> None:
+    _new(NEW, replay, recorded_on=DAY)
+
+    _release(NEXT_MONDAY)
+
+    assert _shown() == last
+
+
+def test_an_even_match_is_not_new(replay: RatingReplay, last: Last) -> None:
+    """It is in one of the two charts only."""
+    _new(NEW - 1, replay)
+    predicted_matches(NEW, 0.5, replay, recorded_on=TUESDAY)
+
+    _release(NEXT_MONDAY)
+
+    assert _shown() == last
+
+
+@pytest.mark.parametrize("status", [MatchStatus.PENDING, MatchStatus.VOIDED, None])
+def test_a_match_outside_the_charts_is_not_new(
+    replay: RatingReplay, last: Last, status: MatchStatus | None
+) -> None:
+    """Without a status, a match that no replay rated yet."""
+    _new(NEW - 1, replay)
+    values = {"status": status} if status else {}
+    _new(NEW, replay if status else None, **values)
+
+    _release(NEXT_MONDAY)
+
+    assert _shown() == last
+
+
+def test_cs21_a_week_gets_one_release_with_any_number_of_new_matches(
+    replay: RatingReplay, last: Last
+) -> None:
+    _new(3 * NEW, replay)
+
+    _release(MONDAY + timedelta(days=6))
+
+    assert _shown() == last
+
+
+def test_the_first_release_waits_for_no_match() -> None:
+    _release()
+
+    assert stored(PREDICTIONS).released_on == MONDAY
+
+
+def test_a_sparse_chart_and_its_progress_wait_too(replay: RatingReplay) -> None:
+    """Else the two progress counts side by side could tell that one known
+    match had even chances."""
+    predicted_matches(9, 0.45, replay)
+    _release()
+    before = _shown()
+
+    _new(NEW - 1, replay)
+    _release(NEXT_MONDAY)
+    assert _shown() == before
+
+    _new(1, replay)
+    _release(NEXT_MONDAY)
+    assert _stored(LIVE)["progress"]["so_far"]["at_least"] == 20
+
+
+def test_one_new_match_of_a_player_with_an_inactive_account_shows_nothing(
+    replay: RatingReplay, last: Last
+) -> None:
+    """The accepted case that the rule makes rarer. Made again after this one
+    match, the live predictions would show about what chance it had, and so
+    about what rating a player has whose ratings nobody can see."""
+    [played] = predicted_matches(
+        1, 0.35, replay, wins=1, recorded_on=TUESDAY, format=SINGLES
+    )
+    player = PlayerFactory.create()
+    MatchParticipant.objects.create(match=played, player=player, team=Team.A)
+    player.account.is_active = False
+    player.account.save(update_fields=["is_active"])
+
+    _release(NEXT_MONDAY)
+    assert _shown() == last
+
+    CommunityRelease.objects.all().delete()
+    _release(NEXT_MONDAY)
+    changed = [
+        group["name"]
+        for group, was in zip(
+            _stored(LIVE)["groups"], last[2][0]["groups"], strict=True
+        )
+        if group != was
+    ]
+    assert changed == ["30 to 40"]
+
+
+def _void(played: list[Match], patch: pytest.MonkeyPatch) -> None:
+    raw_update(played[0], status=MatchStatus.VOIDED)
+
+
+def _delete_the_account(played: list[Match], patch: pytest.MonkeyPatch) -> None:
+    player = PlayerFactory.create()
+    MatchParticipant.objects.create(match=played[0], player=player, team=Team.A)
+    delete_account(player.account, actor=player.account)
+
+
+def _change_the_engine(played: list[Match], patch: pytest.MonkeyPatch) -> None:
+    rows: models.QuerySet[Any] = models.QuerySet(MatchUpdate)
+    rows.update(replay=make_replay(engine_version="9.9.10"), win_probability_a=0.15)
+
+
+def _change_the_methods(played: list[Match], patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(community, "METHODS_VERSION", "made-up")
+
+
+@pytest.mark.parametrize(
+    "happened", [_void, _delete_the_account, _change_the_engine, _change_the_methods]
+)
+def test_nothing_else_makes_a_new_release(
+    replay: RatingReplay,
+    monkeypatch: pytest.MonkeyPatch,
+    last: Last,
+    happened: Callable[[list[Match], pytest.MonkeyPatch], None],
+) -> None:
+    happened(list(Match.objects.all()), monkeypatch)
+
+    _release(NEXT_MONDAY)
+
+    assert _shown() == last
+
+
+def test_a_corrected_match_is_recorded_again_so_it_is_new(
+    replay: RatingReplay, last: Last
+) -> None:
+    for old in Match.objects.all()[:NEW]:
+        raw_update(old, status=MatchStatus.VOIDED)
+    _new(NEW, replay)
+
+    _release(NEXT_MONDAY)
+
+    assert stored(PREDICTIONS).released_on == NEXT_MONDAY
+
+
+@pytest.mark.parametrize("withdrawn", [[LIVE], [UPSETS], [LIVE, UPSETS]])
+def test_cs21_a_withdrawn_chart_waits_for_20_new_matches(
+    replay: RatingReplay, last: Last, withdrawn: list[CommunityChart]
+) -> None:
+    for chart in withdrawn:
+        assert withdraw_chart(chart)
+    left = [chart for chart in last[2] if chart["chart"] not in withdrawn]
+
+    _new(NEW - 1, replay)
+    _release(NEXT_MONDAY)
+    assert _shown() == (*last[:2], left)
+
+    _new(1, replay)
+    _release(NEXT_MONDAY)
+    assert [chart["chart"] for chart in _shown()[2]] == [LIVE, UPSETS]
+    assert stored(PREDICTIONS).released_on == NEXT_MONDAY
+
+
+@pytest.mark.parametrize("new", [NEW - 1, NEW + 17])
+def test_the_number_of_new_matches_is_nowhere(
+    replay: RatingReplay, last: Last, caplog: pytest.LogCaptureFixture, new: int
+) -> None:
+    _new(new, replay)
+
+    with caplog.at_level(logging.DEBUG, logger="apps"):
+        _release(NEXT_MONDAY)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Community charts released."
+        if new >= NEW
+        else "Too few new matches to release these charts again."
+    ]
+    assert str(new) not in json.dumps(_shown()[2])
+    assert stored(PREDICTIONS).large_enough == {}
 
 
 # With the engine's own values
@@ -458,6 +714,6 @@ def test_a_real_replays_chances_are_counted(
     assert set(live) == {50}
     assert live[50][0] == 3
     assert upsets == {}
-    [found, _] = prediction_charts()
+    [found, _] = _charts()
     assert found.chart.version is not None
     assert found.chart.version.engine_version == engine_version()

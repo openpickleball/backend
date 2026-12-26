@@ -1,4 +1,4 @@
-"""The background tasks for the community charts (#722, #733, ADR 0153).
+"""The background tasks for the community charts (#722, #733, #735, ADR 0153).
 
 They run on the ``ratings`` queue and are safe to run twice: a week or a
 month that has a release never gets another.
@@ -50,8 +50,13 @@ def _release(task: "Task[..., None]", release: Callable[[], None]) -> None:
 
 
 def _release_weekly_charts(self: "Task[..., None]") -> None:
-    """Release this week's community charts, unless they are released."""
+    """Release this week's community charts, unless they are released. Then
+    the prediction charts, when enough matches are new (ADR 0164).
+
+    Each is its own transaction, so an error in the second leaves the first.
+    """
     _release(self, community.release_weekly_charts)
+    _release(self, community.release_prediction_charts)
 
 
 def _release_monthly_charts(self: "Task[..., None]") -> None:

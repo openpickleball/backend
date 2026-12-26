@@ -3,7 +3,7 @@ published evaluation (#724) and in OPEN's own matches (#735, ADR 0164).
 
 The fixed table must equal the published report, so the report's own rows
 are kept here as they were published and parsed. OPEN's own results are read
-from the last weekly release. Made-up Accounts and matches only.
+from their last release. Made-up Accounts and matches only.
 """
 
 import secrets
@@ -13,17 +13,18 @@ from typing import Any
 
 import pytest
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, models
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.tests.factories import UserFactory
+from apps.insights import community
 from apps.insights.community import (
     match_charts,
+    prediction_charts,
     release_charts,
-    weekly_charts,
     withdraw_chart,
 )
 from apps.insights.disclosure import CommunityChart
@@ -32,7 +33,7 @@ from apps.insights.tests.community_data import predicted_matches
 from apps.partners.scopes import Scope
 from apps.partners.tests.factories import approved_application
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.models import RatingReplay
+from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.tests.factories import make_replay
 
 pytestmark = pytest.mark.django_db
@@ -180,7 +181,7 @@ FEWER = {"at_least": None, "fewer_than": 20}
 
 
 def release(today: date = MONDAY) -> None:
-    release_charts(ReleaseCadence.WEEKLY, weekly_charts, today=today)
+    release_charts(ReleaseCadence.PREDICTIONS, prediction_charts, today=today)
 
 
 def enough_matches() -> RatingReplay:
@@ -308,6 +309,9 @@ def test_the_method_says_how_to_read_each_chart(client: Client) -> None:
             "since the last full recalculation",
             "New players",
             "counts once",
+            "at least 20 more matches",
+            "some weeks old",
+            "voided",
         ):
             assert said in text
     assert "without looking at the result" in " ".join(methods["live_predictions"])
@@ -317,7 +321,7 @@ def test_the_method_says_how_to_read_each_chart(client: Client) -> None:
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("name", CHARTS)
-def test_cs21_a_withdrawn_chart_is_null_until_the_next_release(name: str) -> None:
+def test_cs21_a_withdrawn_chart_is_null_until_20_more_matches(name: str) -> None:
     client = signed_in(PlayerFactory.create().account)
     assert own(client)[name] is None
 
@@ -331,7 +335,43 @@ def test_cs21_a_withdrawn_chart_is_null_until_the_next_release(name: str) -> Non
     assert all(after.values())
 
     release(NEXT_MONDAY)
+    assert own(client)[name] is None
+
+    predicted_matches(20, 0.45, make_replay(), recorded_on=MONDAY + timedelta(days=1))
+    release(NEXT_MONDAY)
     assert own(client)[name]["released_on"] == "2026-07-06"
+
+
+def test_charts_that_wait_keep_their_date_and_versions(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer stays the same to the byte, though the engine, its settings,
+    and OPEN's own rules changed."""
+    replay = enough_matches()
+    release()
+    before = client.get(PATH).content
+    cache.clear()
+
+    newer = make_replay(
+        engine_version="9.9.10", parameter_fingerprint="fedcba9876543210"
+    )
+    rows: models.QuerySet[Any] = models.QuerySet(MatchUpdate)
+    rows.filter(replay=replay).update(replay=newer)
+    predicted_matches(19, 0.45, newer, recorded_on=MONDAY + timedelta(days=1))
+    monkeypatch.setattr(community, "METHODS_VERSION", "made-up")
+    release(NEXT_MONDAY)
+
+    assert client.get(PATH).content == before
+
+    cache.clear()
+    predicted_matches(1, 0.45, newer, recorded_on=MONDAY + timedelta(days=1))
+    release(NEXT_MONDAY)
+    chart = own(client)["upset_rate"]
+    assert (chart["released_on"], chart["methods_version"]) == (
+        "2026-07-06",
+        "made-up",
+    )
+    assert chart["engine_version"] == "9.9.10"
 
 
 def test_the_published_table_is_the_same_beside_a_release(client: Client) -> None:

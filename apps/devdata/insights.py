@@ -71,7 +71,11 @@ from apps.devdata.seed import (
     verify_login_address,
 )
 from apps.events.models import EventKind
-from apps.insights.community import release_monthly_charts, release_weekly_charts
+from apps.insights.community import (
+    release_monthly_charts,
+    release_prediction_charts,
+    release_weekly_charts,
+)
 from apps.insights.models import CommunityRelease
 from apps.matches.models import (
     BestOf,
@@ -553,6 +557,7 @@ def seed_insights(*, level: Level, password: str, logins: int) -> InsightsSummar
     # only.
     CommunityRelease.objects.all().delete()
     release_weekly_charts()
+    release_prediction_charts()
     release_monthly_charts()
 
     ours = Match.objects.filter(pk__in=builder.matches)

@@ -143,8 +143,6 @@ def test_cs25_the_spreads_are_demonstrations_and_the_match_charts_are_not() -> N
         ("matches_by_month", None, False),
         ("matches_by_weekday", None, False),
         ("matches_by_format", None, False),
-        ("live_predictions", None, True),
-        ("upset_rate", None, True),
     ]
 
 
@@ -394,8 +392,6 @@ def test_cs21_withdrawing_the_spread_removes_both_formats_only() -> None:
         "matches_by_month",
         "matches_by_weekday",
         "matches_by_format",
-        "live_predictions",
-        "upset_rate",
     ]
     release(NEXT_MONDAY)
     assert list(spreads()) == ["singles", "doubles"]

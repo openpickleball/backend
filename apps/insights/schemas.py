@@ -989,8 +989,9 @@ class LivePredictionsOut(Schema):
         "predicted matches yet, so show the progress."
     )
     released_on: date = Field(
-        description="The UTC date the chart was made. The numbers do not change "
-        "until the next release."
+        description="The UTC date the chart was made. It is made again at most "
+        "once a week, and only after enough new matches, so it can be weeks old: "
+        "show the date."
     )
     methods_version: str = Field(
         description="The version of the rounding and hiding rules that made it."

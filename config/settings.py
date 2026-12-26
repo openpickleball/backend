@@ -1129,7 +1129,8 @@ INSTALLED_APPS = [
     "apps.network",
     # A player's insights about their own matches, such as the activity
     # calendar (#726), the published prediction results (#724), and the
-    # stored releases of the community charts (#722, ADR 0153).
+    # stored releases of the community charts (#722, ADR 0153) and of OPEN's
+    # own prediction results (#735, ADR 0164).
     "apps.insights",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
@@ -1803,6 +1804,8 @@ CELERY_BEAT_SCHEDULE = {
     # weekly, but the entry is daily: the first run of a week, from Monday
     # in UTC, releases them, and later runs that week do nothing. So a run
     # that failed or was missed is repeated the next day, not a week later.
+    # Each run then releases the prediction charts (#735, ADR 0164), at most
+    # once a week and only after enough new matches.
     # After the scheduled replay at 03:45. A run missed for an hour is
     # dropped.
     "release-community-charts": {

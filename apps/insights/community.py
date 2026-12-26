@@ -13,7 +13,9 @@ who leaves rankings is gone at the next release (CS5). A detail chart also
 leaves out a player who hides that detail (CS2).
 
 The live predictions and the upset rate (#735, ADR 0164) read the chances
-the newest replay stored. The engine groups them (hard rule 2).
+the newest replay stored. The engine groups them (hard rule 2). They have a
+release of their own, ``release_prediction_charts()``, which is made again only
+after ``NEW_PREDICTED_MATCHES`` more matches.
 
 A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
@@ -84,6 +86,11 @@ MONTHS_SHOWN: Final = 12
 # The cache scope of everything read from a release.
 COMMUNITY_SCOPE: Final = "insights:community"
 
+# How many matches must be new before the two prediction charts are made again
+# (ADR 0164). One or two known matches would else show about what chance the
+# engine gave them.
+NEW_PREDICTED_MATCHES: Final = 20
+
 # What each prediction chart counts, in the answer beside it. Change them with
 # what ``prediction_charts()`` counts.
 _WHICH_MATCHES: Final = (
@@ -96,6 +103,9 @@ _WHICH_MATCHES: Final = (
     "Matches since the last full recalculation are not in it yet. Neither are "
     "matches the engine gives no chance.",
     "New players are included, and their ratings are still uncertain.",
+    "OPEN makes this again only after at least "
+    f"{NEW_PREDICTED_MATCHES} more matches, so it can be some weeks old. A match "
+    "that was voided since can still be in it.",
 )
 PREDICTION_METHODS: Final[dict[str, tuple[str, ...]]] = {
     CommunityChart.LIVE_PREDICTIONS: (
@@ -120,14 +130,15 @@ _LOCK_KEY: Final = int.from_bytes(
     signed=True,
 )
 
-type Build = Callable[[date], Sequence[Disclosure]]
+# None keeps the last release.
+type Build = Callable[[date], Sequence[Disclosure] | None]
 
 
 def period_start(cadence: ReleaseCadence, day: date) -> date:
-    """The first day of ``day``'s week, a Monday, or of its month."""
-    if cadence == ReleaseCadence.WEEKLY:
-        return day - timedelta(days=day.weekday())
-    return day.replace(day=1)
+    """The first day of ``day``'s month, or of its week, a Monday."""
+    if cadence == ReleaseCadence.MONTHLY:
+        return day.replace(day=1)
+    return day - timedelta(days=day.weekday())
 
 
 def _first_month(today: date) -> date:
@@ -391,9 +402,10 @@ def _predicted(
     ]
 
 
-def prediction_charts() -> list[Disclosure]:
+def prediction_charts(today: date) -> list[Disclosure] | None:
     """How often the engine's chances came true, then how often the team with
-    the lower chance won (#735, ADR 0164).
+    the lower chance won (#735, ADR 0164). None when the last release stays:
+    fewer than ``NEW_PREDICTED_MATCHES`` matches of both charts are new.
 
     The chances of the newest replay for every counted match (CS4), singles
     and doubles together. The engine works each out from the matches before
@@ -403,9 +415,20 @@ def prediction_charts() -> list[Disclosure]:
     chance, and one without a winner, which no counted match is. An even match
     is left out of the upset rate only.
 
-    One query, so the two charts cannot disagree about a match. It reads no
-    player.
+    A match is new when it was recorded on a later UTC day than the last
+    release. One recorded that day or before is not, though it may have been
+    confirmed or replayed since: the count may be too low, never too high. An
+    even match is not in both charts, so it is not new either. Never store,
+    log, or return the count.
+
+    One query for the matches, so the two charts and the count cannot disagree
+    about one. It reads no player.
     """
+    last = (
+        CommunityRelease.objects.filter(cadence=ReleaseCadence.PREDICTIONS)
+        .values_list("released_on", flat=True)
+        .first()
+    )
     rows = (
         MatchUpdate.objects.filter(
             match__in=Match.objects.counted(),
@@ -417,6 +440,7 @@ def prediction_charts() -> list[Disclosure]:
         .values(
             "pk",
             "match__public_code",
+            "match__created_at",
             "win_probability_a",
             "replay__engine_version",
             "replay__parameter_fingerprint",
@@ -425,6 +449,7 @@ def prediction_charts() -> list[Disclosure]:
     )
     live: list[tuple[float, bool]] = []
     upsets: list[tuple[float, bool]] = []
+    new = 0
     versions: set[EngineVersion] = set()
     for row in rows.iterator():
         versions.add(
@@ -446,6 +471,10 @@ def prediction_charts() -> list[Disclosure]:
         live.append(by_team[chosen_team(row["match__public_code"])])
         if not _is_even(chance_a):
             upsets.append(min(by_team.values()))
+            if last and row["match__created_at"].astimezone(UTC).date() > last:
+                new += 1
+    if last and new < NEW_PREDICTED_MATCHES:
+        return None
     version = _one_version(versions)
     return [
         live_predictions(_predicted(live, version)),
@@ -455,7 +484,7 @@ def prediction_charts() -> list[Disclosure]:
 
 def weekly_charts(today: date) -> list[Disclosure]:
     """Every chart of the weekly release (CS21)."""
-    return [*rating_spreads(), *match_charts(today), *prediction_charts()]
+    return [*rating_spreads(), *match_charts(today)]
 
 
 def monthly_charts(today: date) -> list[Disclosure]:
@@ -489,7 +518,8 @@ def release_charts(
 ) -> None:
     """Replace ``cadence``'s release with ``build(today)``, once a period.
 
-    Does nothing when the period has a release (CS21). The lock comes before
+    Does nothing when the period has a release (CS21), or when ``build`` gives
+    None. The lock comes before
     the row is read and the day is taken, so of two runs at once, the second
     sees the first one's release. An error rolls back and leaves the last
     release. Returns nothing and logs fixed text (CS22). ``today`` is the UTC
@@ -510,6 +540,9 @@ def release_charts(
             logger.info("Community charts already released for this period.")
             return
         disclosures = build(today)
+        if disclosures is None:
+            logger.info("Too few new matches to release these charts again.")
+            return
         CommunityRelease.objects.update_or_create(
             cadence=cadence,
             defaults={
@@ -526,9 +559,15 @@ def release_charts(
 
 
 def release_weekly_charts() -> None:
-    """This week's release of the rating spread, the match charts, and the
-    prediction charts, unless it has one."""
+    """This week's release of the rating spread and the match charts, unless it
+    has one."""
     release_charts(ReleaseCadence.WEEKLY, weekly_charts)
+
+
+def release_prediction_charts() -> None:
+    """A new release of the live predictions and the upset rate, unless this
+    week has one or too few matches are new (ADR 0164)."""
+    release_charts(ReleaseCadence.PREDICTIONS, prediction_charts)
 
 
 def release_monthly_charts() -> None:
@@ -544,8 +583,9 @@ def withdraw_chart(chart: CommunityChart) -> bool:
     not marked, and so are its large enough groups, which then start again
     (CS12). A release keeps its date, so the chart comes back with the first
     run of a period that has no release: the next period when the release is
-    from this one, or the next run when it is older. False when no release
-    has the chart.
+    from this one, or the next run when it is older. A prediction chart also
+    waits for ``NEW_PREDICTED_MATCHES`` new matches since that date (ADR 0164).
+    False when no release has the chart.
     """
     withdrawn = False
     with transaction.atomic():

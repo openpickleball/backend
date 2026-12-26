@@ -244,7 +244,13 @@ def test_no_hidden_count_follows_from_two_releases(
             ):
                 others += histories(before)
     for made in real:
-        assert not check_hidden_counts(made, others)["totals meet"]
+        # No match is new, so the prediction charts are the same ones.
+        for name in SERVED_PREDICTION_CHARTS:
+            assert made[1].charts[name, None] == made[0].charts[name, None]
+        result = check_hidden_counts(made, others)
+        assert not result["totals meet"]
+        # That case is accepted for one release only (ADR 0164).
+        assert not result["prediction pair"]
 
 
 @pytest.mark.usefixtures("_charts")
@@ -444,6 +450,14 @@ def test_the_two_prediction_charts_can_leave_one_count() -> None:
 
     assert result["prediction pair"] == 1
     assert set(result) == {"checked", "prediction pair"}
+
+
+def test_the_two_prediction_charts_are_excused_in_one_release_only() -> None:
+    history = [*_predictions(), *_predictions()]
+    others = [[*other, *other] for other in _similar()]
+
+    with pytest.raises(AssertionError, match=r"90 to 100, with \('upset_rate', None\)"):
+        check_hidden_counts(history, others)
 
 
 def test_another_pair_that_leaves_one_count_is_not_excused(monkeypatch: Patch) -> None:

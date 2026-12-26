@@ -48,6 +48,7 @@ from apps.insights.tests.community_data import (
     matches,
     play_game,
     rate,
+    record,
     store_update,
 )
 from apps.matches.models import (
@@ -212,7 +213,7 @@ def _live_chance(match: Match, day: date) -> str | None:
 def _lower_chance(match: Match, day: date) -> str | None:
     """None for an even match too."""
     chance = _team_a_chance(match)
-    if chance is None or chance == 0.5:
+    if chance is None or round(chance, 9) == 0.5:
         return None
     return _chance_group(min(chance, 1 - chance))
 
@@ -355,10 +356,12 @@ def _player(rating: float, age: int, state: str, division: str) -> Player:
 
 def _predict(played: Sequence[Match], chances: Sequence[float]) -> None:
     """One replay's chance for each match, for the team that counts. That team
-    wins about as often as it should."""
+    wins about as often as it should. Each match was recorded on the day it was
+    played, all of them before the first release."""
     replay = make_replay()
     seen: Counter[float] = Counter()
     for match, chance in zip(played, chances, strict=True):
+        record(match, match.played_on)
         team = _team_counted(match)
         seen[chance] += 1
         won = int(seen[chance] * chance) > int((seen[chance] - 1) * chance)
@@ -491,7 +494,7 @@ def released(day: date, *, fresh: bool = False) -> Release:
     publish(day, fresh=fresh)
     charts = {
         (chart["chart"], chart["rating_format"]): chart
-        # The weekly charts first.
+        # The weekly charts first, and the monthly ones last.
         for release in CommunityRelease.objects.order_by("-cadence")
         for chart in release.charts
     }
@@ -826,10 +829,11 @@ def totals_meet(release: Release, one: Key, other: Key) -> bool:
     return max(low, other_low) == min(high, other_high)
 
 
-def prediction_pair(one: Key, other: Key) -> bool:
-    """ADR 0164's accepted case, for these two charts and no other pair: a
-    group of upsets is two live groups added together."""
-    return {one[0], other[0]} == {"live_predictions", "upset_rate"}
+def prediction_pair(history: Sequence[Release], one: Key, other: Key) -> bool:
+    """ADR 0164's accepted pair, for these two charts in one release and
+    nothing else: a group of upsets is two live groups added together."""
+    pair = {"live_predictions", "upset_rate"}
+    return len(history) == 1 and {one[0], other[0]} == pair
 
 
 def accepted_over_two(
@@ -884,7 +888,8 @@ def check_hidden_counts(
     that gives exactly the same charts. The case accepted over two releases
     excuses only what a chart gives away on its own, never what a second one
     adds. The case of the two prediction charts excuses only what the second
-    one adds, never what a chart gives away on its own. Returns how many it checked, and how many each accepted case excused.
+    one adds in one release, never what a chart gives away on its own. Returns
+    how many it checked, and how many each accepted case excused.
     """
     result: Counter[str] = Counter()
     leaks: list[str] = []
@@ -906,7 +911,7 @@ def check_hidden_counts(
                 result["totals meet"] += 1
             elif not witnesses and accepted_over_two(history, key, index, cell):
                 result["two releases"] += 1
-            elif witnesses and prediction_pair(key, second):
+            elif witnesses and prediction_pair(history, key, second):
                 result["prediction pair"] += 1
             else:
                 leaks.append(f"{key}, {cell}, with {second}")

@@ -49,8 +49,8 @@ and names nobody.
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), and beside it the last
-weekly release of the live predictions and the upset rate in OPEN's own
-matches (#735, ADR 0164). The community charts (``get_community_insights``,
+release of the live predictions and the upset rate in OPEN's own matches
+(#735, ADR 0164). The community charts (``get_community_insights``,
 #722, #723, #733, ADR 0153) are the last weekly release of how the ratings
 are spread and of rounded match counts, and the last monthly release of the
 ratings by age and by division, over all of OPEN. They are read from the
@@ -457,11 +457,12 @@ def get_prediction_results(request: HttpRequest) -> PredictionResultsOut:
     now. Show the limits with it, and mark a small group: its win rate says
     little.
 
-    live_predictions and upset_rate are OPEN's own results, made once a week.
-    Show the method and the engine version with them. Each is in one of three
-    states:
+    live_predictions and upset_rate are OPEN's own results. They are made at
+    most once a week, and only after at least 20 more matches, so they can be
+    weeks old. Show released_on, the method, and the engine version with them.
+    Each is in one of three states:
 
-    - null: not available now. Say so, and do not show an empty chart.
+    - null: not available now, which can last for weeks. Say so, and do not show an empty chart.
     - sparse: too few matches yet. Show the progress toward the minimum.
     - published: show the groups. One with fewer than 20 matches has no
       rates: show "fewer than 20", never zero or a missing group. Counts are
