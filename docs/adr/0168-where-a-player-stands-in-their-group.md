@@ -122,7 +122,7 @@ This was checked against the attacks we could think of, with made-up numbers:
 
 And the people in it:
 
-- **Someone who hides their age or division,** or leaves rankings, is out of the chart from the next release. Their own standing stops at once, and nobody else can see that it did. The answer never uses a detail that another player hides.
+- **Someone who hides their age or division,** or leaves rankings, is out of the chart from the next release. Their own standing stops at once, and nobody else can see that it did. The answer never uses a detail that another player hid when the chart was made. One hidden since then stays in the chart's numbers until the next release, as today (CS5).
 - **Players under 18** are never counted and get no standing. A player who joined at 13 to 17 starts with rankings and both details private. Turning 18 changes nothing by itself.
 - **Inactive and deleted Accounts** stay in the chart until the next release, as today (CS5). They get no answer, since they cannot sign in.
 - **Blocked players.** OPEN has no way for one player to block another. If it gets one, nothing changes here, because the answer names nobody.
