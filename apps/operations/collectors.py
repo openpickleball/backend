@@ -70,6 +70,9 @@ def _age(at: datetime, now: datetime) -> float:
 
 @collector(QUEUE_LENGTH, database=False)
 def read_queue_lengths(now: datetime) -> Iterable[Reading]:
+    # Beat sends send-due-webhook-events each minute, in the same second as
+    # the sampler, so ``webhooks`` can read 1 with nothing stuck. A warning
+    # must not start at 1.
     from config import operations
 
     return [

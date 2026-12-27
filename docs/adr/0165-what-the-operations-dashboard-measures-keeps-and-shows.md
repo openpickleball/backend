@@ -15,7 +15,7 @@ The owner made these four choices on 2026-12-26.
 | Question | Choice | What was not chosen |
 | --- | --- | --- |
 | 1. May OPEN count requests, tasks, and records as totals, while the Privacy Policy says it adds "no tracking or analytics of its own"? | Yes, inside the rules below. A total says how a service is doing, not what a person did | Dropping the Requests, Activity, and Security tabs |
-| 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 515 MB of the 10 GiB disk | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
+| 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 515 MB of the 10 GiB disk (an estimate; measured after building, about 760 MB at the limit and 11 MB with the first series, see Consequences) | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
 | 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin. With few players, a quiet hour with one email hints that somebody signed up or signed in, but never who | Showing everything to all staff tells moderators things their role does not need. Hiding service health means only the owner can tell that something is down |
 | 4. Who sees the Security tab (failed sign-ins, refused requests)? | Superusers only | A permission of its own, for one trusted person who is not a superuser. It can be added later |
 
@@ -86,7 +86,7 @@ The issue guessed about 100 series. The panels as written need more: roughly 140
 | The limit: 200 every 5 minutes and 1,000 every hour, 30 days | 2,448,000 | 405 MB |
 | The limit: 1,400 daily rows, 397 days | 555,800 | 109 MB |
 
-At the limit that is about 515 MB, 5% of the smallest disk. On a development computer, reading a week of 5-minute samples for 24 series, or 13 months of daily rows for over 100, took under 20 ms.
+At the limit that is about 515 MB, 5% of the smallest disk. The tables as built take about 760 MB at the limit, and about 11 MB with the first series (see "Size as built" under Consequences). On a development computer, reading a week of 5-minute samples for 24 series, or 13 months of daily rows for over 100, took under 20 ms.
 
 ### How a sample is taken
 
@@ -194,10 +194,9 @@ Two places need care while OPEN has few players:
 
 ## Consequences
 
-- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817), OD18 and OD23 (the counters, with the first panel that counts, #807 or #808), and OD19 (#812). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
 - **What #804 built** is in `apps/operations`: the registry, the tables `operations.Sample` and `operations.DailySample`, and `read_series` for the four ranges of OD29. The first metrics are the length of each queue, the emails waiting, the age of the oldest one, and the age of the worker heartbeat. The `take-operations-samples` entry runs at minute 3 of every 5, which no other timed task but the one that runs each minute uses, so the queue lengths do not count what was just sent. The `roll-up-operations-samples` entry runs daily at 00:27 UTC.
 - **Size as built,** measured on Postgres 18 with made-up rows, indexes included. The first 7 series take 11 MB for 30 days, and under 1 MB for 13 months of daily rows. At the limit of OD14, with names and labels of about 35 characters together, the samples take 602 MB and the daily rows 157 MB. That is about 760 MB, or 7% of the smallest disk, more than the estimate of 515 MB above. Shorter names take less.
-- The Valkey counters of OD18 and OD23 come with the first panel that counts (#807 or #808), since nothing counts yet.
 - An hourly, daily, or weekly metric whose collector fails is tried again 5 minutes later, until it stores a row.
 - The issues for some panels ask for more than these rules allow. #808 shows all staff only server errors, p50, and p95 for the sign-in area (OD32). #809 shows rows waiting for cleanup as one total (OD32). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
