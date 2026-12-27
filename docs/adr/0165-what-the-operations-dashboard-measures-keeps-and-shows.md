@@ -3,6 +3,7 @@
 - Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. No chart is built yet
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
+- Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered)
 
 This answers issue #803, the first step of epic #802.
 
@@ -136,7 +137,11 @@ This changes today's page in one way. All staff now see its moderation counts. A
 
 ### Charts
 
-**OD28. The server draws them as SVG** in Django templates, with positions as attributes and colors from a static stylesheet. No chart library, no change to the Content Security Policy, and nothing loaded from another host. A small static script may add hover values. Everything else works without it, and every chart has a table view.
+**OD28. Chart.js draws the line, area, and bar charts** (amended 2026-12-27, #805). Django templates draw the rest: status tiles, meters, the heatmap, and the event timeline, as HTML or SVG with colors from a static stylesheet.
+
+- **One pinned file, from OPEN's own static files,** with its version, license, and checksum recorded. It loads on the Operations pages only, never from another host.
+- **The Content Security Policy does not change** (ADR 0040). Each chart's data is in a JSON block in the page, and one static script of ours reads it. There is no inline script or style.
+- **Every chart has a text summary and a table view from the server.** Chart.js draws on a canvas, which a screen reader cannot read. Without JavaScript the charts do not draw, but the summaries, tables, tiles, and meters still work.
 
 **OD29. Fewer points on longer ranges.** A line shows 24 hours in 5-minute steps, 7 days in hours, 30 days in 4-hour steps, and 13 months in days. Each metric says how its samples combine: added up, average, last, or highest. Queue lengths and ages use the highest, so a short spike does not disappear.
 
@@ -212,4 +217,6 @@ Two places need care while OPEN has few players:
 - **Keep every sample for 13 months.** About 13 times the rows, for detail nobody reads a year later.
 - **One row for each time, with every value in JSON.** Smaller, but the database could then not enforce one value for each series, and any text could get in.
 - **Take samples outside the worker,** in beat or a web process. Beat would run database queries it is not built for, and two web processes would sample twice. The gaps are honest: they show that the worker was busy.
-- **A chart library.** The ones that draw in the browser often set inline styles, which the policy refuses, and each adds a dependency to watch.
+- **Draw every chart ourselves as SVG on the server.** This was the first decision in OD28, because libraries that draw in the browser "often set inline styles, which the policy refuses", and each adds a dependency to watch. The first reason does not hold for every library. On 2026-12-27, a line chart in Chart.js 4.6.4 drew in Chrome under OPEN's exact policy with no violation. Our own SVG would show charts without JavaScript and follow the admin's theme through CSS alone. But OPEN would have to write and maintain axes, tick labels, stacking, narrow layouts, and hover values, which are not specific to OPEN. One more dependency is the smaller cost.
+- **Other chart libraries.** uPlot 1.6.32 also passed that test and is smaller, but leaves more for us to build, such as stacked bars. ECharts 6.1.0 broke the policy with its tooltip open. Plotly's HTML output has an inline script, and pygal's SVG has an inline style element. The policy refuses both.
+- **A Django admin chart package.** `django-admincharts` and `django-admin-list-charts` add a chart to a model's list page, and the Operations page is not one. `django-admin-charts` is set up in the admin itself, while OPEN's metrics and their permissions are fixed in code (OD26).
