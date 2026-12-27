@@ -20,6 +20,7 @@
 - Amended by: [ADR 0144](0144-de-identified-engine-dataset.md) (#485: match results are also used to test and improve the rating engine and the rating spec, from de-identified copies that approved volunteers hold for at most 90 days)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: `public_card` goes; a Linked App with `ratings:read` can show the player's rating card, with their ratings, to whoever the app lets see it, with no OPEN sign-in, players aged 13 to 17 included)
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no External ID or external rating is ever stored for a player)
+- Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #384 (player search can list the players in a region or city, with no name needed, only players who are in search and show their city and region)
 - Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: community stats use the birth year, gender division, and region of adults who show them, in groups only; the birth year and month are also read to leave out anyone under 18; the charts by age and by gender division are built, #733, and the state chart, which uses the region, is not yet)
 - Amended by: [ADR 0157](0157-evaluation-export.md) (#789: the maintainer keeps private files of counted matches, with OPEN Codes and real dates, to evaluate the ratings; built, and the Privacy Policy describes it since version 29; no export may run yet, see its runbook)
 
