@@ -113,6 +113,14 @@ ul.operations-links {
   display: none;
 }
 
+.operations-refresh button {
+  padding: 0.5rem 0.75rem;
+}
+
+.operations-refresh button[aria-pressed="true"] {
+  outline: 2px solid var(--body-fg);
+}
+
 .operations-refresh p {
   margin: 0;
 }

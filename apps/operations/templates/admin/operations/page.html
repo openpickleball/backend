@@ -8,18 +8,26 @@ fingerprints only, never personal data or an OPEN Code. Times are UTC.
 
 The panel is all that a tab, a range, or a refresh changes, and a fragment
 sends it alone. Every Operations page loads the chart files, because a tab
-with charts may take the place of one without.
+with charts may take the place of one without. docs/operations-dashboard.md
+says why each htmx-config value is there.
 {% endcomment %}
 
 {% block title %}{{ page.title }} | Operations | {{ site_title }}{% endblock %}
 
 {% block extrahead %}{{ block.super }}{% include "charts/head.html" %}
-<link rel="stylesheet" href="{% static "operations/dashboard.css" %}">{% endblock %}
+<link rel="stylesheet" href="{% static "operations/dashboard.css" %}">
+<meta name="htmx-config" content="{&quot;includeIndicatorStyles&quot;: false, &quot;allowEval&quot;: false, &quot;historyCacheSize&quot;: 0, &quot;refreshOnHistoryMiss&quot;: true, &quot;attributesToSettle&quot;: [&quot;class&quot;], &quot;scrollIntoViewOnBoost&quot;: false, &quot;timeout&quot;: 30000}">
+<script src="{% static "operations/vendor/htmx/htmx-2.0.11.min.js" %}" defer></script>
+<script src="{% static "operations/dashboard.js" %}" type="module"></script>{% endblock %}
 
 {% block nav-sidebar %}{% endblock %}
 
 {% block content %}
 <div id="content-main">
+<div class="operations-refresh" id="operations-refresh" hidden>
+<button type="button" class="button" id="operations-pause" aria-pressed="false">Pause refresh</button>
+<p id="operations-message" role="status"></p>
+</div>
 {% include "admin/operations/panel.html" %}
 </div>
 {% endblock %}
