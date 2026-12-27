@@ -542,7 +542,7 @@ def test_the_peaks_state_the_minimum_reliability(
     assert "not a low rating" in peaks
     # The other reasons a format can be missing. A partner only ever gets
     # singles and doubles, so no category is hidden from it.
-    assert "since the replay are not in yet" in peaks
+    assert "since the last replay are not in yet" in peaks
     hidden_category = "category may also be one the viewer may not see"
     assert (hidden_category in peaks) == (name == "PlayerPeakRatingsOut")
 
@@ -556,7 +556,7 @@ def test_both_peaks_name_the_minimum_reliability(
     window_peak = _schema(document, name)["properties"]["window_peak"]
     text = _flat(window_peak["description"])
     assert "not enough reliable matches in the last window_days days" in text
-    assert "since the replay are not in yet" in text
+    assert "since the last replay are not in yet" in text
 
 
 @pytest.mark.parametrize(

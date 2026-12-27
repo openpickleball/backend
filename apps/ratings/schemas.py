@@ -465,8 +465,8 @@ _WINDOW_PEAK = (
     "peak until then. OPEN does not decide who may enter an event. Null when "
     "no match in this rating format played in the window counts. That means "
     "not enough reliable matches in the last window_days days, not a low "
-    "rating. Matches since the replay are not in yet. OPEN never fills it "
-    "from the current rating or lifetime_high."
+    "rating. Matches since the last replay are not in yet. OPEN never fills "
+    "it from the current rating or lifetime_high."
 )
 _LIFETIME_HIGH = (
     "The player's highest rating from any match that left them with a "
@@ -489,8 +489,8 @@ _MINIMUM_RELIABILITY = (
 _NO_PEAK = (
     "When singles or doubles is missing, there are not enough reliable "
     "matches yet: none left them with minimum_reliability or more. That is "
-    "not a low rating. Matches since the replay are not in yet, which can "
-    "take up to about a week, so look at the current rating and its "
+    "not a low rating. Matches since the last replay are not in yet, which "
+    "can take up to about a week, so look at the current rating and its "
     "reliability."
 )
 _PEAK_REPLAY = (
