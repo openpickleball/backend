@@ -74,6 +74,8 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
         "picture_upload_blocked",
         "recorded_match_emails",
         "rating_change_emails",
+        "estimated_rating",
+        "estimated_rating_given_at",
     }
 
 

@@ -2,6 +2,7 @@
 
 **Status:** approved by the maintainer on 2026-12-20, with the decisions in section 8. What is built is tracked in the sub-issues of [#719](https://github.com/openpickleball/backend/issues/719).
 **What is built:** [README.md](README.md) defines every number the API gives, and wins where this page differs.
+**Improvement over time:** [tested on made-up players](05-improvement.md) in #740. No measure was good enough, and the decision is open.
 **Read first:** [findings](01-codebase-findings.md) and [research](02-research.md).
 
 ## Summary
