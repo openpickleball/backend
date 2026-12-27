@@ -48,6 +48,7 @@ from apps.operations.thresholds import (
 from apps.ratings.freshness import RatingFreshness, rating_freshness
 from apps.webhooks.status import webhook_status
 from config import operations
+from config.operations import WorkerHeartbeat
 
 # The permission behind each count (OD26): the one that guards the admin
 # list its records are in.
@@ -68,6 +69,18 @@ def _time_text(at: datetime | None, view: View, *, none: str) -> str:
     if at is None:
         return none
     return f"{at:%Y-%m-%d %H:%M} UTC ({_ago(at, view)})"
+
+
+def _known[T](read: Callable[[], T]) -> T | Unavailable:
+    """What ``read`` returns, or that it failed, for a judge to go on.
+
+    A judge that uses two reads must not let one that failed hide what
+    the other one proves.
+    """
+    try:
+        return read()
+    except Unavailable as failed:
+        return failed
 
 
 def _number(name: str, count: Callable[[], int]) -> Callable[[View], int]:
@@ -114,27 +127,36 @@ def _worker_text(name: str, workers: Kept[frozenset[str]]) -> str:
     return "yes" if name in workers.value else "no worker"
 
 
-def _judge_tasks(view: View) -> Finding:
-    beat = view.heartbeat
-    waiting = {
+def _waiting_now(view: View) -> dict[str, float]:
+    """The tasks waiting in each queue, from the latest samples."""
+    return {
         queue: value
         for (metric, queue), (_, value) in view.latest_samples.items()
         if metric == QUEUE_LENGTH.name
     }
-    if beat is not None and beat.late:
+
+
+def _judge_tasks(view: View) -> Finding:
+    """The most serious thing that is known, even when a read failed."""
+    beat = _known(lambda: view.heartbeat)
+    waiting = _known(lambda: _waiting_now(view))
+    sizes = {} if isinstance(waiting, Unavailable) else waiting
+    if isinstance(beat, WorkerHeartbeat) and beat.late:
         return Finding(
             Status.PROBLEM,
             f"The last worker heartbeat was {_ago(beat.at, view)}.",
             Runbook.COMMON_CAUSES,
         )
-    if long := [name for name, value in waiting.items() if value >= QUEUE_PROBLEM]:
-        return _long_queues(Status.PROBLEM, long, waiting)
+    if long := [name for name, value in sizes.items() if value >= QUEUE_PROBLEM]:
+        return _long_queues(Status.PROBLEM, long, sizes)
     if beat is None:
         return Finding(
             Status.WARNING, "No worker heartbeat yet.", Runbook.OPERATIONS_PAGE
         )
-    if long := [name for name, value in waiting.items() if value >= QUEUE_WARNING]:
-        return _long_queues(Status.WARNING, long, waiting)
+    if long := [name for name, value in sizes.items() if value >= QUEUE_WARNING]:
+        return _long_queues(Status.WARNING, long, sizes)
+    if isinstance(beat, Unavailable) or isinstance(waiting, Unavailable):
+        raise Unavailable
     return Finding(Status.OK, f"The last worker heartbeat was {_ago(beat.at, view)}.")
 
 
@@ -178,19 +200,25 @@ def _on_time_text(on_time: bool) -> str:
 
 
 def _judge_delivery(view: View) -> Finding:
-    emails, webhooks = _emails_on_time(view), _webhooks_on_time(view)
-    if emails and webhooks:
-        return Finding(Status.OK, "Emails and webhook events are on time.")
-    if webhooks:
+    """One that is late shows even when the other cannot be read."""
+    emails = _known(lambda: _emails_on_time(view))
+    webhooks = _known(lambda: _webhooks_on_time(view))
+    if emails is False and webhooks is False:
+        # Both at once: most likely the worker.
+        return Finding(
+            Status.PROBLEM,
+            "Emails and webhook events are late.",
+            Runbook.COMMON_CAUSES,
+        )
+    if emails is False:
         return Finding(Status.PROBLEM, "Emails are late.", Runbook.EMAILS_LATE)
-    if emails:
+    if webhooks is False:
         return Finding(
             Status.PROBLEM, "Webhook events are late.", Runbook.WEBHOOKS_LATE
         )
-    # Both at once: most likely the worker.
-    return Finding(
-        Status.PROBLEM, "Emails and webhook events are late.", Runbook.COMMON_CAUSES
-    )
+    if isinstance(emails, Unavailable) or isinstance(webhooks, Unavailable):
+        raise Unavailable
+    return Finding(Status.OK, "Emails and webhook events are on time.")
 
 
 # Ratings
