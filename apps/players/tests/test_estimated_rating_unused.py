@@ -18,6 +18,7 @@ from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import MatchFormat, OfficialRatingFormat, Team
 from apps.players.models import GenderDivision
+from apps.players.services import update_profile
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.rankings import ranking_page
@@ -50,15 +51,19 @@ OWN_SCHEMAS = {
     "ExportSignupHoldOut",
     "MyPlayerOut",
     "PlayerCreateIn",
+    "PlayerUpdateIn",
     "SignupDetailsOut",
 }
 
 
-def _rated_with(estimates: list[Decimal | None]) -> dict[str, list[Any]]:
+def _rated_with(
+    estimates: list[Decimal | None], *, remove: bool = False
+) -> dict[str, list[Any]]:
     """Live updates, a full replay, and the ranking of one fixed ledger.
 
     Rolled back at the end, so every call rates the same ledger from
     nothing. Players are named by their position, not their OPEN Code.
+    ``remove`` makes every player remove their estimate before the replay.
     """
     with transaction.atomic():
         players = [
@@ -80,6 +85,13 @@ def _rated_with(estimates: list[Decimal | None]) -> dict[str, list[Any]]:
                 event=EventFactory.create(kind=EventKind.TOURNAMENT),
             )
             assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.UPDATED
+        if remove:
+            for player in players:
+                update_profile(
+                    player=player,
+                    actor=player.account,
+                    changes={"estimated_rating": None},
+                )
         recompute_ratings(as_of=date(2026, 4, 30))
         result = {
             "ratings": sorted(
@@ -126,6 +138,7 @@ def test_ratings_history_and_rankings_are_the_same_with_any_estimate() -> None:
     assert _rated_with([low] * 4) == without
     assert _rated_with([high] * 4) == without
     assert _rated_with([low, high, None, low]) == without
+    assert _rated_with([low, high, None, low], remove=True) == without
 
 
 def test_only_the_listed_modules_name_the_estimate() -> None:

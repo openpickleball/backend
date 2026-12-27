@@ -56,7 +56,7 @@ def _events() -> list[AuditEvent]:
 # create_player
 
 
-def test_profile_fields_are_the_planned_nine() -> None:
+def test_profile_fields_are_the_planned_ten() -> None:
     assert set(PROFILE_FIELDS) == {
         "display_name",
         "birth_year",
@@ -67,6 +67,7 @@ def test_profile_fields_are_the_planned_nine() -> None:
         "home_club",
         "recorded_match_emails",
         "rating_change_emails",
+        "estimated_rating",
     }
 
 

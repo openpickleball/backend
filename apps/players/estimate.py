@@ -19,6 +19,9 @@ NUMBER_MESSAGE = (
     f"Enter a number from {ESTIMATED_RATING_MIN} to {ESTIMATED_RATING_MAX}."
 )
 DECIMALS_MESSAGE = "Enter at most two decimal places."
+# After the Player exists, the player may remove the estimate, never set or
+# change it.
+REMOVE_ONLY_MESSAGE = "Your estimated rating can't be changed, only removed."
 
 _TWO_PLACES = Decimal("0.01")
 _MAX_TEXT_LENGTH = 32

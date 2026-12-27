@@ -212,6 +212,8 @@ def test_the_openapi_document_lists_no_set_once_field_for_patch() -> None:
         "home_club",
         "recorded_match_emails",
         "rating_change_emails",
+        # Null only, which removes it (#862).
+        "estimated_rating",
         "privacy",
     }
 
