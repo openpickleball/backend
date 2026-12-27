@@ -180,9 +180,9 @@ def test_no_text_calls_a_rating_a_demonstration(client: Client) -> None:
 
     assert len(texts) > 100
     assert not found, (
-        "Readers see 'Pilot rating' once PILOT_OPEN is on, and this document "
-        "does not change with it. Use words that are true before and after, "
-        f"such as 'No OPEN rating is live yet': {found}"
+        "Readers see 'Pilot rating', never 'demonstration rating'. Use words "
+        "that stay true whatever the label says, such as 'No OPEN rating is "
+        f"live yet': {found}"
     )
 
 

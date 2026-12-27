@@ -337,8 +337,6 @@ def _message(notice: RatingNotice) -> EmailMultiAlternatives | None:
         {
             "lines": lines,
             "demonstration": DEMONSTRATION_RATINGS,
-            # Which words the label uses (#858).
-            "pilot_open": DEMONSTRATION_RATINGS and settings.PILOT_OPEN,
             "url": f"{settings.FRONTEND_URL}/players/{player.public_code}",
             "settings_url": settings_url(),
         },

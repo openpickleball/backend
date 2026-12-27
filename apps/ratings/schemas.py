@@ -1813,14 +1813,10 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
 
 # Match predictions (#261, ADR 0146).
 
-# Each note names the ratings as readers see them: PILOT_* once PILOT_OPEN is
-# on (#858).
-_PREDICTION_NOTE_END: Final = (
-    "ratings, not a promise. Live ratings are "
+PREDICTION_NOTE: Final = (
+    "An estimate from pilot ratings, not a promise. Live ratings are "
     "provisional between replays, so the estimate can change."
 )
-PREDICTION_NOTE: Final = f"An estimate from demonstration {_PREDICTION_NOTE_END}"
-PILOT_PREDICTION_NOTE: Final = f"An estimate from pilot {_PREDICTION_NOTE_END}"
 PREDICTION_SINGLES_NOTE: Final = (
     "The odds have not been checked on singles matches yet: the parameters "
     "were fitted on doubles matches."
@@ -1906,13 +1902,11 @@ class MatchPredictionOut(Schema):
 
 # Score simulations (#736, ADR 0160).
 
-_SIMULATION_NOTE_END: Final = (
-    "ratings, not a promise. The real change "
+SIMULATION_NOTE: Final = (
+    "An estimate from pilot ratings, not a promise. The real change "
     "can differ: any match rated first changes the starting point, and a "
     "later recalculation can too."
 )
-SIMULATION_NOTE: Final = f"An estimate from demonstration {_SIMULATION_NOTE_END}"
-PILOT_SIMULATION_NOTE: Final = f"An estimate from pilot {_SIMULATION_NOTE_END}"
 SIMULATION_SELF_REPORTED_NOTE: Final = "It assumes that both teams confirm the match."
 SIMULATION_SINGLES_NOTE: Final = (
     "The change has not been checked on singles matches yet: the parameters "
