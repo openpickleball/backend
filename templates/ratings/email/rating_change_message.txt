@@ -3,8 +3,7 @@
 {% for line in lines %}
 {{ line.name }}
 {{ line.change }}
-Reliability: {{ line.reliability }}{% if line.provisional %}
-Provisional: this rating can still change when OPEN recalculates ratings and as you play more matches.{% endif %}
+Reliability: {{ line.reliability }}
 {% endfor %}{% if demonstration %}
 {% if lines|length == 1 %}Your pilot rating is calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your number may change as we refine the system.{% else %}Your pilot ratings are calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your numbers may change as we refine the system.{% endif %}
 {% endif %}

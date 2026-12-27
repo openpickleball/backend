@@ -64,7 +64,7 @@ def test_a_card_keeps_its_look_in_another_document(
         """
     )
 
-    look = [500, 320, "0px"]
+    look = [500, 296, "0px"]
     assert found == {
         "here": look,
         "there": look,
@@ -158,4 +158,4 @@ def test_a_vertical_page_does_not_turn_the_card(open_page: Open) -> None:
         head="<style>html { writing-mode: vertical-rl }</style>",
     )
 
-    assert found == [300, pytest.approx(393.6, abs=0.1)]
+    assert found == [300, pytest.approx(369.6, abs=0.1)]

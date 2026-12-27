@@ -3,7 +3,7 @@
 {% block content %}
 <p style="margin: 0 0 16px;">Your {% if demonstration %}pilot{% else %}OPEN{% endif %} rating{{ lines|pluralize }} changed.</p>
 {% for line in lines %}
-{% include "emails/rating_card.html" with name=line.name change=line.change reliability=line.reliability provisional=line.provisional %}
+{% include "emails/rating_card.html" with name=line.name change=line.change reliability=line.reliability %}
 {% endfor %}
 {% if demonstration %}<p style="margin: 0;">{% if lines|length == 1 %}Your pilot rating is calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your number may change as we refine the system.{% else %}Your pilot ratings are calculated from your real matches. Every match that counts helps build and improve OPEN, and your confirmed matches will count when official ratings launch. Your numbers may change as we refine the system.{% endif %}</p>
 {% endif %}

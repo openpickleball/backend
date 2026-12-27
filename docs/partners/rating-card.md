@@ -98,7 +98,7 @@ Use an iframe with the `url` your server got from OPEN, and choose its height yo
   src="https://api.openpb.org/embed/v2/cards/<card token>"
   title="Rating from OPEN"
   width="500"
-  height="320"
+  height="300"
   style="border: 0"
   loading="lazy"
   sandbox="allow-popups allow-popups-to-escape-sandbox"
@@ -113,8 +113,8 @@ At `compact`, two ratings sit side by side from a width of 272. At `full`, they 
 
 | Width | `compact` | `full` |
 | ----- | --------- | ------ |
-| 500 | 320 | 520 |
-| 320 | 370 | 720 |
+| 500 | 300 | 490 |
+| 320 | 350 | 660 |
 
 Use a width of at least 320 with these heights. A taller frame also works: the card leaves the rest empty. Larger text needs more height, and the frame then scrolls.
 
@@ -123,7 +123,6 @@ Use a width of at least 320 with these heights. A taller frame also works: the c
 - The player's OPEN Code. Never a name.
 - The doubles rating, or "No Doubles rating yet". The singles rating too, when the player has one.
 - How reliable each rating is: New, Building, or Reliable.
-- "Provisional" when a rating may still change soon.
 - When the ratings were last updated: one date, the latest, on the `compact` card, and a date for each rating on the `full` card.
 - "Pilot rating": these ratings may change as OPEN refines the system. No OPEN rating is live yet, so do not present them as official.
 
