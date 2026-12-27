@@ -196,6 +196,11 @@ def roll_up(now: datetime | None = None) -> None:
     ).delete()
 
 
+def _sampled_names() -> list[str]:
+    """The metrics whose daily rows only the roll-up writes."""
+    return [m.name for m in registry.metrics() if not m.cadence.daily]
+
+
 def _days_to_roll_up(today: date) -> list[date]:
     oldest: datetime | None = Sample.objects.aggregate(at=Min("at"))["at"]
     if oldest is None:
@@ -203,9 +208,8 @@ def _days_to_roll_up(today: date) -> list[date]:
     start = oldest.astimezone(UTC).date()
     # Daily and weekly metrics store their own daily rows during the day,
     # so those rows do not say that a day was rolled up.
-    sampled = [m.name for m in registry.metrics() if not m.cadence.daily]
     last: date | None = DailySample.objects.filter(
-        metric__in=sampled, day__lt=today
+        metric__in=_sampled_names(), day__lt=today
     ).aggregate(day=Max("day"))["day"]
     if last is not None:
         start = max(start, last)
@@ -343,9 +347,13 @@ def read_series(
     A label with nothing stored is there too, with only gaps. ``end`` in
     the past reads an earlier period. The step still being filled is left
     out while it has no row, since that is not yet a gap. So is yesterday
-    in a year of a sampled metric, until the daily roll-up writes its row:
-    such a year ends yesterday, or the day before until then. An earlier
-    day with no row is a gap.
+    in a year of a sampled metric, until the daily roll-up has run: such a
+    year ends yesterday, or the day before until then. After the roll-up, a
+    series with no row for yesterday had no samples, and has a gap.
+
+    The roll-up writes nothing for a day on which the whole sampler was
+    down, so that day shows as a gap only from the next day on. Until then
+    the age of the newest sample warns about it (OD25).
     """
     now = timezone.now()
     end = now if end is None else min(end, now)
@@ -360,9 +368,16 @@ def read_series(
         count = max(1, time_range.length // step)
         times = [last - n * step for n in reversed(range(count))]
         slots = _read_slots(group, step, times[0], last + step)
+        # The steps that may still get their first row. Only a sampled metric
+        # waits for the roll-up.
+        current = {registry.floor(now, step)}
+        from_roll_up = current
+        if step >= _ONE_DAY and any(not m.cadence.daily for m in group):
+            from_roll_up = current | _day_to_roll_up(now)
         for metric in group:
+            waiting = current if metric.cadence.daily else from_roll_up
             found[metric.name] = tuple(
-                _series(metric, label, step, times, slots, now)
+                _series(metric, label, step, times, slots, now, waiting)
                 for label in metric.labels
             )
     return {metric.name: found[metric.name] for metric in metrics}
@@ -389,6 +404,18 @@ def _read_slots(
         }
 
 
+def _day_to_roll_up(now: datetime) -> set[datetime]:
+    """Yesterday, while the roll-up has not written its daily rows yet.
+
+    Any sampled metric's row says that it has, not only the ones asked for.
+    """
+    yesterday = registry.floor(now, _ONE_DAY) - _ONE_DAY
+    rolled_up = DailySample.objects.filter(
+        metric__in=_sampled_names(), day=yesterday.date()
+    ).exists()
+    return set() if rolled_up else {yesterday}
+
+
 def _samples_due(metric: Metric, at: datetime, step: timedelta, now: datetime) -> float:
     """How many samples the step from ``at`` should hold by ``now``.
 
@@ -406,13 +433,8 @@ def _series(
     times: list[datetime],
     slots: _Slots,
     now: datetime,
+    waiting: set[datetime],
 ) -> Series:
-    current = registry.floor(now, step)
-    # The steps that may still get their first row. A sampled metric gets
-    # yesterday's daily row only from today's roll-up.
-    waiting = {current}
-    if step >= _ONE_DAY and not metric.cadence.daily:
-        waiting.add(current - step)
     points = []
     for at in times:
         slot = slots.get((metric.name, label, at))

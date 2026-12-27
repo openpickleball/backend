@@ -280,6 +280,25 @@ def test_a_year_of_a_sampled_metric_ends_yesterday() -> None:
     assert series.points[-1].value == 5
 
 
+def test_a_daily_metric_keeps_its_gap_beside_a_sampled_one() -> None:
+    register(make_metric("sampled"))
+    register(make_metric("daily", cadence=Cadence.DAY))
+
+    # Nothing is rolled up for yesterday, but a daily metric waits for
+    # nothing: it stores its own row during the day.
+    found = read_series(["sampled", "daily"], TimeRange.YEAR)
+
+    assert found["sampled"][0].points[-1].at == datetime(2026, 12, 25, tzinfo=UTC)
+    assert found["daily"][0].points[-1].at == datetime(2026, 12, 26, tzinfo=UTC)
+
+
+def test_daily_metrics_alone_need_no_question_about_the_roll_up() -> None:
+    register(make_metric(cadence=Cadence.DAY))
+    with CaptureQueriesContext(connection) as queries:
+        read_series(["made_up"], TimeRange.YEAR)
+    assert len(queries) == 1
+
+
 def test_the_same_day_and_month_do_not_mix_labels_or_metrics() -> None:
     register(make_metric(labels=("a", "b")), make_metric("other", labels=("b",)))
     Sample.objects.create(metric="made_up", label="a", at=SLOT, value=1)
@@ -301,8 +320,9 @@ def test_the_number_of_queries_does_not_grow_with_the_metrics() -> None:
     register(*(make_metric(f"d_{n}", cadence=Cadence.DAY) for n in names))
     every = [f"{prefix}{name}" for prefix in ("", "h_", "d_") for name in names]
 
-    # One for each step: 5 minutes, an hour, a day.
-    for time_range, most in ((TimeRange.DAY, 3), (TimeRange.YEAR, 1)):
+    # One for each step: 5 minutes, an hour, a day. A year adds one, which
+    # asks whether yesterday was rolled up.
+    for time_range, most in ((TimeRange.DAY, 3), (TimeRange.YEAR, 2)):
         with CaptureQueriesContext(connection) as queries:
             found = read_series(every, time_range)
         assert len(found) == 30
