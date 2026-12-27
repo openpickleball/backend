@@ -107,7 +107,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Problem:** Players want to understand how they play and where they stand, free and with the method shown. OPEN has the start of this and should go much further.
 
-**Scope:** Personal insights for the signed-in player, community stats about OPEN as a whole, and cards a player can share. The plan is in [docs/insights/03-proposal.md](PLAN).
+**Scope:** Personal insights for the signed-in player, community stats about OPEN as a whole, and cards a player can share. The plan is in [docs/insights/03-proposal.md](03-proposal.md).
 
 **Rules that never bend:**
 - Everything is free. No paid tier, locked charts, ads, or upsell.
@@ -134,7 +134,7 @@ These follow section 8 of the proposal:
 
 ## Issue bodies
 
-`PLAN` stands for the proposal's address on `main`, and `EPIC` for the epic's number.
+The links to the plan point to the proposal in this folder. The issues on GitHub link its address on `main` instead. `EPIC` stands for the epic's number.
 
 ### B1. Record the rules for community stats in an ADR
 
@@ -143,7 +143,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Community stats show OPEN as a whole. The maintainer decided that players are included until they opt out, through settings they already have. See "Privacy design" in the [Insights plan](PLAN).
+**Context:** Community stats show OPEN as a whole. The maintainer decided that players are included until they opt out, through settings they already have. See "Privacy design" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Record who is counted: the ranking setting for every chart about players, plus the age, division, or place setting for charts that use that detail
@@ -178,7 +178,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Raw counts can point at one person. One module turns them into published tables, so no other code can skip a rule. See "Rules the backend enforces" in the [Insights plan](PLAN).
+**Context:** Raw counts can point at one person. One module turns them into published tables, so no other code can skip a rule. See "Rules the backend enforces" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add `apps/insights` with `disclosure.py`
@@ -214,7 +214,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players want to see OPEN growing, which days people play, and how much is doubles. These count matches, not people. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** Players want to see OPEN growing, which days people play, and how much is doubles. These count matches, not people. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add `CommunityRelease`, holding only published tables, the method version, and the date
@@ -249,7 +249,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** "Where do I sit?" is one of the first things a player asks. A histogram answers it. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** "Where do I sit?" is one of the first things a player asks. A histogram answers it. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a rating spread table for singles and for doubles, in bands of 0.5
@@ -283,7 +283,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** OPEN can show players how often its predictions came true. The published evaluation already has the table. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** OPEN can show players how often its predictions came true. The published evaluation already has the table. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Store the published calibration table in the repository, with its source report, match count, and limits
@@ -315,7 +315,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players want to know how they play, not only their rating. All of this comes from plain counts of their own matches. See "My Insights" in the [Insights plan](PLAN).
+**Context:** Players want to know how they play, not only their rating. All of this comes from plain counts of their own matches. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add `GET /api/v1/me/insights/summary` (`get_my_insights`), by format
@@ -351,7 +351,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A calendar shows a player how often they play. See "My Insights" in the [Insights plan](PLAN).
+**Context:** A calendar shows a player how often they play. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add `GET /api/v1/me/insights/activity` (`get_my_activity`)
@@ -383,7 +383,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** `seed_dev_data` makes a few adults and a few matches, so most Insights charts can't be seen while building them. See "Data reality plan" in the [Insights plan](PLAN).
+**Context:** `seed_dev_data` makes a few adults and a few matches, so most Insights charts can't be seen while building them. See "Data reality plan" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add an option that picks empty, sparse, or full
@@ -415,7 +415,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** The rules are tested one by one. This tests the whole path, from stored matches to the API's answer. See "Tests that must pass" in the [Insights plan](PLAN).
+**Context:** The rules are tested one by one. This tests the whole path, from stored matches to the API's answer. See "Tests that must pass" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add or remove one player and compare two releases
@@ -447,7 +447,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A percentile among five players says little and comes close to naming a rank. See "Catalog" in the [Insights plan](PLAN).
+**Context:** A percentile among five players says little and comes close to naming a rank. See "Catalog" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Change `PERCENTILE_MINIMUM_POPULATION` to 20
@@ -477,7 +477,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Contributors need one place that says what each number means and how to add one safely. See "Architecture" in the [Insights plan](PLAN).
+**Context:** Contributors need one place that says what each number means and how to add one safely. See "Architecture" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add `docs/insights/README.md`
@@ -508,7 +508,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players love a win they weren't expected to get. The engine knows the chance each team had before the match. See "My Insights" in the [Insights plan](PLAN).
+**Context:** Players love a win they weren't expected to get. The engine knows the chance each team had before the match. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add `GET /api/v1/me/insights/highlights` (`get_my_highlights`)
@@ -540,7 +540,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A win rate with a partner depends on who you faced. Comparing with the expected result is fairer. See "My Insights" in the [Insights plan](PLAN).
+**Context:** A win rate with a partner depends on who you faced. Comparing with the expected result is fairer. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add the average difference from expected to the partner records, for the player's own Account
@@ -570,7 +570,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** How ratings vary by age and division is popular, and players should get it free and with care. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** How ratings vary by age and division is popular, and players should get it free and with care. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add monthly tables by age band and by division, as a median and middle half rounded to 0.1
@@ -604,7 +604,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players want to see where OPEN is active. Region is free text, so it needs matching first. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** Players want to see where OPEN is active. Region is free text, so it needs matching first. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Match stored region text to US states, and leave out what doesn't match
@@ -636,7 +636,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** `evaluate` groups predicted point share, not the chance to win. Apps need the second to show players how predictions turned out. See "Architecture" in the [Insights plan](PLAN).
+**Context:** `evaluate` groups predicted point share, not the chance to win. Apps need the second to show players how predictions turned out. See "Architecture" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a public function that takes predictions and returns, for each group, the average predicted chance, actual win rate, and count
@@ -667,7 +667,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** The launch chart uses one club's results. This shows how predictions do on OPEN's own matches, including the misses. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** The launch chart uses one club's results. This shows how predictions do on OPEN's own matches, including the misses. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add both tables to the weekly release, from stored predictions and the engine's grouping
@@ -698,7 +698,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** "If we win 11 to 7, what happens to my rating?" The engine can answer, after a decision record like ADR 0146. See "My Insights" in the [Insights plan](PLAN).
+**Context:** "If we win 11 to 7, what happens to my rating?" The engine can answer, after a decision record like ADR 0146. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Write the decision record
@@ -729,7 +729,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A year in review is worth sharing. OPEN's will be free. See "My Insights" in the [Insights plan](PLAN).
+**Context:** A year in review is worth sharing. OPEN's will be free. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Return matches, days played, best streak, close games, and rating change for one calendar year
@@ -758,7 +758,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players want to compare with people like them. Small groups make this risky. See "My Insights" in the [Insights plan](PLAN).
+**Context:** Players want to compare with people like them. Small groups make this risky. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Decide whether it is safe, in an ADR
@@ -786,7 +786,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Both need far more data. Few matches have a start time today. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** Both need far more data. Few matches have a start time today. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a weekly table by local hour, from matches with a start time
@@ -814,7 +814,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** The average rating stays near 3.5 by design, so "rating gained by months played" does not measure improvement. See "Where this differs from the brief" in the [Insights plan](PLAN).
+**Context:** The average rating stays near 3.5 by design, so "rating gained by months played" does not measure improvement. See "Where this differs from the brief" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Compare possible measures on synthetic data
@@ -842,7 +842,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** New charts need the same frame, axes, and tooltip the rating chart has. We keep our own SVG and add no library. See "Chart library" in the [Insights plan](PLAN).
+**Context:** New charts need the same frame, axes, and tooltip the rating chart has. We keep our own SVG and add no library. See "Chart library" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Pull out the frame, axis, marks, tooltip, and keyboard focus
@@ -875,7 +875,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Every chart needs a plain sentence, a table for people who can't see it, and a good look when there is little data. See "Data reality plan" in the [Insights plan](PLAN).
+**Context:** Every chart needs a plain sentence, a table for people who can't see it, and a good look when there is little data. See "Data reality plan" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a chart section with a summary and "See the numbers"
@@ -906,7 +906,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** These answer "Do I win the tight ones?" and "Am I winning more points?" See "Wireframes" in the [Insights plan](PLAN).
+**Context:** These answer "Do I win the tight ones?" and "Am I winning more points?" See "Wireframes" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a "How you play" section, following the Doubles and Singles switch
@@ -937,7 +937,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Short, friendly facts that work after a few matches. See "Wireframes" in the [Insights plan](PLAN).
+**Context:** Short, friendly facts that work after a few matches. See "Wireframes" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add streaks as a row of marks with letters
@@ -968,7 +968,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players like to see the days they played, and it works from the first match. See "Wireframes" in the [Insights plan](PLAN).
+**Context:** Players like to see the days they played, and it works from the first match. See "Wireframes" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a calendar with a level for the number of matches
@@ -1000,7 +1000,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A strip under the line shows when a rating went from New to Building to Reliable. See "Wireframes" in the [Insights plan](PLAN).
+**Context:** A strip under the line shows when a rating went from New to Building to Reliable. See "Wireframes" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Draw the level the API sends with each change
@@ -1030,7 +1030,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Community stats get one page, linked from a player's own Insights. See "Page structure" in the [Insights plan](PLAN).
+**Context:** Community stats get one page, linked from a player's own Insights. See "Page structure" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add the page, its link, and its breadcrumb trail
@@ -1064,7 +1064,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Three plain bar charts that show OPEN is alive. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** Three plain bar charts that show OPEN is alive. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add matches by month, by weekday, and by format
@@ -1093,7 +1093,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Let players check the engine for themselves, misses included. See "Wireframes" in the [Insights plan](PLAN).
+**Context:** Let players check the engine for themselves, misses included. See "Wireframes" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add predicted chance against actual wins, with a diagonal line
@@ -1126,7 +1126,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Players are included until they opt out, so the way out must be easy to find and understand. See "Draft page for players" in the [Insights plan](PLAN).
+**Context:** Players are included until they opt out, so the way out must be easy to find and understand. See "Draft page for players" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add "How community stats work", linked from the Community page
@@ -1156,7 +1156,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** The policy lists the stats OPEN works out, and it says nothing about community stats. It has to change before either goes live. See "Privacy design" in the [Insights plan](PLAN).
+**Context:** The policy lists the stats OPEN works out, and it says nothing about community stats. It has to change before either goes live. See "Privacy design" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Describe the new personal stats
@@ -1187,7 +1187,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A picture a player chooses to share brings other players to OPEN. See "Share cards" in the [Insights plan](PLAN).
+**Context:** A picture a player chooses to share brings other players to OPEN. See "Share cards" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Draw the picture in the browser: rating, format, reliability level, and "Demonstration rating"
@@ -1221,7 +1221,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** "Did I beat my rating's prediction?" One dot for each match, above or below zero. See "My Insights" in the [Insights plan](PLAN).
+**Context:** "Did I beat my rating's prediction?" One dot for each match, above or below zero. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add the chart and its average
@@ -1251,7 +1251,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** The matches players most want to remember. See "My Insights" in the [Insights plan](PLAN).
+**Context:** The matches players most want to remember. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] List upsets for and against, with the chance before the match
@@ -1282,7 +1282,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Shows which partnerships do better than their ratings suggest. See "My Insights" in the [Insights plan](PLAN).
+**Context:** Shows which partnerships do better than their ratings suggest. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add the value to the Partners page, best first
@@ -1311,7 +1311,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Two of the charts players ask for most. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** Two of the charts players ask for most. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a median and middle half for each group
@@ -1343,7 +1343,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A grid of state tiles is easy to tap and needs no map library. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** A grid of state tiles is easy to tap and needs no map library. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a tile for each state, with a size range
@@ -1373,7 +1373,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Adds OPEN's own matches to the predictions chart. See "Community Insights" in the [Insights plan](PLAN).
+**Context:** Adds OPEN's own matches to the predictions chart. See "Community Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Show live results beside the published evaluation
@@ -1403,7 +1403,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** "What are our odds?" uses the prediction operation in ADR 0146. See "My Insights" in the [Insights plan](PLAN).
+**Context:** "What are our odds?" uses the prediction operation in ADR 0146. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Pick a partner and opponents
@@ -1435,7 +1435,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** More things worth sharing, built on the rating card. See "Share cards" in the [Insights plan](PLAN).
+**Context:** More things worth sharing, built on the rating card. See "Share cards" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add both cards
@@ -1463,7 +1463,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** Pick a score and see the change. See "My Insights" in the [Insights plan](PLAN).
+**Context:** Pick a score and see the change. See "My Insights" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add a score picker to the match chance page
@@ -1493,7 +1493,7 @@ These follow section 8 of the proposal:
 ~~~markdown
 **Part of:** Epic: Insights tab (EPIC)
 
-**Context:** A free year in review, as a set of cards. See "Share cards" in the [Insights plan](PLAN).
+**Context:** A free year in review, as a set of cards. See "Share cards" in the [Insights plan](03-proposal.md).
 
 **Scope:**
 - [ ] Add the recap page

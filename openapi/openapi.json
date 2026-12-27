@@ -10555,8 +10555,20 @@
         "type": "object"
       },
       "PlayerSearchOut": {
-        "description": "The players found, best match first. No count and no paging.",
+        "description": "The players found, best match first. No total count.",
         "properties": {
+          "has_more": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether more players follow this page, within the 200 a search reaches. Null for a search with no region, which has no pages.",
+            "title": "Has More"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PlayerSearchResult"
@@ -10566,14 +10578,29 @@
           }
         },
         "required": [
-          "items"
+          "items",
+          "has_more"
         ],
         "title": "PlayerSearchOut",
         "type": "object"
       },
       "PlayerSearchQuery": {
-        "description": "The search text and how many players to return.",
+        "description": "The search text, the place, and which page of players to return.",
         "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only players whose city is this too, matched like the region. Needs region.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "City"
+          },
           "limit": {
             "default": 10,
             "maximum": 20,
@@ -10581,17 +10608,42 @@
             "title": "Limit",
             "type": "integer"
           },
+          "offset": {
+            "default": 0,
+            "description": "How many players to skip. Over 0 it needs region. No search reaches more than 200 players: an offset of 200 or more is refused, and a page that would pass player 200 is cut short there.",
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
           "q": {
-            "description": "The start of a word in the display name, 3 to 64 characters after leading and trailing spaces are removed.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The start of a word in the display name, 3 to 64 characters after leading and trailing spaces are removed. Required without region. With region, both must match.",
             "maxLength": 64,
             "minLength": 3,
-            "title": "Q",
-            "type": "string"
+            "title": "Q"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. With it, q is optional and the answer has pages.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Region"
           }
         },
-        "required": [
-          "q"
-        ],
         "title": "PlayerSearchQuery",
         "type": "object"
       },
@@ -11048,7 +11100,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "anyOf": [
@@ -11059,7 +11111,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
+            "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city, and no search by region or city finds them, their own included."
           },
           "gender_division_visibility": {
             "anyOf": [
@@ -11125,7 +11177,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, private to be left out of every search, the player's own included. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
           "stats_visibility": {
             "anyOf": [
@@ -11150,11 +11202,11 @@
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
+            "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city, and no search by region or city finds them, their own included."
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11178,7 +11230,7 @@
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, private to be left out of every search, the player's own included. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
           "stats_visibility": {
             "$ref": "#/components/schemas/Visibility"
@@ -30504,20 +30556,67 @@
     },
     "/api/v1/players/search": {
       "get": {
-        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\nwithout the lookup's percentile (your own result also has your doubles\ncategory stats). A player who joined at 13 to 17 shows no city or\nregion, at 18 too, until they change that setting. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. Reliability for a\nplayer with only self-reported matches stays below 60, however many they\nplay: 60 or more needs at least 3 matches from a tournament, a league,\nor verified rec play in the same rating format. A value stored before\nthis rule started can show more. No OPEN rating is live yet, so every rating\ncarries ``demonstration: true`` and can change.",
+        "description": "Find players by the start of a word in their display name, by region\nand city, or by both.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday, and 100 a day with a region; past that the answer is 429 with a\nRetry-After header.\n\nWith region, and city if you like, q is optional. Both match the whole\nregion or city the player entered, ignoring case, so another spelling is\nanother place. Only players whose privacy.city_region_visibility is\nsigned_in can match, your own player included: a player who hides their\ncity and region is left out, with q too. Only a search with a region has\npages: use limit and offset, down to 200 players, while has_more is true.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\nwithout the lookup's percentile (your own result also has your doubles\ncategory stats). A player who joined at 13 to 17 shows no city or\nregion, at 18 too, until they change that setting. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. Reliability for a\nplayer with only self-reported matches stays below 60, however many they\nplay: 60 or more needs at least 3 matches from a tournament, a league,\nor verified rec play in the same rating format. A value stored before\nthis rule started can show more. No OPEN rating is live yet, so every rating\ncarries ``demonstration: true`` and can change.",
         "operationId": "search_players",
         "parameters": [
           {
-            "description": "The start of a word in the display name, 3 to 64 characters after leading and trailing spaces are removed.",
+            "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. With it, q is optional and the answer has pages.",
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. With it, q is optional and the answer has pages.",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Region"
+            }
+          },
+          {
+            "description": "Only players whose city is this too, matched like the region. Needs region.",
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only players whose city is this too, matched like the region. Needs region.",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "City"
+            }
+          },
+          {
+            "description": "The start of a word in the display name, 3 to 64 characters after leading and trailing spaces are removed. Required without region. With region, both must match.",
             "in": "query",
             "name": "q",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "The start of a word in the display name, 3 to 64 characters after leading and trailing spaces are removed.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The start of a word in the display name, 3 to 64 characters after leading and trailing spaces are removed. Required without region. With region, both must match.",
               "maxLength": 64,
               "minLength": 3,
-              "title": "Q",
-              "type": "string"
+              "title": "Q"
             }
           },
           {
@@ -30529,6 +30628,19 @@
               "maximum": 20,
               "minimum": 1,
               "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many players to skip. Over 0 it needs region. No search reaches more than 200 players: an offset of 200 or more is refused, and a page that would pass player 200 is cut short there.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many players to skip. Over 0 it needs region. No search reaches more than 200 players: an offset of 200 or more is refused, and a page that would pass player 200 is cut short there.",
+              "minimum": 0,
+              "title": "Offset",
               "type": "integer"
             }
           }

@@ -3,6 +3,7 @@
 A request the minute limit refuses must not use up the day limit, every
 request must be counted even when two from one Account interleave, and a
 throttle shared by every request must keep no request's state on itself.
+A search with a region also counts toward its own day window (issue #384).
 Made-up data only.
 """
 
@@ -22,6 +23,8 @@ pytestmark = pytest.mark.django_db
 SEARCH = "/api/v1/players/search"
 MINUTE_LIMIT = 30
 DAY_LIMIT = 300
+PLACE_DAY_LIMIT = 100
+PLACE = {"region": "Quillshire", "q": "sam"}
 DAY = 86_400
 # Eight hours into a UTC day, on a minute boundary: far from either edge.
 START = 20_833 * DAY + 8 * 3_600
@@ -56,7 +59,7 @@ def _allowed(request: Any) -> bool:
 
 
 def _request(pk: int) -> Any:
-    return SimpleNamespace(auth=SimpleNamespace(pk=pk), META={})
+    return SimpleNamespace(auth=SimpleNamespace(pk=pk), META={}, GET={})
 
 
 def test_minute_refused_burst_does_not_use_up_the_day_limit(
@@ -130,3 +133,112 @@ def test_allow_request_keeps_no_request_state_on_the_throttle(
         _allowed(_request(pk))
 
     assert [dict(vars(throttle)) for throttle in _throttles()] == before
+
+
+# The place window: searches with a region (issue #384).
+
+
+@pytest.fixture
+def account() -> Any:
+    return UserFactory.create()
+
+
+@pytest.fixture
+def client(account: Any) -> Client:
+    client = Client()
+    client.force_login(account)
+    return client
+
+
+def _count(name: str, account: Any, period: int = DAY) -> Any:
+    return cache.get(f"throttle:player_search:{name}:{account.pk}:{START // period}")
+
+
+def _use_up_the_place_limit(client: Client, clock: list[float]) -> None:
+    """Send 100 place searches, a minute's worth at a time."""
+    for number in range(PLACE_DAY_LIMIT):
+        if number and number % MINUTE_LIMIT == 0:
+            clock[0] += 60
+        assert client.get(SEARCH, PLACE).status_code == 200
+    clock[0] += 60
+
+
+def test_the_101st_place_search_in_a_day_gets_429(
+    client: Client, clock: list[float]
+) -> None:
+    _use_up_the_place_limit(client, clock)
+
+    response = client.get(SEARCH, PLACE)
+
+    assert response.status_code == 429
+    assert response.json()["code"] == "throttled"
+    # The rest of the UTC day: it was 08:00, and four minutes have passed.
+    assert int(response["Retry-After"]) == 16 * 3_600 - 4 * 60
+
+
+def test_a_used_up_place_limit_does_not_stop_a_name_search(
+    client: Client, clock: list[float]
+) -> None:
+    _use_up_the_place_limit(client, clock)
+    assert client.get(SEARCH, PLACE).status_code == 429
+
+    assert client.get(SEARCH, {"q": "sam"}).status_code == 200
+
+
+def test_the_place_limit_resets_the_next_utc_day(
+    client: Client, clock: list[float]
+) -> None:
+    _use_up_the_place_limit(client, clock)
+    clock[0] = START + 16 * 3_600
+
+    assert client.get(SEARCH, PLACE).status_code == 200
+
+
+def test_a_place_search_counts_in_every_window(
+    client: Client, account: Any, clock: list[float]
+) -> None:
+    client.get(SEARCH, PLACE)
+    client.get(SEARCH, {"q": "sam"})
+
+    assert _count("minute", account, 60) == 2
+    assert _count("place_day", account) == 1
+    assert _count("day", account) == 2
+
+
+def test_a_place_refused_search_does_not_use_up_the_day(
+    client: Client, account: Any, clock: list[float]
+) -> None:
+    _use_up_the_place_limit(client, clock)
+    for _ in range(5):
+        assert client.get(SEARCH, PLACE).status_code == 429
+
+    assert _count("day", account) == PLACE_DAY_LIMIT
+
+
+def test_a_minute_refused_search_does_not_use_up_the_place_limit(
+    client: Client, account: Any, clock: list[float]
+) -> None:
+    for _ in range(MINUTE_LIMIT + 5):
+        client.get(SEARCH, PLACE)
+
+    assert _count("place_day", account) == MINUTE_LIMIT
+
+
+@pytest.mark.parametrize(
+    "query", ["region=", "region=Quillshire&region=Vandermark", "region=a%00b"]
+)
+def test_a_blank_repeated_or_refused_region_still_counts(
+    client: Client, account: Any, clock: list[float], query: str
+) -> None:
+    client.get(f"{SEARCH}?{query}")
+
+    assert _count("place_day", account) == 1
+
+
+def test_a_city_with_no_region_does_not_count_as_a_place_search(
+    client: Client, account: Any, clock: list[float]
+) -> None:
+    client.get(SEARCH, {"q": "sam", "city": "Marrowby"})
+
+    assert _count("place_day", account) is None
+    assert _count("day", account) == 1
