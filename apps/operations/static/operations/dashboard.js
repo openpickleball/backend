@@ -3,7 +3,7 @@
  *
  * HTMX turns the tab, range, and tile links into swaps of the panel. This
  * script refreshes the panel every minute, and handles an answer that is
- * not the panel, such as the login page. Without either script, every link
+ * not the panel, such as the login page after a link. Without either script, every link
  * still opens a page.
  *
  * A refresh goes through OpenCharts.refresh() (charts.js), which keeps the
@@ -57,7 +57,9 @@ function schedule() {
   if (paused || stopped || refreshing || navigation || document.hidden) {
     return;
   }
-  timer = setTimeout(refresh, Math.max(0, last + EVERY - Date.now()));
+  // Never longer than EVERY, also when the system clock was set back.
+  const wait = Math.min(EVERY, Math.max(0, last + EVERY - Date.now()));
+  timer = setTimeout(refresh, wait);
 }
 
 /* Puts one answer in the page, and says what to do next. */
@@ -67,6 +69,8 @@ function take(panel, xhr) {
     return "dropped";
   }
   if ([401, 403, 404].includes(xhr.status)) {
+    // 403: the admin session has ended. A refresh is never sent to the
+    // login page, because that page would make the session look used.
     return "stopped";
   }
   if (xhr.status !== 200) {
@@ -74,7 +78,7 @@ function take(panel, xhr) {
   }
   const next = findPanel(xhr.responseText);
   if (next?.dataset.url !== panel.dataset.url) {
-    // The login page, most likely: the admin session has ended.
+    // Not the page that was asked for.
     return "stopped";
   }
   window.OpenCharts.refresh(panel, next.innerHTML);
@@ -158,14 +162,18 @@ for (const name of ["htmx:sendError", "htmx:timeout"]) {
   });
 }
 
-document.addEventListener("htmx:afterSwap", () => {
+document.addEventListener("htmx:afterSwap", (event) => {
   last = Date.now();
   // The answer shows that the session is still good.
   stopped = false;
   say(paused ? PAUSED : "");
   if (document.activeElement === document.body) {
-    // The link that was followed is gone, as a tile is.
-    currentPanel().querySelector('[aria-current="page"]')?.focus();
+    // Safari does not focus a link that is clicked, and a tile is gone
+    // after its click. This must not scroll the page.
+    const link =
+      document.getElementById(event.detail.requestConfig.elt.id) ??
+      currentPanel().querySelector('[aria-current="page"]');
+    link?.focus({ preventScroll: true });
   }
 });
 

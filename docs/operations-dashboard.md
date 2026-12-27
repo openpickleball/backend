@@ -22,7 +22,7 @@ Everything is in the `TABS` list. The overview is built from it, so a new tab ge
 - **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
 - **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. All charts of a page are read with one call.
 - **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs.
-- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Add the heading to `Runbook` in `tabs.py`. A test checks that it exists.
+- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every result that is not OK needs one. Add the heading to `Runbook` in `dashboard.py`, and each way your judge is not OK to `config/tests/test_fix_operations_runbook_targets.py`.
 
 ```python
 Tab(
@@ -38,6 +38,7 @@ Tab(
 Rules:
 
 - **Read through the view.** `view.need(name, function)` runs a check once for each page, however many parts use it. When the check fails, only the parts that need it say "unavailable". Use one name for one check. Pass `database=False` for a check that does not use Postgres.
+- **A failed read must not hide a problem.** A judge that uses two reads first looks at what it knows. It is "unavailable" only when nothing it could read is wrong.
 - **Use `kept_check()` for a slow check.** A page load runs it and keeps the result for up to an hour. A refresh shows the kept result with its time, and never runs the check.
 - **Take a limit from `thresholds.py`**, or from the function behind the public status page. Never write one in a judge, so the dashboard and the status page agree.
 - **No personal data.** Show counts, times, and codes. A count that only some staff may see goes in its own part.
@@ -59,8 +60,10 @@ Each tab has its own address, `operations/<tab>/`, with `?range=` for the time r
 - It uses `OpenCharts.refresh()`, so an open table, the scroll position, the focus, and a hover value stay.
 - It waits while the browser tab is hidden, while it is paused, and while a link is loading. After more than a minute hidden, it refreshes at once.
 - It sends the header `X-Operations-Refresh`. A request with it never makes the admin session longer, and never counts as activity.
+- It never waits longer than 60 seconds, also when the clock of the computer is set back.
 - After a server error or no answer it says so, and tries again a minute later.
-- After any other answer without the panel, such as the login page, it stops, says so, and shows a link to the page.
+- When the admin session has ended, the server answers a refresh with 403, never with a redirect to the login page. The browser would follow the redirect with the same header, and the login page counts as activity. A link still leads to the login page.
+- After a 401, 403, or 404, or any other answer without the panel, it stops, says so, and shows a link to the page.
 
 A tab, range, or tile link swaps the panel. If the answer is not the panel, the link opens as a normal page.
 
