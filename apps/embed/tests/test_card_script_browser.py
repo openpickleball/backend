@@ -4,7 +4,8 @@ Each test opens one page in the installed Chrome (``browser.py``). Made-up
 data only.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
+from itertools import product
 from typing import Any
 
 import pytest
@@ -29,33 +30,21 @@ SCROLLBAR = 17
 
 def _tokens(address: str) -> dict[str, str]:
     """A card token for each kind of card, which the page at ``address`` may
-    frame. The date is the widest one measured, and
-    so is the level, "Building". Every rating is provisional, one more line,
-    but for those of "settled"."""
+    frame. The date is the widest one measured, and so is the level,
+    "Building"."""
     when = datetime(2040, 5, 30, 12, tzinfo=UTC)
     widest: dict[str, Any] = {
         "updated_at": when,
         "reliability": 41.5,
     }
-    settled: dict[str, Any] = {
-        "updated_at": when,
-        "reliability": 72.0,
-        "established": True,
-        "calculated_as_of": date(2040, 5, 29),
-    }
-    two, settled_two, doubles, singles, none = (
-        link(PlayerFactory.create()) for _ in range(5)
-    )
+    two, doubles, singles, none = (link(PlayerFactory.create()) for _ in range(4))
     add_rating(two, **widest)
     add_rating(two, RatingFormat.SINGLES, **widest)
-    add_rating(settled_two, **settled)
-    add_rating(settled_two, RatingFormat.SINGLES, **settled)
     add_rating(doubles, **widest)
     add_rating(singles, RatingFormat.SINGLES, **widest)
     _shown_on(address)
     codes = {
         "two": two.public_code,
-        "settled": settled_two.public_code,
         "doubles": doubles.public_code,
         "singles": singles.public_code,
         "none": none.public_code,
@@ -571,7 +560,7 @@ def _measure(
         f"{MEASURE} report(() => measure({_tokens(address)!r}, {sizes!r}, {widths!r}));",
         text_size=text_size,
     )
-    assert len(rows) == len(sizes) * 2 * 6
+    assert len(rows) == len(sizes) * 2 * 5
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
         for found in ("heights", "needs"):
@@ -592,9 +581,7 @@ def test_every_card_fits_the_height(
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
         heights, needs = row["heights"], row["needs"]
-        ratings = {"two": 2, "settled": 2, "doubles": 1, "singles": 1}.get(
-            row["kind"], 0
-        )
+        ratings = {"two": 2, "doubles": 1, "singles": 1}.get(row["kind"], 0)
         assert (row["ratings"], row["badge"]) == (ratings, min(ratings, 1)), name
         assert not [w for w in widths if needs[w] > heights[w]], name
         # The size never says anything about the player.
@@ -635,29 +622,31 @@ def test_the_compact_card_is_short(open_page: Open, site: tuple[Site, str]) -> N
     # so half of its room is above it.
     room = {
         "two": (6, 6, 6),
-        "settled": (30, 30, 30),
         "doubles": (30, 30, 6),
         "singles": (30, 30, 6),
-        "none": (123, 123, 99),
-        "unavailable": (2 * 139, 2 * 127, 2 * 115),
+        "none": (99, 99, 75),
+        "unavailable": (2 * 127, 2 * 115, 2 * 103),
     }
 
     for row in rows:
         name = (row["theme"], row["kind"])
         heights, needs = row["heights"], row["needs"]
-        assert [heights[w] for w in (320, 343, 500)] == [368, 344, 320], name
+        assert [heights[w] for w in (320, 343, 500)] == [344, 320, 296], name
         left = [heights[w] - needs[w] for w in (320, 343, 500)]
         assert all(
             0 <= one <= most for one, most in zip(left, room[row["kind"]], strict=True)
         ), (name, left)
-        if row["kind"] in ("two", "settled", "singles"):
+        if row["kind"] in ("two", "singles"):
             # The two tiles go side by side.
             assert needs[271] - needs[272] > 60, name
 
 
-# card.js before the card got shorter, kept by a browser for up to an hour:
-# the height in em from each width in em.
-OLD_HEIGHTS = ((0, 42.5), (14, 37), (15, 35), (30.1, 24.375))
+# The heights of each script before the card got shorter, kept by a browser
+# for up to an hour, newest last: the height in em from each width in em.
+OLD_HEIGHTS = (
+    ((0, 42.5), (14, 37), (15, 35), (30.1, 24.375)),
+    ((0, 37.5), (13.8, 30.3), (18.1, 24.6), (19.9, 23), (21.3, 21.5), (23.9, 20)),
+)
 
 
 @pytest.mark.parametrize("text_size", [16, 20, 24])
@@ -668,10 +657,10 @@ def test_the_card_fits_the_heights_already_in_use(
     for row in _measure(open_page, site[1], ["compact"], widths, text_size):
         name = (row["theme"], row["kind"])
         needs = row["needs"]
-        for width in widths:
+        for ladder, width in product(OLD_HEIGHTS, widths):
             height = text_size * next(
                 height
-                for start, height in reversed(OLD_HEIGHTS)
+                for start, height in reversed(ladder)
                 if width >= start * text_size
             )
             assert needs[width] <= height, (name, width)
@@ -679,7 +668,14 @@ def test_the_card_fits_the_heights_already_in_use(
         if text_size == 16:
             # The iframes in our guide, which partners copy: the sizes it gives
             # now, and the ones it gave before.
-            for width, height in ((500, 320), (320, 370), (500, 390), (320, 560)):
+            for width, height in (
+                (500, 300),
+                (320, 350),
+                (500, 320),
+                (320, 370),
+                (500, 390),
+                (320, 560),
+            ):
                 assert needs[width - SCROLLBAR] <= height, (name, width)
                 assert needs[width] <= height, (name, width)
 
