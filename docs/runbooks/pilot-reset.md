@@ -76,6 +76,7 @@ Gone with the database, and not recreated:
 | Test Partner Applications, Organizers, Clubs, Events, platform player links, and webhook endpoints | Partners register again |
 | Sessions, push subscriptions, and profile pictures | Players sign in and turn on notifications again |
 | The cache and queued tasks in Valkey | Cleared in step 23 |
+| The operations history (samples and daily rows) | Erased, which is accepted (ADR 0165). New samples start with the worker's first run |
 
 Unchanged on the same cluster: the users `open` and `open_app` (and `open_backup`, if it exists) and their passwords, the trusted sources, the CA certificate, `cluster_name` in `.do/production.yaml`, the Insights alert rules (docs/runbook.md, "Alerts"), Valkey's settings (`valkey_maxmemory_policy`, `valkey_timeout`), the app alerts and their destinations, the `production` GitHub environment, and Sentry's cron monitors. The Moderator group and its permissions come back with the migrations; only its members are set by hand. `FIELD_ENCRYPTION_KEYS` does not need to change. If you rotate it anyway, do it in step 25, before the first real sign-up.
 

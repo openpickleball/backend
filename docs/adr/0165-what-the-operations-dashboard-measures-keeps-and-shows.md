@@ -1,10 +1,10 @@
 # 0165. What the operations dashboard measures, keeps, and shows
 
-- Status: Accepted
+- Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. No chart is built yet
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
 
-This answers issue #803, the first step of epic #802. Nothing is built yet.
+This answers issue #803, the first step of epic #802.
 
 The dashboard measures services, never people. It needs no change to the Privacy Policy or the Terms, no new service, and no added hosting cost.
 
@@ -195,6 +195,9 @@ Two places need care while OPEN has few players:
 ## Consequences
 
 - #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- **What #804 built** is in `apps/operations`: the registry, the tables `operations.Sample` and `operations.DailySample`, and `read_series` for the four ranges of OD29. The first metrics are the length of each queue, the emails waiting, the age of the oldest one, and the age of the worker heartbeat. The `take-operations-samples` entry runs at minute 2 of every 5, away from the tasks that start on the 5 minutes. The `roll-up-operations-samples` entry runs daily at 00:27 UTC.
+- The Valkey counters of OD18 and OD23 come with the first panel that counts (#807 or #808), since nothing counts yet.
+- An hourly, daily, or weekly metric whose collector fails is tried again 5 minutes later, until it stores a row.
 - The issues for some panels ask for more than these rules allow. #808 shows all staff only server errors, p50, and p95 for the sign-in area (OD32). #809 shows rows waiting for cleanup as one total (OD32). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
 - The pilot reset (#711, ADR 0152) erases the history. That is accepted.
