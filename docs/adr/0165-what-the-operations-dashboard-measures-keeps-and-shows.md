@@ -4,6 +4,7 @@
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
 - Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered), and by the owner's decision on #806 (HTMX updates the pages; see OD33)
+- Amended by: [ADR 0169](0169-open-reports-its-own-late-scheduled-jobs.md) (OD20: no entry but `worker-heartbeat` has a Sentry cron monitor, and OPEN reports late or failing jobs itself)
 
 This answers issue #803, the first step of epic #802.
 
@@ -101,7 +102,7 @@ At the limit that is about 515 MB, 5% of the smallest disk. The tables as built 
 
 **OD19. The engine snapshot is loaded at most once an hour.** The count and age of unrated matches need it, as on today's page. Each live rating update already loads it on the worker, so this costs about one more update an hour. The page itself never loads it. Between those runs, the cheap check behind the public rating status (ADR 0069) shows every 5 minutes whether ratings are late. The hourly check has to change when #703 replaces the snapshot.
 
-**OD20. Neither the sampling task nor the daily one has a Sentry cron monitor,** as `check-status-page-runs` has none. `worker-heartbeat` already runs every 5 minutes on the same queue and has one. An error in either task still reaches Sentry.
+**OD20. Neither the sampling task nor the daily one has a Sentry cron monitor,** like every entry but `worker-heartbeat` (ADR 0169), which runs every 5 minutes on the same queue. An error in either task still reaches Sentry, and so does a run that is late.
 
 ### What a gap means
 

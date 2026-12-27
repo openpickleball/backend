@@ -93,7 +93,11 @@ class Command(BaseCommand):
             default=[],
             help=(
                 "When the daily expiry of disputes and holds ran, with its UTC "
-                "offset. Give each run of the last 48 hours, from Sentry Crons."
+                "offset. Give each run of the last 48 hours, failed ones too: "
+                "the time of its 'received' line in the worker's runtime logs. "
+                "The logs start at the last deployment, so a missing line does "
+                "not mean that the job did not run. See "
+                "docs/runbooks/evaluation-export.md."
             ),
         )
         score.add_argument(
