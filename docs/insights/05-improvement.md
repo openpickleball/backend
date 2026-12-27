@@ -118,6 +118,7 @@ This is an option, not the recommendation. `year_change` for singles only, for p
 
 - **Who sees it:** only the player, in their own Insights. A chart for anyone else would invite the wrong conclusion. A community average would follow who joins, not who improves.
 - **What it says:** "compared with the people you play", never "you improved".
+- **What it would miss:** 64% of the clear improvers with one match a week, and 46% with two. It found 87% and 95% of the large ones.
 - **What it still gets wrong:** some players who joined shortly before the year. Among level ones who joined three months before it, false alarms were 9.5% in the main case, and 10% to 12% in the other three.
 - **What it needs first:** a check on real matches of how much a rating moves by chance.
 
@@ -127,7 +128,7 @@ This is an option, not the recommendation. `year_change` for singles only, for p
 
 - **How much real players improve,** and how many do. Our mix is a guess.
 - **How much form really varies.** Our value comes from [the evaluation's simulated leagues](https://github.com/openpickleball/evaluation), where it is also assumed, not measured player by player.
-- **Real habits.** People stop playing, get hurt, change groups, and improve in jumps. Ours improve in a straight line and rarely stop.
+- **Real habits.** People stop playing, get hurt, change groups, and improve in jumps. Ours improve in a straight line and never stop playing.
 - **Real pools.** Ours is one group of 240 who can all meet. Small or separate groups are harder.
 - **Other kinds of matches.** Every match here is one league game to 11 with side-out scoring. The engine gives self-reported matches less weight.
 - **A new engine or parameter set.** Run the command again when either changes.
