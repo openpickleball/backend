@@ -122,7 +122,7 @@ from apps.accounts.validators import (
 from apps.players.age import is_old_enough
 from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
-    SignupDetails,
+    details_from_signup_form,
     hold_signup_details,
     is_signup_refused,
     refuse_signup,
@@ -264,16 +264,7 @@ class SignupInput(BaseSignupInput):
         ADR 0094). A taken address records nothing and stores no row.
         """
         versions = current_versions()
-        cleaned = self.cleaned_data
-        details = SignupDetails(
-            birth_year=cleaned["birth_year"],
-            birth_month=cleaned["birth_month"],
-            gender_division=cleaned["gender_division"],
-            first_name=cleaned["first_name"],
-            last_name=cleaned["last_name"],
-            city=cleaned["city"],
-            region=cleaned["region"],
-        )
+        details = details_from_signup_form(self.cleaned_data)
         with transaction.atomic():
             user, response = super().try_save(request)
             if user is not None:

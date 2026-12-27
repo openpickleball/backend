@@ -3538,6 +3538,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, given at signup, with two decimals; null when they gave none. Not a rating.",
+            "title": "Estimated Rating"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -3563,6 +3575,7 @@
           "gender_division",
           "city",
           "region",
+          "estimated_rating",
           "created_at"
         ],
         "title": "ExportSignupHoldOut",
@@ -6870,6 +6883,31 @@
             "title": "Display Name",
             "type": "string"
           },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, given once at signup, with two decimals; null when they gave none. It is not a rating and never changes one. No other player and no partner application sees it.",
+            "title": "Estimated Rating"
+          },
+          "estimated_rating_given_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the player gave the estimate; null without one.",
+            "title": "Estimated Rating Given At"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -6941,6 +6979,8 @@
           "gender_division",
           "city",
           "region",
+          "estimated_rating",
+          "estimated_rating_given_at",
           "home_club",
           "recorded_match_emails",
           "rating_change_emails",
@@ -9755,6 +9795,21 @@
               }
             ],
             "title": "City"
+          },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, optional: a number from 2.00 to 8.00 with at most two decimals. Null or an empty text means no answer. It is not a rating and never changes one. It is set once, here or at signup.",
+            "title": "Estimated Rating"
           },
           "first_name": {
             "anyOf": [
@@ -13019,6 +13074,18 @@
             "title": "City",
             "type": "string"
           },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, given once at signup, with two decimals; null when they gave none. It is not a rating and never changes one. No other player and no partner application sees it.",
+            "title": "Estimated Rating"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -13044,7 +13111,8 @@
           "birth_month",
           "gender_division",
           "city",
-          "region"
+          "region",
+          "estimated_rating"
         ],
         "title": "SignupDetailsOut",
         "type": "object"

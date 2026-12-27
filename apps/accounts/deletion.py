@@ -197,6 +197,9 @@ _CLEARED_PLAYER_FIELDS: dict[str, Any] = {
     "gender_division": "",
     "city": "",
     "region": "",
+    # The player's own estimate, given at sign-up (issue #862).
+    "estimated_rating": None,
+    "estimated_rating_given_at": None,
     # The player's own choice (issue #157), like the city and region.
     "home_club": None,
     # Back to the default (issue #303), so the kept row holds no choice.

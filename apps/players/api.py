@@ -107,6 +107,7 @@ from apps.matches.pagination import (
 from apps.matches.player_matches import PlayerMatchOut, PlayerMatchPagination
 from apps.matches.schemas import with_match_details
 from apps.players import pictures
+from apps.players.estimate import format_estimated_rating
 from apps.players.models import (
     BIRTH_FIELDS,
     FUTURE_BIRTH_MONTH_MESSAGE,
@@ -194,6 +195,7 @@ _PROFILE_FIELDS = (
     "gender_division",
     "city",
     "region",
+    "estimated_rating",
 )
 _MISSING_DETAIL_MESSAGES = {
     "first_name": "Enter your first name.",
@@ -662,6 +664,9 @@ def _profile_from_body(payload: PlayerCreateIn) -> NewProfile:
         "gender_division": division,
         "city": payload.city,
         "region": payload.region,
+        "estimated_rating": payload.estimated_rating,
+        # ``create_player`` gives an estimate the time of the create.
+        "estimated_rating_given_at": None,
     }
 
 
@@ -765,7 +770,7 @@ def create_my_player(
     gets the same 422, and so does a signup after logout (ADR 0017).
     """
     # No body at all is the same as ``{}``: it confirms stored details.
-    payload = payload or PlayerCreateIn(home_club=None)
+    payload = payload or PlayerCreateIn(home_club=None, estimated_rating=None)
     account = request_account(request)
     if not has_verified_login_address(account):
         raise HttpError(403, EMAIL_NOT_VERIFIED_MESSAGE)
@@ -881,6 +886,7 @@ def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
         gender_division=details.gender_division,
         city=details.city,
         region=details.region,
+        estimated_rating=format_estimated_rating(details.estimated_rating),
     )
 
 
