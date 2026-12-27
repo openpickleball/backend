@@ -15,9 +15,12 @@ from typing import Any
 
 import pytest
 import sentry_sdk
+from billiard.einfo import ExceptionInfo
 from celery import shared_task
-from celery.exceptions import SoftTimeLimitExceeded
+from celery.exceptions import SoftTimeLimitExceeded, TimeLimitExceeded
 from celery.schedules import crontab
+from celery.signals import task_failure
+from celery.worker.request import Request
 from django.conf import settings as django_settings
 from django.core.cache import cache
 
@@ -300,6 +303,37 @@ def test_a_job_that_fails_now_and_then_is_not_reported(
         _check(now)
 
     assert _errors(caplog) == []
+
+
+def test_a_run_stopped_at_its_hard_time_limit_counts_once(one_job: str) -> None:
+    # Celery calls both handlers for such a run, in the worker's parent
+    # process, and each sends task_failure. A real worker showed the same.
+    headers, properties, body, _ = celery_app.amqp.as_task_v2("made-up-id", TASK)
+    message = SimpleNamespace(
+        headers={**headers, "periodic_task_name": one_job},
+        properties=properties,
+        body=body,
+        payload=body,
+        delivery_info={},
+    )
+    request = Request(message, app=celery_app, decoded=True)
+    signals: list[Any] = []
+
+    def count(**kwargs: Any) -> None:
+        signals.append(kwargs["exception"])
+
+    task_failure.connect(count)
+    try:
+        request.on_timeout(soft=False, timeout=300)
+        try:
+            raise TimeLimitExceeded(300)
+        except TimeLimitExceeded:
+            request.on_failure(ExceptionInfo())
+    finally:
+        task_failure.disconnect(count)
+
+    assert len(signals) == 2
+    assert cache.get(failures_key(one_job)) == 1
 
 
 # One alert for each stoppage -------------------------------------------------
