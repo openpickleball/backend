@@ -539,6 +539,7 @@ const measure = async (tokens, sizes, widths) => {
           badge: inside.querySelectorAll(".badge").length,
           needs: needsOf(frame, widths),
           beside: needsOf(frame, widths.map((width) => width - SCROLLBAR), true),
+          before: needsOf(frame, widths.map((width) => width - STEP), true),
         });
         frame.remove();
       }
@@ -557,16 +558,17 @@ def _measure(
     text_size: int = 16,
 ) -> list[dict[str, Any]]:
     """By the frame's width, each card's ``heights`` (the frame's), ``needs``
-    (the content's), and ``beside`` (the content's beside a scrollbar)."""
+    (the content's), ``beside`` (the content's beside a scrollbar), and
+    ``before`` (the content's a little over 1em narrower)."""
     rows: list[dict[str, Any]] = open_page(
-        f"const SCROLLBAR = {SCROLLBAR}; {MEASURE} "
+        f"const SCROLLBAR = {SCROLLBAR}, STEP = {text_size * 5 // 4}; {MEASURE} "
         f"report(() => measure({_tokens(address)!r}, {sizes!r}, {widths!r}));",
         text_size=text_size,
     )
     assert len(rows) == len(sizes) * 2 * 5
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
-        for found in ("heights", "needs", "beside"):
+        for found in ("heights", "needs", "beside", "before"):
             row[found] = dict(zip(widths, row[found], strict=True))
             wrong = {w: v for w, v in row[found].items() if isinstance(v, str)}
             assert not wrong, name
@@ -602,8 +604,7 @@ def test_every_card_fits_the_height(
         if row["kind"] == "two":
             # And no more room than that asks for. Each height starts a little
             # over 1em after the width where the card gets shorter.
-            step = text_size * 5 // 4
-            spare = [(heights[w] - needs[w - step]) / text_size for w in widths[step:]]
+            spare = [(heights[w] - row["before"][w]) / text_size for w in widths]
             limit = {"compact": 2, "full": 4}[row["size"]] if text_size == 16 else 7
             assert max(spare) <= limit, name
 
