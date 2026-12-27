@@ -179,6 +179,8 @@ LITERALS = {
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
     # The alert for a stopped status page check timer (#544, ADR 0112).
     "STATUS_CHECKS_ALERT_ENABLED": "true",
+    # Passkeys for staff on the admin's own origin (#466, ADR 0158).
+    "ADMIN_WEBAUTHN_ORIGIN": "https://api.openpb.org",
     # Sign in with Google (#177, ADR 0151). The client id is public.
     "GOOGLE_LOGIN_ENABLED": "true",
     "GOOGLE_CLIENT_ID": (
