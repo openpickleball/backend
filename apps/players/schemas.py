@@ -150,12 +150,14 @@ _CITY_REGION_VISIBILITY = (
     "change it. Only the player can change it, and not to signed_in while "
     "name_format_locked is true (the player is 13 to 17). Changing it to "
     "private and sending the stored value are always accepted. At private "
-    "the player is also in no ranking with a region or city."
+    "the player is also in no ranking with a region or city, and no search "
+    "by region or city finds them, their own included."
 )
 _SEARCH_VISIBILITY = (
     "Whether the player appears in player search: signed_in to be found by "
-    "any signed-in player, private to be left out of every search, the "
-    "player's own included. It hides nothing else: the display name still "
+    "any signed-in player, by name or, while city_region_visibility is "
+    "signed_in too, by region and city; private to be left out of every "
+    "search, the player's own included. It hides nothing else: the display name still "
     "shows where it always does, and the player can still be named in a "
     "match by OPEN Code. An adult starts with signed_in, a player aged 13 to "
     "17 with private, kept at 18 until they change it. Only the player can "
