@@ -22,6 +22,7 @@
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no External ID or external rating is ever stored for a player)
 - Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: community stats use the birth year, gender division, and region of adults who show them, in groups only; the birth year and month are also read to leave out anyone under 18; the charts by age and by gender division are built, #733, and the state chart, which uses the region, is not yet)
 - Amended by: [ADR 0157](0157-evaluation-export.md) (#789: the maintainer keeps private files of counted matches, with OPEN Codes and real dates, to evaluate the ratings; built, and the Privacy Policy describes it since version 29; no export may run yet, see its runbook)
+- Amended by: [ADR 0150](0150-no-external-ratings.md), note for issue #862 (a player may give their own estimated rating at signup, stored with the time given; it is not an identifying field)
 
 ## Context
 

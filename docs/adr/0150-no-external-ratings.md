@@ -37,3 +37,16 @@ These are different things and stay: a match's `external_id`, which is the sendi
 - The player app must stop reading the field before this is deployed (openpickleball/frontend#820).
 - The migration drops columns that the old code reads. The deploy runs `migrate` in its pre-deploy job, so rating reads and live updates of the old release fail until it is replaced. This is accepted while OPEN has no real players, as in ADR 0070.
 - A new player's first ratings rest only on their OPEN matches, so a strong or weak newcomer takes some matches to reach their level.
+
+## Note for issue #862 (2026-12-26): an estimated rating at signup
+
+Signup asks one optional question: what the player thinks their rating is, from 2.00 to 8.00. The answer is the player's own estimate, not a rating from another system, so this decision allows it.
+
+- **Why OPEN asks.** The rating evaluation can later compare what players think of their level with the rating OPEN works out from their matches (openpickleball/engine#249, openpickleball/evaluation#47).
+- **Never a seed.** Every player still starts at the engine's default. Nothing that rates, ranks, or replays reads the answer, so ratings, reliability, rankings, and replays are the same with it and without it. Using it as a start would need a new decision.
+- **What is stored.** `estimated_rating` with two decimals, or nothing, and `estimated_rating_given_at`, the time of signup, on the Player. Until the Player exists, the signup hold keeps the estimate, and the row's `created_at` is its time (ADR 0094). A Player made from the create body gets the time of the create.
+- **What is accepted.** A plain number with at most two decimals. A value out of range, with more decimals, or that is not a number is refused with fixed text and never rounded. No message or API description shows an example value, because an example could sway the answer.
+- **Set once.** Only signup and the Player create take it. The player cannot change it later: an answer given after the first matches would no longer be a guess. Account deletion and the under-13 removal clear it.
+- **Who sees it.** Only the player: in their own profile, in their signup details while those wait, and in their data export. No other player, partner, or admin page shows it, and no Audit Event or log holds it. Players of every age are asked.
+- **Not encrypted.** It identifies nobody (ADR 0009), and it is the same kind of data as a stored rating, which is plain. A plain column lets the database check the range.
+- **The evaluation export does not hold it yet** (ADR 0157). The evaluation repository has to define the column first (openpickleball/evaluation#47).

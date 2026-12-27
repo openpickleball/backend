@@ -304,6 +304,10 @@ _Avoid_: what-if, projection.
 **Seed**:
 A Player's starting Rating before any OPEN matches: the engine's default in singles and doubles, never a rating from another system (ADR 0150). A Category Stat starts from the Player's doubles Rating when they have one.
 
+**Estimated Rating**:
+What a Player thinks their own rating is, from 2.00 to 8.00, asked once at signup and optional (ADR 0150, #862). It is not a Rating and never a Seed: nothing that rates, ranks, or replays reads it. Only the Player sees it.
+_Avoid_: self-rating, seed, external rating.
+
 **Replay**:
 Rebuilding all Ratings from Seeds plus the full Ledger as of a date. Same Ledger, Seeds, config, and date always give the same result. Replays run on a published schedule and produce the authoritative Ratings. The backend replays the whole Ledger when what counts changes (a void, correction, dispute, hold, or release of a Match, or a Match a Live Update cannot apply), and quick successive changes share one Replay. A Player left with no counted Match in a Rating Format loses that Rating. Engine: `replay()`. Backend: `apps.ratings.services.replay_ratings`, asked for through `ratings.RatingReplayRequest` (ADR 0028). `manage.py recompute_ratings` runs the same Replay on demand, with a dry run (ADR 0058). The backend also runs the scheduled Replay on the engine's published schedule when it is due, so inactive Players' Reliability moves forward: `apps.ratings.services.decay_reliability` (ADR 0060).
 
