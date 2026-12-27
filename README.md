@@ -549,7 +549,7 @@ uv run python manage.py migrate
 uv run python manage.py seed_dev_data --players 20
 ```
 
-It adds two Clubs, two verified Organizers with one Event each, the Players you ask for (`--players`, default 20, at least 4), and twice as many confirmed singles and doubles Matches. Every name comes from Faker, and every email is on a reserved example domain. Each run adds a new set of records alongside the old ones. It also adds 13 months of made-up operations history (ADR 0165), with gaps and spikes, and leaves the history already there as it is. The command refuses to run with `DJANGO_DEBUG` off, and it needs the development dependencies that `uv sync` installs.
+It adds two Clubs, two verified Organizers with one Event each, the Players you ask for (`--players`, default 20, at least 4), and twice as many confirmed singles and doubles Matches. Every name comes from Faker, and every email is on a reserved example domain. Each run adds a new set of records alongside the old ones. It also deletes the operations history (ADR 0165) and replaces it with 13 months of made-up numbers, with gaps and spikes. The command refuses to run with `DJANGO_DEBUG` off, and it needs the development dependencies that `uv sync` installs.
 
 Every seeded Player's Account has a verified login address and the dev password `open-dev-password`, so it can sign in at once (#195). At the end the command prints the first five logins, each with its Player's OPEN Code:
 

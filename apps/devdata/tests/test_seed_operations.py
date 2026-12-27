@@ -26,7 +26,14 @@ NOW = datetime(2026, 12, 27, 12, 2, 30, tzinfo=UTC)
 
 
 # Early and late in a UTC day, so the windows fall differently.
-TIMES = [NOW, NOW.replace(hour=0, minute=1), NOW.replace(hour=23, minute=59)]
+TIMES = [
+    NOW,
+    NOW.replace(hour=0, minute=1),
+    NOW.replace(hour=5, minute=0),
+    NOW.replace(hour=23, minute=59),
+    # A Wednesday.
+    datetime(2026, 12, 23, 20, 0, tzinfo=UTC),
+]
 
 
 @pytest.fixture
@@ -69,24 +76,46 @@ def _all_series() -> list[tuple[TimeRange, Series]]:
     ]
 
 
+# The ranges long enough for a gap and a spike of each cadence. A daily or
+# weekly metric has few points in a shorter range.
+SHOWN = {
+    Cadence.FIVE_MINUTES: tuple(TimeRange),
+    Cadence.HOUR: tuple(TimeRange),
+    Cadence.DAY: (TimeRange.YEAR,),
+    Cadence.WEEK: (TimeRange.YEAR,),
+}
+
+
 @pytest.mark.parametrize("now", TIMES, ids=str)
 def test_every_registered_series_has_data_gaps_and_spikes_in_every_range(
     now: datetime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
-    _seed(1, now)
+    with restored_registry():
+        # The first metrics are all sampled every 5 minutes.
+        register(make_metric("seed_hourly", cadence=Cadence.HOUR, typical=50))
+        register(make_metric("seed_daily", cadence=Cadence.DAY, typical=50))
+        register(make_metric("seed_weekly", cadence=Cadence.WEEK, typical=50))
+        _seed(1, now)
+        found = _all_series()
+        assert len(found) == 4 * sum(len(m.labels) for m in registry.metrics())
 
-    found = _all_series()
-    assert len(found) == 4 * sum(len(m.labels) for m in registry.metrics())
     for time_range, series in found:
-        case = (time_range, series.metric.name, series.label)
+        metric = series.metric
+        case = (time_range, metric.name, series.label)
+        assert series.has_data, case
+        # A ranking has gaps by nature and stores no zeros.
+        if metric.ranking or time_range not in SHOWN[metric.cadence]:
+            continue
         values = [p.value for p in series.points if p.value is not None]
-        gaps = len(series.points) - len(values)
         assert len(values) > len(series.points) * 0.8, case
-        assert gaps > 0, case
+        assert len(values) < len(series.points), case
         assert min(values) >= 0, case
-        # The spike stands out from the daily wave and the noise.
-        assert max(values) >= 3 * series.metric.typical, case
+        # The spike stands out from the wave and the noise.
+        spike = 3 * metric.typical
+        if metric.unit is Unit.PERCENT:
+            spike = min(spike, 100)
+        assert max(values) >= spike, case
 
 
 @pytest.mark.parametrize("now", TIMES, ids=str)
@@ -160,23 +189,6 @@ def test_the_same_seed_makes_the_same_history() -> None:
 
 
 @pytest.mark.usefixtures("clock")
-def test_real_samples_stay_and_the_month_is_still_rolled_up() -> None:
-    """A worker may have run before the seed, and rolled up yesterday."""
-    slot = datetime(2026, 12, 26, 12, tzinfo=UTC)
-    Sample.objects.create(metric="emails_waiting", at=slot, value=12345)
-    roll_up(NOW)
-
-    _seed(1)
-
-    assert Sample.objects.get(metric="emails_waiting", at=slot).value == 12345
-    row = DailySample.objects.get(metric="emails_waiting", day=slot.date())
-    assert row.maximum == 12345
-    assert row.samples > 200
-    [series] = read_series(["emails_waiting"], TimeRange.YEAR)["emails_waiting"]
-    assert sum(p.value is None for p in series.points[-30:]) == 0
-
-
-@pytest.mark.usefixtures("clock")
 def test_a_roll_up_right_after_the_seed_changes_nothing() -> None:
     _seed(1)
     before = _values()
@@ -199,7 +211,7 @@ def test_the_command_seeds_the_history_and_says_so(
     assert Sample.objects.exists()
     [line] = [line for line in out.splitlines() if "operations history" in line]
     assert line == (
-        "Added 13 months of made-up operations history for "
-        f"{len(registry.metrics())} metrics."
+        "Replaced the operations history with 13 months of made-up "
+        f"numbers for {len(registry.metrics())} metrics."
     )
     assert out.index(line) < out.index("Dev logins")

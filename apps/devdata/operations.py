@@ -1,10 +1,10 @@
 """Made-up operations history for local development (#804, ADR 0165).
 
-``seed_operations`` fills every registered metric for all four chart
-ranges, so a new metric needs no change here. The numbers follow a wave
-around the metric's ``typical`` value. The gaps and spikes sit at fixed
-times before now, one of each for every range, and about 1 in 200 single
-samples is missing, as after a failed collector.
+``seed_operations`` replaces the history with made-up numbers for every
+registered metric and all four chart ranges, so a new metric needs no
+change here. The numbers follow a wave around the metric's ``typical``
+value, with gaps and spikes at fixed times before now. About 1 in 200
+single samples is missing, as after a failed collector.
 """
 
 import random
@@ -14,15 +14,19 @@ from typing import Any, Final
 from django.db import connection, transaction
 
 from apps.operations import registry
+from apps.operations.models import DailySample, Sample
 from apps.operations.registry import Combine, Metric, Unit
 from apps.operations.services import (
     DAILY_SAMPLE_DAYS,
     SAMPLE_DAYS,
-    roll_up_day,
+    roll_up,
 )
 
 # (how long ago it began, how long it lasted), for 24 hours, 7 days, 30
-# days, and 13 months. Each is long enough to cover a whole step there.
+# days, and 13 months. For a metric sampled every 5 minutes or every hour,
+# each covers a whole step of its range. A daily or weekly metric shows
+# only the ones for 13 months: it has few points in a shorter range, and
+# one in 24 hours.
 type _Window = tuple[timedelta, timedelta]
 GAPS: Final[tuple[_Window, ...]] = (
     (timedelta(hours=6), timedelta(minutes=90)),
@@ -33,10 +37,10 @@ GAPS: Final[tuple[_Window, ...]] = (
 # one day at any time of the run, so that day is marked incomplete.
 DAYTIME_GAP: Final = (timedelta(days=16) - timedelta(hours=6), timedelta(hours=14))
 SPIKES: Final[tuple[_Window, ...]] = (
-    (timedelta(hours=3), timedelta(minutes=15)),
+    (timedelta(hours=3), timedelta(minutes=90)),
     (timedelta(days=2), timedelta(hours=2)),
     (timedelta(days=12), timedelta(hours=8)),
-    (timedelta(days=60), timedelta(days=2)),
+    (timedelta(days=60), timedelta(days=8)),
 )
 SPIKE_FACTOR: Final = 8
 MISSING_SHARE: Final = 1 / 200
@@ -64,13 +68,14 @@ _VALUES: Final = """
         FROM unnest(%(labels)s::text[]) AS label,
              generate_series(%(start)s::timestamptz, %(stop)s::timestamptz,
                              %(step)s::interval) AS at
-        WHERE random() >= %(missing)s
-          AND NOT EXISTS (
-              SELECT 1 FROM unnest(%(gap_starts)s::timestamptz[],
-                                   %(gap_ends)s::timestamptz[])
-                  AS gap (starts, ends)
-              WHERE at >= starts AND at < ends
-          )
+        WHERE at = %(always)s::timestamptz
+           OR (random() >= %(missing)s
+               AND NOT EXISTS (
+                   SELECT 1 FROM unnest(%(gap_starts)s::timestamptz[],
+                                        %(gap_ends)s::timestamptz[])
+                       AS gap (starts, ends)
+                   WHERE at >= starts AND at < ends
+               ))
     ),
     made AS (
         SELECT label, at,
@@ -84,7 +89,6 @@ _INSERT_SAMPLES: Final = (
     INSERT INTO operations_sample (metric, label, at, value)
     SELECT %(metric)s, label, at, value FROM made
     WHERE value > 0 OR NOT %(ranking)s
-    ON CONFLICT DO NOTHING
 """
 )
 _INSERT_DAILY: Final = (
@@ -104,17 +108,16 @@ _INSERT_DAILY: Final = (
            %(samples)s
     FROM made
     WHERE value > 0 OR NOT %(ranking)s
-    ON CONFLICT DO NOTHING
 """
 )
 
 
 def seed_operations(now: datetime, rng: random.Random) -> int:
-    """Add the made-up history up to ``now``, and return how many metrics.
+    """Replace the history with made-up numbers, and return how many metrics.
 
-    A row that is already there stays. The kept samples are rolled up day
-    by day, not with ``roll_up``: that begins at the last rolled-up day, so
-    it would skip these days where a worker already ran.
+    It deletes every stored sample and daily row first, also real ones and
+    those of metrics that have left the registry. A second run on top of a
+    first would fill its gaps and could not cut new ones.
     """
     now = now.astimezone(UTC)
     midnight = registry.floor(now, _DAY)
@@ -122,6 +125,8 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
     first_day = midnight - timedelta(days=DAILY_SAMPLE_DAYS)
     metrics = registry.metrics()
     with transaction.atomic(), connection.cursor() as cursor:
+        Sample.objects.all().delete()
+        DailySample.objects.all().delete()
         # Postgres draws the numbers, repeatably within this transaction.
         cursor.execute("SELECT setseed(%s)", [rng.uniform(-1, 1)])
         for metric in metrics:
@@ -132,7 +137,10 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
                 if start < first_day:
                     start += step
                 cursor.execute(
-                    _INSERT_DAILY, _params(metric, now, start, stop, step, spread=0)
+                    _INSERT_DAILY,
+                    # Its newest row is all a short range shows, so it is
+                    # always there.
+                    _params(metric, now, start, stop, step, always=stop),
                 )
                 continue
             cursor.execute(
@@ -144,8 +152,7 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
                 _INSERT_DAILY,
                 _params(metric, now, first_day, first_sample - _DAY, _DAY, spread=0.5),
             )
-        for days in range(SAMPLE_DAYS, 0, -1):
-            roll_up_day((midnight - timedelta(days=days)).date())
+        roll_up(now)
     return len(metrics)
 
 
@@ -157,6 +164,7 @@ def _params(
     step: timedelta,
     *,
     spread: float = 0,
+    always: datetime | None = None,
 ) -> dict[str, Any]:
     gaps = [(now - ago, now - ago + length) for ago, length in GAPS]
     ago, length = DAYTIME_GAP
@@ -173,6 +181,7 @@ def _params(
         "adds_up": metric.combine is Combine.TOTAL,
         "samples": step // metric.cadence.value,
         "spread": spread,
+        "always": always,
         "start": start,
         "stop": stop,
         "step": step,

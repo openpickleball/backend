@@ -10,8 +10,8 @@ address, and the command prints the first ``DEV_LOGINS`` of them (#195).
 ``DEV_PASSWORD`` is a published, development-only value, not a secret:
 it is only ever set on records this DEBUG-only command makes.
 
-Every run also adds 13 months of made-up operations history (#804,
-``apps.devdata.operations``), for the staff Operations page.
+Every run also replaces the operations history with 13 months of made-up
+numbers (#804, ``apps.devdata.operations``), for the staff Operations page.
 
 ``--insights empty|sparse|full`` makes one level of Insights data
 (#727, ``apps.devdata.insights``) in place of the default set, for an
@@ -59,8 +59,9 @@ class Command(BaseCommand):
         "confirmed Matches for local development, and print dev logins "
         "for the first Players. With --insights, make one level of "
         "Insights data instead, on an empty database; its ratings come "
-        "from one full replay at the end. Either way, add made-up "
-        "operations history. Runs only with DJANGO_DEBUG on."
+        "from one full replay at the end. Either way, replace the "
+        "operations history with made-up numbers. Runs only with "
+        "DJANGO_DEBUG on."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -178,7 +179,8 @@ class Command(BaseCommand):
 
         metrics = seed_operations(timezone.now(), randgen)
         self.stdout.write(
-            f"Added 13 months of made-up operations history for {metrics} metrics."
+            f"Replaced the operations history with 13 months of made-up "
+            f"numbers for {metrics} metrics."
         )
 
     def _logins(self, all_logins: "Sequence[DevLogin]") -> None:
