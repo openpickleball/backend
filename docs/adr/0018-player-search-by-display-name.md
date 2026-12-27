@@ -7,6 +7,7 @@
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: a search result carries the current singles and doubles ratings to another Account with no setting; `rating_visibility` is retired)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: no ranking lists a doubles category any more; search's own reason for showing another Account only `singles` and `doubles` is unchanged)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each rating in a result also carries `reliability_path`, under the same rule as `matches_played`)
+- Amended by: issue #384, 2026-12-27 (search by region and city, with no name needed, in pages, with its own daily limit, by the project owner's decision; see "Amendment: searching by place")
 
 ## Context
 
@@ -16,11 +17,11 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 
 ## Decision
 
-- `GET /api/v1/players/search` (`search_players`) takes `q` and `limit` and needs a signed-in Account (`account_auth`). Partners have no access to it.
+- `GET /api/v1/players/search` (`search_players`) takes `q` and `limit` and needs a signed-in Account (`account_auth`). Since the #384 amendment below it also takes `region`, `city`, and `offset`, and `q` is optional with a region. Partners have no access to it.
 - It is allowed before Ratings are published. It shows only what ADR 0002 will show every signed-in Account once they are: a Player's display name and OPEN Code. Each result held those two fields and nothing else until the #383 amendment below added the city and region and the current ratings, each behind the player's own setting.
 - Players whose Account is inactive never appear. Neither does a player who left search (`search_visibility`, see the amendment below), nor any player aged 13 to 17, who starts out of search and cannot join it before 18.
 - `q` is stripped, then must be 3 to 64 characters, with no control characters or lone surrogates. Matching ignores case and works on word starts: the name starts with `q`, or a word in it does, where a word starts after a space or a hyphen. A fragment in the middle of a word does not match.
-- `limit` is 1 to 20, default 10. There is no count, offset, or paging.
+- `limit` is 1 to 20, default 10. There is no count, offset, or paging. (The #384 amendment below adds paging to a search with a region only.)
 - Each Account may search 30 times a minute and 300 times a day. A request refused with 422 counts. A request refused by the minute limit does not count toward the day limit. The counters are fixed windows (a clock minute, and a UTC day) in the default cache (Valkey), keyed by the Account's id, never its email. Past a limit, the answer is 429 with code `throttled` and a `Retry-After` header.
 
 ## Consequences
@@ -82,3 +83,39 @@ The project owner decided issue #383 on 2026-11-30. The app's Players tab (openp
 - One search request gives the app everything a result row shows.
 - Richer results make bulk collection easier: within the same limits (300 searches of 20 results a day per Account), an Account can now also collect the city, region, and singles and doubles ratings that players show to signed-in players. That is no more than the profile and the rating lookup already give the same Account, one request per player, under the Account throttle. The search limits, query rules, and minimum query length do not change.
 - A player who wants their city and region or ratings out of search changes that setting (an adult cannot hide ratings, ADR 0002), or leaves search altogether.
+
+## Amendment: searching by place (issue #384)
+
+The project owner decided issue #384 on 2026-12-26. Players want to find players near them, for example everyone in their city. The page size and the exact limits below were left to the implementation, and are easy to change.
+
+### Decision
+
+- **Region and city, no name needed.** `search_players` also takes `region` and `city`. With a region, `q` is optional. A city needs a region, since many regions have a Springfield. With both a name and a place, a player must match both. There is no search by distance.
+- **Matched as area rankings match** (ADR 0074): exact after stripping what the caller sent and ignoring case. There is no partial match, no wildcard, and no operation that lists the places in use, which would hand a scraper every key to walk.
+- **Who can match.** Only a player with an active Account who is in search (`search_visibility`) and shows their city and region (`city_region_visibility`), both at "Signed-in players". The query applies both rules, never a step after it. Players aged 13 to 17 can widen neither setting, so they never appear. As in rankings, a Player whose birth year and month were removed never matches a place, even if a removal path forgot a setting.
+- **The same rule for everyone, the viewer included.** A player who hides their place does not find themselves by it, though a name search still shows them their own city.
+- **A hidden place changes nothing in the answer.** A player who hides their city and region is left out of every search with a region, whether the region is theirs or not, with or without a name. So the results, `has_more`, and the errors are the same wherever that player lives. Someone can learn that a player they found by name is not in a place search. That says only what the name search already shows by its empty city: the player hides their place or gave none.
+- **No minimum list size.** An area ranking with fewer than 5 players lists nobody. Place search has no such rule: each player listed already shows their city and region to every signed-in player on their profile, and a small town is where this search helps most.
+- **Paging.** `limit` stays 1 to 20 (default 10). `offset` skips players. No search reaches past player 200: the last page is cut short there, and an `offset` of 200 or more is a 422. The answer says whether more follow within those 200 (`has_more`) and never gives a total. Past 200, the player adds a city or a name. The order is the name ignoring case, then the OPEN Code, so pages do not overlap (a name typed too puts names that start with it first).
+- **Limits.** A search with a region counts toward the limits above (30 a minute, 300 a day) and also toward its own: 100 a UTC day per Account. Past it the answer is the same 429, and searching by name still works until the 300 are used.
+- **A name search does not change.** It keeps its rules, its order, its 20 results, and its limits, and has no paging. Its answer gains only `has_more`, always null.
+
+### Why these numbers
+
+A search by place alone is the easiest way to list players, since it needs no guess at a name.
+
+- **100 a day, at most 20 players each,** is at most 2,000 rows a day for one Account. A player who reads ten places a day to the end fits: 10 pages each, at 20 a page. Copying 100,000 players this way takes one Account 50 days or more.
+- **Inside the 300, not on top of it,** so the most one Account can collect from search in a day stays at 6,000 rows, as before this amendment.
+- **200 players deep** covers a town or a mid-sized city in full. In a large city or a whole region it stops at names early in the alphabet, which is why the name can be added. A scraper cannot walk a whole region from one search.
+- Fixed windows still allow about twice a limit across midnight UTC, here about 200 place searches. Accepted, as above.
+
+These limits slow a scraper. They do not stop one with many Accounts (ADR 0030).
+
+### Consequences
+
+- A player who shows their city and region can now be listed by it. Before this, another player had to find their name first. Hiding the city and region, or leaving search, stops it at once.
+- **Leaving area rankings does not leave place search.** `area_ranking_visibility` covers rankings only (ADR 0077). A player who left them, but shows their city and region and is in search, is still listed by place, with their current singles and doubles ratings.
+- **ADR 0074's minimum of 5 protects less.** An area ranking with fewer than 5 players still lists nobody, but this search can now name the players in that area who are in search. Each of them shows their place on their profile.
+- Someone can count the players who show a small region by listing them (ADR 0153, "Several sources compared"). It names only players who show it.
+- Two spellings of one place are two places. The app stores the city and region a player picks from a place service, so most agree.
+- **No index.** On made-up data in Postgres 18, one page of a region search took 13 ms with 20,000 players and 36 ms or less with 100,000, about what a name search takes. An index on the lowercased region and city would bring 100,000 players to 16 ms. As ADR 0074 decided for rankings, add it when it is measured slow, not before.

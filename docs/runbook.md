@@ -34,9 +34,11 @@ To follow one task, search the worker logs for its `task_id` the same way. To fi
 Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
 
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
-- Crons: one monitor per beat entry, except `check-status-page-runs`, which has none. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
+- Crons: one monitor per beat entry, except `check-status-page-runs` and the two operations entries below, which have none. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
 
   The `send-due-webhook-events` monitor runs every minute, and its message expires after 55 seconds. While one long task (a rating replay, for example) holds the one worker, its runs are dropped and their check-ins time out. That is harmless if it ends with the long task: the next run finds the same events. If it goes on, treat it as a worker that stopped.
+
+  `take-operations-samples` (every 5 minutes) and `roll-up-operations-samples` (daily at 00:27 UTC) store the operations history (ADR 0165). They have no monitor, since `worker-heartbeat` runs on the same queue. An error in either task is a Sentry issue, "Operations samples task failed". One metric that fails is only a warning in the worker's log, "Operations collector for ... failed", and leaves a gap in that metric. No page shows these gaps until the charts exist (#806). If all metrics have a gap at once, the worker was busy, stopped, or beat was down. A missed daily run needs nothing: the next one catches up, no sample is deleted before then, and the 13-month range uses the samples of the missed days until then.
 
 ### 4. The staff Operations page
 
@@ -135,6 +137,10 @@ For webhooks, a rollback to a release with #86 but before #87 (ADR 0137) is safe
 - If the partner turned such an endpoint on and then off again during the rollback, it shows as turned off by OPEN until it is turned on again.
 
 A rollback to a release before #717 (ADR 0149) breaks each player's own profile until a release with #717 runs again. The old release still expects a column that the players migration `0032_remove_public_card` dropped, so every query that loads a player's privacy settings fails: the player's own profile and its changes, sign-up, other players' profiles and search, a data export (tried again about hourly), and an Account deletion (nothing is deleted, so it can be tried again). Roll forward to recover, rather than reverse the migration.
+
+A rollback to a release before #746 (ADR 0150), v0.2.0 included, also breaks ratings until a release with #746 runs again. The ratings migration `0010_remove_imported_reliability` dropped a column that the old release still reads, so every query that loads a rating or its history fails: a player's ratings and rating history, rankings, and `recompute_ratings` and the replays (they write nothing). `GET /api/v1/status/ratings` still answers 200, so it does not show the problem. v0.2.0 is also before #717, so rolling back to it breaks the profiles above at the same time. Do not roll back to it: fix forward with a new tag.
+
+The same errors show for a short time while the first release with these two migrations deploys. `migrate` runs before the new version goes live, so the old one serves on the new schema until then.
 
 ### A bulk void stopped partway
 

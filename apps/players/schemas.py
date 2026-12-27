@@ -28,7 +28,11 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from apps.players.age import age_group, age_limit_date, shown_age
-from apps.players.estimate import format_estimated_rating, parse_estimated_rating
+from apps.players.estimate import (
+    REMOVE_ONLY_MESSAGE,
+    format_estimated_rating,
+    parse_estimated_rating,
+)
 from apps.players.models import (
     SET_ONCE_CODE,
     SET_ONCE_MESSAGES,
@@ -88,11 +92,18 @@ _ESTIMATED_RATING_IN = (
     "Any other value counts as a profile field: sent alone while details "
     "stored at signup wait, it is read as replacing them, so the missing "
     "ones get a 422 and the stored ones stay. An empty body confirms the stored estimate with the rest. It is "
-    "not a rating and never changes one. It is set once, here or at signup."
+    "not a rating and never changes one. It is given once, "
+    "here or at signup: after that the player can only remove it."
 )
 _ESTIMATED_RATING_OUT = (
     "The player's own estimate of their rating, given once, at signup or "
-    "when the Player was created, with two decimals; null when they gave none. It is not a rating and never "
+    "when the Player was created, with two decimals; null when they gave none "
+    "or removed it. It is not a rating and never changes one. No other player "
+    "and no partner application sees it."
+)
+_ESTIMATED_RATING_WAITING = (
+    "The estimate of their own rating the player gave at signup, with two "
+    "decimals; null when they gave none. It is not a rating and never "
     "changes one. No other player and no partner application sees it."
 )
 
@@ -195,12 +206,14 @@ _CITY_REGION_VISIBILITY = (
     "change it. Only the player can change it, and not to signed_in while "
     "name_format_locked is true (the player is 13 to 17). Changing it to "
     "private and sending the stored value are always accepted. At private "
-    "the player is also in no ranking with a region or city."
+    "the player is also in no ranking with a region or city, and no search "
+    "by region or city finds them, their own included."
 )
 _SEARCH_VISIBILITY = (
     "Whether the player appears in player search: signed_in to be found by "
-    "any signed-in player, private to be left out of every search, the "
-    "player's own included. It hides nothing else: the display name still "
+    "any signed-in player, by name or, while city_region_visibility is "
+    "signed_in too, by region and city; private to be left out of every "
+    "search, the player's own included. It hides nothing else: the display name still "
     "shows where it always does, and the player can still be named in a "
     "match by OPEN Code. An adult starts with signed_in, a player aged 13 to "
     "17 with private, kept at 18 until they change it. Only the player can "
@@ -236,7 +249,9 @@ _AREA_RANKING_VISIBILITY = (
     "signed_in to be listed, private to be left out of them while staying in "
     "the rankings with no area. Has no effect while ranking_visibility is "
     "private, and the player is never in an area ranking while "
-    "city_region_visibility is private." + _RANKING_NOTE
+    "city_region_visibility is private. It covers rankings only: a player "
+    "search by region or city follows search_visibility and "
+    "city_region_visibility instead." + _RANKING_NOTE
 )
 
 
@@ -315,6 +330,20 @@ SetOnceGenderDivision = SkipJsonSchema[
 ]
 
 
+def _only_null(value: object) -> None:
+    """Refuse any estimate but null, with a fixed 422 on the field (#862)."""
+    if value is not None:
+        raise PydanticCustomError(SET_ONCE_CODE, REMOVE_ONLY_MESSAGE)
+
+
+RemovedEstimatedRating = Annotated[None, BeforeValidator(_only_null)]
+_ESTIMATED_RATING_REMOVE = (
+    "Null removes the player's own estimated rating and the time they gave "
+    "it. Only null is accepted: any other value is a 422 (`set_once`), and "
+    "a removed estimate cannot be given again."
+)
+
+
 class PlayerUpdateIn(Schema):
     """Changes to the signed-in Account's own Player.
 
@@ -323,8 +352,9 @@ class PlayerUpdateIn(Schema):
     division are set once, when the Player is created, and cannot be sent
     here (ADR 0023). Neither can the display name: it is built from the
     first and last name given at signup, and the player changes only
-    ``privacy.name_format`` (ADR 0062). ``privacy`` changes the settings it
-    names. Unknown keys are refused.
+    ``privacy.name_format`` (ADR 0062). Null removes the player's own
+    ``estimated_rating``, and any other value for it is refused (#862).
+    ``privacy`` changes the settings it names. Unknown keys are refused.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -341,6 +371,9 @@ class PlayerUpdateIn(Schema):
     )
     rating_change_emails: StrictBool | None = Field(
         None, description=_RATING_CHANGE_EMAILS
+    )
+    estimated_rating: RemovedEstimatedRating = Field(
+        None, description=_ESTIMATED_RATING_REMOVE
     )
     privacy: PrivacyIn | None = None
 
@@ -435,7 +468,7 @@ class SignupDetailsOut(Schema):
     gender_division: str = Field(description="``mens`` or ``womens``.")
     city: str
     region: str
-    estimated_rating: str | None = Field(description=_ESTIMATED_RATING_OUT)
+    estimated_rating: str | None = Field(description=_ESTIMATED_RATING_WAITING)
 
 
 class MyPlayerOut(Schema):

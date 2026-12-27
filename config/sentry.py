@@ -52,7 +52,7 @@ from sentry_sdk.types import Event, Hint, Log, MonitorConfig, SpanJSON
 
 FILTERED: Final = "[Filtered]"
 
-# Cron monitors (#65). Every Celery Beat entry but the two excluded
+# Cron monitors (#65). Every Celery Beat entry but the ones excluded
 # below becomes a monitor named after the entry, with the entry's
 # schedule, through the Celery integration: beat checks in when it sends
 # the task and the worker when the task ends, so a job that stops
@@ -88,6 +88,14 @@ RECOMPUTE_MONITOR_CONFIG: Final[MonitorConfig] = {
 # monitors already report a stopped beat or worker, so a monitor would only
 # use up quota.
 STATUS_PAGE_BEAT_ENTRY: Final = "check-status-page-runs"
+
+# The operations samples (#804, ADR 0165 OD20) have no monitors either.
+# worker-heartbeat runs as often on the same queue and has one, so more
+# would only use up quota. An error in a task still sends an error event.
+OPERATIONS_BEAT_ENTRIES: Final = (
+    "take-operations-samples",
+    "roll-up-operations-samples",
+)
 
 # Request headers and WSGI values kept on an event. Everything else goes:
 # cookies, Authorization, allauth's session token and emailed keys, the
@@ -541,7 +549,11 @@ def init_sentry(
                 monitor_beat_tasks=True,
                 exclude_beat_tasks=[
                     f"^{re.escape(name)}$"
-                    for name in (REPLAY_MONITOR_SLUG, STATUS_PAGE_BEAT_ENTRY)
+                    for name in (
+                        REPLAY_MONITOR_SLUG,
+                        STATUS_PAGE_BEAT_ENTRY,
+                        *OPERATIONS_BEAT_ENTRIES,
+                    )
                 ],
             ),
             # sentry-sdk 3 no longer turns this on by itself. Error records

@@ -54,7 +54,7 @@ pytestmark = pytest.mark.django_db
 QUEUES = ("default", "ratings", "email", "webhooks")
 MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
 # The real broker calls, kept before the autouse fixture replaces them.
-_REAL_BROKER_QUEUE_SIZES = operations._broker_queue_sizes
+_REAL_BROKER_QUEUE_SIZES = operations.broker_queue_sizes
 _REAL_CONSUMING_QUEUES = operations._consuming_queues
 
 
@@ -73,7 +73,7 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "sizes": dict.fromkeys(QUEUES, 0),
         "consuming": frozenset(QUEUES),
     }
-    monkeypatch.setattr(operations, "_broker_queue_sizes", lambda: state["sizes"])
+    monkeypatch.setattr(operations, "broker_queue_sizes", lambda: state["sizes"])
     monkeypatch.setattr(operations, "_consuming_queues", lambda: state["consuming"])
     return state
 
@@ -542,7 +542,7 @@ def test_each_database_check_runs_under_the_statement_timeout() -> None:
         return str(row[0])
 
     assert operations.OPERATIONS_CHECK_TIMEOUT_MS == 2000
-    assert operations._db_check(show)() == "2s"
+    assert operations.db_check(show)() == "2s"
 
 
 def test_a_broker_failure_shows_unavailable_and_the_page_loads(
@@ -553,7 +553,7 @@ def test_a_broker_failure_shows_unavailable_and_the_page_loads(
     def down() -> object:
         raise ConnectionRefusedError("made-up broker host and port")
 
-    monkeypatch.setattr(operations, "_broker_queue_sizes", down)
+    monkeypatch.setattr(operations, "broker_queue_sizes", down)
     monkeypatch.setattr(operations, "_consuming_queues", down)
 
     with caplog.at_level(logging.WARNING, logger="config.operations"):

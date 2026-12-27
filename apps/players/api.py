@@ -26,9 +26,16 @@ ADR 0018 as amended) while the player's ``city_region_visibility`` lets
 the viewer (``PlayerPrivacy.visible_to``), and current Ratings
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097), so a result never shows
 more than the profile and the rating lookup would.
-A query of at least three characters, at most ``SEARCH_MAX_LIMIT``
-results, and a per-Account throttle (``SearchThrottle``) keep it from
-listing every player. ninja checks
+A search by name only needs at least three characters and lists at most
+``SEARCH_MAX_LIMIT`` players; those and a per-Account throttle
+(``SearchThrottle``) keep it from listing every player.
+
+A search may name a region, and a city in it, instead of or with ``q``
+(issue #384, ADR 0018 as amended). It matches the stored text as the area
+rankings do (ADR 0074), and only a player who is in search and shows their
+city and region to signed-in players, the viewer's own Player included, so
+no answer depends on a place someone hid. Only this search has pages, down
+to ``SEARCH_DEPTH`` players, and it has a daily limit of its own. ninja checks
 throttles after auth and before it parses the query, so a refused query
 counts toward the limit and an unauthenticated request does not.
 
@@ -84,6 +91,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
 from django.db.models.functions import Lower
+from django.db.models.lookups import Exact
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.crypto import constant_time_compare
 from django.utils.http import parse_etags
@@ -92,7 +100,7 @@ from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
 from ninja.params.functions import Query as QueryParam
-from pydantic import BeforeValidator
+from pydantic import BeforeValidator, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from apps.accounts.addresses import has_verified_login_address
@@ -150,7 +158,8 @@ from apps.players.signup import (
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
 from apps.ratings.models import RatingState
-from apps.ratings.schemas import RatingOut, rating_out
+from apps.ratings.rankings import Area
+from apps.ratings.schemas import AreaText, RatingOut, rating_out
 from apps.ratings.stats import SHARED_KEYS
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, auth_session
@@ -181,6 +190,9 @@ SEARCH_DEFAULT_LIMIT = 10
 SEARCH_MAX_LIMIT = 20
 SEARCH_MINUTE_LIMIT = 30
 SEARCH_DAY_LIMIT = 300
+SEARCH_PLACE_DAY_LIMIT = 100
+# The most players a search with a region reaches, over all its pages.
+SEARCH_DEPTH = 200
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
 # One answer for no stored details and an unverified login address
@@ -260,7 +272,8 @@ def list_player_matches(
 
 
 class SearchThrottle(FixedWindowThrottle):
-    """Per-Account limits on player search: a minute window and a day window.
+    """Per-Account limits on player search: a minute window and a day window,
+    and a second day window for searches with a region (issue #384).
 
     Fixed limits, not settings (ADR 0018). Counted as every API throttle
     is (``config.throttling.FixedWindowThrottle``): one counter per scope,
@@ -275,6 +288,12 @@ class SearchThrottle(FixedWindowThrottle):
     window edge (about 60 searches within seconds across a minute edge,
     about 600 across the UTC day edge). Accepted.
 
+    A request with ``region`` in its query string, whatever its value, also
+    counts in the ``place_day`` window, checked between the other two: a
+    search it refuses does not use up the day, and once it is full a search
+    by name alone still works. It is read before the query is validated, so
+    a refused region counts.
+
     Search's operation passes this throttle itself, which replaces the
     router's per-Account throttle, so a search never counts against the
     Account's budget for other operations.
@@ -284,6 +303,11 @@ class SearchThrottle(FixedWindowThrottle):
         ("minute", SEARCH_MINUTE_LIMIT, MINUTE),
         ("day", SEARCH_DAY_LIMIT, DAY),
     )
+    place_windows: ClassVar[Windows] = (
+        ("minute", SEARCH_MINUTE_LIMIT, MINUTE),
+        ("place_day", SEARCH_PLACE_DAY_LIMIT, DAY),
+        ("day", SEARCH_DAY_LIMIT, DAY),
+    )
 
     def bucket(self, request: HttpRequest) -> str | None:
         return account_bucket(request)
@@ -291,13 +315,19 @@ class SearchThrottle(FixedWindowThrottle):
     def limits(self) -> Windows:
         return self.windows
 
+    def limits_for(self, request: HttpRequest) -> Windows:
+        return self.place_windows if "region" in request.GET else self.limits()
+
 
 def _search_text(value: object) -> object:
     """Strip a search query and check it, with fixed messages only.
 
     The messages never repeat the value, since a 422 returns them to the
-    client.
+    client. None is no search text: ``PlayerSearchQuery`` says when it is
+    needed.
     """
+    if value is None:
+        return None
     if not isinstance(value, str):
         raise PydanticCustomError("string_type", "Enter the search text.")
     text = value.strip()
@@ -319,7 +349,7 @@ def _search_text(value: object) -> object:
 
 
 SearchText = Annotated[
-    str,
+    str | None,
     BeforeValidator(_search_text),
     Field(
         json_schema_extra={
@@ -330,17 +360,89 @@ SearchText = Annotated[
 ]
 
 
-class PlayerSearchQuery(Schema):
-    """The search text and how many players to return."""
+def _no_region(info: ValidationInfo) -> bool:
+    """True when no region was sent, False when one was, refused or not.
 
+    A refused region is not in ``info.data``. It has its own error, so the
+    checks that call this add no second one about a missing region.
+    """
+    return "region" in info.data and info.data["region"] is None
+
+
+class PlayerSearchQuery(Schema):
+    """The search text, the place, and which page of players to return."""
+
+    # The region comes first, so the checks on the later fields can read it.
+    region: AreaText = Field(
+        None,
+        description=(
+            "Only players whose region is this, ignoring case and spaces at "
+            "each end, and who show their city and region to signed-in "
+            "players. With it, q is optional and the answer has pages."
+        ),
+    )
+    city: AreaText = Field(
+        None,
+        description=(
+            "Only players whose city is this too, matched like the region. "
+            "Needs region."
+        ),
+    )
     q: SearchText = Field(
+        None,
+        validate_default=True,
         description=(
             "The start of a word in the display name, "
             f"{SEARCH_MIN_LENGTH} to {SEARCH_MAX_LENGTH} characters "
-            "after leading and trailing spaces are removed."
-        )
+            "after leading and trailing spaces are removed. Required without "
+            "region. With region, both must match."
+        ),
     )
     limit: int = Field(SEARCH_DEFAULT_LIMIT, ge=1, le=SEARCH_MAX_LIMIT)
+    offset: int = Field(
+        0,
+        ge=0,
+        description=(
+            "How many players to skip. Over 0 it needs region. No search "
+            f"reaches more than {SEARCH_DEPTH} players: an offset of "
+            f"{SEARCH_DEPTH} or more is refused, and a page that would pass "
+            f"player {SEARCH_DEPTH} is cut short there."
+        ),
+    )
+
+    @field_validator("city")
+    @classmethod
+    def _city_needs_region(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and _no_region(info):
+            raise PydanticCustomError("region_required", "Give a region with the city.")
+        return value
+
+    @field_validator("q")
+    @classmethod
+    def _q_or_region(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None and _no_region(info):
+            # The type and message of pydantic's own missing field.
+            raise PydanticCustomError("missing", "Field required")
+        return value
+
+    @field_validator("offset")
+    @classmethod
+    def _within_depth(cls, value: int, info: ValidationInfo) -> int:
+        if value and _no_region(info):
+            raise PydanticCustomError(
+                "region_required", "Give a region to skip players."
+            )
+        if value >= SEARCH_DEPTH:
+            raise PydanticCustomError(
+                "too_deep", "offset passes the last player a search reaches."
+            )
+        return value
+
+    def area(self) -> Area | None:
+        """The place to search in, or None for a search by name alone."""
+        if self.region is None:
+            return None
+        return Area(region=self.region, city=self.city)
 
 
 class PlayerSearchResult(Schema):
@@ -378,39 +480,75 @@ class PlayerSearchResult(Schema):
 
 
 class PlayerSearchOut(Schema):
-    """The players found, best match first. No count and no paging."""
+    """The players found, best match first. No total count."""
 
     items: list[PlayerSearchResult]
-
-
-def search_players_by_name(text: str, limit: int) -> list[Player]:
-    """Players whose display name, or a word in it, starts with ``text``.
-
-    Case insensitive. Django escapes LIKE wildcards, so ``%``, ``_``, and
-    ``\\`` match literally. Names that start with ``text`` come first,
-    then by name (case insensitive), then by OPEN Code. Only players whose
-    ``search_visibility`` is ``SIGNED_IN`` (issue #323), so a player who
-    left search, every player aged 13 to 17 by default, and a Player with
-    no privacy row never appear, to any viewer. One query.
-    """
-    matches = (
-        Q(display_name__istartswith=text)
-        | Q(display_name__icontains=f" {text}")
-        | Q(display_name__icontains=f"-{text}")
-    )
-    return list(
-        Player.objects.filter(
-            account__is_active=True, privacy__search_visibility=Visibility.SIGNED_IN
+    has_more: bool | None = Field(
+        description=(
+            "Whether more players follow this page, within the "
+            f"{SEARCH_DEPTH} a search reaches. Null for a search with no "
+            "region, which has no pages."
         )
-        .filter(matches)
-        .annotate(
+    )
+
+
+def find_players(
+    text: str | None, area: Area | None, *, offset: int, limit: int
+) -> tuple[list[Player], bool | None]:
+    """The players a search lists, and whether more follow them.
+
+    Only players whose Account is active and whose ``search_visibility`` is
+    ``SIGNED_IN`` (issue #323), so a player who left search, every player
+    aged 13 to 17 by default, and a Player with no privacy row never appear,
+    to any viewer.
+
+    With ``text``, players whose display name, or a word in it, starts with
+    it, case insensitive. Django escapes LIKE wildcards, so ``%``, ``_``, and
+    ``\\`` match literally. With ``area``, players whose region (and city)
+    equals it, ignoring case, as ``ranking_candidates`` matches it (ADR
+    0074), whose ``city_region_visibility`` is ``SIGNED_IN``, and who have a
+    birth year and month (``isnull``, which decrypts nothing). The viewer's
+    own Player gets no exception, so a hidden place never decides an answer.
+
+    Names that start with ``text`` come first, then by name (case
+    insensitive), then by OPEN Code, so the order is total and pages never
+    overlap. Without an area there are no pages, and whether more follow is
+    None. With an area, a page that would pass ``SEARCH_DEPTH`` is cut short
+    there, with nothing more to follow, so ``has_more`` never points at a
+    page the API refuses. The caller checks that ``offset`` is under it. One
+    query.
+    """
+    players = Player.objects.filter(
+        account__is_active=True, privacy__search_visibility=Visibility.SIGNED_IN
+    )
+    order: list[str | Lower] = [Lower("display_name"), "public_code"]
+    if text is not None:
+        players = players.filter(
+            Q(display_name__istartswith=text)
+            | Q(display_name__icontains=f" {text}")
+            | Q(display_name__icontains=f"-{text}")
+        ).annotate(
             later_word=Case(
                 When(display_name__istartswith=text, then=Value(0)),
                 default=Value(1),
                 output_field=IntegerField(),
             )
         )
-        .order_by("later_word", Lower("display_name"), "public_code")
+        order.insert(0, "later_word")
+    end = offset + limit
+    if area is not None:
+        players = players.filter(
+            Exact(Lower("region"), Lower(Value(area.region))),
+            privacy__city_region_visibility=Visibility.SIGNED_IN,
+            birth_year__isnull=False,
+            birth_month__isnull=False,
+        )
+        if area.city is not None:
+            players = players.filter(Exact(Lower("city"), Lower(Value(area.city))))
+        # One more than asked, to tell whether more exist within the depth.
+        end = min(end + 1, SEARCH_DEPTH)
+    rows = list(
+        players.order_by(*order)
         # The account and privacy columns ``PlayerPrivacy.visible_to`` and
         # ``shown_to_signed_in`` read, and no encrypted field.
         .select_related("account", "privacy")
@@ -423,8 +561,9 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
             "account__is_active",
             "privacy__player",
             "privacy__city_region_visibility",
-        )[:limit]
+        )[offset:end]
     )
+    return rows[:limit], None if area is None else len(rows) > limit
 
 
 def _search_result(
@@ -494,14 +633,23 @@ def _shown_ratings(
 def search_players(
     request: HttpRequest, query: Query[PlayerSearchQuery]
 ) -> PlayerSearchOut:
-    """Find players by the start of a word in their display name.
+    """Find players by the start of a word in their display name, by region
+    and city, or by both.
 
     For picking an opponent or partner. Players whose Account is inactive
     never appear, nor does a player whose privacy.search_visibility is
     private, to anyone, the player included. Every player aged 13 to 17
     starts private. A player left out can still be named in a match by
     OPEN Code. Limited per Account to 30 searches a minute and 300 a
-    day; past that the answer is 429 with a Retry-After header.
+    day, and 100 a day with a region; past that the answer is 429 with a
+    Retry-After header.
+
+    With region, and city if you like, q is optional. Both match the whole
+    region or city the player entered, ignoring case, so another spelling is
+    another place. Only players whose privacy.city_region_visibility is
+    signed_in can match, your own player included: a player who hides their
+    city and region is left out, with q too. Only a search with a region has
+    pages: use limit and offset, down to 200 players, while has_more is true.
 
     Each result carries the player's city and region only while the player's
     own setting shows them to you, exactly as their profile does, and their
@@ -520,13 +668,16 @@ def search_players(
     carries ``demonstration: true`` and can change.
     """
     viewer = request_account(request)
-    players = search_players_by_name(query.q, query.limit)
+    players, has_more = find_players(
+        query.q, query.area(), offset=query.offset, limit=query.limit
+    )
     states = _shown_ratings(players, viewer)
     return PlayerSearchOut(
         items=[
             _search_result(player, viewer, states.get(player.pk, []))
             for player in players
-        ]
+        ],
+        has_more=has_more,
     )
 
 
@@ -937,7 +1088,9 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     code gets a 422. ``recorded_match_emails`` takes only true or false, at
     any age, and turns off one email, never an in-app notification (issue
     #303). ``rating_change_emails`` works the same way for the daily rating
-    change email (issue #58). Both kinds of change
+    change email (issue #58). ``estimated_rating`` takes only null, which
+    removes the player's own estimate: any other value gets a 422, and a
+    removed estimate cannot be given again (issue #862). Both kinds of change
     apply together or not at all: a 422 on either changes nothing. Each kind
     that changes records one Audit Event (profile changes by field name
     only). 404 when the Account has no Player.

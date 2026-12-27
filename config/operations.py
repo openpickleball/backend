@@ -145,7 +145,7 @@ def _run[T](name: str, fn: Callable[[], T]) -> Check[T]:
     return Check(value=value, ok=True)
 
 
-def _db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
+def db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
     """``fn`` in its own transaction, under the statement timeout.
 
     ``SET LOCAL`` lasts until the transaction ends, so it is safe behind a
@@ -279,7 +279,7 @@ def _open_app_review_count() -> int:
 # Background work
 
 
-def _email_outbox() -> EmailOutbox:
+def email_outbox() -> EmailOutbox:
     totals = QueuedEmail.objects.aggregate(
         waiting=Count("pk"), oldest=Min("created_at")
     )
@@ -290,7 +290,7 @@ def _read_heartbeat() -> object:
     return cache.get(HEARTBEAT_CACHE_KEY)
 
 
-def _worker_heartbeat() -> WorkerHeartbeat | None:
+def worker_heartbeat() -> WorkerHeartbeat | None:
     """When a worker last ran the heartbeat task, or None when none has
     (or the 7-day cache entry expired)."""
     value = _read_heartbeat()
@@ -337,7 +337,7 @@ def _no_retries(conn: Connection) -> None:
     conn.ensure = ensure_once  # type: ignore[method-assign,assignment]
 
 
-def _broker_queue_sizes() -> Mapping[str, int]:
+def broker_queue_sizes() -> Mapping[str, int]:
     """How many tasks wait in each queue.
 
     On the Redis transport a passive declare raises for an empty queue
@@ -402,7 +402,7 @@ def _queues_from_replies(replies: object) -> frozenset[str]:
 
 
 def _queue_rows() -> tuple[QueueRow, ...]:
-    sizes = _run("broker_queue_sizes", _broker_queue_sizes)
+    sizes = _run("broker_queue_sizes", broker_queue_sizes)
     consuming = _run("consuming_queues", _consuming_queues)
     rows = []
     for name in _queue_names():
@@ -424,29 +424,25 @@ def build_report() -> OperationsReport:
     """Run every check and return the page's data."""
     return OperationsReport(
         ratings=RatingsSection(
-            latest_change=_run(
-                "latest_rating_change", _db_check(_latest_rating_change)
-            ),
+            latest_change=_run("latest_rating_change", db_check(_latest_rating_change)),
             oldest_unrated=_run(
-                "oldest_unrated_match", _db_check(_oldest_unrated_match)
+                "oldest_unrated_match", db_check(_oldest_unrated_match)
             ),
-            provisional=_run("provisional_ratings", _db_check(_provisional_ratings)),
+            provisional=_run("provisional_ratings", db_check(_provisional_ratings)),
         ),
-        replays=_run("recent_replays", _db_check(_recent_replays)),
+        replays=_run("recent_replays", db_check(_recent_replays)),
         moderation=ModerationSection(
             disputed_or_held=_run(
-                "disputed_or_held", _db_check(_disputed_or_held_count)
+                "disputed_or_held", db_check(_disputed_or_held_count)
             ),
-            open_questions=_run("open_questions", _db_check(_open_question_count)),
+            open_questions=_run("open_questions", db_check(_open_question_count)),
             overdue_questions=_run(
-                "overdue_questions", _db_check(_overdue_question_count)
+                "overdue_questions", db_check(_overdue_question_count)
             ),
-            open_rereviews=_run("open_rereviews", _db_check(_open_rereview_count)),
-            open_app_reviews=_run(
-                "open_app_reviews", _db_check(_open_app_review_count)
-            ),
+            open_rereviews=_run("open_rereviews", db_check(_open_rereview_count)),
+            open_app_reviews=_run("open_app_reviews", db_check(_open_app_review_count)),
         ),
         queues=_queue_rows(),
-        email=_run("email_outbox", _db_check(_email_outbox)),
-        heartbeat=_run("worker_heartbeat", _worker_heartbeat),
+        email=_run("email_outbox", db_check(email_outbox)),
+        heartbeat=_run("worker_heartbeat", worker_heartbeat),
     )
