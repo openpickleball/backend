@@ -89,6 +89,7 @@ _INSERT_SAMPLES: Final = (
     INSERT INTO operations_sample (metric, label, at, value)
     SELECT %(metric)s, label, at, value FROM made
     WHERE value > 0 OR NOT %(ranking)s
+    ON CONFLICT DO NOTHING
 """
 )
 _INSERT_DAILY: Final = (
@@ -108,6 +109,7 @@ _INSERT_DAILY: Final = (
            %(samples)s
     FROM made
     WHERE value > 0 OR NOT %(ranking)s
+    ON CONFLICT DO NOTHING
 """
 )
 
@@ -117,7 +119,8 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
 
     It deletes every stored sample and daily row first, also real ones and
     those of metrics that have left the registry. A second run on top of a
-    first would fill its gaps and could not cut new ones.
+    first would fill its gaps and could not cut new ones. A row that a
+    local worker stores meanwhile stays.
     """
     now = now.astimezone(UTC)
     midnight = registry.floor(now, _DAY)
