@@ -1,0 +1,5 @@
+<div class="chart chart-tile chart-status chart-is-{{ chart.status.value }}" id="{{ chart.id }}" role="group" aria-labelledby="{{ chart.id }}--title">
+<h3 id="{{ chart.id }}--title" class="chart-title">{% if chart.href %}<a href="{{ chart.href }}">{{ chart.title }}</a>{% else %}{{ chart.title }}{% endif %}</h3>
+<p class="chart-word">{{ chart.status.word }}</p>
+<p class="chart-note">{{ chart.reason }}</p>
+</div>

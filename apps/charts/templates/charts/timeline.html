@@ -1,0 +1,8 @@
+<div class="chart" id="{{ chart.id }}" role="group" aria-labelledby="{{ chart.id }}--title">
+<h3 id="{{ chart.id }}--title" class="chart-title">{{ chart.title }}</h3>
+{% if chart.message %}<p class="chart-message">{{ chart.message }}</p>{% else %}<div class="chart-scroll" id="{{ chart.id }}--events" role="region" aria-label="Events: {{ chart.title }}" tabindex="0">
+<ol class="chart-events">
+{% for event in chart.events %}<li><time datetime="{{ event.machine_time }}">{{ event.time_text }}</time> {% if event.kind %}<strong>{{ event.kind }}</strong> {% endif %}{{ event.text }}</li>
+{% endfor %}</ol>
+</div>{% endif %}
+</div>

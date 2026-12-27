@@ -1,6 +1,6 @@
 # 0165. What the operations dashboard measures, keeps, and shows
 
-- Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. No chart is built yet
+- Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. #805 built the chart components. No page shows a chart of the history yet (#806)
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
 - Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered)

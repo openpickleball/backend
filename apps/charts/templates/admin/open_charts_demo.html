@@ -1,0 +1,38 @@
+{% extends "admin/base_site.html" %}
+{% load charts static %}
+{% comment %}
+Every chart component with made-up data (#805), with DEBUG on only.
+apps/charts/demo.py builds the data. No inline script or style (the
+Content Security Policy).
+{% endcomment %}
+
+{% block extrahead %}{{ block.super }}{% include "charts/head.html" %}
+<script src="{% static "charts/demo.js" %}" type="module"></script>{% endblock %}
+
+{% block nav-sidebar %}{% endblock %}
+
+{% block content %}
+<div id="content-main">
+<p>Made-up data. Refresh keeps every element and gives it the next values. Swap replaces every element.</p>
+<p id="charts-demo-controls" hidden><button type="button" class="button" id="charts-demo-refresh">Refresh</button> <button type="button" class="button" id="charts-demo-swap">Swap</button></p>
+<div id="charts-demo" data-step="{{ step }}">
+<h2>Tiles</h2>
+<div class="chart-tiles">
+{% for chart in demo.status_tiles %}{% status_tile chart %}{% endfor %}
+{% for chart in demo.meters %}{% meter chart %}{% endfor %}
+{% for chart in demo.number_tiles %}{% number_tile chart %}{% endfor %}
+</div>
+<h2>Charts over time</h2>
+{% for chart in demo.charts %}{% time_chart chart %}{% endfor %}
+<h2>Rankings</h2>
+{% for chart in demo.rankings %}{% ranking_chart chart %}{% endfor %}
+<h2>Heatmaps and timelines</h2>
+{% for chart in demo.heatmaps %}{% heatmap chart %}{% endfor %}
+{% for chart in demo.timelines %}{% timeline chart %}{% endfor %}
+<h2>Panels that change with each refresh</h2>
+<div id="charts-demo-changing">
+{% for chart in demo.changing %}{% time_chart chart %}{% endfor %}
+</div>
+</div>
+</div>
+{% endblock %}
