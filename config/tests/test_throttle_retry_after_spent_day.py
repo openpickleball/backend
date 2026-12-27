@@ -31,7 +31,7 @@ def _clear_cache() -> Iterator[None]:
 
 
 def _request(pk: int) -> Any:
-    return SimpleNamespace(auth=SimpleNamespace(pk=pk), META={})
+    return SimpleNamespace(auth=SimpleNamespace(pk=pk), META={}, GET={})
 
 
 @override_settings(API_ACCOUNT_THROTTLE_PER_MINUTE=2, API_ACCOUNT_THROTTLE_PER_DAY=3)

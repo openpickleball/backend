@@ -308,7 +308,7 @@ def test_a_player_who_left_search_never_appears(viewer: Client) -> None:
     response = viewer.get(SEARCH, {"q": "Quillon"})
 
     assert response.status_code == 200
-    assert response.json() == {"items": []}
+    assert response.json() == {"items": [], "has_more": None}
     assert player.public_code not in response.content.decode()
     assert CITY not in response.content.decode()
 
@@ -321,7 +321,7 @@ def test_a_player_aged_13_to_17_never_appears(viewer: Client) -> None:
 
     response = viewer.get(SEARCH, {"q": "Quillon"})
 
-    assert response.json() == {"items": []}
+    assert response.json() == {"items": [], "has_more": None}
     assert CITY not in response.content.decode()
 
 
