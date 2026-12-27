@@ -4,6 +4,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
+- [Can OPEN show a player that they improved?](05-improvement.md) tests ways to measure improvement on made-up players. None was good enough, and the maintainer has not decided yet.
 - `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, Match Map, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.

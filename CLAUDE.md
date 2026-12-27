@@ -140,6 +140,7 @@ uv run python manage.py export_error_codes                 # regenerate docs/par
 uv run python manage.py export_error_codes --check         # CI fails when docs/partners/error-codes.md is stale
 uv run python scripts/audit_dependencies.py               # pip-audit on every locked package; CI fails on a known vulnerability
 uv run python scripts/partner_contract.py check --oasdiff "$(command -v oasdiff)"   # partner contract vs the newest release tag (ADR 0121); oasdiff from scripts/install_oasdiff.sh
+uv run python -m scripts.compare_improvement_measures --output docs/insights/05-improvement-results.md --workers 8   # compare improvement measures on made-up players (#740); about 5 minutes, no database
 uv run --group fuzz python -m fuzz --seconds 60           # fuzz the input parsers, no database needed; Linux x86_64 only (CONTRIBUTING.md, "Fuzzing")
 uv run pre-commit run --all-files
 ```
