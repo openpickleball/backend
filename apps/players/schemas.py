@@ -82,13 +82,17 @@ _RATING_CHANGE_EMAILS = (
 # No example value in these: it could sway the answer (ADR 0150).
 _ESTIMATED_RATING_IN = (
     "The player's own estimate of their rating, optional: a number from 2.00 "
-    "to 8.00 with at most two decimals. Null or an empty text means no "
-    "answer. It is not a rating and never changes one. It is set once, "
-    "here or at signup."
+    "to 8.00 with at most two decimals. Text is read exactly and a "
+    "JSON number as the nearest float, so send text to have it read as "
+    "typed. Null or an empty text means no answer and counts as not sent. "
+    "Any other value counts as a profile field: sent alone while details "
+    "stored at signup wait, it is read as replacing them, so the missing "
+    "ones get a 422 and the stored ones stay. An empty body confirms the stored estimate with the rest. It is "
+    "not a rating and never changes one. It is set once, here or at signup."
 )
 _ESTIMATED_RATING_OUT = (
-    "The player's own estimate of their rating, given once at signup, with "
-    "two decimals; null when they gave none. It is not a rating and never "
+    "The player's own estimate of their rating, given once, at signup or "
+    "when the Player was created, with two decimals; null when they gave none. It is not a rating and never "
     "changes one. No other player and no partner application sees it."
 )
 

@@ -247,7 +247,8 @@ class SignupAgeForm(SignupBirthForm):
         help_text=(
             "The player's own estimate of their rating, optional: a number "
             "from 2.00 to 8.00 with at most two decimals, as text or a JSON "
-            "number. Left out, null, or empty means no answer. It is not a "
+            "number. Text is read exactly and a JSON number as the nearest "
+            "float, so send text to have it read as typed. Left out, null, or empty means no answer. It is not a "
             "rating and never changes one. Only the player sees it."
         ),
     )

@@ -33,7 +33,13 @@ def parse_estimated_rating(value: object) -> Decimal | None:
     decimal in text from 2.00 to 8.00 with at most two decimals is one,
     returned with two decimals. Anything else raises ``ValidationError``:
     ``invalid`` for what is not a number, ``min_value`` or ``max_value``
-    out of range, then ``max_decimal_places``. Never rounds.
+    out of range, then ``max_decimal_places``.
+
+    Text is read exactly. A JSON number is read as the nearest float,
+    since Python's JSON decoder has already made it one, so digits past a
+    float's precision and trailing zeros are gone before this sees it. A
+    client that wants the value read as typed sends text. Nothing here
+    rounds a value further.
     """
     if value is None:
         return None

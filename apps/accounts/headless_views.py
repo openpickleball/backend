@@ -12,8 +12,9 @@ allauth's URLconf (`config/urls.py`).
   (ADR 0003). allauth also counts every other EmailAddress row, so an
   address another Account had only added, unverified, blocked sign-up.
 - Sign-up age screen (issues #114, #215, and #221, ADR 0017): the birth
-  year and month, the gender division, the first and last name, and the
-  city and region (`SignupAgeForm`) are checked before anything else. Under 13 gets one fixed refusal, whatever the email and
+  year and month, the gender division, the first and last name, the
+  city and region, and the player's own estimated rating (#862,
+  `SignupAgeForm`) are checked before anything else. Under 13 gets one fixed refusal, whatever the email and
   password, before allauth reads them, so no lookup, Account, or mail
   results. The session is then flagged, and every later sign-up in it
   gets the same refusal. Thirteen and older signs up as before, and the

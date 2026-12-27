@@ -4,6 +4,7 @@ Every accepted and refused form, with fixed messages that never repeat the
 value. Made-up data only.
 """
 
+import json
 from decimal import Decimal
 
 import pytest
@@ -122,6 +123,17 @@ def test_more_than_two_decimals_are_refused_never_rounded(value: object) -> None
 
     assert caught.value.code == "max_decimal_places"
     assert caught.value.messages == [DECIMALS_MESSAGE]
+
+
+@pytest.mark.parametrize(
+    ("number", "read"), [("8.0000000000000001", "8.00"), ("3.250", "3.25")]
+)
+def test_a_json_number_is_read_as_the_nearest_float_and_text_exactly(
+    number: str, read: str
+) -> None:
+    assert parse_estimated_rating(json.loads(number)) == Decimal(read)
+    with pytest.raises(ValidationError):
+        parse_estimated_rating(json.loads(f'"{number}"'))
 
 
 def test_the_messages_are_fixed() -> None:

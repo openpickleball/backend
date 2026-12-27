@@ -1,8 +1,9 @@
 """The signup details held for a new Account (issues #114, #215, #221, #222, #476).
 
 Signup asks for the birth year and month, the gender division, the first
-and last name, and optionally the city and region, before an Account
-exists (ADR 0017, ADR 0019, ADR 0022). The signup view holds them in the session,
+and last name, and optionally the city and region and the player's own
+estimated rating (#862), before an Account exists (ADR 0017, ADR 0019,
+ADR 0022, ADR 0150). The signup view holds them in the session,
 bound to the new Account (``hold_signup_details``), and the Player create
 endpoint (#124) reads them (``peek_signup_details``) and removes the hold
 bound to the Account once the Player exists, or when the Account

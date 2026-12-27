@@ -45,8 +45,8 @@
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
   name becomes ``DELETED_PLAYER_NAME``, its first and last name, birth
-  year and month, gender division, city and region, and home club are
-  cleared (the encrypted ones through their fields), and its privacy
+  year and month, gender division, city and region, home club, and own
+  estimated rating with its time (#862) are cleared (the encrypted ones through their fields), and its privacy
   settings are reset to private, so nothing the player chose is left;
 - the Account itself. It is hard-deleted when nothing protects it and it
   owns no Partner Application. Otherwise (it has acted, its Player stays,
