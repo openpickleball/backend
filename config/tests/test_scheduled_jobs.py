@@ -232,6 +232,21 @@ def test_a_task_without_its_own_limit_gets_the_limit_of_every_task(
     assert len(_errors(caplog)) == 1
 
 
+def test_a_late_job_is_reported_through_the_real_task(
+    one_job: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    since = datetime.now(UTC) - timedelta(hours=3)
+    record_success(one_job, since)
+    _running(datetime.now(UTC))
+
+    assert check_scheduled_jobs.delay().get() is None
+
+    assert _errors(caplog) == [
+        f"The scheduled job {one_job} is late: no run has succeeded since "
+        f"{since:%Y-%m-%d %H:%M} UTC."
+    ]
+
+
 # Failing --------------------------------------------------------------------
 
 
@@ -378,10 +393,10 @@ def test_a_worker_that_comes_back_gets_time_to_catch_up(
     ("gap", "paused"),
     [(PAUSED_AFTER, False), (PAUSED_AFTER + timedelta(seconds=1), True)],
 )
-def test_only_a_gap_of_more_than_45_minutes_is_a_pause(
+def test_only_a_gap_of_more_than_55_minutes_is_a_pause(
     one_job: str, caplog: pytest.LogCaptureFixture, gap: timedelta, paused: bool
 ) -> None:
-    assert timedelta(minutes=45) == PAUSED_AFTER
+    assert timedelta(minutes=55) == PAUSED_AFTER
     record_success(one_job, NOW - DAY)
     cache.set(LAST_CHECK_CACHE_KEY, NOW - gap)
 

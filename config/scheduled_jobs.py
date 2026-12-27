@@ -18,8 +18,10 @@ The check runs on the worker, so it cannot report a stopped worker or a
 stopped beat. The ``worker-heartbeat`` cron monitor in Sentry does that.
 After such a pause, each job gets its whole grace time again.
 
-A log line here holds the entry's name, times, counts, and an exception's
-class. Never an argument, an exception's text, or a task id.
+A message here holds the entry's name, times, counts, and an exception's
+class. Never an argument, an exception's text, or the task id of the job's
+run. The id of the check's own run is on its log line, as on every line
+logged in a task, and Sentry tags the event with it.
 """
 
 import logging
@@ -39,11 +41,19 @@ logger = logging.getLogger(__name__)
 # dropped meanwhile. That is no reason for an alert.
 LATE_AFTER: Final = timedelta(minutes=60)
 
-# With this long between two checks, the worker or beat was down: three
-# runs of the check's own entry.
-PAUSED_AFTER: Final = timedelta(minutes=45)
+# With more than this between two checks, the worker or beat was down. The
+# check runs every 15 minutes, and a rating replay can hold the worker for
+# 30 more, which is no pause. It is less than LATE_AFTER, so a shorter gap
+# makes no frequent job late by itself.
+PAUSED_AFTER: Final = timedelta(minutes=55)
 
-# How long the times and counts are kept. Much longer than the longest
+# How far the worker's clock may be behind beat's. Without it, a daily run
+# sent at 03:00 that ends at 02:59:59 on the worker's clock would be due
+# again at 03:00 the same day.
+CLOCK_SKEW: Final = timedelta(minutes=1)
+
+# How long the times and counts are kept after the last check that read
+# them. Much longer than the longest
 # wait between two runs of any entry (a test checks it).
 STATE_SECONDS: Final = 30 * 24 * 60 * 60
 
@@ -160,14 +170,19 @@ def _check_entry(
         # read stays.
         cache.add(since_key(name), (now, False), STATE_SECONDS)
         return
+    # Renewed, so that a job broken for longer than that stays one stoppage.
+    cache.touch(since_key(name), STATE_SECONDS)
+    cache.touch(failures_key(name), STATE_SECONDS)
     since, succeeded = state
-    due = next_due(entry["schedule"], since)
+    due = next_due(entry["schedule"], since + CLOCK_SKEW)
     if resumed is not None:
         due = max(due, resumed)
     if now <= due + grace(entry):
         return
+    # Read before the mark is set: an error here must not lose the alert.
+    failures = cache.get(failures_key(name), 0)
     if cache.add(alerted_key(name, since), True, REMIND_SECONDS):
-        _alert(name, since, succeeded, cache.get(failures_key(name), 0))
+        _alert(name, since, succeeded, failures)
 
 
 def _alert(name: str, since: datetime, succeeded: bool, failures: int) -> None:

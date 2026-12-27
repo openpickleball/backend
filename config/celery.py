@@ -105,8 +105,9 @@ def record_scheduled_success(sender: Any = None, **kwargs: Any) -> None:
 def record_scheduled_failure(sender: Any = None, **kwargs: Any) -> None:
     """Count a run that beat sent and that failed.
 
-    A run stopped at its hard time limit has no request here, so it is not
-    counted. Its job is then reported as late, not as failing.
+    For a run stopped at its hard time limit, Celery sends this signal
+    twice. Only one of the two has the run's request, so the run counts
+    once. Do not find the name in another way for the other one.
     """
     from config import scheduled_jobs
 
