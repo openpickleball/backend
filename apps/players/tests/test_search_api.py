@@ -395,7 +395,7 @@ def test_31st_request_retry_after_is_the_rest_of_the_minute(
 
 def test_wait_is_at_least_one_second(clock: list[float]) -> None:
     throttle = SearchThrottle("player_search_wait_test")
-    request = SimpleNamespace(auth=SimpleNamespace(pk=1))
+    request = SimpleNamespace(auth=SimpleNamespace(pk=1), GET={})
     clock[0] += MINUTE - 0.25
     for _ in range(MINUTE_LIMIT):
         assert throttle.allow_request(request)  # type: ignore[arg-type]

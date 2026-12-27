@@ -180,6 +180,7 @@ SEARCH_DEFAULT_LIMIT = 10
 SEARCH_MAX_LIMIT = 20
 SEARCH_MINUTE_LIMIT = 30
 SEARCH_DAY_LIMIT = 300
+SEARCH_PLACE_DAY_LIMIT = 100
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
 # One answer for no stored details and an unverified login address
@@ -258,7 +259,8 @@ def list_player_matches(
 
 
 class SearchThrottle(FixedWindowThrottle):
-    """Per-Account limits on player search: a minute window and a day window.
+    """Per-Account limits on player search: a minute window and a day window,
+    and a second day window for searches with a region (issue #384).
 
     Fixed limits, not settings (ADR 0018). Counted as every API throttle
     is (``config.throttling.FixedWindowThrottle``): one counter per scope,
@@ -273,6 +275,12 @@ class SearchThrottle(FixedWindowThrottle):
     window edge (about 60 searches within seconds across a minute edge,
     about 600 across the UTC day edge). Accepted.
 
+    A request with ``region`` in its query string, whatever its value, also
+    counts in the ``place_day`` window, checked between the other two: a
+    search it refuses does not use up the day, and once it is full a search
+    by name alone still works. It is read before the query is validated, so
+    a refused region counts.
+
     Search's operation passes this throttle itself, which replaces the
     router's per-Account throttle, so a search never counts against the
     Account's budget for other operations.
@@ -282,12 +290,20 @@ class SearchThrottle(FixedWindowThrottle):
         ("minute", SEARCH_MINUTE_LIMIT, MINUTE),
         ("day", SEARCH_DAY_LIMIT, DAY),
     )
+    place_windows: ClassVar[Windows] = (
+        ("minute", SEARCH_MINUTE_LIMIT, MINUTE),
+        ("place_day", SEARCH_PLACE_DAY_LIMIT, DAY),
+        ("day", SEARCH_DAY_LIMIT, DAY),
+    )
 
     def bucket(self, request: HttpRequest) -> str | None:
         return account_bucket(request)
 
     def limits(self) -> Windows:
         return self.windows
+
+    def limits_for(self, request: HttpRequest) -> Windows:
+        return self.place_windows if "region" in request.GET else self.limits()
 
 
 def _search_text(value: object) -> object:
