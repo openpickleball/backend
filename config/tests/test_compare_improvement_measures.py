@@ -149,6 +149,21 @@ def test_teams_meet_the_nearest_team() -> None:
     assert compare.pair_up(units[:2], keys, 1) == [(("a",), ("d",))]
 
 
+def test_random_pairing_ignores_skill() -> None:
+    def mean_gap(one: World) -> float:
+        people, matches = played(one)
+        skill = {person.id: person.start for person in people}
+        gaps = [
+            abs(skill[match.team_a[0]] - skill[match.team_b[0]]) for match in matches
+        ]
+        return sum(gaps) / len(gaps)
+
+    near = world(SINGLES)
+    far = replace(near, pairing_sd=compare.RANDOM_PAIRING_SD)
+
+    assert mean_gap(far) > 1.5 * mean_gap(near)
+
+
 # The measures
 
 
@@ -317,6 +332,14 @@ def test_the_bar_holds_for_every_group_of_level_players() -> None:
     assert not judged({**GOOD, 0.0: 0.0}, level=level(6))
 
 
+def test_improvement_caught_comes_with_the_number_of_players() -> None:
+    rows = [row(1.0, change=0.5), row(0.0, change=0.5), row(1.0), row(None, change=0.5)]
+    verdict = compare.Verdict("year_change", "everyone", rows, {10: 0.5}, {10: 0.5})
+
+    assert compare.BY_RATE["+0.5, 52 a year"](verdict) == "50.0% (2)"
+    assert compare.BY_RATE["+0.5, 12 a year"](verdict) == "- (0)"
+
+
 # The results file
 
 
@@ -334,6 +357,12 @@ def test_the_results_do_not_depend_on_the_workers(tmp_path: Path) -> None:
     assert "f9149f3c38a01efc" in text
     assert "1 of 1 test seeds" in text
     assert re.findall(r"^## (\d)", text, re.M) == list("123456")
+    assert re.findall(r"^### (.*, .*)$", text, re.M) == [
+        f"{name}, {case}"
+        for case in ("form SD 0.0", "form SD 0.4", "random pairing")
+        for name in ("Singles", "Doubles")
+    ]
+    assert "added after the first full run" in text
     lines = text.splitlines()
     for above, below in pairwise(lines):
         if above.startswith("|") and below.startswith("|"):

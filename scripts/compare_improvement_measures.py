@@ -68,7 +68,13 @@ PAIRED_SHARE = 0.24  # of the doubles players, in regular pairs
 ROUNDS = 2  # a week
 PAIRING_SD = 0.3
 FORM_SD = 0.2
-OTHER_FORM_SDS = (0.0, 0.4)
+RANDOM_PAIRING_SD = 1000.0  # so large that skill does not matter
+MAIN_CASE = (FORM_SD, PAIRING_SD)
+OTHER_CASES = {
+    "form SD 0.0": (0.0, PAIRING_SD),
+    "form SD 0.4": (0.4, PAIRING_SD),
+    "random pairing": (FORM_SD, RANDOM_PAIRING_SD),
+}
 LIFT = 0.5  # what the whole pool gains in the lifted and rising pools
 
 CALIBRATION_SEEDS = range(40)
@@ -99,6 +105,7 @@ JUDGED = [
 FORMATS = (RatingFormat.SINGLES, RatingFormat.DOUBLES)
 
 type Team = tuple[str, ...]
+type Case = tuple[float, float]  # the form SD and the pairing SD
 type Rule = Callable[["Row"], bool]
 
 
@@ -110,6 +117,7 @@ class World:
     rating_format: RatingFormat
     pool: str = "mixed"  # or lifted, or rising
     form_sd: float = FORM_SD
+    pairing_sd: float = PAIRING_SD
     players: int = PLAYERS
 
     def draws(self, kind: str) -> random.Random:
@@ -234,7 +242,7 @@ def play(world: World, people: Sequence[Person]) -> list[Match]:
                     coming[number].append(unit)
         for number, units in enumerate(coming):
             keys = {
-                player: level + pairing.gauss(0, PAIRING_SD)
+                player: level + pairing.gauss(0, world.pairing_sd)
                 for player, level in skill.items()
             }
             day = START + timedelta(weeks=week, days=number)
@@ -542,14 +550,9 @@ def _seed(seed: int) -> Rule:
 type Column = Callable[[Verdict], str]
 
 
-def _alarm_column(rule: Rule) -> Column:
-    who = _both(LEVEL, rule)
+def _count_column(who: Rule) -> Column:
+    """The share shown as improving, and the number of players it is a share of."""
     return lambda one: f"{_percent(one.shown(who))} ({sum(map(who, one.seen))})"
-
-
-def _caught_column(change: float, rate: int) -> Column:
-    who = _both(_changed(change), _rate(rate))
-    return lambda one: _percent(one.shown(who))
 
 
 def _noise_column(change: float) -> Column:
@@ -584,9 +587,9 @@ MAIN: dict[str, Column] = {
     ),
     "Meets the bar": lambda one: "yes" if one.meets_bar() else "no",
 }
-BY_GROUP = {group: _alarm_column(rule) for group, rule in GROUPS.items()}
+BY_GROUP = {group: _count_column(_both(LEVEL, rule)) for group, rule in GROUPS.items()}
 BY_RATE = {
-    f"+{change}, {rate} a year": _caught_column(change, rate)
+    f"+{change}, {rate} a year": _count_column(_both(_changed(change), _rate(rate)))
     for change in (0.25, 0.5)
     for rate in RATES
 }
@@ -598,13 +601,13 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
     """The whole results file."""
     known, test = CALIBRATION_SEEDS[:seeds], TEST_SEEDS[:seeds]
 
-    def rows(fmt: RatingFormat, pool: str, form_sd: float, used: range) -> list[Row]:
-        worlds = [World(seed, fmt, pool, form_sd, players) for seed in used]
+    def rows(fmt: RatingFormat, pool: str, case: Case, used: range) -> list[Row]:
+        worlds = [World(seed, fmt, pool, *case, players) for seed in used]
         return [row for world in worlds for row in seasons[world].rows]
 
-    def verdicts(fmt: RatingFormat, form_sd: float) -> list[Verdict]:
-        before = rows(fmt, "mixed", form_sd, known)
-        after = rows(fmt, "mixed", form_sd, test)
+    def verdicts(fmt: RatingFormat, case: Case) -> list[Verdict]:
+        before = rows(fmt, "mixed", case, known)
+        after = rows(fmt, "mixed", case, test)
         return [
             Verdict(
                 name,
@@ -618,7 +621,10 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
 
     def together(fmt: RatingFormat) -> str:
         mixed, lifted = (
-            [seasons[World(seed, fmt, pool, FORM_SD, players)].digest for seed in test]
+            [
+                seasons[World(seed, fmt, pool, *MAIN_CASE, players)].digest
+                for seed in test
+            ]
             for pool in ("mixed", "lifted")
         )
         same = sum(map(str.__eq__, mixed, lifted))
@@ -627,7 +633,7 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
             for pool in ("mixed", "lifted", "rising"):
                 some = [
                     row
-                    for row in rows(fmt, pool, FORM_SD, test)
+                    for row in rows(fmt, pool, MAIN_CASE, test)
                     if row.person.join == 0 and (who == "all" or LEVEL(row))
                 ]
                 gain = 0.0 if pool == "mixed" else LIFT
@@ -640,12 +646,12 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
             f" {same} of {len(test)} test seeds.\n\n{_table(titles, lines)}"
         )
 
-    judged = {fmt: verdicts(fmt, FORM_SD) for fmt in FORMATS}
+    judged = {fmt: verdicts(fmt, MAIN_CASE) for fmt in FORMATS}
     parts = [_header(seeds, players)]
     for title, columns in (
         ("1. How each measure did", MAIN),
         ("2. False alarms by group (number of level players)", BY_GROUP),
-        ("3. Improvement caught, by matches a year", BY_RATE),
+        ("3. Improvement caught, by matches a year (number of players)", BY_RATE),
         ("4. Mean (SD) of the value at each true change", NOISE),
     ):
         parts.append(f"## {title}")
@@ -654,12 +660,16 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
     parts.append("## 5. A pool that improves together")
     for fmt in FORMATS:
         parts += [f"### {fmt.value.capitalize()}", together(fmt)]
-    parts.append("## 6. With other amounts of form, established players")
-    for form_sd in OTHER_FORM_SDS:
+    parts += [
+        "## 6. With other form and pairing, established players",
+        "The random pairing case was added after the first full run. In it, partners and"
+        " opponents are drawn without regard to skill, but regular pairs stay together.",
+    ]
+    for name, case in OTHER_CASES.items():
         for fmt in FORMATS:
-            some = [v for v in verdicts(fmt, form_sd) if v.audience == "established"]
+            some = [v for v in verdicts(fmt, case) if v.audience == "established"]
             parts += [
-                f"### {fmt.value.capitalize()}, form SD {form_sd}",
+                f"### {fmt.value.capitalize()}, {name}",
                 _judged(some, MAIN),
             ]
     return "\n\n".join(parts) + "\n"
@@ -671,7 +681,7 @@ def _header(seeds: int, players: int) -> str:
 Generated by `scripts/compare_improvement_measures.py`, do not edit. Every player is made up.
 
 - Engine {open_engine.__version__}, parameter set {CONFIG.params_version}, fingerprint `{CONFIG.parameter_fingerprint()}`.
-- {players} players a pool. Form SD {FORM_SD} unless a table says otherwise.
+- {players} players a pool. Form SD {FORM_SD} and pairing SD {PAIRING_SD} unless a table says otherwise.
 - Thresholds from {seeds} of {len(CALIBRATION_SEEDS)} calibration seeds (from {CALIBRATION_SEEDS[0]}), results from {seeds} of {len(TEST_SEEDS)} test seeds (from {TEST_SEEDS[0]}).
 - "Shown a value" is a share of all players. Every other share is of the players who are shown a value.
 - since_start, year_change, and two_halves are in rating points, standing in percentiles, beat_expected and same_opponents in points out of 100.
@@ -719,15 +729,17 @@ def run_world(world: World) -> Season:
 def _worlds(seeds: int, players: int) -> list[World]:
     test = TEST_SEEDS[:seeds]
     seasons = [
-        ("mixed", form_sd, seed)
-        for form_sd in (FORM_SD, *OTHER_FORM_SDS)
+        ("mixed", case, seed)
+        for case in (MAIN_CASE, *OTHER_CASES.values())
         for seed in (*CALIBRATION_SEEDS[:seeds], *test)
     ]
-    seasons += [(pool, FORM_SD, seed) for pool in ("lifted", "rising") for seed in test]
+    seasons += [
+        (pool, MAIN_CASE, seed) for pool in ("lifted", "rising") for seed in test
+    ]
     return [
-        World(seed, fmt, pool, form_sd, players)
+        World(seed, fmt, pool, *case, players)
         for fmt in FORMATS
-        for pool, form_sd, seed in seasons
+        for pool, case, seed in seasons
     ]
 
 
