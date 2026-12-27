@@ -68,6 +68,12 @@ envs:
   - key: BACKEND_URL
     value: https://api.openpb.org
     scope: RUN_TIME
+  # The admin's own origin, where active staff may use a passkey (#466,
+  # ADR 0158). Without it the admin takes only codes. Never list it in
+  # WEBAUTHN_ALLOWED_ORIGINS: that accepts it for every player.
+  - key: ADMIN_WEBAUTHN_ORIGIN
+    value: https://api.openpb.org
+    scope: RUN_TIME
   - key: EMAIL_BACKEND
     value: anymail.backends.resend.EmailBackend
     scope: RUN_TIME
