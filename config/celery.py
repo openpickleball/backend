@@ -18,6 +18,11 @@ page (#141) reads it.
 
 Status page checks (#544): beat sends ``config.check_status_page_runs``
 every 15 minutes, and config/status_page_alert.py does the work.
+
+Late or failing scheduled jobs (#142, ADR 0169): the ``task_success`` and
+``task_failure`` receivers record the runs beat sent, and beat sends
+``config.check_scheduled_jobs`` every 15 minutes. config/scheduled_jobs.py
+does the work of both.
 """
 
 import os
@@ -25,7 +30,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from celery import Celery
-from celery.signals import setup_logging, task_postrun, task_prerun
+from celery.signals import (
+    setup_logging,
+    task_failure,
+    task_postrun,
+    task_prerun,
+    task_success,
+)
 from django.core.cache import cache
 
 from config.logging import TaskContext, task_context
@@ -78,6 +89,32 @@ def reset_task_context(task_id: str | None = None, **kwargs: Any) -> None:
         task_context.reset(token)
 
 
+# Imported inside the receivers: the module reads settings, and this one
+# must not at import.
+@task_success.connect
+def record_scheduled_success(sender: Any = None, **kwargs: Any) -> None:
+    """Store the time of a run that beat sent and that succeeded."""
+    from config import scheduled_jobs
+
+    name = scheduled_jobs.beat_entry_name(sender.request)
+    if name is not None:
+        scheduled_jobs.record_success(name, datetime.now(UTC))
+
+
+@task_failure.connect
+def record_scheduled_failure(sender: Any = None, **kwargs: Any) -> None:
+    """Count a run that beat sent and that failed.
+
+    A run stopped at its hard time limit has no request here, so it is not
+    counted. Its job is then reported as late, not as failing.
+    """
+    from config import scheduled_jobs
+
+    name = scheduled_jobs.beat_entry_name(sender.request)
+    if name is not None:
+        scheduled_jobs.record_failure(name)
+
+
 # Named explicitly: queued messages carry the name, so a rename or move
 # must not strand them.
 @app.task(name="config.ping")
@@ -116,3 +153,21 @@ def check_status_page_runs() -> None:
     from config.status_page_alert import check_runs
 
     check_runs(datetime.now(UTC))
+
+
+@app.task(
+    name="config.check_scheduled_jobs",
+    # It only reads and writes a few cache keys for each beat entry.
+    soft_time_limit=45,
+    time_limit=60,
+)
+def check_scheduled_jobs() -> None:
+    """Log an error for each scheduled job that is late or keeps failing.
+
+    Always on (#142, ADR 0169): it asks nothing outside OPEN. It takes no
+    arguments, and a stoppage it has just reported is not reported again,
+    so a second run (a redelivery) is harmless.
+    """
+    from config.scheduled_jobs import check_jobs
+
+    check_jobs(datetime.now(UTC))
