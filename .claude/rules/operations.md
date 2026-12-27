@@ -21,5 +21,5 @@ ADR 0165 holds the rules, each with a number (OD1 to OD32). Read it before addin
 - `roll_up` rolls days up oldest first and deletes only after every day succeeded. Never delete samples anywhere else.
 - `read_series` is the only read for charts. It combines in the database, runs one query for each step length, and returns None for a gap.
 - The series limits (200 every 5 minutes, 1,000 every hour, 1,400 in the daily rows, OD14) are tested. Raising one needs a new size estimate in the pull request.
-- Beat: `take-operations-samples` runs at minute 2 of every 5 with `expire_seconds` 180, and `roll-up-operations-samples` daily at 00:27 UTC. Neither has a Sentry cron monitor (OD20, `OPERATIONS_BEAT_ENTRIES` in `config/sentry.py`).
+- Beat: `take-operations-samples` runs at minute 3 of every 5 with `expire_seconds` 120 (keep other entries off those minutes, a test checks it), and `roll-up-operations-samples` daily at 00:27 UTC. Neither has a Sentry cron monitor (OD20, `OPERATIONS_BEAT_ENTRIES` in `config/sentry.py`).
 - `config/operations.py` holds the checks behind today's Operations page (ADR 0066). Collectors reuse its public functions.

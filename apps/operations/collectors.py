@@ -60,7 +60,7 @@ WORKER_HEARTBEAT_AGE: Final = Metric(
     cadence=Cadence.FIVE_MINUTES,
     combine=Combine.HIGHEST,
     seen_by=ALL_STAFF,
-    typical=120,
+    typical=180,
 )
 
 

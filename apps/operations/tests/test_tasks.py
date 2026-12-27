@@ -56,8 +56,8 @@ def test_the_sampling_task_has_its_name_queue_and_limits() -> None:
 def test_od15_the_sampling_entry_expires_before_the_next_is_sent() -> None:
     entry = settings.CELERY_BEAT_SCHEDULE["take-operations-samples"]
     assert entry["task"] == TAKE
-    assert entry["schedule"] == crontab(minute="2-59/5")
-    assert entry["options"] == {"expire_seconds": 180}
+    assert entry["schedule"] == crontab(minute="3-59/5")
+    assert entry["options"] == {"expire_seconds": 120}
 
 
 def test_the_daily_task_has_its_name_queue_and_limits() -> None:
