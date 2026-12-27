@@ -272,7 +272,7 @@ class Point:
 
     at: datetime
     value: float | None
-    # It holds under half of the samples it should (OD24).
+    # It holds under half of the samples due in it so far (OD24).
     incomplete: bool
 
 
@@ -358,10 +358,9 @@ def read_series(
         count = max(1, time_range.length // step)
         times = [last - n * step for n in reversed(range(count))]
         slots = _read_slots(group, step, times[0], last + step)
-        current = registry.floor(now, step)
         for metric in group:
             found[metric.name] = tuple(
-                _series(metric, label, step, times, slots, current)
+                _series(metric, label, step, times, slots, now)
                 for label in metric.labels
             )
     return {metric.name: found[metric.name] for metric in metrics}
@@ -388,15 +387,25 @@ def _read_slots(
         }
 
 
+def _samples_due(metric: Metric, at: datetime, step: timedelta, now: datetime) -> float:
+    """How many samples the step from ``at`` should hold by ``now``.
+
+    A step still being filled holds only those whose time has passed. The
+    sample of ``now`` itself may not be taken yet, so it does not count.
+    """
+    until = min(at + step, _slot(metric.cadence, now))
+    return (until - at) / metric.cadence.value
+
+
 def _series(
     metric: Metric,
     label: str,
     step: timedelta,
     times: list[datetime],
     slots: _Slots,
-    current: datetime,
+    now: datetime,
 ) -> Series:
-    expected = step / metric.cadence.value
+    current = registry.floor(now, step)
     points = []
     for at in times:
         slot = slots.get((metric.name, label, at))
@@ -408,7 +417,8 @@ def _series(
             Point(
                 at=at,
                 value=slot.value(metric.combine),
-                incomplete=not metric.ranking and slot.samples < expected / 2,
+                incomplete=not metric.ranking
+                and slot.samples < _samples_due(metric, at, step, now) / 2,
             )
         )
     return Series(metric=metric, label=label, step=step, points=tuple(points))
