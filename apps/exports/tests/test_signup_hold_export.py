@@ -43,5 +43,6 @@ def test_the_section_holds_the_accounts_own_row() -> None:
         "gender_division": "womens",
         "city": "Lakeview",
         "region": "Oregon",
+        "estimated_rating": None,
         "created_at": hold.created_at,
     }

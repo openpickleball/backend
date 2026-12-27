@@ -14,12 +14,15 @@ changed settings' levels.
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
+from django.utils import timezone
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
@@ -159,6 +162,8 @@ def create_player(
     city: str | None = "",
     region: str | None = "",
     home_club: Club | None = None,
+    estimated_rating: Decimal | None = None,
+    estimated_rating_given_at: datetime | None = None,
 ) -> Player:
     """Create a Player for ``account``, with its privacy settings.
 
@@ -181,12 +186,19 @@ def create_player(
     deploy; nothing reads them since ADR 0123, and a later change may drop
     them. Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
-    none. Records no Audit Event: creating a Player changes no privacy
+    none. ``estimated_rating`` is the player's own optional estimate
+    (issue #862), never used in a rating, and ``estimated_rating_given_at``
+    when they gave it: now when left out, and nothing without an estimate.
+    Records no Audit Event: creating a Player changes no privacy
     setting.
     """
     _refuse_non_club(home_club)
     first, last = _clean_names(first_name, last_name)
     name_format = _starting_name_format(birth_year, birth_month)
+    if estimated_rating is None:
+        estimated_rating_given_at = None
+    elif estimated_rating_given_at is None:
+        estimated_rating_given_at = timezone.now()
     with transaction.atomic():
         # Lock the Account row, so two calls for one Account run their
         # one-Player check in turn and the second gets a ValidationError.
@@ -210,6 +222,8 @@ def create_player(
             city=city or "",
             region=region or "",
             home_club=home_club,
+            estimated_rating=estimated_rating,
+            estimated_rating_given_at=estimated_rating_given_at,
         )
         player.full_clean()
         player.save()

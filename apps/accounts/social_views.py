@@ -62,6 +62,7 @@ from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
     SignupDetails,
     create_player_from_hold,
+    details_from_signup_form,
     drop_signup_details,
     hold_signup_details,
     store_signup_hold,
@@ -111,15 +112,7 @@ class ProviderSignupInput(BaseSignupInput):
         """
         versions = current_versions()
         cleaned = self.cleaned_data
-        details = SignupDetails(
-            birth_year=cleaned["birth_year"],
-            birth_month=cleaned["birth_month"],
-            gender_division=cleaned["gender_division"],
-            first_name=cleaned["first_name"],
-            last_name=cleaned["last_name"],
-            city=cleaned["city"],
-            region=cleaned["region"],
-        )
+        details = details_from_signup_form(cleaned)
         player = None
         account = self.sociallogin.account
         if SocialAccount.objects.filter(

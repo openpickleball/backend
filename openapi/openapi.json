@@ -3538,6 +3538,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, given at signup, with two decimals; null when they gave none. Not a rating.",
+            "title": "Estimated Rating"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -3563,6 +3575,7 @@
           "gender_division",
           "city",
           "region",
+          "estimated_rating",
           "created_at"
         ],
         "title": "ExportSignupHoldOut",
@@ -6870,6 +6883,31 @@
             "title": "Display Name",
             "type": "string"
           },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, given once, at signup or when the Player was created, with two decimals; null when they gave none. It is not a rating and never changes one. No other player and no partner application sees it.",
+            "title": "Estimated Rating"
+          },
+          "estimated_rating_given_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the player gave the estimate; null without one.",
+            "title": "Estimated Rating Given At"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -6941,6 +6979,8 @@
           "gender_division",
           "city",
           "region",
+          "estimated_rating",
+          "estimated_rating_given_at",
           "home_club",
           "recorded_match_emails",
           "rating_change_emails",
@@ -9755,6 +9795,21 @@
               }
             ],
             "title": "City"
+          },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, optional: a number from 2.00 to 8.00 with at most two decimals. Text is read exactly and a JSON number as the nearest float, so send text to have it read as typed. Null or an empty text means no answer and counts as not sent. Any other value counts as a profile field: sent alone while details stored at signup wait, it is read as replacing them, so the missing ones get a 422 and the stored ones stay. An empty body confirms the stored estimate with the rest. It is not a rating and never changes one. It is set once, here or at signup.",
+            "title": "Estimated Rating"
           },
           "first_name": {
             "anyOf": [
@@ -13019,6 +13074,18 @@
             "title": "City",
             "type": "string"
           },
+          "estimated_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own estimate of their rating, given once, at signup or when the Player was created, with two decimals; null when they gave none. It is not a rating and never changes one. No other player and no partner application sees it.",
+            "title": "Estimated Rating"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -13044,7 +13111,8 @@
           "birth_month",
           "gender_division",
           "city",
-          "region"
+          "region",
+          "estimated_rating"
         ],
         "title": "SignupDetailsOut",
         "type": "object"
@@ -14138,7 +14206,7 @@
   "paths": {
     "/api/v1/accounts/me": {
       "delete": {
-        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, home club, privacy settings, sessions, two-factor methods,\norganizer memberships, and club roles go. Matches you played stay in\nthe ledger, with your player shown as \"Deleted player\" with no code, so\nother players' ratings do not change. Every session of the Account\nends, this one included. The same email address can sign up again\nafterwards. A staff or superuser Account gets 409. An Account that\nmust use two-factor authentication sets up a method first (403\n`mfa_required`).",
+        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, home club, estimated rating, privacy settings, sessions, two-factor methods,\norganizer memberships, and club roles go. Matches you played stay in\nthe ledger, with your player shown as \"Deleted player\" with no code, so\nother players' ratings do not change. Every session of the Account\nends, this one included. The same email address can sign up again\nafterwards. A staff or superuser Account gets 409. An Account that\nmust use two-factor authentication sets up a method first (403\n`mfa_required`).",
         "operationId": "delete_current_account",
         "parameters": [],
         "responses": {
@@ -22103,7 +22171,7 @@
         ]
       },
       "post": {
-        "description": "Create the signed-in Account's Player, or return the one it has.\n\nThe Account's own email address must be verified (403 otherwise). 201\nwith the new Player. An Account has one Player: when it already has\none, the answer is 200 with that Player, and only ``home_club``, when\nsent, changes, as PATCH changes it (a bad code is PATCH's 422, and an\nAccount deactivated meanwhile gets 404); every other value in the body\nis never applied, though the body still gets the schema's checks\nfirst, so a malformed field is a 422 (ADR 0094). Verifying the login address usually makes the\nPlayer already. Otherwise the values come from the details stored at\nsignup (``GET /api/v1/me/signup-details``) when the body sends no\nprofile field (``{}``, or no body at all), which confirms them; a body with profile fields\nreplaces them. Without stored details, they come from the details\nheld at signup in this session, then the body (ADR 0017, ADR 0019,\nADR 0022). Read from the body, the first and last name, birth year\nand month, and gender division are required, the names with signup's\nchecks. ``home_club``, an optional Club OPEN Code, is read from the\nbody either way. The display name\nis built from the names: \"First Last\" for an adult, \"First L.\" for a\nplayer aged 13 to 17 (ADR 0062). The stored and held details are\nremoved once the Player exists (on a 200 too), so a create refused\nfor any other reason can be retried. A player under 13, or a birth\nyear and month in the future, is refused with a fixed 422, and the\nrefusal holds for the session, as at signup: every later create in it\ngets the same 422, and so does a signup after logout (ADR 0017).",
+        "description": "Create the signed-in Account's Player, or return the one it has.\n\nThe Account's own email address must be verified (403 otherwise). 201\nwith the new Player. An Account has one Player: when it already has\none, the answer is 200 with that Player, and only ``home_club``, when\nsent, changes, as PATCH changes it (a bad code is PATCH's 422, and an\nAccount deactivated meanwhile gets 404); every other value in the body\nis never applied, though the body still gets the schema's checks\nfirst, so a malformed field is a 422 (ADR 0094). Verifying the login address usually makes the\nPlayer already. Otherwise the values come from the details stored at\nsignup (``GET /api/v1/me/signup-details``) when the body sends no\nprofile field (``{}``, or no body at all), which confirms them, the\nplayer's own estimated rating included; a body with profile fields\nreplaces them. ``estimated_rating`` counts as a profile field, so\nsending it alone while stored details wait is read as replacing them:\nthe missing ones get a 422, and the stored ones stay. Null, or an empty text for the estimate,\ncounts as not sent. Without stored details, they come from the details\nheld at signup in this session, then the body (ADR 0017, ADR 0019,\nADR 0022). Read from the body, the first and last name, birth year\nand month, and gender division are required, the names with signup's\nchecks. ``home_club``, an optional Club OPEN Code, is read from the\nbody either way. The display name\nis built from the names: \"First Last\" for an adult, \"First L.\" for a\nplayer aged 13 to 17 (ADR 0062). The stored and held details are\nremoved once the Player exists (on a 200 too), so a create refused\nfor any other reason can be retried. A player under 13, or a birth\nyear and month in the future, is refused with a fixed 422, and the\nrefusal holds for the session, as at signup: every later create in it\ngets the same 422, and so does a signup after logout (ADR 0017).",
         "operationId": "create_my_player",
         "parameters": [],
         "requestBody": {
