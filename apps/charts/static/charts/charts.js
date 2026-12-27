@@ -22,6 +22,7 @@
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
+const MONDAY = Date.UTC(1970, 0, 5);
 const FAILED = "This chart could not be drawn. The table has its values.";
 // Series differ by their dashes, or by the pattern of their bars, as well
 // as by color.
@@ -152,11 +153,13 @@ function monthTicks(min, max, months) {
   }
 }
 
-/* No tick is finer than the points themselves. */
+/* No tick is finer than the points themselves. Weeks start on a Monday, as
+ * weekly points do. The epoch was a Thursday. */
 function timeTicks(min, max, width, least) {
   const most = Math.max(Math.floor(width / 56), 2);
   for (const step of STEPS.filter((some) => some >= least)) {
-    const first = Math.ceil(min / step) * step;
+    const origin = step >= 7 * DAY ? MONDAY : 0;
+    const first = Math.ceil((min - origin) / step) * step + origin;
     const count = Math.floor((max - first) / step) + 1;
     if (count <= most) {
       return Array.from({ length: Math.max(count, 0) }, (_, n) => first + n * step);
@@ -266,9 +269,12 @@ function referenceLines(entry) {
       ctx.textAlign = "left";
       // Labels sit above the plot, in the padding options() leaves.
       const most = Math.floor((chartArea.right - chartArea.left) / 14);
+      // A bar is centered on the start of its step, so half a step earlier
+      // puts a marker inside the bar of its own step.
+      const earlier = entry.kind === "bars" ? entry.payload.step / 2 : 0;
       let free = chartArea.left;
       for (const marker of entry.payload.markers) {
-        const x = Math.round(scales.x.getPixelForValue(marker.at)) + 0.5;
+        const x = Math.round(scales.x.getPixelForValue(marker.at - earlier)) + 0.5;
         ctx.strokeStyle = entry.theme.quiet;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -402,7 +408,12 @@ function timeScale({ kind, payload, theme }) {
     // Bars would add a second margin of their own.
     offset: false,
     min: times[0] - wider,
-    max: Math.max(last + wider, ...markers.map((marker) => marker.at)),
+    // A marker may be in the newest step, after its point. The bar of that
+    // step already has the room.
+    max:
+      kind === "bars"
+        ? last + wider
+        : Math.max(last + wider, ...markers.map((marker) => marker.at)),
     border: { color: theme.edge },
     grid: { display: false },
     title: { display: true, text: dateRange(times), color: theme.quiet },
@@ -659,17 +670,135 @@ function keyOf(node) {
   return node.hasAttribute("data-chart-plot") ? "data-chart-plot" : node.id;
 }
 
-/* The live node to reuse for one new node, at the cursor or after it. An
- * element with a key matches the same key, anything else the next node of
- * its kind. */
-function findMatch(cursor, fresh) {
-  const key = keyOf(fresh);
-  for (let node = cursor; node; node = node.nextSibling) {
-    if (keyOf(node) === key) {
-      return node.nodeName === fresh.nodeName ? node : null;
+/* How well a live node without a key fits a new one. Zero is not at all. An
+ * element that holds the same ids is the same wrapper, whatever is around
+ * it, and text counts least, since most of it is space between elements. */
+function fit(live, fresh) {
+  if (live.name !== fresh.name) {
+    return 0;
+  }
+  if (!live.element) {
+    return 1;
+  }
+  const shared = live.ids.some((id) => fresh.ids.includes(id));
+  return 10 + (live.className === fresh.className ? 20 : 0) + (shared ? 100 : 0);
+}
+
+function describe(node) {
+  const element = node.nodeType === Node.ELEMENT_NODE;
+  return {
+    node,
+    element,
+    name: node.nodeName,
+    className: element ? node.getAttribute("class") : null,
+    ids: element ? [...node.querySelectorAll("[id]")].map((child) => child.id) : [],
+  };
+}
+
+/* Pair the nodes without a key, in order, so that the pairs fit best in
+ * total. A node that came or went then never shifts the ones after it. */
+function pairUnkeyed(live, fresh, matches) {
+  const old = live.map(describe);
+  const next = fresh.map(describe);
+  // Equal nodes at both ends need no search: most refreshes stop here.
+  const same = (one, other) =>
+    one.name === other.name &&
+    one.className === other.className &&
+    ((one.ids.length === 0 && other.ids.length === 0) ||
+      one.ids.some((id) => other.ids.includes(id)));
+  while (old.length && next.length && same(old[0], next[0])) {
+    matches.set(next.shift().node, old.shift().node);
+  }
+  while (old.length && next.length && same(old.at(-1), next.at(-1))) {
+    matches.set(next.pop().node, old.pop().node);
+  }
+  // best[i][j]: the best total for the nodes from i and from j on.
+  const best = Array.from({ length: old.length + 1 }, () =>
+    new Array(next.length + 1).fill(0),
+  );
+  for (let i = old.length - 1; i >= 0; i -= 1) {
+    for (let j = next.length - 1; j >= 0; j -= 1) {
+      const score = fit(old[i], next[j]);
+      best[i][j] = Math.max(
+        best[i + 1][j],
+        best[i][j + 1],
+        score && score + best[i + 1][j + 1],
+      );
     }
   }
-  return null;
+  let i = 0;
+  let j = 0;
+  while (i < old.length && j < next.length) {
+    const score = fit(old[i], next[j]);
+    if (score && best[i][j] === score + best[i + 1][j + 1]) {
+      matches.set(next[j].node, old[i].node);
+      i += 1;
+      j += 1;
+    } else if (best[i][j] === best[i + 1][j]) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+}
+
+/* new node -> the live node to reuse for it. An element with a key matches
+ * the same key only. */
+function matchChildren(live, fresh) {
+  const matches = new Map();
+  const keyed = new Map();
+  for (const node of live.childNodes) {
+    const key = keyOf(node);
+    if (key && !keyed.has(key)) {
+      keyed.set(key, node);
+    }
+  }
+  for (const node of fresh.childNodes) {
+    const found = keyed.get(keyOf(node));
+    if (found && found.nodeName === node.nodeName) {
+      matches.set(node, found);
+      keyed.delete(keyOf(node));
+    }
+  }
+  const unkeyed = (parent) => [...parent.childNodes].filter((node) => !keyOf(node));
+  pairUnkeyed(unkeyed(live), unkeyed(fresh), matches);
+  return matches;
+}
+
+/* The nodes that stay where they are while the others move around them. A
+ * move takes the focus and the scroll position, so the largest set in the
+ * right order stays, counted by what it holds. */
+function nodesThatStay(live, wanted) {
+  const place = new Map([...live.childNodes].map((node, index) => [node, index]));
+  const places = wanted.map((node) => place.get(node));
+  if (places.every((at, index) => index === 0 || places[index - 1] < at)) {
+    return new Set(wanted);
+  }
+  const weigh = (node) =>
+    node.nodeType === Node.ELEMENT_NODE
+      ? 1000 +
+        node.querySelectorAll("*").length +
+        (node.contains(document.activeElement) ? 1_000_000 : 0)
+      : 1;
+  const best = [];
+  wanted.forEach((node, index) => {
+    let before = null;
+    for (let other = 0; other < index; other += 1) {
+      if (
+        places[other] < places[index] &&
+        (!before || best[other].total > before.total)
+      ) {
+        before = best[other];
+      }
+    }
+    best.push({ node, before, total: weigh(node) + (before?.total ?? 0) });
+  });
+  const stay = new Set();
+  let last = best.reduce((one, other) => (other.total > one.total ? other : one));
+  for (; last; last = last.before) {
+    stay.add(last.node);
+  }
+  return stay;
 }
 
 function updateAttributes(live, fresh) {
@@ -703,30 +832,26 @@ function updateNode(live, fresh) {
 }
 
 function updateChildren(live, fresh) {
-  const wanted = new Set([...fresh.children].map(keyOf));
-  for (const child of [...live.children]) {
-    if (keyOf(child) && !wanted.has(keyOf(child))) {
-      child.remove();
+  const matches = matchChildren(live, fresh);
+  const kept = new Set(matches.values());
+  for (const node of [...live.childNodes]) {
+    if (!kept.has(node)) {
+      node.remove();
     }
   }
-  let cursor = live.firstChild;
+  const wanted = [...fresh.childNodes].map((node) => matches.get(node)).filter(Boolean);
+  const stay = nodesThatStay(live, wanted);
+  let previous = null;
   for (const node of fresh.childNodes) {
-    const match = findMatch(cursor, node);
-    if (!match) {
-      live.insertBefore(document.importNode(node, true), cursor);
-      continue;
+    const match = matches.get(node);
+    const placed = match ?? document.importNode(node, true);
+    if (!match || !stay.has(match)) {
+      live.insertBefore(placed, previous ? previous.nextSibling : live.firstChild);
     }
-    if (match === cursor) {
-      cursor = cursor.nextSibling;
-    } else {
-      live.insertBefore(match, cursor);
+    previous = placed;
+    if (match) {
+      updateNode(match, node);
     }
-    updateNode(match, node);
-  }
-  while (cursor) {
-    const next = cursor.nextSibling;
-    cursor.remove();
-    cursor = next;
   }
 }
 
