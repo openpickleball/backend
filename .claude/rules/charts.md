@@ -1,0 +1,20 @@
+---
+paths:
+  - "apps/charts/**"
+  - "docs/charts.md"
+---
+
+## Charts
+
+`docs/charts.md` (#805, ADR 0165) shows how to use each component, the refresh and swap contract, and the record of the vendored Chart.js file. Change it in the same pull request as a component.
+
+- `apps/charts` has no models and imports no other OPEN app. It reads no row, setting, or clock, and holds no limit: the caller passes the status.
+- Never add an inline script, an inline style, an event handler, `|safe`, or `mark_safe`. Numbers reach the browser only through `json_script`. The Content Security Policy does not change for a chart (ADR 0040).
+- A gap is a point with a `value` of None, never zero and never a missing time (OD21). `spanGaps` stays off.
+- `components.py` makes the text of every value once. The hover value, the summary, and the table all use it, so never format a number in a template or in `charts.js` (axis ticks aside).
+- Every derived element id is `<id>--<part>`. A component id cannot hold a double hyphen, so two components never share an element id.
+- Load `charts/head.html` only on pages that show charts.
+- `charts.js` is a global, `window.OpenCharts`, on purpose: an `import` under the hashed static names would load a second copy.
+- The canvas box (`data-chart-plot`) belongs to `charts.js`. A refresh never enters it. The box and the canvas have no id, or an HTMX swap breaks the policy (`templates/charts/plot.html`).
+- No test runs `charts.js`. After a change to it, the stylesheet, or Chart.js, open the demo page (`operations/charts/` in the admin, DEBUG on) in a real browser with `CSP_REPORT_ONLY=false`. Check hover, refresh, swap, both themes, and 375 px.
+- Change a color only with the contrast test and the check in `docs/charts.md`.
