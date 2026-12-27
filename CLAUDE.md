@@ -40,6 +40,7 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "API": `.claude/rules/api.md`
 - "Webhook endpoints": `.claude/rules/webhooks.md`
 - "Outbound HTTP": `.claude/rules/outbound-http.md`
+- "Operations samples": `.claude/rules/operations.md`
 - "Settings": `.claude/rules/settings.md`
 - "Current status" (full inventory): `.claude/rules/current-status.md`
 

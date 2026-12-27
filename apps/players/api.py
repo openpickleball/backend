@@ -1088,7 +1088,9 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     code gets a 422. ``recorded_match_emails`` takes only true or false, at
     any age, and turns off one email, never an in-app notification (issue
     #303). ``rating_change_emails`` works the same way for the daily rating
-    change email (issue #58). Both kinds of change
+    change email (issue #58). ``estimated_rating`` takes only null, which
+    removes the player's own estimate: any other value gets a 422, and a
+    removed estimate cannot be given again (issue #862). Both kinds of change
     apply together or not at all: a 422 on either changes nothing. Each kind
     that changes records one Audit Event (profile changes by field name
     only). 404 when the Account has no Player.

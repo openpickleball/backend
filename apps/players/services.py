@@ -28,6 +28,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club
 from apps.players.age import is_minor
+from apps.players.estimate import REMOVE_ONLY_MESSAGE
 from apps.players.models import (
     DEPRECATED_PRIVACY_SETTINGS,
     NAME_REQUIRED_MESSAGES,
@@ -60,6 +61,8 @@ PROFILE_FIELDS: tuple[str, ...] = (
     "home_club",
     "recorded_match_emails",
     "rating_change_emails",
+    # Only None is accepted, which removes it (issue #862).
+    "estimated_rating",
 )
 # Fixed text, never the submitted value (CLAUDE.md, API).
 UNKNOWN_CLUB_MESSAGE = "Choose an existing club."
@@ -327,6 +330,23 @@ def _refuse_set_once(keys: Iterable[str]) -> None:
         raise ValidationError(errors)
 
 
+def _refuse_new_estimate(changes: Mapping[str, object]) -> None:
+    """Refuse anything but None for the estimated rating (issue #862).
+
+    The player may remove their estimate, never set or change it, so the
+    stored value is refused too, and the answer does not depend on what is
+    stored. Fixed message, never the value.
+    """
+    if changes.get("estimated_rating") is not None:
+        raise ValidationError(
+            {
+                "estimated_rating": [
+                    ValidationError(REMOVE_ONLY_MESSAGE, code=SET_ONCE_CODE)
+                ]
+            }
+        )
+
+
 def _is_unchanged(name: str, value: object, stored: object) -> bool:
     """True when a submitted profile value matches the stored one.
 
@@ -356,12 +376,14 @@ def update_profile(
     #157); a Club that is gone is a ``ValidationError`` with fixed text.
     ``recorded_match_emails`` turns the recorded match email on or off
     (issue #303), and ``rating_change_emails`` the rating change email
-    (issue #58), each at any age.
+    (issue #58), each at any age. ``estimated_rating`` takes only None,
+    which removes the player's own estimate with its time (issue #862).
     The audit records ``home_club`` by name only, like every profile field.
     """
     _refuse_unless_owner(player, actor)
     _refuse_unknown(changes, PROFILE_FIELDS)
     _refuse_set_once(changes)
+    _refuse_new_estimate(changes)
     club = changes.get("home_club")
     _refuse_non_club(club)
     with transaction.atomic():
@@ -383,12 +405,18 @@ def update_profile(
         }
         for name, value in submitted.items():
             setattr(locked, name, value)
+        if "estimated_rating" in submitted:
+            # Both are stored or neither is (issue #862).
+            locked.estimated_rating_given_at = None
         locked.validate_changes(submitted)
         changed = sorted(
             name for name in submitted if getattr(locked, name) != old[name]
         )
         if changed:
-            locked.save(update_fields=changed)
+            saved = set(changed)
+            if "estimated_rating" in saved:
+                saved.add("estimated_rating_given_at")
+            locked.save(update_fields=saved)
             # Names only: these are identifying fields (ADR 0009).
             record_event(
                 action=AuditAction.PLAYER_PROFILE_CHANGE,

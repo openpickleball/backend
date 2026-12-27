@@ -1135,6 +1135,9 @@ INSTALLED_APPS = [
     # The charts and tiles of the admin's Operations pages (#805, ADR 0165):
     # typed components, their templates, and the vendored Chart.js. No models.
     "apps.charts",
+    # OPEN's own measurements of its services over time, for the staff
+    # Operations page (#804, ADR 0165). Totals only, no personal data.
+    "apps.operations",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
@@ -1824,6 +1827,27 @@ CELERY_BEAT_SCHEDULE = {
     "release-monthly-community-charts": {
         "task": "apps.insights.tasks.release_monthly_charts",
         "schedule": crontab(hour=5, minute=20),
+        "options": {"expire_seconds": 3600},
+    },
+    # Stores one sample of each operations metric that is due (#804, ADR
+    # 0165). At minute 3 of every 5, which no other entry but the one that
+    # runs each minute uses (a test checks it): the queue lengths then do
+    # not count what beat has just sent, and the heartbeat's age stays
+    # steady. A run missed for 2 minutes is dropped, when its own 5 minutes
+    # end, since a later run stores the next sample anyway. No Sentry cron
+    # monitor (config/sentry.py).
+    "take-operations-samples": {
+        "task": "apps.operations.tasks.take_samples",
+        "schedule": crontab(minute="3-59/5"),
+        "options": {"expire_seconds": 120},
+    },
+    # Turns each finished UTC day of operations samples into daily rows and
+    # deletes the rows past their limits (#804, ADR 0165). It catches up on
+    # days it missed, so a run missed for an hour is dropped. No Sentry cron
+    # monitor.
+    "roll-up-operations-samples": {
+        "task": "apps.operations.tasks.roll_up_samples",
+        "schedule": crontab(hour=0, minute=27),
         "options": {"expire_seconds": 3600},
     },
     # Logs an error when the public status page's checks have stopped

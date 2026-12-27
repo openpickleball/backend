@@ -1,10 +1,11 @@
 # 0165. What the operations dashboard measures, keeps, and shows
 
-- Status: Accepted
+- Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. No chart is built yet
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
+- Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered)
 
-This answers issue #803, the first step of epic #802. Nothing is built yet.
+This answers issue #803, the first step of epic #802.
 
 The dashboard measures services, never people. It needs no change to the Privacy Policy or the Terms, no new service, and no added hosting cost.
 
@@ -15,7 +16,7 @@ The owner made these four choices on 2026-12-26.
 | Question | Choice | What was not chosen |
 | --- | --- | --- |
 | 1. May OPEN count requests, tasks, and records as totals, while the Privacy Policy says it adds "no tracking or analytics of its own"? | Yes, inside the rules below. A total says how a service is doing, not what a person did | Dropping the Requests, Activity, and Security tabs |
-| 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 515 MB of the 10 GiB disk | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
+| 2. How long is history kept, and where? | In OPEN's own database: 30 days in detail, then one row a day for 13 months. At most about 515 MB of the 10 GiB disk (an estimate; measured after building, about 760 MB at the limit and 11 MB with the first series, see Consequences) | Keeping less saves little disk and loses the comparison with last year. Keeping it outside the database adds a company or loses it on a cache clear |
 | 3. What may moderators see? | Service health, like all staff, as today. A count of records shows only to staff who may already open those records in the admin. With few players, a quiet hour with one email hints that somebody signed up or signed in, but never who | Showing everything to all staff tells moderators things their role does not need. Hiding service health means only the owner can tell that something is down |
 | 4. Who sees the Security tab (failed sign-ins, refused requests)? | Superusers only | A permission of its own, for one trusted person who is not a superuser. It can be added later |
 
@@ -86,7 +87,7 @@ The issue guessed about 100 series. The panels as written need more: roughly 140
 | The limit: 200 every 5 minutes and 1,000 every hour, 30 days | 2,448,000 | 405 MB |
 | The limit: 1,400 daily rows, 397 days | 555,800 | 109 MB |
 
-At the limit that is about 515 MB, 5% of the smallest disk. On a development computer, reading a week of 5-minute samples for 24 series, or 13 months of daily rows for over 100, took under 20 ms.
+At the limit that is about 515 MB, 5% of the smallest disk. The tables as built take about 760 MB at the limit, and about 11 MB with the first series (see "Size as built" under Consequences). On a development computer, reading a week of 5-minute samples for 24 series, or 13 months of daily rows for over 100, took under 20 ms.
 
 ### How a sample is taken
 
@@ -136,7 +137,11 @@ This changes today's page in one way. All staff now see its moderation counts. A
 
 ### Charts
 
-**OD28. The server draws them as SVG** in Django templates, with positions as attributes and colors from a static stylesheet. No chart library, no change to the Content Security Policy, and nothing loaded from another host. A small static script may add hover values. Everything else works without it, and every chart has a table view.
+**OD28. Chart.js draws the line, area, and bar charts** (amended 2026-12-27, #805). Django templates draw the rest: status tiles, meters, the heatmap, and the event timeline, as HTML or SVG with colors from a static stylesheet.
+
+- **One pinned file, from OPEN's own static files,** with its version, license, and checksum recorded. It loads on the Operations pages only, never from another host.
+- **The Content Security Policy does not change** (ADR 0040). Each chart's data is in a JSON block in the page, and one static script of ours reads it. There is no inline script or style.
+- **Every chart has a text summary and a table view from the server.** Chart.js draws on a canvas, which a screen reader cannot read. Without JavaScript the charts do not draw, but the summaries, tables, tiles, and meters still work.
 
 **OD29. Fewer points on longer ranges.** A line shows 24 hours in 5-minute steps, 7 days in hours, 30 days in 4-hour steps, and 13 months in days. Each metric says how its samples combine: added up, average, last, or highest. Queue lengths and ages use the highest, so a short spike does not disappear.
 
@@ -194,7 +199,10 @@ Two places need care while OPEN has few players:
 
 ## Consequences
 
-- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817), OD18 and OD23 (the counters, with the first panel that counts, #807 or #808), and OD19 (#812). Of OD25 it builds only the time of the last sample (`last_sample_at`): the warning comes with the tabs (#806). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- **What #804 built** is in `apps/operations`: the registry, the tables `operations.Sample` and `operations.DailySample`, and `read_series` for the four ranges of OD29. The first metrics are the length of each queue, the emails waiting, the age of the oldest one, and the age of the worker heartbeat. The `take-operations-samples` entry runs at minute 3 of every 5, which no other timed task but the one that runs each minute uses, so the queue lengths do not count what was just sent. The `webhooks` queue is the exception: its task runs each minute, so it often reads 1. The `roll-up-operations-samples` entry runs daily at 00:27 UTC. Until it has run for a finished day, the 13-month range works out that day from its samples in the same way, so a late or missed run leaves no false gap.
+- **Size as built,** measured on Postgres 18 with made-up rows, indexes included. The first 7 series take 11 MB for 30 days, and under 1 MB for 13 months of daily rows. At the limit of OD14, with names and labels of about 35 characters together, the samples take 602 MB and the daily rows 157 MB. That is about 760 MB, or 7% of the smallest disk, more than the estimate of 515 MB above. Shorter names take less.
+- An hourly, daily, or weekly metric whose collector fails is tried again 5 minutes later, until it stores a row.
 - The issues for some panels ask for more than these rules allow. #808 shows all staff only server errors, p50, and p95 for the sign-in area (OD32). #809 shows rows waiting for cleanup as one total (OD32). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
 - The pilot reset (#711, ADR 0152) erases the history. That is accepted.
@@ -209,4 +217,6 @@ Two places need care while OPEN has few players:
 - **Keep every sample for 13 months.** About 13 times the rows, for detail nobody reads a year later.
 - **One row for each time, with every value in JSON.** Smaller, but the database could then not enforce one value for each series, and any text could get in.
 - **Take samples outside the worker,** in beat or a web process. Beat would run database queries it is not built for, and two web processes would sample twice. The gaps are honest: they show that the worker was busy.
-- **A chart library.** The ones that draw in the browser often set inline styles, which the policy refuses, and each adds a dependency to watch.
+- **Draw every chart ourselves as SVG on the server.** This was the first decision in OD28, because libraries that draw in the browser "often set inline styles, which the policy refuses", and each adds a dependency to watch. The first reason does not hold for every library. On 2026-12-27, a line chart in Chart.js 4.6.4 drew in Chrome under OPEN's exact policy with no violation. Our own SVG would show charts without JavaScript and follow the admin's theme through CSS alone. But OPEN would have to write and maintain axes, tick labels, stacking, narrow layouts, and hover values, which are not specific to OPEN. One more dependency is the smaller cost.
+- **Other chart libraries.** uPlot 1.6.32 also passed that test and is smaller, but leaves more for us to build, such as stacked bars. ECharts 6.1.0 broke the policy with its tooltip open. Plotly's HTML output has an inline script, and pygal's SVG has an inline style element. The policy refuses both.
+- **A Django admin chart package.** `django-admincharts` and `django-admin-list-charts` add a chart to a model's list page, and the Operations page is not one. `django-admin-charts` is set up in the admin itself, while OPEN's metrics and their permissions are fixed in code (OD26).

@@ -1,7 +1,7 @@
 """The player's own estimated rating in the API (issue #862).
 
 ``POST /api/v1/me/player`` takes it from the stored sign-up details, the
-session's, or the body. PATCH never does. Only the player reads it.
+session's, or the body. PATCH only removes it. Only the player reads it.
 Made-up data only.
 """
 
@@ -20,8 +20,13 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditEvent
 from apps.exports.builder import build_export
 from apps.matches.models import Team
-from apps.players.estimate import DECIMALS_MESSAGE, NUMBER_MESSAGE
+from apps.players.estimate import (
+    DECIMALS_MESSAGE,
+    NUMBER_MESSAGE,
+    REMOVE_ONLY_MESSAGE,
+)
 from apps.players.models import Player, SignupHold
+from apps.players.services import update_profile
 from apps.players.signup import (
     SignupDetails,
     hold_signup_details,
@@ -194,21 +199,138 @@ def test_a_bad_estimate_is_a_fixed_422(value: object, code: str, message: str) -
     assert not Player.objects.exists()
 
 
-@pytest.mark.parametrize("name", ["estimated_rating", "estimated_rating_given_at"])
-@pytest.mark.parametrize("value", [None, 4])
-def test_patch_refuses_the_estimate(name: str, value: object) -> None:
-    client, account = _signed_in()
-    PlayerFactory.create(account=account, estimated_rating=ESTIMATE)
+# Removing it with PATCH
 
-    response = client.patch(
-        ME_PLAYER, json.dumps({name: value}), content_type="application/json"
-    )
+
+def _patch(client: Client, data: dict[str, Any]) -> Any:
+    return client.patch(ME_PLAYER, json.dumps(data), content_type="application/json")
+
+
+def _player_with_estimate() -> tuple[Client, Any]:
+    client, account = _signed_in()
+    PlayerFactory.create(account=account, estimated_rating=ESTIMATE, city="Lakeview")
+    return client, account
+
+
+def test_patch_null_removes_the_estimate_from_every_read() -> None:
+    client, account = _player_with_estimate()
+
+    response = _patch(client, {"estimated_rating": None})
+
+    assert response.status_code == 200, response.json()
+    for body in (
+        response.json(),
+        client.get(ME_PLAYER).json(),
+        _post(client, {}).json(),
+        json.loads(build_export(account).model_dump_json())["profile"],
+    ):
+        assert body["estimated_rating"] is None
+        assert body["estimated_rating_given_at"] is None
+        assert body["city"] == "Lakeview"
+    assert client.get("/api/v1/me/signup-details").status_code == 404
+    event = AuditEvent.objects.get()
+    assert event.after == {"changed_fields": ["estimated_rating"]}
+
+
+def test_a_second_removal_changes_and_records_nothing() -> None:
+    client, _ = _player_with_estimate()
+    _patch(client, {"estimated_rating": None})
+
+    response = _patch(client, {"estimated_rating": None})
+
+    assert response.status_code == 200
+    assert response.json()["estimated_rating"] is None
+    assert AuditEvent.objects.count() == 1
+
+
+def test_a_removal_goes_with_other_changes_in_one_event() -> None:
+    client, _ = _player_with_estimate()
+
+    response = _patch(client, {"estimated_rating": None, "city": "Hillcrest"})
+
+    assert response.status_code == 200
+    assert Player.objects.get().city == "Hillcrest"
+    event = AuditEvent.objects.get()
+    assert event.after == {"changed_fields": ["city", "estimated_rating"]}
+
+
+@pytest.mark.parametrize("stored", [None, ESTIMATE])
+@pytest.mark.parametrize("value", [4, 3.25, "3.25", "", " ", "abc", 9, True, [], {}])
+def test_patch_refuses_any_value_and_applies_nothing(
+    stored: Decimal | None, value: object
+) -> None:
+    client, account = _signed_in()
+    PlayerFactory.create(account=account, estimated_rating=stored, city="Lakeview")
+
+    response = _patch(client, {"estimated_rating": value, "city": "Hillcrest"})
+
+    assert response.status_code == 422
+    # The same answer with and without a stored estimate.
+    assert response.json()["errors"] == [
+        {
+            "field": "body.estimated_rating",
+            "code": "set_once",
+            "message": REMOVE_ONLY_MESSAGE,
+        }
+    ]
+    player = Player.objects.get()
+    assert player.estimated_rating == stored
+    assert player.city == "Lakeview"
+    assert not AuditEvent.objects.exists()
+
+
+@pytest.mark.parametrize("value", [None, "2026-01-02T03:04:05Z"])
+def test_patch_does_not_know_the_time(value: object) -> None:
+    client, _ = _player_with_estimate()
+
+    response = _patch(client, {"estimated_rating_given_at": value})
 
     assert response.status_code == 422
     assert [(e["field"], e["code"]) for e in response.json()["errors"]] == [
-        (f"body.{name}", "extra_forbidden")
+        ("body.estimated_rating_given_at", "extra_forbidden")
     ]
     assert Player.objects.get().estimated_rating == ESTIMATE
+
+
+def test_a_removed_estimate_cannot_be_given_again() -> None:
+    client, _ = _player_with_estimate()
+    _patch(client, {"estimated_rating": None})
+
+    assert _patch(client, {"estimated_rating": 4}).status_code == 422
+    created = _post(client, {"estimated_rating": 4})
+
+    assert created.status_code == 200
+    assert created.json()["estimated_rating"] is None
+    assert Player.objects.get().estimated_rating is None
+
+
+def test_a_removal_needs_the_players_own_session_and_its_csrf_token() -> None:
+    _, account = _player_with_estimate()
+    strict = Client(enforce_csrf_checks=True)
+    strict.force_login(account)
+    other, _ = _signed_in()
+
+    assert _patch(Client(), {"estimated_rating": None}).status_code == 401
+    assert _patch(strict, {"estimated_rating": None}).status_code == 403
+    # Another Account with no Player has nothing to change.
+    assert _patch(other, {"estimated_rating": None}).status_code == 404
+
+    assert Player.objects.get().estimated_rating == ESTIMATE
+
+
+def test_waiting_details_are_not_changed_by_patch() -> None:
+    client, account = _signed_in()
+    store_signup_hold(account, DETAILS)
+
+    assert _patch(client, {"estimated_rating": None}).status_code == 404
+
+    assert SignupHold.objects.get().estimated_rating == ESTIMATE
+
+
+def test_the_message_is_fixed() -> None:
+    assert REMOVE_ONLY_MESSAGE == (
+        "Your estimated rating can't be changed, only removed."
+    )
 
 
 # Reading it
@@ -305,6 +427,17 @@ def _assert_cleared(player: Player) -> None:
 
 def test_account_deletion_clears_a_kept_players_estimate() -> None:
     player = _kept_player()
+
+    assert delete_account(player.account, actor=player.account).player_kept
+
+    _assert_cleared(player)
+
+
+def test_account_deletion_works_after_a_removal() -> None:
+    player = _kept_player()
+    update_profile(
+        player=player, actor=player.account, changes={"estimated_rating": None}
+    )
 
     assert delete_account(player.account, actor=player.account).player_kept
 

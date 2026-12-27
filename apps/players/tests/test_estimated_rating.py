@@ -1,14 +1,16 @@
 """The estimate of their own rating a player may give at sign-up (#862).
 
-Stored on the sign-up holds and the Player with the time of sign-up, set
-once, and dropped alone when a held copy is bad. Made-up data only.
+Stored on the sign-up holds and the Player with the time of sign-up, given
+once and only removable after that, and dropped alone when a held copy is
+bad. Made-up data only.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.base import SessionBase
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import ValidationError
@@ -16,9 +18,14 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
-from apps.players.estimate import DECIMALS_MESSAGE, NUMBER_MESSAGE
+from apps.audit.models import AuditAction, AuditEvent
+from apps.players.estimate import (
+    DECIMALS_MESSAGE,
+    NUMBER_MESSAGE,
+    REMOVE_ONLY_MESSAGE,
+)
 from apps.players.models import Player, SignupHold
-from apps.players.services import update_profile
+from apps.players.services import NotOwnPlayer, update_profile
 from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
     SignupDetails,
@@ -112,12 +119,97 @@ def test_create_player_refuses_a_bad_estimate_with_fixed_text(
     assert not Player.objects.exists()
 
 
-@pytest.mark.parametrize("name", ["estimated_rating", "estimated_rating_given_at"])
-def test_a_profile_change_does_not_know_the_estimate(name: str) -> None:
+# Removing it
+
+
+def _events() -> list[AuditEvent]:
+    return list(AuditEvent.objects.order_by("pk"))
+
+
+def _stored(player: Player) -> tuple[Decimal | None, datetime | None]:
+    kept = Player.objects.get(pk=player.pk)
+    return kept.estimated_rating, kept.estimated_rating_given_at
+
+
+def test_the_player_removes_their_estimate_with_its_time() -> None:
+    player = PlayerFactory.create(estimated_rating=ESTIMATE)
+
+    update_profile(
+        player=player, actor=player.account, changes={"estimated_rating": None}
+    )
+
+    assert _stored(player) == (None, None)
+    assert player.estimated_rating is None
+    assert player.estimated_rating_given_at is None
+    [event] = _events()
+    assert event.action == AuditAction.PLAYER_PROFILE_CHANGE
+    assert event.actor_user_id == player.account_id
+    assert event.before is None
+    # The name only, never the value or the time (ADR 0009).
+    assert event.after == {"changed_fields": ["estimated_rating"]}
+
+
+def test_removing_nothing_changes_and_records_nothing() -> None:
+    player = PlayerFactory.create()
+
+    update_profile(
+        player=player, actor=player.account, changes={"estimated_rating": None}
+    )
+
+    assert _stored(player) == (None, None)
+    assert _events() == []
+
+
+@pytest.mark.parametrize("stored", [None, ESTIMATE])
+@pytest.mark.parametrize("value", [ESTIMATE, Decimal("4.00"), "", "4", 4, False])
+def test_a_profile_change_never_sets_an_estimate(
+    stored: Decimal | None, value: object
+) -> None:
+    player = PlayerFactory.create(estimated_rating=stored, city="Lakeview")
+    before = _stored(player)
+
+    with pytest.raises(ValidationError) as caught:
+        update_profile(
+            player=player,
+            actor=player.account,
+            changes={"estimated_rating": value, "city": "Hillcrest"},
+        )
+
+    assert caught.value.message_dict == {"estimated_rating": [REMOVE_ONLY_MESSAGE]}
+    assert caught.value.error_dict["estimated_rating"][0].code == "set_once"
+    assert _stored(player) == before
+    assert Player.objects.get(pk=player.pk).city == "Lakeview"
+    assert _events() == []
+
+
+def test_a_profile_change_does_not_know_the_time() -> None:
     player = PlayerFactory.create(estimated_rating=ESTIMATE)
 
     with pytest.raises(ValueError, match="Not a field that can be changed"):
-        update_profile(player=player, actor=player.account, changes={name: None})
+        update_profile(
+            player=player,
+            actor=player.account,
+            changes={"estimated_rating_given_at": None},
+        )
+
+
+@pytest.mark.parametrize("who", ["another player", "nobody", "own, inactive"])
+def test_only_the_players_own_active_account_removes_it(who: str) -> None:
+    player = PlayerFactory.create(estimated_rating=ESTIMATE)
+    actor = {
+        "another player": PlayerFactory.create().account,
+        "nobody": None,
+        "own, inactive": player.account,
+    }[who]
+    if who == "own, inactive":
+        # Only the stored row is inactive: the check reads it.
+        get_user_model().objects.filter(pk=player.account_id).update(is_active=False)
+
+    with pytest.raises(NotOwnPlayer):
+        update_profile(player=player, actor=actor, changes={"estimated_rating": None})
+
+    assert _stored(player)[0] == ESTIMATE
+    assert _events() == []
 
 
 # The database

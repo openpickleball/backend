@@ -305,7 +305,7 @@ _Avoid_: what-if, projection.
 A Player's starting Rating before any OPEN matches: the engine's default in singles and doubles, never a rating from another system (ADR 0150). A Category Stat starts from the Player's doubles Rating when they have one.
 
 **Estimated Rating**:
-What a Player thinks their own rating is, from 2.00 to 8.00, asked once at signup and optional (ADR 0150, #862). It is not a Rating and never a Seed: nothing that rates, ranks, or replays reads it. Only the Player sees it.
+What a Player thinks their own rating is, from 2.00 to 8.00, asked once at signup and optional (ADR 0150, #862). The Player may remove it later, never change it. It is not a Rating and never a Seed: nothing that rates, ranks, or replays reads it. Only the Player sees it.
 _Avoid_: self-rating, seed, external rating.
 
 **Replay**:
