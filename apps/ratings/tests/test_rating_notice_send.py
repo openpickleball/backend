@@ -36,12 +36,17 @@ from apps.matches.models import MatchFormat, Team
 from apps.players.models import GenderDivision, Player
 from apps.ratings import notices, schemas
 from apps.ratings.display import two_decimals
-from apps.ratings.models import RatingNotice, RatingState
-from apps.ratings.services import LiveUpdateOutcome, update_ratings_for_match
+from apps.ratings.models import RatingChangeKind, RatingNotice, RatingState
+from apps.ratings.services import (
+    LiveUpdateOutcome,
+    apply_rating,
+    update_ratings_for_match,
+)
 from apps.ratings.tests.builders import PLAYED_ON, saved_match
 from apps.ratings.tests.factories import (
     make_history,
     make_state,
+    rating_summary,
     state_values,
 )
 from apps.ratings.tests.notices import replayed, run_notices, verified_player
@@ -51,10 +56,6 @@ pytestmark = pytest.mark.django_db
 DAY = date(2026, 12, 10)
 NEXT_DAY = date(2026, 12, 11)
 WAIT_SECONDS = 20
-PROVISIONAL = (
-    "Provisional: this rating can still change when OPEN recalculates ratings "
-    "and as you play more matches."
-)
 PILOT_ONE = (
     "Your pilot rating is calculated from your real matches. Every match that "
     "counts helps build and improve OPEN, and your confirmed matches will count "
@@ -100,6 +101,12 @@ def _assert_pilot_words_only(message: Any) -> None:
     for text in (message.subject, message.body, _html(message)):
         for words in ("demonstration", "open rating", "carry over", "carries over"):
             assert words not in text.lower(), words
+
+
+def _assert_never_provisional(message: Any) -> None:
+    """The API's label is not for readers (ADR 0167)."""
+    for text in (message.subject, message.body, _html(message)):
+        assert "provisional" not in text.lower()
 
 
 # One email, from before the first change to after the last.
@@ -176,38 +183,71 @@ def test_the_email_says_everything_a_rating_must_carry() -> None:
         f'href="{front}/settings"',
     ):
         assert text in html
-    assert "Provisional" not in message.body + html
+    _assert_never_provisional(message)
     _assert_pilot_words_only(message)
     assert_clean_message(message)
 
 
-def test_a_rating_with_live_updates_is_called_provisional() -> None:
+def test_a_rating_with_live_updates_is_not_called_provisional() -> None:
+    """Also when it is established: it then says "Reliable" alone."""
     match, players = saved_match(
         match_format=MatchFormat.SINGLES,
         players={Team.A: [verified_player()], Team.B: [verified_player()]},
         event=EventFactory.create(kind=EventKind.TOURNAMENT),
     )
-    update_ratings_for_match(match.pk)
-
-    run_notices()
-
-    assert len(mail.outbox) == len(players[Team.A] + players[Team.B])
-    for message in mail.outbox:
-        assert PROVISIONAL in message.body
-        assert PROVISIONAL in _html(message)
-
-
-def test_a_rating_that_is_not_established_is_called_provisional() -> None:
-    """As on the rating card, also once a replay took every live update."""
-    player = verified_player()
-    replayed(player, 3.5, matches_played=1, established=False)
+    [player] = players[Team.A]
+    apply_rating(
+        player=player,
+        summary=rating_summary(
+            player,
+            rating_format="singles",
+            reliability=72.0,
+            established=True,
+            calculated_as_of=date(2026, 3, 1),
+            live_updates_since_recalculation=1,
+        ),
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+    )
 
     run_notices()
 
     [message] = mail.outbox
-    assert RatingState.objects.get(player=player).provisional is False
-    assert PROVISIONAL in message.body
-    assert PROVISIONAL in _html(message)
+    state = RatingState.objects.get(player=player)
+    assert (state.established, state.provisional) == (True, True)
+    assert "Singles\nFirst rating: 3.51\nReliability: Reliable\n\n" in message.body
+    assert "Reliability: Reliable</p>" in _html(message)
+    _assert_never_provisional(message)
+    _assert_pilot_words_only(message)
+    assert PILOT_ONE in message.body
+
+
+def test_a_rating_that_is_not_established_is_not_called_provisional() -> None:
+    player = verified_player()
+    replayed(player, 3.5, matches_played=1, reliability=41.5, established=False)
+
+    run_notices()
+
+    [message] = mail.outbox
+    state = RatingState.objects.get(player=player)
+    assert (state.established, state.provisional) == (False, False)
+    front = django_settings.FRONTEND_URL
+    assert message.body == (
+        "OPEN\n\n"
+        "Your pilot rating changed.\n\n"
+        "Doubles\n"
+        "First rating: 3.50\n"
+        "Reliability: Building\n\n"
+        f"{PILOT_ONE}\n\n"
+        f"See your ratings: {front}/players/{player.public_code}\n\n"
+        "You received this email because your pilot rating changed. You can "
+        f"turn off rating change emails in your settings: {front}/settings\n"
+        "This is an automated message from OPEN, the Open Pickleball "
+        "Evaluation Network."
+    )
+    assert "Reliability: Building</p>" in _html(message)
+    assert f">{PILOT_ONE}</p>" in _html(message)
+    _assert_never_provisional(message)
 
 
 def test_a_first_rating_is_called_one() -> None:

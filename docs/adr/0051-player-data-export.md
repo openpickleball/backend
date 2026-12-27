@@ -22,6 +22,7 @@
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: `imported_reliability` leaves each rating and rating history item, so `format_version` is `"6"`)
 - Amended by: [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) (#55: the match updates are left out; they are worked out from the matches and replaced by every replay)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each current rating carries `reliability_path`; `format_version` does not change)
+- Amended by: [ADR 0150](0150-no-external-ratings.md), note for issue #862 (`profile` gains `estimated_rating` and `estimated_rating_given_at`, and `signup_hold` gains `estimated_rating`; `format_version` does not change)
 
 ## Context
 

@@ -77,7 +77,9 @@ def test_no_fixtures_under_apps() -> None:
     assert sorted(APPS_DIR.glob("**/fixtures/*")) == []
 
 
-def test_signup_age_form_asks_for_year_month_division_name_and_place_only() -> None:
+def test_signup_age_form_asks_for_the_planned_details_only() -> None:
+    # The birth year and month, division, name, and place, and the player's
+    # own estimated rating (#862).
     # Besides the acceptance of the legal agreements (#222), which holds
     # no personal detail.
     assert set(SignupAgeForm.base_fields) == {
@@ -88,6 +90,7 @@ def test_signup_age_form_asks_for_year_month_division_name_and_place_only() -> N
         "last_name",
         "city",
         "region",
+        "estimated_rating",
         "accepted_terms",
         "accepted_privacy",
     }

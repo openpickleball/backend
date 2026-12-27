@@ -182,7 +182,6 @@ class RatingLine:
     name: str
     change: str
     reliability: str
-    provisional: bool
 
 
 def _today() -> date:
@@ -366,8 +365,6 @@ def _lines(notice: RatingNotice) -> list[RatingLine]:
                 name=str(OfficialRatingFormat(rating_format).label),
                 change=change,
                 reliability=LEVEL_WORDS[shown.reliability_level],
-                # As on the rating card.
-                provisional=shown.provisional or not shown.established,
             )
         )
     return lines

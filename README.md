@@ -583,4 +583,4 @@ Found something wrong? [Open a bug report](https://github.com/openpickleball/bac
 
 ## License
 
-This repository is licensed under [AGPL-3.0-or-later](LICENSE). See [how OPEN is licensed](https://github.com/openpickleball/.github/blob/main/LICENSING.md). API specifications are licensed under Apache-2.0 and will be published separately by the `partner-docs` repository. The `openapi/openapi.json` file here is a generated copy for review and release assets, not the canonical one.
+This repository is licensed under [AGPL-3.0-or-later](LICENSE). See [how OPEN is licensed](https://github.com/openpickleball/.github/blob/main/LICENSING.md). API specifications are licensed under Apache-2.0. The `partner-docs` repository publishes them at [partner.openpb.org](https://partner.openpb.org), from the signed `openapi.json` of each backend release it lists. The `openapi/openapi.json` file here is a generated copy for review and release assets, not the canonical one.
