@@ -93,7 +93,7 @@ Managed backups (seven days, point-in-time recovery) and the daily encrypted off
 
 The one-time reset of production's database just before the pilot opens (#711, ADR 0152) is in [Pilot reset](runbooks/pilot-reset.md).
 
-When the backup cron monitor in Sentry alerts, the off-platform backup failed or did not run. Open SSH to the backup Droplet from your address only (its cloud firewall has no inbound rule otherwise), and read `journalctl -u open-backup.service`: the job's lines name the step that failed, never a value. `systemctl list-timers open-backup.timer` shows whether the timer is on. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the Droplet's address, a settings file the wrapper refuses (missing, or readable by group or others), a missing `open-backup:current` image, a leftover `open-backup` container that holds the name (`docker ps -a --filter name=open-backup`; remove it with `docker rm -f open-backup`; the service also removes one before each run), `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
+When the backup's cron monitor (in Sentry, or the check-in service the owner chose) alerts, the off-platform backup failed or did not run. Open SSH to the backup Droplet from your address only (its cloud firewall has no inbound rule otherwise), and read `journalctl -u open-backup.service`: the job's lines name the step that failed, never a value. `systemctl list-timers open-backup.timer` shows whether the timer is on. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the Droplet's address, a settings file the wrapper refuses (missing, or readable by group or others), a missing `open-backup:current` image, a leftover `open-backup` container that holds the name (`docker ps -a --filter name=open-backup`; remove it with `docker rm -f open-backup`; the service also removes one before each run), `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
 
 ### Roll back a deploy
 
@@ -258,7 +258,7 @@ A job is reported when no run has succeeded for over an hour after one was due. 
 
 1. For a failing job, find the task's own error in Sentry's issues or the worker's log (search for the entry's task name). Fix that cause.
 2. For a late job, check the worker and beat (steps 2 and 4 above), then the entry in the admin's periodic tasks.
-3. If the job should not wait for its next run, a superuser can select its entry in the admin's periodic tasks and use "Run selected tasks". That run counts as a success of the job.
+3. If the job should not wait for its next run, a superuser can select its entry in the admin's periodic tasks and use "Run selected tasks". If that run succeeds, it counts as a success of the job. The admin says that the task ran as soon as it is queued, so check the worker's log.
 4. Resolve the issue in Sentry once a run has succeeded. Nothing resolves it by itself.
 
 One stoppage adds one event a day to its issue. A later stoppage opens its own. When many jobs share one cause, such as a database that is down, each opens an issue. After the worker was down for over an hour in the early morning (UTC), each daily job whose run was missed is reported about an hour after the worker is back: run those by hand, or wait for the next day's run.

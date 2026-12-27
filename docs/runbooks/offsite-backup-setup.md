@@ -16,10 +16,10 @@ Never paste a password, a key, a connection string, an address, or an id into an
 | Droplet `s-1vcpu-512mb-10gb` | backup account | $4.00 |
 | Cloud firewall | backup account | $0.00 |
 | `open_backup` user and its trusted source | production's Postgres | $0.00 |
-| Sentry cron monitor | the Sentry organization production already uses | see below |
+| Cron monitor | Sentry, or another check-in service | see below |
 | Total | | $9.00 |
 
-With production's app at about $45 a month, all hosting comes to about $54 a month. Prices are from README, "Monthly cost". Sentry's free plan [includes one cron monitor](https://docs.sentry.io/pricing/quotas/manage-cron-monitors/), and production's `worker-heartbeat` uses it (ADR 0169). So the backup's monitor needs a paid one, or another check-in service that gives a success URL and a failure URL. The owner chooses before step 7, and confirms the price on Sentry's subscription page. The throwaway cluster for the drill (step 11) is billed by the hour while it exists, a few cents for a drill of a few hours; delete it when the drill is done.
+With production's app at about $45 a month, all hosting comes to about $54 a month. Prices are from README, "Monthly cost". Sentry's free plan [includes one cron monitor](https://docs.sentry.io/pricing/quotas/manage-cron-monitors/), and production's `worker-heartbeat` uses it (ADR 0169). So the backup's monitor needs a paid one, or another check-in service that gives a success URL and a failure URL. The owner chooses before step 7, and confirms the price with that service first. The throwaway cluster for the drill (step 11) is billed by the hour while it exists, a few cents for a drill of a few hours; delete it when the drill is done.
 
 ## 1. The backup account
 
@@ -85,7 +85,7 @@ Then add the Droplet's public IPv4 address to Postgres's trusted sources as one 
 
 Check: every query in [Data store access](data-store-access.md), section 4, gives the expected result for `open_backup`, and `doctl databases firewalls list <pg-cluster-id>` shows the app's rule and the Droplet's `ip_addr` rule.
 
-## 7. The Sentry cron monitor
+## 7. The cron monitor
 
 Choose the service and confirm the cost first (see What it costs): the free plan's one monitor is taken, and Sentry may leave a second one off. If you use Sentry, open the organization production uses and create a cron monitor for the job: schedule `17 3 * * *`, time zone UTC, with a check-in margin and an alert to the maintainers. Note its success and failure check-in URLs for step 8. A missed check-in alerts too, so a run that never started is seen. Nothing else alerts on a failed run.
 
@@ -121,7 +121,7 @@ systemctl start open-backup.service && journalctl -u open-backup.service -n 20 -
 
 This also shows what DigitalOcean's documentation leaves open: that the Droplet's traffic leaves from its public address, that the trusted source accepts it, and that the upload works. It is the first test of Spaces with the job's path-style requests, its `x-amz-acl: private` header, and its single PUT. The run uploads one small dump, so it does not show that Spaces takes a single PUT near the job's 5 GiB limit: that stays unchecked until a dump grows near it.
 
-Check: the journal shows `uploaded open/...`, `s3cmd ls -r s3://<backup-bucket>/open/` shows one `.dump.age` object, and the Sentry monitor shows an ok check-in.
+Check: the journal shows `uploaded open/...`, `s3cmd ls -r s3://<backup-bucket>/open/` shows one `.dump.age` object, and the cron monitor shows an ok check-in.
 
 ## 11. The first restore drill
 
@@ -162,7 +162,7 @@ To stop the copy, or to roll it back:
 
    Then delete the user: `doctl databases user delete <pg-cluster-id> open_backup`. Whether doctl's delete needs more than these revokes is unchecked: if it fails, note why on #67.
 4. In the backup account: destroy the Droplet. Its address is released for good.
-5. Pause or delete the Sentry cron monitor, or it alerts on the next missed run.
+5. Pause or delete the cron monitor, or it alerts on the next missed run.
 
 The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand. Then delete the bucket once it is empty, or at once if no copy needs keeping. Deleting the last bucket may not end the Spaces subscription ($5.00 a month): cancel the Spaces subscription in the backup account's control panel, and check the next invoice.
 
@@ -173,7 +173,7 @@ When production moves to a new cluster (a restore, a recreation, or a new cluste
 1. Step 6: `open_backup`, its role settings, its grants, and the Droplet's `ip_addr` rule.
 2. Step 8: `BACKUP_DATABASE_URL` and `ca.pem`, both still root-only, mode 600.
 3. Step 9: `open-backup-run --check`.
-4. Watch the next scheduled run's check-in in Sentry.
+4. Watch the next scheduled run's check-in in the cron monitor.
 
 [Restore](restore.md), section 4, step 7, does the same after a restore. If the new cluster has a new `cluster_name`, change it in one pull request in `.do/production.yaml`, in `config/tests/test_app_spec.py`, which pins it, and in every doc that names the old one (`git grep open-production-pg`). The drill reads production's cluster names from `.do/production.yaml` in the checkout it runs in, a checkout of production's release tag ([Restore](restore.md), section 5). So until a release tag carries the change, only the drill's session check stops it at the new cluster.
 
