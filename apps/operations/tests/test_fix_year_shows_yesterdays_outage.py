@@ -1,5 +1,5 @@
-"""A series with no samples yesterday shows a gap once the daily roll-up
-has run (#804, ADR 0165 OD21). Made-up data only."""
+"""A series with no samples yesterday shows a gap, before and after the
+daily roll-up (#804, ADR 0165 OD21). Made-up data only."""
 
 from datetime import UTC, date, datetime
 
@@ -11,7 +11,6 @@ from apps.operations.tests.registering import make_metric, register
 
 pytestmark = pytest.mark.django_db
 
-BEFORE_YESTERDAY = date(2026, 12, 25)
 YESTERDAY = date(2026, 12, 26)
 
 
@@ -37,12 +36,12 @@ def _newest(
     return point.at.date(), point.value
 
 
-@pytest.mark.parametrize("name", ["working", "stopped"])
-def test_before_the_roll_up_yesterday_is_left_out(
-    name: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("name", "value"), [("working", 1), ("stopped", None)])
+def test_before_the_roll_up_yesterday_comes_from_its_samples(
+    name: str, value: float | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime(2026, 12, 27, 0, 10, tzinfo=UTC)
-    assert _newest(name, now, monkeypatch) == (BEFORE_YESTERDAY, 1)
+    assert _newest(name, now, monkeypatch) == (YESTERDAY, value)
 
 
 @pytest.mark.parametrize(("name", "value"), [("working", 1), ("stopped", None)])
