@@ -83,11 +83,9 @@ def test_od29_each_range_has_its_step_and_works_when_empty(
         assert series.metric.name == "made_up"
         assert series.step == step
         assert series.has_data is False
-        # The newest slot is not due yet, so it is left out while empty. In
-        # a year yesterday is too, until the roll-up writes its row.
-        left_out = 2 if time_range is TimeRange.YEAR else 1
-        assert len(series.points) == count - left_out
-        assert series.points[-1].at == newest - left_out * step
+        # The newest slot is not due yet, so it is left out while empty.
+        assert len(series.points) == count - 1
+        assert series.points[-1].at == newest - step
         assert series.points[0].at == newest - (count - 1) * step
         assert all(p.value is None and not p.incomplete for p in series.points)
 
@@ -283,13 +281,40 @@ def test_a_year_of_a_sampled_metric_ends_yesterday() -> None:
 def test_a_daily_metric_keeps_its_gap_beside_a_sampled_one() -> None:
     register(make_metric("sampled"))
     register(make_metric("daily", cadence=Cadence.DAY))
+    yesterday = datetime(2026, 12, 26, tzinfo=UTC)
+    # Only a sampled metric's day is worked out from samples. A daily metric
+    # stores its own row, so a stray sample of one is not read.
+    _sample(yesterday, 4, "sampled")
+    _sample(yesterday, 4, "daily")
 
-    # Nothing is rolled up for yesterday, but a daily metric waits for
-    # nothing: it stores its own row during the day.
     found = read_series(["sampled", "daily"], TimeRange.YEAR)
 
-    assert found["sampled"][0].points[-1].at == datetime(2026, 12, 25, tzinfo=UTC)
-    assert found["daily"][0].points[-1].at == datetime(2026, 12, 26, tzinfo=UTC)
+    newest = {name: series.points[-1] for name, [series] in found.items()}
+    assert (newest["sampled"].at, newest["sampled"].value) == (yesterday, 4)
+    assert (newest["daily"].at, newest["daily"].value) == (yesterday, None)
+
+
+def test_a_past_end_reads_days_that_are_not_rolled_up_yet() -> None:
+    register(make_metric())
+    for day, value in ((24, 3), (25, 4), (26, 5)):
+        _sample(datetime(2026, 12, day, tzinfo=UTC), value)
+
+    series = _one(TimeRange.YEAR, end=datetime(2026, 12, 25, 12, tzinfo=UTC))
+
+    assert _values(series) == {
+        datetime(2026, 12, 24, tzinfo=UTC): 3,
+        datetime(2026, 12, 25, tzinfo=UTC): 4,
+    }
+
+
+def test_a_year_reads_no_samples_from_before_the_last_rolled_up_day() -> None:
+    """Otherwise every read would combine up to 30 days of samples."""
+    register(make_metric())
+    _daily(date(2026, 12, 25))
+    _sample(datetime(2026, 12, 24, tzinfo=UTC), 3)
+
+    # The row's highest value is 2.
+    assert _values(_one(TimeRange.YEAR)) == {datetime(2026, 12, 25, tzinfo=UTC): 2}
 
 
 def test_daily_metrics_alone_need_no_question_about_the_roll_up() -> None:

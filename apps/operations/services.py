@@ -201,19 +201,58 @@ def _sampled_names() -> list[str]:
     return [m.name for m in registry.metrics() if not m.cadence.daily]
 
 
-def _days_to_roll_up(today: date) -> list[date]:
-    oldest: datetime | None = Sample.objects.aggregate(at=Min("at"))["at"]
-    if oldest is None:
-        return []
-    start = oldest.astimezone(UTC).date()
+def _last_rolled_up_day(today: date) -> date | None:
     # Daily and weekly metrics store their own daily rows during the day,
     # so those rows do not say that a day was rolled up.
     last: date | None = DailySample.objects.filter(
         metric__in=_sampled_names(), day__lt=today
     ).aggregate(day=Max("day"))["day"]
+    return last
+
+
+def _days_to_roll_up(today: date) -> list[date]:
+    oldest: datetime | None = Sample.objects.aggregate(at=Min("at"))["at"]
+    if oldest is None:
+        return []
+    start = oldest.astimezone(UTC).date()
+    last = _last_rolled_up_day(today)
     if last is not None:
         start = max(start, last)
     return [start + timedelta(days=n) for n in range((today - start).days)]
+
+
+# One row for each series and UTC day, from its samples. The roll-up stores
+# it, and a year reads it for a day that has no stored row yet.
+_DAYS_FROM_SAMPLES: Final = """
+    SELECT metric, label, (at AT TIME ZONE 'UTC')::date AS day,
+           min(value) AS minimum, avg(value) AS average, max(value) AS maximum,
+           (array_agg(value ORDER BY at DESC))[1] AS last,
+           CASE WHEN metric = ANY(%(totals)s) THEN sum(value) END AS total,
+           count(*) AS samples
+    FROM operations_sample
+    WHERE at >= %(sampled_from)s AND at < %(sampled_until)s
+"""
+_ROLL_UP: Final = (
+    """
+    INSERT INTO operations_dailysample
+        (metric, label, day, minimum, average, maximum, last, total, samples)
+"""
+    + _DAYS_FROM_SAMPLES
+    + """
+    GROUP BY metric, label, day
+    ON CONFLICT (metric, label, day) DO UPDATE SET
+        minimum = EXCLUDED.minimum,
+        average = EXCLUDED.average,
+        maximum = EXCLUDED.maximum,
+        last = EXCLUDED.last,
+        total = EXCLUDED.total,
+        samples = EXCLUDED.samples
+"""
+)
+
+
+def _total_names() -> list[str]:
+    return [m.name for m in registry.metrics() if m.combine is Combine.TOTAL]
 
 
 def roll_up_day(day: date) -> None:
@@ -222,33 +261,13 @@ def roll_up_day(day: date) -> None:
     It takes every stored series, also one that has since left the
     registry, since the daily delete takes its samples too.
     """
-    totals = [m.name for m in registry.metrics() if m.combine is Combine.TOTAL]
     with connection.cursor() as cursor:
         cursor.execute(
-            """
-            INSERT INTO operations_dailysample
-                (metric, label, day, minimum, average, maximum, last, total,
-                 samples)
-            SELECT metric, label, %(day)s, min(value), avg(value), max(value),
-                   (array_agg(value ORDER BY at DESC))[1],
-                   CASE WHEN metric = ANY(%(totals)s) THEN sum(value) END,
-                   count(*)
-            FROM operations_sample
-            WHERE at >= %(start)s AND at < %(end)s
-            GROUP BY metric, label
-            ON CONFLICT (metric, label, day) DO UPDATE SET
-                minimum = EXCLUDED.minimum,
-                average = EXCLUDED.average,
-                maximum = EXCLUDED.maximum,
-                last = EXCLUDED.last,
-                total = EXCLUDED.total,
-                samples = EXCLUDED.samples
-            """,
+            _ROLL_UP,
             {
-                "day": day,
-                "totals": totals,
-                "start": _midnight(day),
-                "end": _midnight(day + timedelta(days=1)),
+                "totals": _total_names(),
+                "sampled_from": _midnight(day),
+                "sampled_until": _midnight(day + timedelta(days=1)),
             },
         )
 
@@ -327,16 +346,37 @@ _SAMPLE_SLOTS: Final = """
       AND at >= %(start)s AND at < %(end)s
     GROUP BY metric, label, slot
 """
-_DAILY_SLOTS: Final = """
+# One statement, so it sees one moment: a roll-up or its delete that commits
+# meanwhile is seen whole or not at all. A stored daily row always wins.
+_DAILY_SLOTS: Final = (
+    "WITH unrolled AS ("  # noqa: S608 - fixed text, every value is a bound parameter
+    + _DAYS_FROM_SAMPLES
+    + """
+          AND metric = ANY(%(sampled)s) AND label = ANY(%(labels)s)
+        GROUP BY metric, label, day
+    ), days AS (
+        SELECT metric, label, day, average, maximum, last, total, samples
+        FROM operations_dailysample
+        WHERE metric = ANY(%(metrics)s) AND label = ANY(%(labels)s)
+          AND day >= %(start)s AND day < %(end)s
+        UNION ALL
+        SELECT metric, label, day, average, maximum, last, total, samples
+        FROM unrolled
+        WHERE NOT EXISTS (
+            SELECT 1 FROM operations_dailysample AS stored
+            WHERE stored.metric = unrolled.metric
+              AND stored.label = unrolled.label
+              AND stored.day = unrolled.day
+        )
+    )
     SELECT metric, label,
            date_bin(%(step)s, day::timestamp AT TIME ZONE 'UTC', %(epoch)s) AS slot,
            sum(total), sum(average * samples) / sum(samples),
            (array_agg(last ORDER BY day DESC))[1], max(maximum), sum(samples)
-    FROM operations_dailysample
-    WHERE metric = ANY(%(metrics)s) AND label = ANY(%(labels)s)
-      AND day >= %(start)s AND day < %(end)s
+    FROM days
     GROUP BY metric, label, slot
 """
+)
 
 
 def read_series(
@@ -346,14 +386,12 @@ def read_series(
 
     A label with nothing stored is there too, with only gaps. ``end`` in
     the past reads an earlier period. The step still being filled is left
-    out while it has no row, since that is not yet a gap. So is yesterday
-    in a year of a sampled metric, until the daily roll-up has run: such a
-    year ends yesterday, or the day before until then. After the roll-up, a
-    series with no row for yesterday had no samples, and has a gap.
+    out while it has nothing stored, since that is not yet a gap.
 
-    The roll-up writes nothing for a day on which the whole sampler was
-    down, so that day shows as a gap only from the next day on. Until then
-    the age of the newest sample warns about it (OD25).
+    A year reads daily rows. A finished day of a sampled metric that has no
+    row yet, because the roll-up is still to come or was missed, is worked
+    out from its samples as the roll-up would. With no samples it is a gap.
+    Today has no row until the roll-up, so such a year ends yesterday.
     """
     now = timezone.now()
     end = now if end is None else min(end, now)
@@ -367,24 +405,21 @@ def read_series(
         last = registry.floor(end, step)
         count = max(1, time_range.length // step)
         times = [last - n * step for n in reversed(range(count))]
-        slots = _read_slots(group, step, times[0], last + step)
-        # The steps that may still get their first row. Only a sampled metric
-        # waits for the roll-up.
-        current = {registry.floor(now, step)}
-        from_roll_up = current
-        if step >= _ONE_DAY and any(not m.cadence.daily for m in group):
-            from_roll_up = current | _day_to_roll_up(now)
+        slots = _read_slots(group, step, times[0], last + step, now)
         for metric in group:
-            waiting = current if metric.cadence.daily else from_roll_up
             found[metric.name] = tuple(
-                _series(metric, label, step, times, slots, now, waiting)
+                _series(metric, label, step, times, slots, now)
                 for label in metric.labels
             )
     return {metric.name: found[metric.name] for metric in metrics}
 
 
 def _read_slots(
-    metrics: list[Metric], step: timedelta, start: datetime, end: datetime
+    metrics: list[Metric],
+    step: timedelta,
+    start: datetime,
+    end: datetime,
+    now: datetime,
 ) -> _Slots:
     """The stored steps of ``metrics`` from ``start`` until ``end``."""
     daily = step >= _ONE_DAY
@@ -396,24 +431,24 @@ def _read_slots(
         "start": start.date() if daily else start,
         "end": end.date() if daily else end,
     }
+    if daily:
+        sampled = [metric.name for metric in metrics if not metric.cadence.daily]
+        today = registry.floor(now, _ONE_DAY)
+        # Only days since the last roll-up can lack their rows. A roll-up
+        # that commits after this question only makes some of them stored.
+        last = _last_rolled_up_day(today.date()) if sampled else None
+        params |= {
+            "sampled": sampled,
+            "totals": _total_names(),
+            "sampled_from": start if last is None else max(start, _midnight(last)),
+            "sampled_until": min(end, today),
+        }
     with connection.cursor() as cursor:
         cursor.execute(_DAILY_SLOTS if daily else _SAMPLE_SLOTS, params)
         return {
             (metric, label, at): _Slot(total, average, last, highest, samples)
             for metric, label, at, total, average, last, highest, samples in cursor
         }
-
-
-def _day_to_roll_up(now: datetime) -> set[datetime]:
-    """Yesterday, while the roll-up has not written its daily rows yet.
-
-    Any sampled metric's row says that it has, not only the ones asked for.
-    """
-    yesterday = registry.floor(now, _ONE_DAY) - _ONE_DAY
-    rolled_up = DailySample.objects.filter(
-        metric__in=_sampled_names(), day=yesterday.date()
-    ).exists()
-    return set() if rolled_up else {yesterday}
 
 
 def _samples_due(metric: Metric, at: datetime, step: timedelta, now: datetime) -> float:
@@ -433,13 +468,13 @@ def _series(
     times: list[datetime],
     slots: _Slots,
     now: datetime,
-    waiting: set[datetime],
 ) -> Series:
+    current = registry.floor(now, step)
     points = []
     for at in times:
         slot = slots.get((metric.name, label, at))
         if slot is None:
-            if at not in waiting:
+            if at != current:
                 points.append(Point(at=at, value=None, incomplete=False))
             continue
         points.append(

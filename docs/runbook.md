@@ -38,7 +38,7 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 
   The `send-due-webhook-events` monitor runs every minute, and its message expires after 55 seconds. While one long task (a rating replay, for example) holds the one worker, its runs are dropped and their check-ins time out. That is harmless if it ends with the long task: the next run finds the same events. If it goes on, treat it as a worker that stopped.
 
-  `take-operations-samples` (every 5 minutes) and `roll-up-operations-samples` (daily at 00:27 UTC) store the operations history (ADR 0165). They have no monitor, since `worker-heartbeat` runs on the same queue. An error in either task is a Sentry issue, "Operations samples task failed". One metric that fails is only a warning in the worker's log, "Operations collector for ... failed", and leaves a gap in that metric. If all metrics have a gap at once, the worker was busy, stopped, or beat was down. A missed daily run needs nothing: the next one catches up, and no sample is deleted before then.
+  `take-operations-samples` (every 5 minutes) and `roll-up-operations-samples` (daily at 00:27 UTC) store the operations history (ADR 0165). They have no monitor, since `worker-heartbeat` runs on the same queue. An error in either task is a Sentry issue, "Operations samples task failed". One metric that fails is only a warning in the worker's log, "Operations collector for ... failed", and leaves a gap in that metric. If all metrics have a gap at once, the worker was busy, stopped, or beat was down. A missed daily run needs nothing: the next one catches up, no sample is deleted before then, and the 13-month charts use the samples of the missed days until then.
 
 ### 4. The staff Operations page
 
