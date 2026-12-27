@@ -1132,6 +1132,9 @@ INSTALLED_APPS = [
     # stored releases of the community charts (#722, ADR 0153) and of OPEN's
     # own prediction results (#735, ADR 0164).
     "apps.insights",
+    # OPEN's own measurements of its services over time, for the staff
+    # Operations page (#804, ADR 0165). Totals only, no personal data.
+    "apps.operations",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
