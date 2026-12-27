@@ -6892,7 +6892,7 @@
                 "type": "null"
               }
             ],
-            "description": "The player's own estimate of their rating, given once, at signup or when the Player was created, with two decimals; null when they gave none. It is not a rating and never changes one. No other player and no partner application sees it.",
+            "description": "The player's own estimate of their rating, given once, at signup or when the Player was created, with two decimals; null when they gave none or removed it. It is not a rating and never changes one. No other player and no partner application sees it.",
             "title": "Estimated Rating"
           },
           "estimated_rating_given_at": {
@@ -9808,7 +9808,7 @@
                 "type": "null"
               }
             ],
-            "description": "The player's own estimate of their rating, optional: a number from 2.00 to 8.00 with at most two decimals. Text is read exactly and a JSON number as the nearest float, so send text to have it read as typed. Null or an empty text means no answer and counts as not sent. Any other value counts as a profile field: sent alone while details stored at signup wait, it is read as replacing them, so the missing ones get a 422 and the stored ones stay. An empty body confirms the stored estimate with the rest. It is not a rating and never changes one. It is set once, here or at signup.",
+            "description": "The player's own estimate of their rating, optional: a number from 2.00 to 8.00 with at most two decimals. Text is read exactly and a JSON number as the nearest float, so send text to have it read as typed. Null or an empty text means no answer and counts as not sent. Any other value counts as a profile field: sent alone while details stored at signup wait, it is read as replacing them, so the missing ones get a 422 and the stored ones stay. An empty body confirms the stored estimate with the rest. It is not a rating and never changes one. It is given once, here or at signup: after that the player can only remove it.",
             "title": "Estimated Rating"
           },
           "first_name": {
@@ -10688,7 +10688,7 @@
       },
       "PlayerUpdateIn": {
         "additionalProperties": false,
-        "description": "Changes to the signed-in Account's own Player.\n\nOnly the fields sent change. Null clears an optional text field\n(``city``, ``region``) and the home club. The birth year and month and the gender\ndivision are set once, when the Player is created, and cannot be sent\nhere (ADR 0023). Neither can the display name: it is built from the\nfirst and last name given at signup, and the player changes only\n``privacy.name_format`` (ADR 0062). ``privacy`` changes the settings it\nnames. Unknown keys are refused.",
+        "description": "Changes to the signed-in Account's own Player.\n\nOnly the fields sent change. Null clears an optional text field\n(``city``, ``region``) and the home club. The birth year and month and the gender\ndivision are set once, when the Player is created, and cannot be sent\nhere (ADR 0023). Neither can the display name: it is built from the\nfirst and last name given at signup, and the player changes only\n``privacy.name_format`` (ADR 0062). Null removes the player's own\n``estimated_rating``, and any other value for it is refused (#862).\n``privacy`` changes the settings it names. Unknown keys are refused.",
         "properties": {
           "city": {
             "anyOf": [
@@ -10700,6 +10700,11 @@
               }
             ],
             "title": "City"
+          },
+          "estimated_rating": {
+            "description": "Null removes the player's own estimated rating and the time they gave it. Only null is accepted: any other value is a 422 (`set_once`), and a removed estimate cannot be given again.",
+            "title": "Estimated Rating",
+            "type": "null"
           },
           "home_club": {
             "anyOf": [
@@ -13083,7 +13088,7 @@
                 "type": "null"
               }
             ],
-            "description": "The player's own estimate of their rating, given once, at signup or when the Player was created, with two decimals; null when they gave none. It is not a rating and never changes one. No other player and no partner application sees it.",
+            "description": "The player's own estimate of their rating, given once, at signup or when the Player was created, with two decimals; null when they gave none or removed it. It is not a rating and never changes one. No other player and no partner application sees it.",
             "title": "Estimated Rating"
           },
           "first_name": {
@@ -22073,7 +22078,7 @@
         ]
       },
       "patch": {
-        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So does the display name,\nwhich is built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed\ncode gets a 422. ``recorded_match_emails`` takes only true or false, at\nany age, and turns off one email, never an in-app notification (issue\n#303). ``rating_change_emails`` works the same way for the daily rating\nchange email (issue #58). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
+        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So does the display name,\nwhich is built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed\ncode gets a 422. ``recorded_match_emails`` takes only true or false, at\nany age, and turns off one email, never an in-app notification (issue\n#303). ``rating_change_emails`` works the same way for the daily rating\nchange email (issue #58). ``estimated_rating`` takes only null, which\nremoves the player's own estimate: any other value gets a 422, and a\nremoved estimate cannot be given again (issue #862). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
         "operationId": "update_my_player",
         "parameters": [],
         "requestBody": {
