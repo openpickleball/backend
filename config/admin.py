@@ -72,6 +72,7 @@ from django.http import (
     HttpRequest,
     HttpResponse,
     HttpResponseBase,
+    HttpResponseForbidden,
     HttpResponseNotAllowed,
     HttpResponseRedirect,
 )
@@ -249,6 +250,9 @@ class OpenAdminSite(admin.AdminSite):
 
     def admin_view(self, view: _View, cacheable: bool = False) -> _View:
         """Django's wrapper, behind the 404 rule and the write rule."""
+        # Imported here, as in operations().
+        from apps.accounts.middleware import is_background_refresh
+
         inner = super().admin_view(view, cacheable)
         # Logout without the permission check, CSRF still checked: a staff
         # session the admin no longer opens (past its limit, password only,
@@ -262,6 +266,10 @@ class OpenAdminSite(admin.AdminSite):
             is_logout = request.path == reverse("admin:logout", current_app=self.name)
             if is_logout and _account(request) is not None:
                 return logout(request, *args, **kwargs)
+            if is_background_refresh(request) and not self.has_permission(request):
+                # Never to the login page: the browser would follow with
+                # the same header, and that page moves "last seen" (OD27).
+                return HttpResponseForbidden()
             if (
                 request.method not in SAFE_METHODS
                 and not is_logout

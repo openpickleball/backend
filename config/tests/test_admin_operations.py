@@ -182,6 +182,16 @@ every_page = pytest.mark.parametrize("name", PAGES)
 every_way = pytest.mark.parametrize("headers", [{}, FRAGMENT, REFRESH])
 
 
+def _assert_no_admin_session(response: Any, headers: dict[str, str]) -> None:
+    """The login page for a person, and a refusal for a timed refresh."""
+    if headers == REFRESH:
+        assert response.status_code == 403
+        assert "no-store" in response["Cache-Control"]
+        return
+    assert response.status_code == 302
+    assert response["Location"].startswith(_login_page())
+
+
 @every_page
 @every_way
 def test_an_anonymous_request_is_sent_to_the_admin_login(
@@ -189,8 +199,7 @@ def test_an_anonymous_request_is_sent_to_the_admin_login(
 ) -> None:
     response = client.get(_page(name), headers=headers)
 
-    assert response.status_code == 302
-    assert response["Location"].startswith(_login_page())
+    _assert_no_admin_session(response, headers)
 
 
 @every_page
@@ -214,8 +223,7 @@ def test_staff_without_totp_gets_the_set_up_page(
 
     response = client.get(_page(name), headers=headers)
 
-    assert response.status_code == 302
-    assert response["Location"].startswith(_login_page())
+    _assert_no_admin_session(response, headers)
     login_page = client.get(_login_page())
     assert login_page.status_code == 403
     assert MFA_REQUIRED_MESSAGE in login_page.content.decode()
@@ -230,8 +238,7 @@ def test_a_staff_session_past_the_admin_limit_is_sent_to_login(
 
     response = superuser_client.get(_page(name), headers=headers)
 
-    assert response.status_code == 302
-    assert response["Location"].startswith(_login_page())
+    _assert_no_admin_session(response, headers)
 
 
 # It offers no action

@@ -93,7 +93,7 @@ def test_od27_an_ended_session_still_ends(
 
     response = staff_client.get(reverse("admin:operations"), headers=REFRESH)
 
-    assert response.status_code == 302
+    assert response.status_code == 403
     assert not Session.objects.filter(session_key=key).exists()
 
 
@@ -107,4 +107,4 @@ def test_a_membership_gained_since_still_ends_the_session(
 
     response = staff_client.get(reverse("admin:operations"), headers=REFRESH)
 
-    assert response.status_code == 302
+    assert response.status_code == 403
