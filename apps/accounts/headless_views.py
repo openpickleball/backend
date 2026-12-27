@@ -12,8 +12,9 @@ allauth's URLconf (`config/urls.py`).
   (ADR 0003). allauth also counts every other EmailAddress row, so an
   address another Account had only added, unverified, blocked sign-up.
 - Sign-up age screen (issues #114, #215, and #221, ADR 0017): the birth
-  year and month, the gender division, the first and last name, and the
-  city and region (`SignupAgeForm`) are checked before anything else. Under 13 gets one fixed refusal, whatever the email and
+  year and month, the gender division, the first and last name, the
+  city and region, and the player's own estimated rating (#862,
+  `SignupAgeForm`) are checked before anything else. Under 13 gets one fixed refusal, whatever the email and
   password, before allauth reads them, so no lookup, Account, or mail
   results. The session is then flagged, and every later sign-up in it
   gets the same refusal. Thirteen and older signs up as before, and the
@@ -122,7 +123,7 @@ from apps.accounts.validators import (
 from apps.players.age import is_old_enough
 from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
-    SignupDetails,
+    details_from_signup_form,
     hold_signup_details,
     is_signup_refused,
     refuse_signup,
@@ -264,16 +265,7 @@ class SignupInput(BaseSignupInput):
         ADR 0094). A taken address records nothing and stores no row.
         """
         versions = current_versions()
-        cleaned = self.cleaned_data
-        details = SignupDetails(
-            birth_year=cleaned["birth_year"],
-            birth_month=cleaned["birth_month"],
-            gender_division=cleaned["gender_division"],
-            first_name=cleaned["first_name"],
-            last_name=cleaned["last_name"],
-            city=cleaned["city"],
-            region=cleaned["region"],
-        )
+        details = details_from_signup_form(self.cleaned_data)
         with transaction.atomic():
             user, response = super().try_save(request)
             if user is not None:

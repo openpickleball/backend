@@ -1,9 +1,11 @@
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django import forms
 from django.contrib.auth import forms as auth_forms
 
 from apps.accounts.models import User
+from apps.players.estimate import parse_estimated_rating
 from apps.players.models import (
     CONTROL_CHARACTER_MESSAGE,
     EARLIEST_BIRTH_YEAR,
@@ -131,6 +133,18 @@ class SignupNameField(SignupTextField):
             )
 
 
+class EstimatedRatingField(forms.Field):
+    """The player's own estimated rating (issue #862), as
+    ``apps.players.estimate`` reads it: None without an answer.
+
+    A plain ``Field``, so allauth's OpenAPI document lists a string, and
+    the body's JSON value reaches the parser as it was sent.
+    """
+
+    def to_python(self, value: object) -> Decimal | None:
+        return parse_estimated_rating(value)
+
+
 class SignupBirthForm(forms.Form):
     """A signup's birth year and month, never a day (ADR 0009, ADR 0017).
 
@@ -195,7 +209,8 @@ class SignupAgeForm(SignupBirthForm):
 
     ``ACCOUNT_SIGNUP_FORM_CLASS`` names this form, so allauth's signup
     input for both headless clients carries the fields and its OpenAPI
-    document lists them, all required but the city and region. A birth year
+    document lists them, all required but the city and region and the
+    player's own estimated rating (issue #862, ADR 0150). A birth year
     and month only, never a day, a gender division (``mens`` or
     ``womens``), never a raw gender (ADR 0009, ADR 0017), the first and
     last name, the chosen city and region, never a street address
@@ -225,6 +240,17 @@ class SignupAgeForm(SignupBirthForm):
         required=False,
         max_length=_LOCATION_MAX_LENGTH,
         error_messages=_LOCATION_MESSAGES,
+    )
+    # No example value here: it could sway the answer (ADR 0150).
+    estimated_rating = EstimatedRatingField(
+        required=False,
+        help_text=(
+            "The player's own estimate of their rating, optional: a number "
+            "from 2.00 to 8.00 with at most two decimals, as text or a JSON "
+            "number. Text is read exactly and a JSON number as the nearest "
+            "float, so send text to have it read as typed. Left out, null, or empty means no answer. It is not a "
+            "rating and never changes one. Only the player sees it."
+        ),
     )
 
     # The legal agreements (issue #222, ADR 0026): both required, and only

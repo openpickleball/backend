@@ -50,8 +50,8 @@ issue #124). Verifying the login address usually makes it from the
 details stored at signup (ADR 0094). POST creates it, once per Account,
 only for an Account whose own login address is verified, and answers 200
 with the existing Player when there is one (only a sent ``home_club``
-changes). The birth year and month, the gender division, the name, and
-the city and region come from the stored details when the body sends no
+changes). The birth year and month, the gender division, the name,
+the city and region, and the player's own estimated rating (#862) come from the stored details when the body sends no
 profile field (``GET /api/v1/me/signup-details`` shows them), from the
 body when it sends one, and, without stored details, from the details
 the signup held in the session (ADR 0017, ADR 0019, ADR 0022,
@@ -107,6 +107,7 @@ from apps.matches.pagination import (
 from apps.matches.player_matches import PlayerMatchOut, PlayerMatchPagination
 from apps.matches.schemas import with_match_details
 from apps.players import pictures
+from apps.players.estimate import format_estimated_rating
 from apps.players.models import (
     BIRTH_FIELDS,
     FUTURE_BIRTH_MONTH_MESSAGE,
@@ -194,6 +195,7 @@ _PROFILE_FIELDS = (
     "gender_division",
     "city",
     "region",
+    "estimated_rating",
 )
 _MISSING_DETAIL_MESSAGES = {
     "first_name": "Enter your first name.",
@@ -662,6 +664,9 @@ def _profile_from_body(payload: PlayerCreateIn) -> NewProfile:
         "gender_division": division,
         "city": payload.city,
         "region": payload.region,
+        "estimated_rating": payload.estimated_rating,
+        # ``create_player`` gives an estimate the time of the create.
+        "estimated_rating_given_at": None,
     }
 
 
@@ -749,8 +754,12 @@ def create_my_player(
     first, so a malformed field is a 422 (ADR 0094). Verifying the login address usually makes the
     Player already. Otherwise the values come from the details stored at
     signup (``GET /api/v1/me/signup-details``) when the body sends no
-    profile field (``{}``, or no body at all), which confirms them; a body with profile fields
-    replaces them. Without stored details, they come from the details
+    profile field (``{}``, or no body at all), which confirms them, the
+    player's own estimated rating included; a body with profile fields
+    replaces them. ``estimated_rating`` counts as a profile field, so
+    sending it alone while stored details wait is read as replacing them:
+    the missing ones get a 422, and the stored ones stay. Null, or an empty text for the estimate,
+    counts as not sent. Without stored details, they come from the details
     held at signup in this session, then the body (ADR 0017, ADR 0019,
     ADR 0022). Read from the body, the first and last name, birth year
     and month, and gender division are required, the names with signup's
@@ -765,7 +774,7 @@ def create_my_player(
     gets the same 422, and so does a signup after logout (ADR 0017).
     """
     # No body at all is the same as ``{}``: it confirms stored details.
-    payload = payload or PlayerCreateIn(home_club=None)
+    payload = payload or PlayerCreateIn(home_club=None, estimated_rating=None)
     account = request_account(request)
     if not has_verified_login_address(account):
         raise HttpError(403, EMAIL_NOT_VERIFIED_MESSAGE)
@@ -881,6 +890,7 @@ def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
         gender_division=details.gender_division,
         city=details.city,
         region=details.region,
+        estimated_rating=format_estimated_rating(details.estimated_rating),
     )
 
 
