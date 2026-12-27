@@ -1,0 +1,9 @@
+<div class="chart" id="{{ chart.id }}" role="group" aria-labelledby="{{ chart.id }}--title">
+<h3 id="{{ chart.id }}--title" class="chart-title">{{ chart.title }}</h3>
+{% if chart.message %}<p class="chart-message">{{ chart.message }}</p>{% else %}<div class="chart-heat" id="{{ chart.id }}--heat" aria-hidden="true">
+<div class="chart-heat-row"><span class="chart-heat-day">UTC</span>{% for hour in chart.hours %}<span class="chart-heat-hour">{{ hour }}</span>{% endfor %}</div>
+{% for day in chart.days %}<div class="chart-heat-row"><span class="chart-heat-day">{{ day.text }}</span>{% for cell in day.cells %}<span class="chart-heat-cell chart-heat-is-{{ cell.level }}"{% if cell.title %} title="{{ cell.title }}"{% endif %}></span>{% endfor %}</div>
+{% endfor %}</div>
+<ul class="chart-heat-key" id="{{ chart.id }}--key">{% for cell in chart.legend %}<li><span class="chart-heat-cell chart-heat-is-{{ cell.level }}"></span>{{ cell.text }}</li>{% endfor %}</ul>
+{% include "charts/text.html" %}{% endif %}
+</div>

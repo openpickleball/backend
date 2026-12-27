@@ -45,11 +45,15 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   replays, moderation, and background work are keeping up
   (``config.operations``). It reads only, answers 405 to anything but
   GET and HEAD, and shows no personal data. The admin index links to it.
+- ``operations/charts/`` shows every chart component with made-up data
+  (#805, ``apps.charts.demo``). It is there with DEBUG on only, and 404
+  otherwise. Nothing links to it.
 
 ``config.apps.OpenAdminConfig`` installs this site as ``admin.site``, so
 every ``@admin.register`` stays as it is.
 """
 
+import re
 import time
 from collections.abc import Callable
 from functools import update_wrapper
@@ -134,12 +138,17 @@ class OpenAdminSite(admin.AdminSite):
     index_template = "admin/open_index.html"
 
     def get_urls(self) -> list[URLResolver | URLPattern]:
-        """Django's admin URLs, with the Operations page first."""
+        """Django's admin URLs, with the Operations pages first."""
         return [
             path(
                 "operations/",
                 self.admin_view(self.operations),
                 name="operations",
+            ),
+            path(
+                "operations/charts/",
+                self.admin_view(self.charts_demo),
+                name="charts_demo",
             ),
             *super().get_urls(),
         ]
@@ -164,6 +173,28 @@ class OpenAdminSite(admin.AdminSite):
             "can_view_matches": request.user.has_perm("matches.view_match"),
         }
         return TemplateResponse(request, "admin/open_operations.html", context)
+
+    def charts_demo(self, request: HttpRequest) -> HttpResponse:
+        """Every chart component with made-up data (#805), DEBUG only."""
+        if not settings.DEBUG:
+            raise Http404
+        if request.method not in ("GET", "HEAD"):
+            return HttpResponseNotAllowed(["GET", "HEAD"])
+        # Imported here: only this page needs it.
+        from apps.charts.demo import MAX_STEP, demo
+
+        text = request.GET.get("step", "")
+        step = int(text) if re.fullmatch(r"[0-9]{1,4}", text) else 0
+        if step > MAX_STEP:
+            step = 0
+        request.current_app = self.name
+        context = {
+            **self.each_context(request),
+            "title": "Chart components",
+            "step": step,
+            "demo": demo(step),
+        }
+        return TemplateResponse(request, "admin/open_charts_demo.html", context)
 
     def register(
         self,

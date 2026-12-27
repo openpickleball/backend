@@ -1132,6 +1132,9 @@ INSTALLED_APPS = [
     # stored releases of the community charts (#722, ADR 0153) and of OPEN's
     # own prediction results (#735, ADR 0164).
     "apps.insights",
+    # The charts and tiles of the admin's Operations pages (#805, ADR 0165):
+    # typed components, their templates, and the vendored Chart.js. No models.
+    "apps.charts",
     # OPEN's own measurements of its services over time, for the staff
     # Operations page (#804, ADR 0165). Totals only, no personal data.
     "apps.operations",

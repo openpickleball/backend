@@ -1,0 +1,7 @@
+{% comment %}
+The box belongs to charts.js, which shows it: without JavaScript there is
+no empty box. The summary and the table are the canvas's text. Neither has
+an id: HTMX copies attributes between elements of one id, and the policy
+would refuse the style that Chart.js gives the canvas.
+{% endcomment %}<div class="chart-plot" data-chart-plot hidden><canvas aria-hidden="true"></canvas></div>
+{% with data_id=chart.id|add:"--data" %}{{ payload|json_script:data_id }}{% endwith %}
