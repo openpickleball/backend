@@ -19,10 +19,11 @@ applies two rules:
   the player their own change for a match with a hidden player.
 
 ``apps.ratings.peaks`` (issue #174) is the other read of the rows, and does
-not build on this one. A peak counts every match, also one with a hidden
-player: leaving it out would make the peak too low. It returns nothing
-about the other players. ``apps.ratings.match_changes`` (issue #702) reads
-only the signed-in player's own change for each match of a page.
+not build on this one. A peak counts every match that left the player with a
+high enough reliability (#866), also one with a hidden player: leaving it
+out would make the peak too low. It returns nothing about the other players.
+``apps.ratings.match_changes`` (issue #702) reads only the signed-in player's
+own change for each match of a page.
 
 Nothing here is rating math (hard rule 2): the values are the engine's own,
 and the only arithmetic is the other team's side of a share or a chance (1

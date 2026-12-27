@@ -24,6 +24,7 @@ from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.api import lookup_partner_ratings
+from apps.ratings.models import RatingReplay
 from apps.ratings.schemas import (
     PARTNER_RATINGS_GET_ID_LENGTH,
     PARTNER_RATINGS_MAX,
@@ -75,7 +76,7 @@ def _with_peaks(player: Player) -> None:
             make_match_update(
                 match,
                 replay,
-                {player: (rating, rating * 10)},
+                {player: (rating, rating * 20)},
                 rating_format=rating_format,
             )
 
@@ -135,6 +136,7 @@ def test_a_found_player_has_their_peaks_with_no_date_or_category(
         "demonstration": True,
         "window_days": 365,
         "window_start": (timezone.now().date() - timedelta(days=365)).isoformat(),
+        "minimum_reliability": 60.0,
         "replay": {
             "as_of": "2026-03-31",
             "engine_version": "9.9.9",
@@ -145,8 +147,8 @@ def test_a_found_player_has_their_peaks_with_no_date_or_category(
         },
         "peaks": {
             "doubles": {
-                "window_peak": _peak(4.0, 40.0),
-                "lifetime_high": _peak(4.5, 45.0),
+                "window_peak": _peak(4.0, 80.0),
+                "lifetime_high": _peak(4.5, 90.0),
             }
         },
     }
@@ -183,7 +185,62 @@ def test_a_player_with_no_peak_has_an_empty_answer(scene: Scene, ask: Ask) -> No
     assert first["found"] is True
     assert first["peak_ratings"]["peaks"] == {}
     assert first["peak_ratings"]["replay"] is None
+    assert first["peak_ratings"]["minimum_reliability"] == 60.0
     assert second["peak_ratings"]["peaks"]
+
+
+def _doubles_match(player: Player, days: int, values: tuple[float, float]) -> None:
+    match, _ = saved_match(
+        players={
+            Team.A: [player, PlayerFactory.create()],
+            Team.B: [PlayerFactory.create(), PlayerFactory.create()],
+        },
+        played_on=timezone.now().date() - timedelta(days=days),
+    )
+    make_match_update(
+        match,
+        RatingReplay.objects.get(),
+        {player: values},
+        rating_format=RatingFormat.DOUBLES,
+    )
+
+
+@both_ways
+def test_only_matches_from_the_minimum_reliability_count(
+    scene: Scene, ask: Ask
+) -> None:
+    # Higher than either peak, one in the window and one before it.
+    _doubles_match(scene.player, 20, (6.0, 59.9))
+    _doubles_match(scene.player, 900, (6.5, 10.0))
+    unreliable: Player = PlayerFactory.create()
+    _doubles_match(unreliable, 20, (5.0, 59.9))
+    lapsed: Player = PlayerFactory.create()
+    _doubles_match(lapsed, 900, (4.0, 60.0))
+    _doubles_match(lapsed, 20, (4.25, 59.9))
+
+    body = ask(
+        scene.token(),
+        player=[
+            scene.player.public_code,
+            unreliable.public_code,
+            lapsed.public_code,
+        ],
+        include_peaks=True,
+    )
+
+    found = [item["peak_ratings"] for item in body["results"]]
+    assert [item["peaks"] for item in found] == [
+        {
+            "doubles": {
+                "window_peak": _peak(4.0, 80.0),
+                "lifetime_high": _peak(4.5, 90.0),
+            }
+        },
+        {},
+        {"doubles": {"window_peak": None, "lifetime_high": _peak(4.0, 60.0)}},
+    ]
+    assert [item["minimum_reliability"] for item in found] == [60.0] * 3
+    assert found[1]["replay"] is None
 
 
 @both_ways
@@ -327,6 +384,7 @@ def test_no_partner_peak_schema_has_a_date_of_play(components: dict[str, Any]) -
         "demonstration",
         "window_days",
         "window_start",
+        "minimum_reliability",
         "replay",
         "peaks",
     }

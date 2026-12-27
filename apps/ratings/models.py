@@ -998,8 +998,9 @@ class MatchUpdate(_InsertOnlyModel):
     one or many. ``apps.ratings.match_changes`` reads only the signed-in
     player's own change for each match of a page: never give another Account
     these changes (ADR 0166). ``apps.ratings.peaks`` reads a player's peaks:
-    a peak counts every match, also one with a hidden player, or it would be
-    too low, and it returns nothing about the other players.
+    a peak counts every match that left the player with a high enough
+    reliability (#866), also one with a hidden player, or it would be too
+    low, and it returns nothing about the other players.
     ``apps.insights.community`` reads the chances of every counted match for
     the prediction charts, and never ``players`` (ADR 0164). A mixed, men's,
     or women's doubles Match has a row in its own format and one in overall

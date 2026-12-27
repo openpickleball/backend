@@ -39,8 +39,10 @@ not in the population. Partner reads keep ``PlayerRatingsOut`` and
 ``PlayerPeakRatingsOut`` is a player's peak ratings (issue #174, ADR 0079):
 per rating format the highest stored rating from a match in the window, and
 over all matches, each with its own reliability, and once the replay behind
-them all. It carries no ``established`` and no ``reliability_level``: the
-engine reports neither for one match.
+them all. Only a match that left the player with ``minimum_reliability`` or
+more counts, and the answer states that number (issue #866). It carries no
+``established`` and no ``reliability_level``: the engine reports neither for
+one match.
 
 A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
@@ -163,13 +165,16 @@ _NOT_ESTABLISHED = (
 )
 # The engine's rule since 1.1.0 (ADR 0161). A test checks the 60 and the 3
 # against the loaded config.
-# History, recaps, the data export, and ratings no replay has reached yet
-# can still hold a value from before the rule.
-_SELF_REPORTED_CAP = (
+_SELF_REPORTED_RULE = (
     "A player with only self-reported matches stays below 60, however many "
     "they play: 60 or more needs at least 3 matches from a tournament, a "
-    "league, or verified rec play in the same rating format. A value stored "
-    "before this rule started can show more."
+    "league, or verified rec play in the same rating format."
+)
+# History, recaps, the data export, and ratings no replay has reached yet
+# can still hold a value from before the rule. A peak cannot: every replay
+# replaces the rows it is read from.
+_SELF_REPORTED_CAP = (
+    _SELF_REPORTED_RULE + " A value stored before this rule started can show more."
 )
 _RELIABILITY = (
     "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app "
@@ -428,11 +433,12 @@ class PlayerRatingLookupOut(Schema):
 
 _PEAK_RELIABILITY = (
     "The OPEN-earned reliability the engine stored with this rating, right "
-    "after the match that set it, 0 to 100. The OPEN standard requires any "
-    "app that shows an OPEN rating to show its reliability next to it. "
+    "after the match that set it, 0 to 100. Never below minimum_reliability. "
+    "The OPEN standard requires any app that shows an OPEN rating to show its "
+    "reliability next to it. "
     + _MATCHES_COUNT
     + " "
-    + _SELF_REPORTED_CAP
+    + _SELF_REPORTED_RULE
     + " A peak does not say whether the rating was established then: the "
     "engine does not report that for one match, so judge it by this value."
 )
@@ -445,21 +451,26 @@ _REACHED_ON = (
     "could name the category of a match."
 )
 _WINDOW_PEAK = (
-    "The player's highest rating from a match played in the window: on or "
-    "after window_start. Use this one to check which division a player may "
-    "enter: it stays up when the rating drops, until the match that set it "
-    "leaves the window. It can still go down when matches change: a match "
+    "The player's highest rating from a match played in the window, on or "
+    "after window_start, that left them with a reliability of "
+    "minimum_reliability or more. Use this one to check which division a "
+    "player may enter: it stays up when the rating drops, until the match that "
+    "set it leaves the window. It can still go down when matches change: a match "
     "that a player disputes, or that is held as a possible duplicate, does "
     "not count while that is open, and never again if it ends voided, and a "
-    "void or a correction changes the ratings after it. Look at the current "
-    "rating too: a new match can take up to about a week to count here, so a "
-    "rating that just went up can be higher than this peak until then. OPEN "
-    "does not decide who may enter an event. Null when no match in this "
-    "rating format counts in the window. That is not a rating of zero, and "
-    "OPEN never fills it from the current rating or lifetime_high."
+    "void or a correction changes the ratings after it. Any of these can also "
+    "lower the reliability after later matches, so that they stop counting "
+    "here. Look at the current rating too: a new match can take up to about a "
+    "week to count here, so a rating that just went up can be higher than this "
+    "peak until then. OPEN does not decide who may enter an event. Null when "
+    "no match in this rating format played in the window counts. That means "
+    "not enough reliable matches in the last window_days days, not a low "
+    "rating. Matches since the last replay are not in yet. OPEN never fills "
+    "it from the current rating or lifetime_high."
 )
 _LIFETIME_HIGH = (
-    "The player's highest rating from any match, however long ago. A stat to "
+    "The player's highest rating from any match that left them with a "
+    "reliability of minimum_reliability or more, however long ago. A stat to "
     "show on a profile, not for checking divisions. The same as window_peak "
     "when that match is in the window."
 )
@@ -467,6 +478,20 @@ _WINDOW_DAYS = "How many days the window goes back from today (UTC)."
 _WINDOW_START = (
     "The first day of the window. A match counts in it by the date it was "
     "played, this day included."
+)
+_MINIMUM_RELIABILITY = (
+    "The lowest reliability a match must leave the player with, in the rating "
+    "format, to count for a peak. A match that leaves less sets no peak, "
+    "however high the rating. The same for every player and rating format, "
+    "and given also when there is no peak. Show this number rather than "
+    "keeping your own copy of it: it can change."
+)
+_NO_PEAK = (
+    "When singles or doubles is missing, there are not enough reliable "
+    "matches yet: none left them with minimum_reliability or more. That is "
+    "not a low rating. Matches since the last replay are not in yet, which "
+    "can take up to about a week, so look at the current rating and its "
+    "reliability."
 )
 _PEAK_REPLAY = (
     "The replay of the match ledger that every peak here comes from. A match "
@@ -515,8 +540,9 @@ class PeakRatingOut(Schema):
 class FormatPeaksOut(Schema):
     """A player's two peaks in one rating format.
 
-    Every counted match counts for both, also one whose other players are
-    not shown. A voided or corrected match never does.
+    A match counts for both when it left the player with a reliability of
+    ``minimum_reliability`` or more, also when its other players are not
+    shown. A voided or corrected match never does.
     """
 
     window_peak: PeakRatingOut | None = Field(description=_WINDOW_PEAK)
@@ -535,16 +561,17 @@ class PlayerPeakRatingsOut(Schema):
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     window_days: int = Field(description=_WINDOW_DAYS)
     window_start: date = Field(description=_WINDOW_START)
+    minimum_reliability: float = Field(description=_MINIMUM_RELIABILITY)
     replay: ReplayProvenanceOut | None = Field(description=_PEAK_REPLAY)
     peaks: dict[RatingFormat, FormatPeaksOut] = Field(
         description=(
-            "The player's peaks keyed by rating format. Only the formats with "
-            "a peak appear; empty when none. singles and doubles are the two "
-            "official OPEN ratings. mixed_doubles, doubles_men, and "
-            "doubles_women are category stats, not official OPEN ratings "
-            "(official is false). Anyone but the player gets the category "
-            "stats only while the player's gender division setting shows them "
-            "the division."
+            "The player's peaks keyed by rating format. " + _NO_PEAK + " "
+            "singles and doubles are the two official OPEN ratings. "
+            "mixed_doubles, doubles_men, and doubles_women are category stats, "
+            "not official OPEN ratings (official is false). Anyone but the "
+            "player gets the category stats only while the player's gender "
+            "division setting shows them the division. A missing category may "
+            "also be one the viewer may not see, so say nothing about it."
         )
     )
 
@@ -587,6 +614,7 @@ def player_peak_ratings_out(code: str, found: PeakRatings) -> PlayerPeakRatingsO
         demonstration=DEMONSTRATION_RATINGS,
         window_days=found.window_days,
         window_start=found.window_start,
+        minimum_reliability=found.minimum_reliability,
         replay=_replay_out(found.replay),
         peaks=peaks,
     )
@@ -739,8 +767,9 @@ _LOOKUP_ORGANIZER = (
 LOOKUP_INCLUDE_PEAKS: Final = (
     "Send true to get each found player's peak ratings too, in "
     "`peak_ratings`: their highest singles and doubles ratings, in the peak "
-    "window and ever. A new match can take up to about a week to count in "
-    "them, so read `ratings` too. False by default."
+    "window and ever, from matches after which their reliability was "
+    "`minimum_reliability` or more. A new match can take up to about a week "
+    "to count in them, so read `ratings` too. False by default."
 )
 
 
@@ -819,8 +848,8 @@ class PartnerPeakRatingOut(Schema):
 class PartnerFormatPeaksOut(Schema):
     """A player's two peaks in singles or doubles, for a partner.
 
-    Every counted match counts for both. A voided or corrected match never
-    does.
+    A match counts for both when it left the player with a reliability of
+    ``minimum_reliability`` or more. A voided or corrected match never does.
     """
 
     window_peak: PartnerPeakRatingOut | None = Field(description=_WINDOW_PEAK)
@@ -837,11 +866,13 @@ class PartnerPeakRatingsOut(Schema):
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     window_days: int = Field(description=_WINDOW_DAYS)
     window_start: date = Field(description=_WINDOW_START)
+    minimum_reliability: float = Field(description=_MINIMUM_RELIABILITY)
     replay: ReplayProvenanceOut | None = Field(description=_PEAK_REPLAY)
     peaks: dict[RatingFormat, PartnerFormatPeaksOut] = Field(
         description=(
             "The player's singles and doubles peaks keyed by rating format. "
-            "Only the formats with a peak appear; empty when none. A mixed, "
+            + _NO_PEAK
+            + " A mixed, "
             "men's, or women's doubles category stat is never shown: it would "
             "name the player's gender division."
         )
@@ -878,6 +909,7 @@ def partner_peak_ratings_out(found: PeakRatings) -> PartnerPeakRatingsOut:
         demonstration=DEMONSTRATION_RATINGS,
         window_days=found.window_days,
         window_start=found.window_start,
+        minimum_reliability=found.minimum_reliability,
         replay=_replay_out(found.replay),
         peaks=peaks,
     )
