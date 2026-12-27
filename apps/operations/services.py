@@ -342,8 +342,10 @@ def read_series(
 
     A label with nothing stored is there too, with only gaps. ``end`` in
     the past reads an earlier period. The step still being filled is left
-    out while it has no row, since that is not yet a gap. So a year of a
-    sampled metric ends yesterday, with the last daily row.
+    out while it has no row, since that is not yet a gap. So is yesterday
+    in a year of a sampled metric, until the daily roll-up writes its row:
+    such a year ends yesterday, or the day before until then. An earlier
+    day with no row is a gap.
     """
     now = timezone.now()
     end = now if end is None else min(end, now)
@@ -406,11 +408,16 @@ def _series(
     now: datetime,
 ) -> Series:
     current = registry.floor(now, step)
+    # The steps that may still get their first row. A sampled metric gets
+    # yesterday's daily row only from today's roll-up.
+    waiting = {current}
+    if step >= _ONE_DAY and not metric.cadence.daily:
+        waiting.add(current - step)
     points = []
     for at in times:
         slot = slots.get((metric.name, label, at))
         if slot is None:
-            if at != current:
+            if at not in waiting:
                 points.append(Point(at=at, value=None, incomplete=False))
             continue
         points.append(
@@ -425,6 +432,10 @@ def _series(
 
 
 def last_sample_at() -> datetime | None:
-    """When the newest sample was taken, to warn about old data (OD25)."""
+    """The time of the newest sample, to warn about old data (OD25).
+
+    It is the start of the sample's 5 minutes, not when it was taken. So it
+    is 3 to 8 minutes old when all is well.
+    """
     latest: datetime | None = Sample.objects.aggregate(at=Max("at"))["at"]
     return latest

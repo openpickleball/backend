@@ -83,9 +83,11 @@ def test_od29_each_range_has_its_step_and_works_when_empty(
         assert series.metric.name == "made_up"
         assert series.step == step
         assert series.has_data is False
-        # The newest slot is not due yet, so it is left out while empty.
-        assert len(series.points) == count - 1
-        assert series.points[-1].at == newest - step
+        # The newest slot is not due yet, so it is left out while empty. In
+        # a year yesterday is too, until the roll-up writes its row.
+        left_out = 2 if time_range is TimeRange.YEAR else 1
+        assert len(series.points) == count - left_out
+        assert series.points[-1].at == newest - left_out * step
         assert series.points[0].at == newest - (count - 1) * step
         assert all(p.value is None and not p.incomplete for p in series.points)
 
