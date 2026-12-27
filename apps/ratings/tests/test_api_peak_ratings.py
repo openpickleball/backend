@@ -86,7 +86,7 @@ def peaks(
         make_match_update(
             match,
             replay,
-            {player: (rating, rating * 10), opponent: (6.0, 90.0)},
+            {player: (rating, rating * 20), opponent: (6.0, 95.0)},
             rating_format=SINGLES,
         )
     match, _ = saved_match(
@@ -99,7 +99,7 @@ def peaks(
     )
     for rating_format, rating in ((DOUBLES, 3.5), (MIXED, 3.75)):
         make_match_update(
-            match, replay, {player: (rating, 35.0)}, rating_format=rating_format
+            match, replay, {player: (rating, 65.0)}, rating_format=rating_format
         )
 
 
@@ -150,14 +150,15 @@ def test_the_player_sees_every_format_with_dates(
     player: Player, peaks: None, recent: date, old: date
 ) -> None:
     show_division(player, Visibility.PRIVATE)
-    doubles = peak(3.5, 35.0, recent)
-    mixed = peak(3.75, 35.0, recent, official=False)
+    doubles = peak(3.5, 65.0, recent)
+    mixed = peak(3.75, 65.0, recent, official=False)
 
     assert read(signed_in(player.account), player.public_code) == {
         "code": player.public_code,
         "demonstration": True,
         "window_days": 365,
         "window_start": (timezone.now().date() - timedelta(days=365)).isoformat(),
+        "minimum_reliability": 60.0,
         "replay": {
             "as_of": "2026-03-31",
             "engine_version": "9.9.9",
@@ -168,8 +169,8 @@ def test_the_player_sees_every_format_with_dates(
         },
         "peaks": {
             "singles": {
-                "window_peak": peak(4.0, 40.0, recent),
-                "lifetime_high": peak(4.5, 45.0, old),
+                "window_peak": peak(4.0, 80.0, recent),
+                "lifetime_high": peak(4.5, 90.0, old),
             },
             "doubles": {"window_peak": doubles, "lifetime_high": doubles},
             "mixed_doubles": {"window_peak": mixed, "lifetime_high": mixed},
@@ -186,6 +187,54 @@ def test_a_player_with_no_peak_gets_an_empty_answer(player: Player) -> None:
     assert body["peaks"] == {}
     assert body["replay"] is None
     assert body["window_days"] == 365
+    assert body["minimum_reliability"] == 60.0
+
+
+def _singles_match(
+    player: Player,
+    opponent: Player,
+    replay: RatingReplay,
+    on: date,
+    values: tuple[float, float],
+) -> None:
+    match, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [player], Team.B: [opponent]},
+        played_on=on,
+    )
+    make_match_update(
+        match, replay, {player: values, opponent: (6.0, 95.0)}, rating_format=SINGLES
+    )
+
+
+def test_a_player_below_the_minimum_reliability_has_no_peak(
+    player: Player, opponent: Player, replay: RatingReplay, recent: date
+) -> None:
+    _singles_match(player, opponent, replay, recent, (5.0, 59.9))
+
+    for client in (signed_in(player.account), stranger()):
+        body = read(client, player.public_code)
+        assert body["peaks"] == {}
+        assert body["replay"] is None
+        assert body["minimum_reliability"] == 60.0
+
+
+def test_a_higher_unreliable_match_changes_nothing_anyone_sees(
+    player: Player, opponent: Player, peaks: None, replay: RatingReplay, recent: date
+) -> None:
+    # Its opponent is hidden. That takes away the date of its own peak only,
+    # and it sets none.
+    clients = (signed_in(player.account), stranger())
+    before = [read(client, player.public_code) for client in clients]
+    hidden: Player = PlayerFactory.create()
+    hidden.account.is_active = False
+    hidden.account.save(update_fields=["is_active"])
+
+    _singles_match(player, hidden, replay, recent, (6.5, 59.9))
+
+    assert [read(client, player.public_code) for client in clients] == before
+    window_peak = peak(4.0, 80.0, recent)
+    assert before[1]["peaks"]["singles"]["window_peak"] == window_peak
 
 
 def test_the_window_peak_is_null_with_no_match_in_the_window(
@@ -197,7 +246,7 @@ def test_the_window_peak_is_null_with_no_match_in_the_window(
     assert body["window_days"] == 1
     assert body["peaks"]["singles"] == {
         "window_peak": None,
-        "lifetime_high": peak(4.5, 45.0, old),
+        "lifetime_high": peak(4.5, 90.0, old),
     }
 
 
@@ -217,9 +266,9 @@ def test_another_account_sees_the_category_only_with_the_division(
     assert set(hidden) == {"singles", "doubles"}
     assert set(shown) == {"singles", "doubles", "mixed_doubles"}
     # No doubles match is dated: its date could name the match's category.
-    mixed = peak(3.75, 35.0, None, official=False)
+    mixed = peak(3.75, 65.0, None, official=False)
     assert shown["mixed_doubles"] == {"window_peak": mixed, "lifetime_high": mixed}
-    doubles = peak(3.5, 35.0, None)
+    doubles = peak(3.5, 65.0, None)
     assert shown["doubles"] == {"window_peak": doubles, "lifetime_high": doubles}
     assert {key: shown[key] for key in hidden} == hidden
 
@@ -239,7 +288,7 @@ def test_equal_doubles_and_mixed_peaks_date_no_match(
     )
     for rating_format in (DOUBLES, MIXED):
         make_match_update(
-            match, replay, {player: (4.0, 50.0)}, rating_format=rating_format
+            match, replay, {player: (4.0, 70.0)}, rating_format=rating_format
         )
     show_division(player, Visibility.SIGNED_IN)
     own = signed_in(player.account)
@@ -249,12 +298,12 @@ def test_equal_doubles_and_mixed_peaks_date_no_match(
         read(own, player.public_code, view_as="signed_in")["peaks"],
     ):
         doubles, mixed = theirs["doubles"], theirs["mixed_doubles"]
-        assert doubles["window_peak"] == peak(4.0, 50.0, None)
-        assert doubles["lifetime_high"] == peak(4.0, 50.0, None)
-        assert mixed["window_peak"] == peak(4.0, 50.0, None, official=False)
-        assert mixed["lifetime_high"] == peak(4.0, 50.0, None, official=False)
+        assert doubles["window_peak"] == peak(4.0, 70.0, None)
+        assert doubles["lifetime_high"] == peak(4.0, 70.0, None)
+        assert mixed["window_peak"] == peak(4.0, 70.0, None, official=False)
+        assert mixed["lifetime_high"] == peak(4.0, 70.0, None, official=False)
     mine = read(own, player.public_code)["peaks"]
-    assert mine["doubles"]["window_peak"] == peak(4.0, 50.0, recent)
+    assert mine["doubles"]["window_peak"] == peak(4.0, 70.0, recent)
     assert mine["mixed_doubles"]["window_peak"]["reached_on"] == recent.isoformat()
 
 
@@ -269,7 +318,7 @@ def test_a_player_with_only_a_hidden_category_shows_no_replay(
         played_on=recent,
         rating_format=MIXED,
     )
-    make_match_update(match, replay, {player: (4.0, 50.0)}, rating_format=MIXED)
+    make_match_update(match, replay, {player: (4.0, 70.0)}, rating_format=MIXED)
     show_division(player, Visibility.PRIVATE)
 
     body = read(stranger(), player.public_code)
@@ -283,8 +332,8 @@ def test_an_inactive_opponent_takes_the_date_but_not_the_value(
 ) -> None:
     dated = read(stranger(), player.public_code)["peaks"]["singles"]
     assert dated == {
-        "window_peak": peak(4.0, 40.0, recent),
-        "lifetime_high": peak(4.5, 45.0, old),
+        "window_peak": peak(4.0, 80.0, recent),
+        "lifetime_high": peak(4.5, 90.0, old),
     }
     opponent.account.is_active = False
     opponent.account.save(update_fields=["is_active"])
@@ -293,10 +342,10 @@ def test_an_inactive_opponent_takes_the_date_but_not_the_value(
     own = read(signed_in(player.account), player.public_code)["peaks"]
 
     assert theirs["singles"] == {
-        "window_peak": peak(4.0, 40.0, None),
-        "lifetime_high": peak(4.5, 45.0, None),
+        "window_peak": peak(4.0, 80.0, None),
+        "lifetime_high": peak(4.5, 90.0, None),
     }
-    assert own["singles"]["lifetime_high"] == peak(4.5, 45.0, old)
+    assert own["singles"]["lifetime_high"] == peak(4.5, 90.0, old)
 
 
 def test_the_preview_is_what_a_stranger_gets(
@@ -331,11 +380,11 @@ def test_a_minor_is_shown_like_an_adult(replay: RatingReplay, recent: date) -> N
         players={Team.A: [minor], Team.B: [PlayerFactory.create()]},
         played_on=recent,
     )
-    make_match_update(match, replay, {minor: (3.25, 30.0)}, rating_format=SINGLES)
+    make_match_update(match, replay, {minor: (3.25, 60.0)}, rating_format=SINGLES)
 
     body = read(stranger(), minor.public_code)
 
-    assert body["peaks"]["singles"]["window_peak"] == peak(3.25, 30.0, recent)
+    assert body["peaks"]["singles"]["window_peak"] == peak(3.25, 60.0, recent)
 
 
 # Refusals
