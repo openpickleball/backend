@@ -697,6 +697,8 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
         "gender_division": "womens",
         "city": "Springfield",
         "region": "Ohio",
+        "estimated_rating": None,
+        "estimated_rating_given_at": None,
         "home_club": None,
         "recorded_match_emails": True,
         "rating_change_emails": True,

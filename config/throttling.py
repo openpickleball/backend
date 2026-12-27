@@ -10,7 +10,9 @@ on several web instances and workers never lose a count. Django's Redis
 between creates the counter again with no expiry; ``_count`` sets the
 expiry again whenever a count is 1.
 
-Each request is counted against a list of windows (a minute and a day).
+Each request is counted against a list of windows (a minute and a day; a
+throttle can add a window for some requests, as player search does for a
+search with a region, #384).
 Each window is a fixed window: one counter per scope, window name, bucket,
 and window index (``int(now // period)``), kept until its window ends
 plus a margin. Windows are checked in order, and a later window counts the
@@ -88,7 +90,8 @@ class FixedWindowThrottle(BaseThrottle):
 
     A subclass gives ``bucket``, what a request is counted under (None
     to not count it), and ``limits``, the (name, limit, period in seconds)
-    windows, checked in order.
+    windows, checked in order. One whose windows depend on the request
+    overrides ``limits_for`` too.
     """
 
     cache = default_cache
@@ -104,6 +107,13 @@ class FixedWindowThrottle(BaseThrottle):
 
     def limits(self) -> Windows:
         raise NotImplementedError
+
+    def limits_for(self, request: HttpRequest) -> Windows:
+        """The windows ``request`` counts in: ``limits()`` for every request.
+
+        Override it when some requests count in a window the others do not.
+        """
+        return self.limits()
 
     def _count(self, key: str, timeout: int) -> int:
         """Add one to a window's counter and return the new count.
@@ -135,7 +145,7 @@ class FixedWindowThrottle(BaseThrottle):
         if bucket is None:
             return True
         now = self.timer()
-        windows = self.limits()
+        windows = self.limits_for(request)
         for index, (name, limit, period) in enumerate(windows):
             window = int(now // period)
             key = self._key(name, bucket, window)

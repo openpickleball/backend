@@ -27,7 +27,6 @@
 <p class="value">{{ tile.rating.rating }}{% if tile.rating.demonstration %} <span class="unseen">Pilot rating</span>{% endif %}</p>
 <p class="meter {{ tile.rating.level|lower }}"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">{% for path, filled in tile.rating.ring %}<path class="{% if filled %}filled{% else %}open{% endif %}" d="{{ path }}"/>{% endfor %}</svg><span class="unseen">Reliability: </span>{{ tile.rating.level }}</p>
 </div>
-{% if tile.rating.provisional %}<p class="small">Provisional</p>{% endif %}
 {% if size == "full" %}<p class="small">Last updated {% include "embed/date.html" with when=tile.rating.updated_at only %}</p>{% endif %}
 {% else %}
 <p class="none">No {{ tile.name }} rating yet</p>

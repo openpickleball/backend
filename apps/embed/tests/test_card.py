@@ -1,8 +1,8 @@
 """What the rating card shows (issue #96, ADR 0140, ADR 0149).
 
 Plain HTML with no script, in the OPEN app's own display: Doubles first,
-each rating with its reliability level, its provisional status, and the
-pilot label, in every theme and size. Made-up data only.
+each rating with its reliability level and the pilot label, in every theme
+and size. It never says "Provisional" (ADR 0167). Made-up data only.
 """
 
 import re
@@ -91,7 +91,7 @@ def test_the_card_shows_the_code_and_the_rating_with_its_labels() -> None:
 
     assert text == (
         f"OPEN {player.public_code} Ratings Pilot rating "
-        "Doubles 3.51 Pilot rating Reliability: Building Provisional "
+        "Doubles 3.51 Pilot rating Reliability: Building "
         "Singles 4.13 Pilot rating Reliability: Reliable "
         "Last updated 18 Dec 2026 See this player on OPEN (opens in a new tab)"
     )
@@ -113,7 +113,6 @@ def test_no_theme_or_size_shows_a_rating_without_its_labels(
     assert page.text.count("Reliability: Building") == 2
     assert page.text.count(" Pilot rating Reliability: ") == 2
     assert [a.get("class") for a in page.named("p")].count("badge") == 1
-    assert page.text.count("Provisional") == 2
 
 
 def test_the_defaults_are_auto_and_compact() -> None:
@@ -277,22 +276,30 @@ def test_no_text_is_smaller_than_14_pixels() -> None:
     assert min(float(size.removesuffix("rem")) for size in sizes) >= 14 / 16
 
 
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("size", SIZES)
 @pytest.mark.parametrize(
-    ("established", "live_updates", "provisional"),
-    [(True, 0, False), (True, 2, True), (False, 0, True)],
+    ("established", "live_updates", "level"),
+    [(False, 0, "Building"), (False, 2, "Building"), (True, 2, "Reliable")],
 )
-def test_provisional_until_established_and_replayed(
-    *, established: bool, live_updates: int, provisional: bool
+def test_no_card_says_provisional(
+    theme: str, size: str, *, established: bool, live_updates: int, level: str
 ) -> None:
+    """Not for a rating that is not established, and not for one with live
+    updates (ADR 0167). The level and the pilot label still show."""
     player = link(PlayerFactory.create())
     add_rating(
         player,
+        reliability=72.0,
         established=established,
         calculated_as_of=date(2026, 12, 17),
         live_updates_since_recalculation=live_updates,
     )
+    query = f"?theme={theme}&size={size}"
 
-    assert ("Provisional" in _page(player).text) is provisional
+    # The whole page: the head, the attributes, and hidden text too.
+    assert "provisional" not in _html(player, query).lower()
+    assert f" Pilot rating Reliability: {level} " in _page(player, query).text
 
 
 def test_a_doubles_category_is_never_shown() -> None:

@@ -65,7 +65,7 @@ Add each record here when it merges.
 - [0015. First-party match endpoints](0015-first-party-match-endpoints.md) (issue #31)
 - [0016. Email through an outbox and the email queue](0016-email-outbox.md) (issue #35)
 - [0017. The signup age screen and the 13-and-older rule](0017-signup-age-screen.md) (issue #114)
-- [0018. Player search by display name](0018-player-search-by-display-name.md) (issue #191)
+- [0018. Player search by display name](0018-player-search-by-display-name.md) (issue #191; amended for search by region and city, #384)
 - [0019. Gender division required at signup](0019-gender-division-required-at-signup.md) (issue #215)
 - [0020. An age check before the rest of signup](0020-signup-age-check.md) (issue #223)
 - [0021. Organizers are the only trusted submitters](0021-organizers-are-the-trusted-submitters.md) (issue #227)
@@ -213,3 +213,4 @@ Add each record here when it merges.
 - [0164. Live prediction results and the upset rate](0164-live-prediction-results.md) (issue #735; built)
 - [0165. What the operations dashboard measures, keeps, and shows](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (issue #803; accepted, nothing built)
 - [0166. Explain a match's rating change from the newest calculation](0166-explain-a-rating-change-from-the-newest-calculation.md) (issues #501 and #702; built)
+- [0167. The rating card and the rating change email do not say "Provisional"](0167-no-provisional-label-for-readers.md) (issue #864; built)

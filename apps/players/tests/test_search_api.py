@@ -2,8 +2,9 @@
 
 A signed-in Account finds players to pick as opponents or partners by the
 start of a word in their display name. The minimum query length, the small
-limit, the inactive Account filter, and the per-Account throttle keep it
-from listing every player. Made-up data only.
+limit, the inactive Account filter, and the per-Account throttle keep a
+search by name only from listing every player. A search with a region is in
+``test_search_by_place.py``. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -145,7 +146,7 @@ def test_q_of_64_characters_is_accepted(client: Client) -> None:
     response = search(client, q="a" * 64)
 
     assert response.status_code == 200
-    assert response.json() == {"items": []}
+    assert response.json() == {"items": [], "has_more": None}
 
 
 def test_q_over_64_characters_gets_422(client: Client) -> None:
@@ -171,7 +172,7 @@ def test_q_with_a_lone_surrogate_is_refused() -> None:
     from apps.players.api import PlayerSearchQuery
 
     with pytest.raises(ValidationError) as refused:
-        PlayerSearchQuery(q="ab\ud800cd", limit=10)
+        PlayerSearchQuery.model_validate({"q": "ab\ud800cd"})
 
     assert [error["type"] for error in refused.value.errors()] == ["invalid_characters"]
 
@@ -305,7 +306,7 @@ def test_items_carry_only_the_result_fields(client: Client) -> None:
 
     content = search(client, q="sam").json()
 
-    assert set(content) == {"items"}
+    assert set(content) == {"items", "has_more"}
     assert all(
         set(item) == {"code", "display_name", "city", "region", "ratings"}
         for item in content["items"]
@@ -395,7 +396,7 @@ def test_31st_request_retry_after_is_the_rest_of_the_minute(
 
 def test_wait_is_at_least_one_second(clock: list[float]) -> None:
     throttle = SearchThrottle("player_search_wait_test")
-    request = SimpleNamespace(auth=SimpleNamespace(pk=1))
+    request = SimpleNamespace(auth=SimpleNamespace(pk=1), GET={})
     clock[0] += MINUTE - 0.25
     for _ in range(MINUTE_LIMIT):
         assert throttle.allow_request(request)  # type: ignore[arg-type]
@@ -503,8 +504,9 @@ def test_operation_is_documented() -> None:
     assert operation["operationId"] == "search_players"
     assert {"200", "401", "422", "429"} <= set(operation["responses"])
     parameters = {p["name"]: p for p in operation["parameters"]}
-    assert set(parameters) == {"q", "limit"}
-    assert parameters["q"]["required"] is True
+    assert set(parameters) == {"region", "city", "q", "limit", "offset"}
+    # A search with a region needs no q (issue #384).
+    assert parameters["q"]["required"] is False
     assert parameters["q"]["schema"]["minLength"] == 3
     assert parameters["q"]["schema"]["maxLength"] == 64
     assert parameters["limit"]["schema"]["minimum"] == 1

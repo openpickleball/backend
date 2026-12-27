@@ -128,6 +128,7 @@ def test_a_reset_before_verifying_makes_no_player(base: str) -> None:
         "birth_month": 6,
         "gender_division": SIGNUP_GENDER_DIVISION,
         **SIGNUP_LOCATION,
+        "estimated_rating": None,
     }
 
 

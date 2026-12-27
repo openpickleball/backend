@@ -81,7 +81,6 @@ CONTEXT: dict[str, Any] = {
             "name": name,
             "change": "3.42 to 3.51",
             "reliability": "Building",
-            "provisional": True,
         }
         for name in ("Doubles", "Singles")
     ],
