@@ -29,6 +29,7 @@ Hard rule 3 in `CLAUDE.md` said that live updates must be labeled as provisional
 
 - A reader cannot see from the card or the email that a rating waits for a recalculation. An app can still read it from the API.
 - The card is shorter, so its script and the guide's iframes use shorter heights. Every height published before still fits.
+- In the script, the full card now also has room beside a scrollbar. ADR 0141 gave that room to the compact card only, and a full card could keep its scrollbar at some widths.
 - For up to five minutes after the release, a card that a browser kept can meet the new, shorter script, and may scroll. ADR 0141 already accepts that.
 - When official ratings launch (#548), the pilot label goes away. Decide then whether a rating that waits for a recalculation needs words of its own.
 
