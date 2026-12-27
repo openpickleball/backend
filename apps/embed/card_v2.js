@@ -26,11 +26,10 @@
   // "No Doubles rating yet". An em is the visitor's own text size, which is also
   // the size the card is drawn with. A test measures the real card.
   //
-  // The full card has two columns from 30em; the 0.1em more is for a browser
-  // that rounds the frame's width down. The compact card's heights start 17px
-  // after the width where the card gets shorter. If the card is too tall for a
-  // moment, while its fonts load, a scrollbar makes it that much narrower. A
-  // height that does not hold the narrower card keeps the scrollbar for good.
+  // Each height starts 17px after the width where the card gets shorter. If the
+  // card is too tall for a moment, while its fonts load, a scrollbar makes it
+  // that much narrower. A height that does not hold the narrower card keeps the
+  // scrollbar for good.
   // (With smaller text, or a page zoomed out, the margin is less than that.)
   const STYLE = `
     :host {
@@ -71,20 +70,23 @@
     @container (min-width: 26.6em) {
       iframe { height: 18.5em; }
     }
-    .full { height: 57.5em; }
-    @container (min-width: 12.5em) {
+    .full { height: 61em; }
+    @container (min-width: 10.8em) {
+      .full { height: 57.5em; }
+    }
+    @container (min-width: 13.2em) {
       .full { height: 52em; }
     }
-    @container (min-width: 14em) {
+    @container (min-width: 14.7em) {
       .full { height: 48em; }
     }
-    @container (min-width: 15em) {
+    @container (min-width: 16em) {
       .full { height: 44em; }
     }
-    @container (min-width: 18.75em) {
+    @container (min-width: 19.6em) {
       .full { height: 41.5em; }
     }
-    @container (min-width: 30.1em) {
+    @container (min-width: 31.1em) {
       .full { height: 30.5em; }
     }
   `;
