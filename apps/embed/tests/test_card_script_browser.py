@@ -493,7 +493,8 @@ const broken = (inside) => usual && [...inside.querySelectorAll(WHOLE)].some((pa
   return new Set([...range.getClientRects()].map((box) => box.top)).size > 1;
 });
 // How tall the card's content is at each width, or what is wrong with it.
-const needsOf = (frame, widths) => {
+// Text may break in a card that is only for a moment this narrow.
+const needsOf = (frame, widths, mayBreak = false) => {
   const inside = frame.contentDocument;
   const main = inside.querySelector("main");
   // The neutral card is as tall as its frame. Measure its content alone.
@@ -502,7 +503,7 @@ const needsOf = (frame, widths) => {
     frame.style.width = `${width}px`;
     const root = inside.documentElement;
     if (root.scrollWidth > root.clientWidth) return "too wide";
-    if (broken(inside)) return "broken text";
+    if (!mayBreak && broken(inside)) return "broken text";
     return main.getBoundingClientRect().bottom;
   });
   main.style.minHeight = "";
@@ -537,6 +538,7 @@ const measure = async (tokens, sizes, widths) => {
           ratings: inside.querySelectorAll(".value").length,
           badge: inside.querySelectorAll(".badge").length,
           needs: needsOf(frame, widths),
+          beside: needsOf(frame, widths.map((width) => width - SCROLLBAR), true),
         });
         frame.remove();
       }
@@ -554,16 +556,17 @@ def _measure(
     widths: list[int],
     text_size: int = 16,
 ) -> list[dict[str, Any]]:
-    """Each card's ``heights`` (the frame's) and ``needs`` (the content's),
-    by width."""
+    """By the frame's width, each card's ``heights`` (the frame's), ``needs``
+    (the content's), and ``beside`` (the content's beside a scrollbar)."""
     rows: list[dict[str, Any]] = open_page(
-        f"{MEASURE} report(() => measure({_tokens(address)!r}, {sizes!r}, {widths!r}));",
+        f"const SCROLLBAR = {SCROLLBAR}; {MEASURE} "
+        f"report(() => measure({_tokens(address)!r}, {sizes!r}, {widths!r}));",
         text_size=text_size,
     )
     assert len(rows) == len(sizes) * 2 * 5
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
-        for found in ("heights", "needs"):
+        for found in ("heights", "needs", "beside"):
             row[found] = dict(zip(widths, row[found], strict=True))
             wrong = {w: v for w, v in row[found].items() if isinstance(v, str)}
             assert not wrong, name
@@ -591,29 +594,18 @@ def test_every_card_fits_the_height(
             if (other["size"], other["kind"]) == (row["size"], "unavailable")
         )
         assert heights == unavailable["heights"], name
-        if row["size"] == "compact":
-            # A scrollbar that shows for a moment, while the fonts load, makes
-            # the card narrower. If it is then too tall, the scrollbar stays.
-            beside = {w: needs[w - SCROLLBAR] for w in widths[SCROLLBAR:]}
-            assert not [w for w in beside if beside[w] > heights[w]], name
-            if row["kind"] == "two":
-                # And no more room than that asks for. Each height starts a
-                # little over 1em after the width where the card gets shorter.
-                step = text_size * 5 // 4
-                spare = [
-                    (heights[w] - needs[w - step]) / text_size for w in widths[step:]
-                ]
-                assert max(spare) <= (2 if text_size == 16 else 7), name
-        elif row["kind"] == "two":
-            # Two ratings leave little room below them, above all with the
-            # usual text size. The card has two columns from 30em, and the
-            # element a moment later, so that rounding never clips the card.
-            spare = [
-                (heights[w] - needs[w]) / text_size
-                for w in widths
-                if not 30 <= w / text_size < 30.1
-            ]
-            assert max(spare) <= (4 if text_size == 16 else 7), name
+        # A scrollbar that shows for a moment, while the fonts load, makes the
+        # card narrower, under 240 too. If it is then too tall, the scrollbar
+        # stays.
+        beside = row["beside"]
+        assert not [w for w in widths if beside[w] > heights[w]], name
+        if row["kind"] == "two":
+            # And no more room than that asks for. Each height starts a little
+            # over 1em after the width where the card gets shorter.
+            step = text_size * 5 // 4
+            spare = [(heights[w] - needs[w - step]) / text_size for w in widths[step:]]
+            limit = {"compact": 2, "full": 4}[row["size"]] if text_size == 16 else 7
+            assert max(spare) <= limit, name
 
 
 def test_the_compact_card_is_short(open_page: Open, site: tuple[Site, str]) -> None:
