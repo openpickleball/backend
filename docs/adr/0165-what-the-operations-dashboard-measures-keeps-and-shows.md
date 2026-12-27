@@ -1,9 +1,9 @@
 # 0165. What the operations dashboard measures, keeps, and shows
 
-- Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. #805 built the chart components. No page shows a chart of the history yet (#806)
+- Status: Accepted. #804 built the store, the registry, the two tasks, and the read function. #805 built the chart components. #806 built the overview, the tabs, and the refresh. The other panels follow in their own issues
 - Date: 2026-12-26
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission)
-- Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered)
+- Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered), and by the owner's decision on #806 (HTMX updates the pages; see OD33)
 - Amended by: [ADR 0169](0169-open-reports-its-own-late-scheduled-jobs.md) (OD20: no entry but `worker-heartbeat` has a Sentry cron monitor, and OPEN reports late or failing jobs itself)
 
 This answers issue #803, the first step of epic #802.
@@ -148,6 +148,17 @@ This changes today's page in one way. All staff now see its moderation counts. A
 
 **OD30. Response times are stored as counts in fixed ranges,** not as p50 and p95, because percentiles cannot be combined later. The page works p50 and p95 out from the ranges and says "about".
 
+### Page updates
+
+**OD33. HTMX updates the Operations pages** (added 2026-12-27, #806). The server sends HTML made by Django templates. HTMX puts a new tab or time range in the page, and asks for the page again every 60 seconds.
+
+- **One pinned file, from OPEN's own static files,** with its version, license, and checksum recorded. It loads on the Operations pages only.
+- **The Content Security Policy does not change** (ADR 0040). HTMX's own inline styles and its use of eval are turned off, so no `hx-on` attribute and no trigger filter is used.
+- **The browser keeps no copy of a page.** HTMX's history cache is off, so Back loads the page from the server. HTMX still keeps the current address for the browser tab.
+- **Every tab and time range has its own address** and works as a plain link without JavaScript.
+- **A part of a page follows the same rules as the whole page** (OD26, OD27). A refresh after the admin session has ended gets 403, never a redirect to the login page: the browser would follow it, and that request would move the session's "last seen" time.
+- **A refresh repeats no expensive check.** The worker inspection and the oldest unrated match run on a page load only. A refresh shows the last result, kept in the cache for an hour, with its time.
+
 ### Outside services
 
 **OD31. Opening the page asks no outside service.** Only the worker does, through `apps/outbound_http`, and only for the panels below. No request sends anything about a player, an Organizer, or a partner.
@@ -200,9 +211,11 @@ Two places need care while OPEN has few players:
 
 ## Consequences
 
-- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817), OD18 and OD23 (the counters, with the first panel that counts, #807 or #808), and OD19 (#812). Of OD25 it builds only the time of the last sample (`last_sample_at`): the warning comes with the tabs (#806). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, and the overview. #818 tests OD3 across every panel.
+- #804 builds OD1, OD2, and OD11 to OD25, except OD12 (#817), OD18 and OD23 (the counters, with the first panel that counts, #807 or #808), and OD19 (#812). Of OD25 it builds only the time of the last sample (`last_sample_at`): the warning comes with the tabs (#806). Each panel's issue follows the rest. #805 builds OD28. #806 builds OD26, OD27, OD29, OD33, the warning of OD25, and the overview. #818 tests OD3 across every panel.
 - **What #804 built** is in `apps/operations`: the registry, the tables `operations.Sample` and `operations.DailySample`, and `read_series` for the four ranges of OD29. The first metrics are the length of each queue, the emails waiting, the age of the oldest one, and the age of the worker heartbeat. The `take-operations-samples` entry runs at minute 3 of every 5, which no other timed task but the one that runs each minute uses, so the queue lengths do not count what was just sent. The `webhooks` queue is the exception: its task runs each minute, so it often reads 1. The `roll-up-operations-samples` entry runs daily at 00:27 UTC. Until it has run for a finished day, the 13-month range works out that day from its samples in the same way, so a late or missed run leaves no false gap.
 - **Size as built,** measured on Postgres 18 with made-up rows, indexes included. The first 7 series take 11 MB for 30 days, and under 1 MB for 13 months of daily rows. At the limit of OD14, with names and labels of about 35 characters together, the samples take 602 MB and the daily rows 157 MB. That is about 760 MB, or 7% of the smallest disk, more than the estimate of 515 MB above. Shorter names take less.
+- **What #806 built** is in `apps/operations` (`dashboard.py`, `tabs.py`, `thresholds.py`) and described in `docs/operations-dashboard.md`: an overview and the tabs Tasks, Data stores, Delivery, Ratings, Matches, and Activity. A tab is made of parts, each with who may see it, and has no permission of its own. The other tabs come with their issues.
+- Until their metrics exist, some numbers are still read from the database when a page opens or refreshes, each under the 2 second limit: the disputed or held matches (#813) and the review queues (#814). A page load of the Ratings tab still loads the engine snapshot, against OD19, until #812 samples it. A refresh does not.
 - An hourly, daily, or weekly metric whose collector fails is tried again 5 minutes later, until it stores a row.
 - The issues for some panels ask for more than these rules allow. #808 shows all staff only server errors, p50, and p95 for the sign-in area (OD32). #809 shows rows waiting for cleanup as one total (OD32). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
@@ -219,5 +232,6 @@ Two places need care while OPEN has few players:
 - **One row for each time, with every value in JSON.** Smaller, but the database could then not enforce one value for each series, and any text could get in.
 - **Take samples outside the worker,** in beat or a web process. Beat would run database queries it is not built for, and two web processes would sample twice. The gaps are honest: they show that the worker was busy.
 - **Draw every chart ourselves as SVG on the server.** This was the first decision in OD28, because libraries that draw in the browser "often set inline styles, which the policy refuses", and each adds a dependency to watch. The first reason does not hold for every library. On 2026-12-27, a line chart in Chart.js 4.6.4 drew in Chrome under OPEN's exact policy with no violation. Our own SVG would show charts without JavaScript and follow the admin's theme through CSS alone. But OPEN would have to write and maintain axes, tick labels, stacking, narrow layouts, and hover values, which are not specific to OPEN. One more dependency is the smaller cost.
+- **Our own script for tabs, ranges, and the refresh, without HTMX.** It saves one dependency, but OPEN would have to write and maintain what HTMX does well: swaps, addresses in the history, requests that replace each other, and focus. A small script of ours is still needed for the refresh, because replacing the panel would close open tables and hover values.
 - **Other chart libraries.** uPlot 1.6.32 also passed that test and is smaller, but leaves more for us to build, such as stacked bars. ECharts 6.1.0 broke the policy with its tooltip open. Plotly's HTML output has an inline script, and pygal's SVG has an inline style element. The policy refuses both.
 - **A Django admin chart package.** `django-admincharts` and `django-admin-list-charts` add a chart to a model's list page, and the Operations page is not one. `django-admin-charts` is set up in the admin itself, while OPEN's metrics and their permissions are fixed in code (OD26).

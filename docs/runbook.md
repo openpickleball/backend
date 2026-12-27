@@ -36,18 +36,24 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
 - Crons: one monitor, `worker-heartbeat`, which runs every 5 minutes (ADR 0169). A missed or failed check-in means that beat is down, or that no worker ran the task. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker. One long task (a rating replay, for example) that holds the one worker can also delay a check-in or drop it. That is harmless if it ends with the long task. No other beat entry has a monitor: Sentry's free plan includes one. A single job that is late or keeps failing is an issue instead: see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing).
 
-  `take-operations-samples` (every 5 minutes) and `roll-up-operations-samples` (daily at 00:27 UTC) store the operations history (ADR 0165). An error in either task is a Sentry issue, "Operations samples task failed". One metric that fails is only a warning in the worker's log, "Operations collector for ... failed", and leaves a gap in that metric. No page shows these gaps until the charts exist (#806). If all metrics have a gap at once, the worker was busy, stopped, or beat was down. A missed daily run needs no repair, though it is reported as late: the next one catches up, no sample is deleted before then, and the 13-month range uses the samples of the missed days until then.
+  `take-operations-samples` (every 5 minutes) and `roll-up-operations-samples` (daily at 00:27 UTC) store the operations history (ADR 0165). An error in either task is a Sentry issue, "Operations samples task failed". One metric that fails is only a warning in the worker's log, "Operations collector for ... failed", and leaves a gap in that metric. The charts on the Operations pages (step 4) break their lines at these gaps. If all metrics have a gap at once, the worker was busy, stopped, or beat was down. A missed daily run needs no repair, though it is reported as late: the next one catches up, no sample is deleted before then, and the 13-month range uses the samples of the missed days until then.
 
 ### 4. The staff Operations page
 
-At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 0066). It reads only, and shows:
+At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, or Unavailable, with the reason in one line and a link to the area's tab. A result on a tab that is not OK links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
 
-- Ratings: the latest rating change, the oldest match not rated yet, and provisional ratings per format.
-- Replays: the ten most recent, with their versions and durations.
-- Moderation: disputed or held matches, open moderator questions, overdue moderator questions (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)).
-- Background work: tasks waiting in each queue and whether a worker consumes it, the email outbox, and the last worker heartbeat. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear.
+- **Tasks:** the last worker heartbeat, the tasks waiting in each queue, and whether a worker reads it. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear. The tile also warns when many tasks wait in one queue (`apps/operations/thresholds.py`). Whether a worker reads a queue is checked when the page is loaded, not on a refresh, and the page shows the time of the check.
+- **Data stores:** whether Valkey answers. If Postgres is down, the admin does not open at all.
+- **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
+- **Ratings:** the latest rating change, the oldest match not rated yet, provisional ratings per format, and the ten most recent replays, with their versions and durations.
+- **Matches:** disputed or held matches. Only for staff who may view matches.
+- **Activity:** open moderator questions, overdue ones (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)). Each only for staff who may open that list.
 
-A check that fails shows "unavailable". The reason is in the web logs as `Operations check <name> failed: <exception class>`.
+"Unavailable" means a check failed. The reason is in the web logs as `Operations check <name> failed: <exception class>`.
+
+A warning that the last sample is old, or that none is stored, means that `take-operations-samples` has stored nothing for about 15 minutes. The worker is stopped or busy with a long task, or beat is down: look at the heartbeat on the Tasks tab. If the heartbeat is recent and the warning stays for more than 10 minutes, look for the Sentry issue "Operations samples task failed" (step 3). Without one, the worker is behind: look at the Queues table. After a first deploy it goes away within about 5 minutes. Until then the charts end early, and the Tasks tile does not know the queue lengths. A gap in only one chart is a metric that failed (step 3).
+
+The page is down when OPEN is down. The status page, the App Platform alerts, and Sentry stay the first alarm.
 
 ### 5. Alerts
 
@@ -195,6 +201,28 @@ Then the cause is probably OPEN's: its worker could not reach the internet for t
 
 One worker sends every event, beside all other tasks. The endpoints of one application share 30 seconds of each minute (ADR 0136), so one slow partner cannot hold the worker. Two or more slow applications together still can. Then every event waits its turn: a retry goes in turns, the application tried longest ago first, and the first try of a new event goes when its own message reaches the front of the queue. Nothing is lost before the 72 hour limit. To see who is slow, sum `duration_ms` of the last hour's `WebhookDelivery` rows by `endpoint__application`.
 
+### Emails are late
+
+The public email status (`/api/v1/status/email`) is `delayed`: a queued email has waited longer than `OPEN_EMAIL_DELAY_THRESHOLD_SECONDS` (default 30 minutes) and was neither sent nor given up. Most often the worker stopped, or a long task holds it.
+
+1. On the Tasks tab of the Operations page, look at the last worker heartbeat and the `email` queue. A late heartbeat or a queue that grows points at the worker: see step 2 for the `worker` and `beat` components.
+2. Search the worker logs and Sentry for `kept for the sweep`. It means that a send failed with an error on OPEN's side. The line names the email's row, its template, and the error's class. Fix the cause. The email stays queued.
+3. A lost queue message leaves nothing in the logs. `sweep_queued_emails` runs every 15 minutes and queues an email again when it is over an hour old and had no try in the last hour. It needs beat and the worker.
+4. A line `not sent` and `Deleted.` means that the email provider refused the email, or still failed after five retries. OPEN gave that email up, so it does not make the status late, but the player never got it. Check the provider's status page and its dashboard.
+5. If the emails cannot go out soon, note that `sweep_queued_emails` deletes a queued email after three days.
+
+The daily email budget does not make this status late. An email that waits for the budget is not queued yet: see [Email budget warnings](#email-budget-warnings).
+
+### Ratings are late
+
+The public rating status (`/api/v1/status/ratings`) is `delayed`: the oldest change that is not in the ratings has waited longer than `OPEN_RATING_DELAY_THRESHOLD_SECONDS` (default 1 hour). The change is a counted match, or a request for a replay. Nothing is lost, because the ratings always come from the ledger.
+
+1. On the Tasks tab of the Operations page, look at the last worker heartbeat and the `ratings` queue. A late heartbeat or a queue that grows points at the worker: see step 2 for the `worker` and `beat` components.
+2. Find out if a long replay is running. The one worker process does one task at a time, so everything else waits for it. The Ratings tab shows only finished replays, with how long each took. A replay is stopped after 25 minutes, or killed after 30.
+3. Search the worker logs and Sentry for `Replay task failed` and `Live update task failed`. Each line names the error's class. After a failed live update, OPEN asks for a replay that includes the match. After a failed replay the request stays, and `replay_ratings` runs again every 15 minutes, so an error that comes back each time needs a fix.
+4. If the status became late right after a release that changed the engine's parameters (a new parameter fingerprint), OPEN has no engine snapshot for them yet, so every counted match waits. Run `manage.py recompute_ratings`, first with `--dry-run` ([engine.md](engine.md)). A new engine version with the same parameters does not cause this.
+5. Search the worker logs for `Hard time limit` and `WorkerLostError`: a task was killed, by its time limit or for lack of memory, and leaves no `failed` line of step 3. A killed replay runs again within 15 minutes. A killed live update asks for no replay, so its match waits for the next one. (If the whole `worker` component was killed or restarted instead, the broker gives the task out again after about an hour.) `manage.py recompute_ratings` rates it now ([engine.md](engine.md) says how and where to run it). Use `--dry-run` first.
+
 ### A community chart is wrong or unsafe
 
 The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. A third release has the two prediction charts, `live_predictions` and `upset_rate`. They are in the answer of `GET /api/v1/insights/predictions` instead (ADR 0164), where a withdrawn chart is null. They are made at most once a week, and only after at least 20 more matches. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.
@@ -296,4 +324,5 @@ Each run of the task that names the same last check adds an event to the same is
 - Requests fail with `permission denied for table`: most likely the grants file has not been run (or not since the first migrate), it was run by a role other than the database's owner `open` (it now refuses that), or a table was created by a role other than `open`, so `open`'s default privileges did not cover it. See [Data store access](runbooks/data-store-access.md), section 3.
 - Readiness fails on `cache`: the managed Valkey cluster is down. The broker is the same Valkey, so tasks stop too.
 - The heartbeat is late but the web is fine: the `worker` or `beat` component stopped or is restarting. Check its Insights and runtime logs.
+- Many tasks wait in a queue, or emails and webhook events are both late, while the heartbeat is recent and the worker reads the queue: the one worker process is busy with a long task or a backlog. The Queues table on the Tasks tab reads the queues live, so watch there if the number shrinks. The Tasks waiting chart has a gap while a long task runs, because the same worker takes its samples. If the number shrinks, wait. If it still grows after 30 minutes, the longest a replay may run, read the worker's logs to see which task it runs again and again, and its CPU and memory (step 2).
 - Tasks wait in a queue with "no worker": the worker runs without that queue in its `-Q` list, or is not running.

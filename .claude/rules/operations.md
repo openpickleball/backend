@@ -3,11 +3,12 @@ paths:
   - "apps/operations/**"
   - "config/operations.py"
   - "apps/devdata/operations.py"
+  - "docs/operations-dashboard.md"
 ---
 
-## Operations samples
+## Operations samples and dashboard
 
-ADR 0165 holds the rules, each with a number (OD1 to OD32). Read it before adding a metric, and name tests after the rule (`test_od13_...`).
+ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before adding a metric, and name tests after the rule (`test_od13_...`).
 
 - `apps/operations` (#804) stores numbers about OPEN's services over time. A metric is one named measurement, and a series is a metric with one of its labels. `Sample` holds one number for each series and time, for 30 days. `DailySample` holds one row for each series and UTC day, for 397 days.
 - **To add a metric:** define a `Metric` in `apps/operations/collectors.py` and register it with `@collector(...)` on the function that reads it. The tables, the tasks, `read_series`, and the development seed need no change. One collector's metrics share one cadence.
@@ -25,4 +26,17 @@ ADR 0165 holds the rules, each with a number (OD1 to OD32). Read it before addin
 - The series limits (200 every 5 minutes, 1,000 every hour, 1,400 in the daily rows, OD14) are tested. Raising one needs a new size estimate in the pull request.
 - Beat: `take-operations-samples` runs at minute 3 of every 5 with `expire_seconds` 120, and `roll-up-operations-samples` runs daily at 00:27 UTC. Neither has a Sentry cron monitor (OD20): only `worker-heartbeat` has one, and `config/scheduled_jobs.py` reports a late or failing entry (ADR 0169). Keep other entries off the sampling minutes; a test checks it.
 - `queue_length` for `webhooks` often reads 1 with nothing stuck: `send-due-webhook-events` runs each minute, so its message can still wait while the sampler reads. Never set a threshold there at 1.
-- `config/operations.py` holds the checks behind today's Operations page (ADR 0066). Collectors reuse its public functions.
+- `config/operations.py` holds the live checks behind the Operations pages (ADR 0066), each under its own time limit. Collectors reuse its public functions.
+
+### The dashboard (#806)
+
+`docs/operations-dashboard.md` shows how to add to it. Change it in the same pull request.
+
+- `tabs.py` lists the tabs, and the overview is built from them. A tab has parts: facts, sections, and history charts. Each part names who may see it, a chart through its metric, and `may_see` alone decides. A tab has no permission of its own: with no visible part it is left out, and its address answers 403.
+- A judge gives a tab's status, which the overview shows too. It calls `view.may_see()` before it uses a count that is not for all staff. It returns a problem that one read proves even when another read failed. Every result but OK names a heading of `docs/runbook.md` (`Runbook`) that helps with it.
+- Limits live in `thresholds.py`, or in the function behind the public status page. Never write one in a judge or a template.
+- Read through `view.need()` or `view.check()`, so a check runs once for a page and a failure shows "unavailable" in its own part only. The overview never inspects the workers.
+- A slow check goes through `kept_check()`, which runs it on a page load and never on a refresh. What it keeps in the cache follows OD3.
+- A timed refresh sends `X-Operations-Refresh: true`. It never moves the session's "last seen" time (OD27), and gets 403 without a valid admin session. Never answer one with a redirect: the browser follows it, and the next page moves "last seen".
+- `hx-boost` goes on the tab, range, and tile links only. No inline script or style, no `hx-on`, no `js:` value, and no trigger filter. The Content Security Policy does not change.
+- No test runs `dashboard.js`. After a change to it, the templates, or HTMX, open the pages in a real browser with `CSP_REPORT_ONLY=false`, as the upgrade steps in the guide say.

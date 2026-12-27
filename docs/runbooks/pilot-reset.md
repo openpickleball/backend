@@ -408,7 +408,7 @@ Check: the verification email arrived, and the admin opens after the TOTP code.
 
 ### 30. The app works
 
-Check: `https://api.openpb.org/api/v1/health/ready` answers 200, `https://api.openpb.org/api/v1/status/email` answers `ok`, the staff Operations page (`<ADMIN_URL>operations/`) shows a worker heartbeat under 15 minutes old and short queues, the admin's periodic tasks list the beat entries, and Sentry's `worker-heartbeat` cron monitor checks in again. It is the only one (ADR 0169). OPEN reports any other job that stays late as a Sentry issue, over an hour after a run was due.
+Check: `https://api.openpb.org/api/v1/health/ready` answers 200, `https://api.openpb.org/api/v1/status/email` answers `ok`, the Tasks tab of the staff Operations page (`<ADMIN_URL>operations/tasks/`) shows a worker heartbeat under 15 minutes old and short queues, the admin's periodic tasks list the beat entries, and Sentry's `worker-heartbeat` cron monitor checks in again. It is the only one (ADR 0169). OPEN reports any other job that stays late as a Sentry issue, over an hour after a run was due.
 
 ### 31. The new wording
 

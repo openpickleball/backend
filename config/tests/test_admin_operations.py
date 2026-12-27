@@ -1,10 +1,11 @@
-"""The staff Operations page in the admin (#141). Made-up data only.
+"""The staff Operations pages in the admin (#141, #806). Made-up data only.
 
-``<ADMIN_URL>operations/`` shows staff whether ratings, replays,
-moderation, and background work are keeping up. It reads only: it offers
-no action, records no Audit Event, and shows no personal data. It opens
-under the same rules as every other admin page (#101). A check that fails
-shows "unavailable", never its error, and the rest of the page renders.
+``<ADMIN_URL>operations/`` is an overview, and each tab has an address
+under it. They show staff whether ratings, replays, moderation, and
+background work are keeping up. They read only: they offer no action,
+record no Audit Event, and show no personal data. They open under the
+same rules as every other admin page (#101). A check that fails shows
+"unavailable", never its error, and the rest of the page renders.
 """
 
 import logging
@@ -36,6 +37,7 @@ from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat, Team
 from apps.matches.tests.factories import raw_update
+from apps.operations.tabs import TABS
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingReplayRequest, ReplayReason
@@ -58,8 +60,26 @@ _REAL_BROKER_QUEUE_SIZES = operations.broker_queue_sizes
 _REAL_CONSUMING_QUEUES = operations._consuming_queues
 
 
-def _page() -> str:
-    return reverse("admin:operations")
+TAB_PERMISSIONS = {
+    "matches": ("matches.view_match",),
+    "activity": (
+        "clubs.view_organizerverificationrequest",
+        "clubs.view_organizerrereview",
+        "partners.view_applicationreview",
+    ),
+}
+# The overview is the empty name.
+PAGES = ("", *(tab.slug for tab in TABS))
+OPEN_PAGES = tuple(name for name in PAGES if name not in TAB_PERMISSIONS)
+# What the page's script sends for a tab or range, and with its timer.
+FRAGMENT = {"HX-Request": "true"}
+REFRESH = {**FRAGMENT, "X-Operations-Refresh": "true"}
+
+
+def _page(tab: str = "") -> str:
+    if not tab:
+        return reverse("admin:operations")
+    return reverse("admin:operations_tab", args=[tab])
 
 
 def _login_page() -> str:
@@ -98,8 +118,22 @@ def staff_client(client: Client, staff: "_User") -> Client:
     return client
 
 
-def _html(client: Client) -> str:
-    response = client.get(_page())
+@pytest.fixture
+def superuser_client(client: Client) -> Client:
+    client.force_login(UserFactory.create(is_staff=True, is_superuser=True))
+    return client
+
+
+def _grant(account: "_User", *permissions: str) -> None:
+    for permission in permissions:
+        app_label, codename = permission.split(".")
+        account.user_permissions.add(
+            Permission.objects.get(content_type__app_label=app_label, codename=codename)
+        )
+
+
+def _html(client: Client, tab: str = "", **options: Any) -> str:
+    response = client.get(_page(tab), **options)
     assert response.status_code == 200
     return response.content.decode()
 
@@ -126,13 +160,15 @@ def _singles(**kwargs: Any) -> Match:
 # Who may open it (#101's rules, unchanged)
 
 
-def test_staff_with_totp_whose_session_passed_mfa_sees_the_page(
-    staff_client: Client,
+def test_staff_with_totp_whose_session_passed_mfa_sees_every_page(
+    superuser_client: Client,
 ) -> None:
-    html = _html(staff_client)
+    titles = ("Overview", *(tab.title for tab in TABS))
+    for name, title in zip(PAGES, titles, strict=True):
+        html = _html(superuser_client, name)
 
-    for heading in ("Ratings", "Replays", "Moderation", "Background work"):
-        assert f"<h2>{heading}</h2>" in html
+        assert f"<h2>{title}</h2>" in html
+        assert f"<title>{title} | Operations" in html
 
 
 def test_a_real_admin_sign_in_opens_the_page() -> None:
@@ -142,67 +178,108 @@ def test_a_real_admin_sign_in_opens_the_page() -> None:
     assert session.client.get(_page()).status_code == 200
 
 
-def test_an_anonymous_request_is_sent_to_the_admin_login(client: Client) -> None:
-    response = client.get(_page())
+every_page = pytest.mark.parametrize("name", PAGES)
+every_way = pytest.mark.parametrize("headers", [{}, FRAGMENT, REFRESH])
 
+
+def _assert_no_admin_session(response: Any, headers: dict[str, str]) -> None:
+    """The login page for a person, and a refusal for a timed refresh."""
+    if headers == REFRESH:
+        assert response.status_code == 403
+        assert "no-store" in response["Cache-Control"]
+        return
     assert response.status_code == 302
     assert response["Location"].startswith(_login_page())
 
 
+@every_page
+@every_way
+def test_an_anonymous_request_is_sent_to_the_admin_login(
+    client: Client, name: str, headers: dict[str, str]
+) -> None:
+    response = client.get(_page(name), headers=headers)
+
+    _assert_no_admin_session(response, headers)
+
+
+@every_page
+@every_way
 @pytest.mark.parametrize("mfa", [False, True])
 def test_a_signed_in_non_staff_account_gets_not_found(
-    client: Client, mfa: bool
+    client: Client, name: str, headers: dict[str, str], mfa: bool
 ) -> None:
-    client.force_login(UserFactory.create(mfa=mfa))
+    # A permission alone opens nothing.
+    client.force_login(UserFactory.create(mfa=mfa, is_superuser=True))
 
-    assert client.get(_page()).status_code == 404
+    assert client.get(_page(name), headers=headers).status_code == 404
 
 
-def test_staff_without_totp_gets_the_set_up_page(client: Client) -> None:
-    client.force_login(verified_account(is_staff=True))
+@every_page
+@every_way
+def test_staff_without_totp_gets_the_set_up_page(
+    client: Client, name: str, headers: dict[str, str]
+) -> None:
+    client.force_login(verified_account(is_staff=True, is_superuser=True))
 
-    response = client.get(_page())
+    response = client.get(_page(name), headers=headers)
 
-    assert response.status_code == 302
-    assert response["Location"].startswith(_login_page())
+    _assert_no_admin_session(response, headers)
     login_page = client.get(_login_page())
     assert login_page.status_code == 403
     assert MFA_REQUIRED_MESSAGE in login_page.content.decode()
 
 
+@every_page
+@every_way
 def test_a_staff_session_past_the_admin_limit_is_sent_to_login(
-    staff_client: Client, settings: Any
+    superuser_client: Client, settings: Any, name: str, headers: dict[str, str]
 ) -> None:
-    age_mfa_steps(staff_client.session, settings.ADMIN_SESSION_SECONDS + 5)
+    age_mfa_steps(superuser_client.session, settings.ADMIN_SESSION_SECONDS + 5)
 
-    response = staff_client.get(_page())
+    response = superuser_client.get(_page(name), headers=headers)
 
-    assert response.status_code == 302
-    assert response["Location"].startswith(_login_page())
+    _assert_no_admin_session(response, headers)
 
 
 # It offers no action
 
 
+@every_page
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
 def test_any_method_but_get_and_head_is_not_allowed(
-    staff_client: Client, method: str
+    superuser_client: Client, method: str, name: str
 ) -> None:
     before = AuditEvent.objects.count()
 
-    response = getattr(staff_client, method)(_page())
+    response = getattr(superuser_client, method)(_page(name))
 
     assert response.status_code == 405
     assert sorted(response["Allow"].replace(" ", "").split(",")) == ["GET", "HEAD"]
     assert AuditEvent.objects.count() == before
 
 
-def test_head_is_allowed(staff_client: Client) -> None:
-    assert staff_client.head(_page()).status_code == 200
+@every_page
+def test_head_is_allowed(superuser_client: Client, name: str) -> None:
+    assert superuser_client.head(_page(name)).status_code == 200
 
 
-def test_the_page_has_no_form_but_the_logout_form(staff_client: Client) -> None:
-    html = _html(staff_client)
+@every_page
+@every_way
+def test_no_answer_is_stored(
+    superuser_client: Client, name: str, headers: dict[str, str]
+) -> None:
+    response = superuser_client.get(_page(name), headers=headers)
+
+    assert "no-store" in response["Cache-Control"]
+    # One address has two answers: the whole page, and its panel.
+    assert "HX-Request" in response["Vary"]
+
+
+@every_page
+def test_the_page_has_no_form_but_the_logout_form(
+    superuser_client: Client, name: str
+) -> None:
+    html = _html(superuser_client, name)
     logout = reverse("admin:logout")
 
     forms = re.findall(r"<form\b[^>]*>.*?</form>", html, re.DOTALL)
@@ -216,35 +293,42 @@ def test_the_page_has_no_form_but_the_logout_form(staff_client: Client) -> None:
     assert "<select" not in rest
 
 
-def test_viewing_records_no_audit_event(staff_client: Client) -> None:
-    _html(staff_client)
+@every_page
+def test_viewing_records_no_audit_event(superuser_client: Client, name: str) -> None:
+    _html(superuser_client, name)
 
     assert not AuditEvent.objects.exists()
 
 
-def test_the_page_has_no_inline_script_or_style(staff_client: Client) -> None:
-    html = _html(staff_client)
+@every_page
+def test_the_page_has_no_inline_script_or_style(
+    superuser_client: Client, name: str
+) -> None:
+    html = _html(superuser_client, name)
 
+    # The charts' numbers are JSON blocks, which run nothing.
+    html = re.sub(r'<script id="[a-z-]+" type="application/json">', "", html)
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html, re.IGNORECASE)
     assert "style=" not in html
+    assert "<style" not in html
 
 
 # Empty states
 
 
-def test_every_section_has_an_empty_state(staff_client: Client) -> None:
-    html = _html(staff_client)
+def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
+    pages = {name: _html(superuser_client, name) for name in PAGES}
 
-    ratings = _section(html, "ratings")
+    ratings = _section(pages["ratings"], "facts")
     assert "No ratings yet" in ratings
     assert "Oldest unrated match none" in ratings
     assert "Provisional ratings none" in ratings
-    assert "No replays yet" in _section(html, "replays")
-    assert "Disputed or held matches 0" in _section(html, "moderation")
-    work = _section(html, "work")
-    assert "Emails waiting 0" in work
-    assert "Last worker heartbeat none yet" in work
-    assert "unavailable" not in html
+    assert "No replays yet" in _section(pages["ratings"], "replays")
+    assert "Disputed or held matches 0" in _section(pages["matches"], "facts")
+    assert "Emails waiting 0" in _section(pages["delivery"], "facts")
+    assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
+    for html in pages.values():
+        assert "unavailable" not in html
 
 
 # Ratings
@@ -255,7 +339,7 @@ def test_the_latest_rating_change_is_shown(staff_client: Client) -> None:
     make_history(player, created_at=datetime(2026, 3, 1, 9, 0, tzinfo=UTC))
     make_history(player, created_at=datetime(2026, 3, 9, 14, 5, tzinfo=UTC))
 
-    ratings = _section(_html(staff_client), "ratings")
+    ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Latest rating change 2026-03-09 14:05 UTC" in ratings
 
@@ -275,7 +359,7 @@ def test_the_oldest_unrated_match_is_the_oldest_counted_match_not_considered(
     ):
         raw_update(match, created_at=when)
 
-    ratings = _section(_html(staff_client), "ratings")
+    ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Oldest unrated match 2026-03-02 10:30 UTC" in ratings
 
@@ -290,7 +374,7 @@ def test_no_unrated_match_once_a_replay_considered_every_counted_match(
     )
     replay_ratings(as_of=date(2026, 3, 31))
 
-    ratings = _section(_html(staff_client), "ratings")
+    ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Oldest unrated match none" in ratings
 
@@ -311,7 +395,7 @@ def test_provisional_ratings_are_counted_per_format(staff_client: Client) -> Non
         live_updates_since_recalculation=0,
     )
 
-    ratings = _section(_html(staff_client), "ratings")
+    ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Singles 2" in ratings
     assert "Mixed doubles 1" in ratings
@@ -332,7 +416,7 @@ def test_the_ten_most_recent_replays_are_listed_newest_first(
             duration=timedelta(seconds=day + 0.5) if day else None,
         )
 
-    replays = _section(_html(staff_client), "replays")
+    replays = _section(_html(staff_client, "ratings"), "replays")
 
     shown = re.findall(r"1\.0\.(\d+)", replays)
     assert shown == [str(day) for day in range(11, 1, -1)]
@@ -346,33 +430,33 @@ def test_a_replay_without_a_duration_shows_not_recorded(
 ) -> None:
     make_replay(duration=None)
 
-    assert "not recorded" in _section(_html(staff_client), "replays")
+    assert "not recorded" in _section(_html(staff_client, "ratings"), "replays")
 
 
 # Moderation
 
 
-def test_disputed_and_held_matches_are_counted(staff_client: Client) -> None:
+def test_disputed_and_held_matches_are_counted(superuser_client: Client) -> None:
     _singles(status=MatchStatus.DISPUTED)
     _singles(status=MatchStatus.DISPUTED)
     _singles()
 
-    moderation = _section(_html(staff_client), "moderation")
+    matches = _section(_html(superuser_client, "matches"), "facts")
 
-    assert "Disputed or held matches 2" in moderation
+    assert "Disputed or held matches 2" in matches
 
 
 def test_the_review_link_needs_view_match(client: Client, staff: "_User") -> None:
-    changelist = reverse("admin:matches_match_changelist")
+    review = f'href="{reverse("admin:matches_match_changelist")}?held=yes"'
     client.force_login(staff)
-    assert f'href="{changelist}?held=yes"' not in _html(client)
+    assert client.get(_page("matches")).status_code == 403
+    for name in OPEN_PAGES:
+        assert review not in _html(client, name)
 
-    staff.user_permissions.add(
-        Permission.objects.get(content_type__app_label="matches", codename="view_match")
-    )
+    _grant(staff, "matches.view_match")
     client.force_login(staff)
 
-    assert f'href="{changelist}?held=yes"' in _html(client)
+    assert review in _html(client, "matches")
 
 
 # Background work
@@ -384,7 +468,7 @@ def test_each_queue_shows_its_waiting_tasks_and_a_worker(
     broker["sizes"] = {"default": 3, "ratings": 0, "email": 7, "webhooks": 0}
     broker["consuming"] = frozenset({"default", "email"})
 
-    work = _section(_html(staff_client), "work")
+    work = _section(_html(staff_client, "tasks"), "queues")
 
     assert "default 3 yes" in work
     assert "ratings 0 no worker" in work
@@ -397,7 +481,7 @@ def test_with_no_worker_every_queue_shows_no_worker(
 ) -> None:
     broker["consuming"] = frozenset()
 
-    work = _section(_html(staff_client), "work")
+    work = _section(_html(staff_client, "tasks"), "queues")
 
     for name in QUEUES:
         assert f"{name} 0 no worker" in work
@@ -418,7 +502,7 @@ def test_the_email_outbox_count_and_oldest_age_are_shown(
         created_at=timezone.now() - timedelta(hours=3)
     )
 
-    work = _section(_html(staff_client), "work")
+    work = _section(_html(staff_client, "delivery"), "facts")
 
     assert "Emails waiting 2" in work
     assert "3 hours" in work
@@ -431,7 +515,7 @@ def test_a_recent_heartbeat_shows_its_time_and_age(staff_client: Client) -> None
     beat = timezone.now() - timedelta(minutes=3)
     cache.set(HEARTBEAT_CACHE_KEY, beat)
 
-    work = _section(_html(staff_client), "work")
+    work = _section(_html(staff_client, "tasks"), "facts")
 
     assert f"Last worker heartbeat {beat:%Y-%m-%d %H:%M} UTC (3" in work
     assert "minutes ago)" in work
@@ -441,7 +525,7 @@ def test_a_recent_heartbeat_shows_its_time_and_age(staff_client: Client) -> None
 def test_a_heartbeat_older_than_15_minutes_is_late(staff_client: Client) -> None:
     cache.set(HEARTBEAT_CACHE_KEY, timezone.now() - timedelta(minutes=20))
 
-    work = _section(_html(staff_client), "work")
+    work = _section(_html(staff_client, "tasks"), "facts")
 
     assert "minutes ago) late" in work
 
@@ -451,10 +535,9 @@ def test_the_heartbeat_task_shows_on_the_page(staff_client: Client) -> None:
 
     heartbeat.delay().get()
 
-    report = operations.build_report()
-    assert report.heartbeat.ok
-    assert report.heartbeat.value is not None
-    assert report.heartbeat.value.late is False
+    work = _section(_html(staff_client, "tasks"), "facts")
+    assert "minutes ago)" in work
+    assert "late" not in work
 
 
 def test_a_failing_cache_read_shows_the_heartbeat_unavailable(
@@ -468,11 +551,11 @@ def test_a_failing_cache_read_shows_the_heartbeat_unavailable(
     monkeypatch.setattr(operations, "_read_heartbeat", down)
 
     with caplog.at_level(logging.WARNING, logger="config.operations"):
-        html = _html(staff_client)
+        html = _html(staff_client, "tasks")
 
-    work = _section(html, "work")
+    work = _section(html, "facts")
     assert "Last worker heartbeat unavailable" in work
-    assert "Emails waiting 0" in work
+    assert "default 0 yes" in _section(html, "queues")
     assert "made-up cache host" not in html
     assert "made-up cache host" not in caplog.text
     assert "ConnectionError" in caplog.text
@@ -484,7 +567,7 @@ def test_a_stored_value_that_is_not_a_time_shows_unavailable(
 ) -> None:
     cache.set(HEARTBEAT_CACHE_KEY, "made-up text")
 
-    work = _section(_html(staff_client), "work")
+    work = _section(_html(staff_client, "tasks"), "facts")
 
     assert "Last worker heartbeat unavailable" in work
 
@@ -493,7 +576,7 @@ def test_a_stored_value_that_is_not_a_time_shows_unavailable(
 
 
 def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
-    staff_client: Client,
+    superuser_client: Client,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -505,10 +588,12 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
     monkeypatch.setattr(operations, "_latest_rating_change", broken)
 
     with caplog.at_level(logging.WARNING, logger="config.operations"):
-        html = _html(staff_client)
+        html = _html(superuser_client, "ratings")
 
-    assert "Latest rating change unavailable" in _section(html, "ratings")
-    assert "Disputed or held matches 1" in _section(html, "moderation")
+    assert "Latest rating change unavailable" in _section(html, "facts")
+    assert "Provisional ratings none" in _section(html, "facts")
+    matches = _html(superuser_client, "matches")
+    assert "Disputed or held matches 1" in _section(matches, "facts")
     assert "made-up secret text" not in html
     assert "made-up secret text" not in caplog.text
     assert "RuntimeError" in caplog.text
@@ -516,7 +601,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
 
 
 def test_a_failing_query_rolls_back_only_its_own_check(
-    staff_client: Client, monkeypatch: pytest.MonkeyPatch
+    superuser_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _singles(status=MatchStatus.DISPUTED)
 
@@ -527,10 +612,12 @@ def test_a_failing_query_rolls_back_only_its_own_check(
 
     monkeypatch.setattr(operations, "_latest_rating_change", bad_sql)
 
-    html = _html(staff_client)
+    html = _html(superuser_client, "ratings")
 
-    assert "Latest rating change unavailable" in _section(html, "ratings")
-    assert "Disputed or held matches 1" in _section(html, "moderation")
+    assert "Latest rating change unavailable" in _section(html, "facts")
+    assert "Provisional ratings none" in _section(html, "facts")
+    matches = _html(superuser_client, "matches")
+    assert "Disputed or held matches 1" in _section(matches, "facts")
 
 
 def test_each_database_check_runs_under_the_statement_timeout() -> None:
@@ -557,12 +644,12 @@ def test_a_broker_failure_shows_unavailable_and_the_page_loads(
     monkeypatch.setattr(operations, "_consuming_queues", down)
 
     with caplog.at_level(logging.WARNING, logger="config.operations"):
-        html = _html(staff_client)
+        html = _html(staff_client, "tasks")
 
-    work = _section(html, "work")
+    work = _section(html, "queues")
     for name in QUEUES:
         assert f"{name} unavailable unavailable" in work
-    assert "Emails waiting 0" in work
+    assert "Last worker heartbeat none yet" in _section(html, "facts")
     assert "made-up broker host" not in html
     assert "made-up broker host" not in caplog.text
     assert "ConnectionRefusedError" in caplog.text
@@ -676,7 +763,7 @@ def test_queue_names_are_read_from_raw_replies(
 # No personal data
 
 
-def test_the_page_shows_no_personal_data(staff_client: Client) -> None:
+def test_no_page_shows_personal_data(superuser_client: Client) -> None:
     player: Player = PlayerFactory.create(
         first_name="Quillon", last_name="Vexmoor", gender_division=GenderDivision.MENS
     )
@@ -701,7 +788,7 @@ def test_the_page_shows_no_personal_data(staff_client: Client) -> None:
         body="Made-up",
     )
 
-    html = _html(staff_client)
+    html = "".join(_html(superuser_client, name) for name in PAGES)
 
     for value in (
         player.first_name,
