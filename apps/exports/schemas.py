@@ -133,6 +133,12 @@ class ExportSignupHoldOut(Schema):
     gender_division: str
     city: str
     region: str
+    estimated_rating: str | None = Field(
+        description=(
+            "The player's own estimate of their rating, given at signup, "
+            "with two decimals; null when they gave none. Not a rating."
+        )
+    )
     created_at: datetime
 
 

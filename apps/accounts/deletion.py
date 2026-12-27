@@ -45,8 +45,8 @@
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
   name becomes ``DELETED_PLAYER_NAME``, its first and last name, birth
-  year and month, gender division, city and region, and home club are
-  cleared (the encrypted ones through their fields), and its privacy
+  year and month, gender division, city and region, home club, and own
+  estimated rating with its time (#862) are cleared (the encrypted ones through their fields), and its privacy
   settings are reset to private, so nothing the player chose is left;
 - the Account itself. It is hard-deleted when nothing protects it and it
   owns no Partner Application. Otherwise (it has acted, its Player stays,
@@ -197,6 +197,9 @@ _CLEARED_PLAYER_FIELDS: dict[str, Any] = {
     "gender_division": "",
     "city": "",
     "region": "",
+    # The player's own estimate, given at sign-up (issue #862).
+    "estimated_rating": None,
+    "estimated_rating_given_at": None,
     # The player's own choice (issue #157), like the city and region.
     "home_club": None,
     # Back to the default (issue #303), so the kept row holds no choice.

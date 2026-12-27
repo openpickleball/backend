@@ -136,6 +136,10 @@ For webhooks, a rollback to a release with #86 but before #87 (ADR 0137) is safe
 
 A rollback to a release before #717 (ADR 0149) breaks each player's own profile until a release with #717 runs again. The old release still expects a column that the players migration `0032_remove_public_card` dropped, so every query that loads a player's privacy settings fails: the player's own profile and its changes, sign-up, other players' profiles and search, a data export (tried again about hourly), and an Account deletion (nothing is deleted, so it can be tried again). Roll forward to recover, rather than reverse the migration.
 
+A rollback to a release before #746 (ADR 0150), v0.2.0 included, also breaks ratings until a release with #746 runs again. The ratings migration `0010_remove_imported_reliability` dropped a column that the old release still reads, so every query that loads a rating or its history fails: a player's ratings and rating history, rankings, and `recompute_ratings` and the replays (they write nothing). `GET /api/v1/status/ratings` still answers 200, so it does not show the problem. v0.2.0 is also before #717, so rolling back to it breaks the profiles above at the same time. Do not roll back to it: fix forward with a new tag.
+
+The same errors show for a short time while the first release with these two migrations deploys. `migrate` runs before the new version goes live, so the old one serves on the new schema until then.
+
 ### A bulk void stopped partway
 
 A moderator's bulk void runs in the background (ADR 0125). The match's admin page lists its run under "Bulk void runs". Its parts take about a minute each and queue the next one, and the `sweep-bulk-void-runs` beat entry queues again any run with no progress for 15 minutes, so a run that stopped (a worker restart, a time limit, a broker error) finishes on its own within about 15 minutes. The matches it voided stay voided, and the run keeps its progress and counts.
