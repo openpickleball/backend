@@ -77,7 +77,7 @@ Rules that hold for all of them:
 - The caller decides the status of a tile or meter. No limit is set here.
 - The link of a status tile is a path, a fragment, or https, with no backslash, space, or control character.
 - A very small part of a stacked bar may be too thin to see. Give failures that matter a chart of their own.
-- A bar is centered on the start of its step, and a marker such as a deploy is drawn inside the bar of its step. The summary has its exact time.
+- A bar is centered on the start of its step, and a marker such as a deploy is drawn in the space of its step, which can be wider than the bar. The summary has its exact time.
 - An id is lowercase words joined by single hyphens, and is used once on a page. The parts of a component use `<id>--<part>`.
 
 Each chart has a summary and a "Show as table" view with the same text as its hover values. The canvas is hidden from screen readers. Without JavaScript the summaries, tables, tiles, and heatmaps still work.

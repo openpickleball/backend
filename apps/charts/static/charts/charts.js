@@ -270,7 +270,7 @@ function referenceLines(entry) {
       // Labels sit above the plot, in the padding options() leaves.
       const most = Math.floor((chartArea.right - chartArea.left) / 14);
       // A bar is centered on the start of its step, so half a step earlier
-      // puts a marker inside the bar of its own step.
+      // puts a marker in the space of its own step.
       const earlier = entry.kind === "bars" ? entry.payload.step / 2 : 0;
       let free = chartArea.left;
       for (const marker of entry.payload.markers) {
@@ -671,8 +671,8 @@ function keyOf(node) {
 }
 
 /* How well a live node without a key fits a new one. Zero is not at all. An
- * element that holds the same ids is the same wrapper, whatever is around
- * it, and text counts least, since most of it is space between elements. */
+ * element that holds one of the same ids is most likely the same wrapper.
+ * Text counts least, since most of it is space between elements. */
 function fit(live, fresh) {
   if (live.name !== fresh.name) {
     return 0;
