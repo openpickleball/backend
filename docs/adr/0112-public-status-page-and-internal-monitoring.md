@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended by: [ADR 0169](0169-open-reports-its-own-late-scheduled-jobs.md) (one Sentry cron monitor, for a stopped worker or beat; OPEN reports late or failing jobs itself)
 
 This answers issue #139.
 
@@ -23,7 +24,7 @@ Amended in place on 2026-12-21, by #544: OPEN's worker can alert the maintainers
 
 Partners, organizers, and players need one place to see whether OPEN is working. That place must keep working while OPEN is down, so it cannot run on OPEN's App Platform apps or call the backend when someone opens it.
 
-OPEN already has detailed monitoring for maintainers: App Platform insights and alerts (ADR 0088), Sentry issues and cron monitors (#65), and the staff Operations page (ADR 0066). That detail names databases, queues, versions, and capacity. Published, it would tell an attacker how OPEN runs and where it is weak, and it would not help a player.
+OPEN already has detailed monitoring for maintainers: App Platform insights and alerts (ADR 0088), Sentry issues and a cron monitor (#65), and the staff Operations page (ADR 0066). That detail names databases, queues, versions, and capacity. Published, it would tell an attacker how OPEN runs and where it is weak, and it would not help a player.
 
 ## Decision
 
@@ -53,7 +54,7 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
   Three more signals were considered and not added (#605). Ratings read: the reads run in the same web process on the same database the readiness check covers, and they need sign-in or a partner token, so there is no public check that can fail on its own. Submission: the same, and a probe that writes would put made-up matches in the Ledger. General worker: a stopped worker shows as delayed in Rating updates, Email, or Webhooks once work waits on it. A stopped beat shows only when work waits on its recovery runs (an email or a replay whose queue message was lost, or a webhook retry, see Consequences); maintainers see it in Sentry Crons. A worker or beat heartbeat is the internal detail this ADR keeps off the page.
 
   The rating status returns the rating spec version, the engine version, and the config version. These are not internal detail: they say which published rules made the ratings, and #579 lists them as safe to publish. They name no host, service, or capacity. Upptime can probe only public URLs, so a background component needs its own coarse public endpoint, as ADR 0069 gives rating updates.
-- **The tools for maintainers.** App Platform alerts on deploys, domains, CPU, memory, and restarts (ADR 0088). Sentry for errors and for beat and worker cron monitors (#65). The staff Operations page for ratings, replays, moderation, and queues (ADR 0066). The runbook (`docs/runbook.md`) starts from the status page and narrows down through these.
+- **The tools for maintainers.** App Platform alerts on deploys, domains, CPU, memory, and restarts (ADR 0088). Sentry for errors, late or failing scheduled jobs included (ADR 0169), and for the one cron monitor, which reports a stopped worker or beat (#65). The staff Operations page for ratings, replays, moderation, and queues (ADR 0066). The runbook (`docs/runbook.md`) starts from the status page and narrows down through these.
 - **The alert for stopped checks** (#544). If the timer stops, the page keeps showing old results. So a Celery beat entry, `check-status-page-runs`, reads the newest Uptime CI runs from GitHub's public API every 15 minutes, without a token. When no check has succeeded for more than 60 minutes, it logs an error. Sentry groups the errors by the last successful check, so a stoppage usually opens one issue. A failed read is only a warning while the last successful check it knows of is at most 60 minutes old. It only watches: it never starts a check or the timer. It is off unless `STATUS_CHECKS_ALERT_ENABLED` is set, so local development, sandboxes, and self-hosted copies never call GitHub.
 - **Incidents.** Upptime opens an issue in `openpickleball/status` when a check fails and closes it when the component recovers. That issue is the public incident. A maintainer posts an incident by hand, for a problem the checks cannot see, as an issue with the `status` label and the component's label, and posts a maintenance notice as an issue with the `maintenance` label. The steps are in that repository's `docs/operations.md`.
 - **Who may post incidents.** Only people with write access to `openpickleball/status`: the organization owners and the `maintainers` team (Write role). No other team gets any role there, not even triage, because adding a label is enough to publish an incident. For a security incident, the incident response plan's disclosure decision (`docs/security/incident-response.md`) decides what is posted and when.
@@ -89,7 +90,7 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - **Alerts in a chat service**: it adds another vendor and another secret, while email reuses the Resend sending domain OPEN already runs.
 - **Upptime's default publisher, `peaceiris/actions-gh-pages`**, which pushes the built page to a `gh-pages` branch: it is one more third-party action on the organization's allowed list, and it needs `contents: write` in the job that builds the page. GitHub's own Pages actions are already allowed and keep write access out of the build.
 - **Keeping the page private until launch**: the issue allows it, but incidents are meant to be public GitHub issues that anyone can follow, so the repository is public from the start, and the "not yet launched" label says the page is a preview.
-- **A Sentry cron monitor for the stopped checks** (#544): OPEN's alert rule for cron monitors lists its monitors one by one, and Sentry can leave a new monitor disabled, so a new monitor may email nobody. A new error issue does. The entry has no automatic cron monitor either, so it uses no monitor quota.
+- **A Sentry cron monitor for the stopped checks** (#544): OPEN's alert rule for cron monitors lists its monitors one by one, and Sentry can leave a new monitor disabled, so a new monitor may email nobody. A new error issue does. No entry but `worker-heartbeat` has one now (ADR 0169).
 - **Other ways to start the checks** (#544):
   - **A Cloudflare Worker on a cron schedule**: it needs a Worker and a GitHub token that an owner creates and rotates. It is the next choice if the timer does not hold up.
   - **A hosted cron service**, such as cron-job.org: it adds a vendor that holds a GitHub token.

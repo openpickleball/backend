@@ -215,3 +215,4 @@ Add each record here when it merges.
 - [0166. Explain a match's rating change from the newest calculation](0166-explain-a-rating-change-from-the-newest-calculation.md) (issues #501 and #702; built)
 - [0167. The rating card and the rating change email do not say "Provisional"](0167-no-provisional-label-for-readers.md) (issue #864; built)
 - [0168. Where a player stands in their age group or division](0168-where-a-player-stands-in-their-group.md) (issue #738; accepted, nothing built)
+- [0169. OPEN reports its own late or failing scheduled jobs](0169-open-reports-its-own-late-scheduled-jobs.md) (issue #142; built)

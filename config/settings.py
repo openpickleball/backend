@@ -1775,8 +1775,8 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Stores the time a worker last ran a task, for the staff Operations
-    # page (#66). Like most entries, it is also a Sentry cron monitor
-    # (#65). A run missed for 5 minutes is dropped.
+    # page (#66). It is the only entry that is also a Sentry cron monitor
+    # (#142, config/sentry.py). A run missed for 5 minutes is dropped.
     "worker-heartbeat": {
         "task": "config.heartbeat",
         "schedule": crontab(minute="*/5"),
@@ -1834,8 +1834,7 @@ CELERY_BEAT_SCHEDULE = {
     # runs each minute uses (a test checks it): the queue lengths then do
     # not count what beat has just sent, and the heartbeat's age stays
     # steady. A run missed for 2 minutes is dropped, when its own 5 minutes
-    # end, since a later run stores the next sample anyway. No Sentry cron
-    # monitor (config/sentry.py).
+    # end, since a later run stores the next sample anyway.
     "take-operations-samples": {
         "task": "apps.operations.tasks.take_samples",
         "schedule": crontab(minute="3-59/5"),
@@ -1843,8 +1842,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     # Turns each finished UTC day of operations samples into daily rows and
     # deletes the rows past their limits (#804, ADR 0165). It catches up on
-    # days it missed, so a run missed for an hour is dropped. No Sentry cron
-    # monitor.
+    # days it missed, so a run missed for an hour is dropped.
     "roll-up-operations-samples": {
         "task": "apps.operations.tasks.roll_up_samples",
         "schedule": crontab(hour=0, minute=27),
@@ -1853,11 +1851,21 @@ CELERY_BEAT_SCHEDULE = {
     # Logs an error when the public status page's checks have stopped
     # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
     # on. Seven minutes past each quarter hour, away from the entries that
-    # start on it. It has no Sentry cron monitor (config/sentry.py). A run
-    # missed for 15 minutes is dropped.
+    # start on it. A run missed for 15 minutes is dropped.
     "check-status-page-runs": {
         "task": "config.check_status_page_runs",
         "schedule": crontab(minute="7-59/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Logs an error for each entry of this schedule that is late or keeps
+    # failing (#142, ADR 0169, config/scheduled_jobs.py). A new entry needs
+    # a crontab and expire_seconds to be watched, and nothing else (a test
+    # checks both). Eleven minutes past each quarter hour, away from the
+    # entries that start on it and from the sampling minutes. A run missed
+    # for 15 minutes is dropped.
+    "check-scheduled-jobs": {
+        "task": "config.check_scheduled_jobs",
+        "schedule": crontab(minute="11-59/15"),
         "options": {"expire_seconds": 900},
     },
 }
