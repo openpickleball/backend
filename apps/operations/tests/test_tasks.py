@@ -1,0 +1,106 @@
+"""The operations tasks and their beat entries (#804, ADR 0165: OD13, OD15).
+
+Neither task returns a value. In a worker an error is logged by class
+once and replaced by a fixed-text ``OperationsTaskFailed``; in eager mode
+the original error propagates. Made-up data only.
+"""
+
+import logging
+from typing import Any
+
+import pytest
+from celery.exceptions import SoftTimeLimitExceeded
+from celery.schedules import crontab
+from django.conf import settings
+
+from apps.operations import services, tasks
+from apps.operations.models import Sample
+from apps.operations.tasks import OperationsTaskFailed
+from apps.operations.tests.registering import make_metric, register
+from config.celery import app as celery_app
+
+TAKE = "apps.operations.tasks.take_samples"
+SECRET = "made-up secret detail"
+
+
+class MadeUpError(Exception):
+    pass
+
+
+def _run(task: Any, *, is_eager: bool) -> Any:
+    task.push_request(is_eager=is_eager)
+    try:
+        return task.run()
+    finally:
+        task.pop_request()
+
+
+CASES = [
+    pytest.param(tasks.take_samples, "take_samples", id="take"),
+]
+
+
+def test_the_sampling_task_has_its_name_queue_and_limits() -> None:
+    task = tasks.take_samples
+    assert task.name == TAKE
+    assert celery_app.amqp.router.route({}, TAKE)["queue"].name == "default"
+    # OD15: the whole run has 90 seconds, since everything else waits.
+    assert (task.soft_time_limit, task.time_limit) == (80, 90)
+
+
+def test_od15_the_sampling_entry_expires_before_the_next_is_sent() -> None:
+    entry = settings.CELERY_BEAT_SCHEDULE["take-operations-samples"]
+    assert entry["task"] == TAKE
+    assert entry["schedule"] == crontab(minute="2-59/5")
+    assert entry["options"] == {"expire_seconds": 180}
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("empty_registry")
+def test_the_sampling_task_stores_samples_and_returns_nothing() -> None:
+    register(make_metric())
+    assert tasks.take_samples.delay().get() is None
+    assert Sample.objects.count() == 1
+
+
+@pytest.mark.parametrize(("task", "service"), CASES)
+@pytest.mark.parametrize("error", [MadeUpError(SECRET), SoftTimeLimitExceeded()])
+def test_a_worker_failure_raises_fixed_text_only(
+    task: Any,
+    service: str,
+    error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail() -> None:
+        raise error
+
+    monkeypatch.setattr(services, service, fail)
+    name = type(error).__name__
+
+    with (
+        caplog.at_level(logging.INFO, logger="apps.operations"),
+        pytest.raises(OperationsTaskFailed) as caught,
+    ):
+        _run(task, is_eager=False)
+
+    assert str(caught.value) == f"Operations samples task failed ({name})."
+    assert caught.value.__suppress_context__ is True
+    assert caught.value.__cause__ is None
+    [line] = caplog.records
+    assert line.levelname == "ERROR"
+    assert line.getMessage() == f"Operations task {service} failed ({name})."
+    assert line.exc_info is None
+
+
+@pytest.mark.parametrize(("task", "service"), CASES)
+def test_an_eager_failure_raises_the_original_error(
+    task: Any, service: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail() -> None:
+        raise MadeUpError(SECRET)
+
+    monkeypatch.setattr(services, service, fail)
+
+    with pytest.raises(MadeUpError):
+        _run(task, is_eager=True)

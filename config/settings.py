@@ -1826,6 +1826,18 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=5, minute=20),
         "options": {"expire_seconds": 3600},
     },
+    # Stores one sample of each operations metric that is due (#804, ADR
+    # 0165). Two minutes after each fifth minute, away from the entries that
+    # start on it: the queue lengths then do not always show what beat has
+    # just sent, and the heartbeat's age stays steady. A run missed for 3
+    # minutes is dropped, when its own 5 minutes end, since a later run
+    # stores the next sample anyway. No Sentry cron monitor
+    # (config/sentry.py).
+    "take-operations-samples": {
+        "task": "apps.operations.tasks.take_samples",
+        "schedule": crontab(minute="2-59/5"),
+        "options": {"expire_seconds": 180},
+    },
     # Logs an error when the public status page's checks have stopped
     # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
     # on. Seven minutes past each quarter hour, away from the entries that
