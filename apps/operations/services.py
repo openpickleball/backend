@@ -4,13 +4,17 @@
 failed collector by its metrics and the exception's class, never the
 exception's text, which can name hosts and values. ``roll_up`` runs once
 a day, turns finished days into daily rows, and deletes what is past its
-limit (OD13).
+limit (OD13). ``read_series`` is the one read function for the charts: it
+keeps gaps as gaps, and combines samples in the database.
 """
 
 import logging
 import math
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Final
+from enum import Enum
+from typing import Any, Final
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import connection
@@ -243,3 +247,174 @@ def roll_up_day(day: date) -> None:
                 "end": _midnight(day + timedelta(days=1)),
             },
         )
+
+
+# Reading series
+
+
+class TimeRange(Enum):
+    """What a chart may show: how far back, and in which steps (OD29)."""
+
+    DAY = ("24h", timedelta(hours=24), timedelta(minutes=5))
+    WEEK = ("7d", timedelta(days=7), timedelta(hours=1))
+    MONTH = ("30d", timedelta(days=30), timedelta(hours=4))
+    YEAR = ("13m", timedelta(days=DAILY_SAMPLE_DAYS), timedelta(days=1))
+
+    def __init__(self, slug: str, length: timedelta, step: timedelta) -> None:
+        self.slug = slug
+        self.length = length
+        self.step = step
+
+
+@dataclass(frozen=True, slots=True)
+class Point:
+    """One step of a series. A ``value`` of None is a gap, never zero."""
+
+    at: datetime
+    value: float | None
+    # It holds under half of the samples it should (OD24).
+    incomplete: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Series:
+    metric: Metric
+    label: str
+    step: timedelta
+    points: tuple[Point, ...]
+
+    @property
+    def has_data(self) -> bool:
+        return any(point.value is not None for point in self.points)
+
+
+@dataclass(frozen=True, slots=True)
+class _Slot:
+    """What the rows of one step combine to, in each of the four ways."""
+
+    total: float | None
+    average: float
+    last: float
+    highest: float
+    samples: int
+
+    def value(self, combine: Combine) -> float | None:
+        match combine:
+            case Combine.TOTAL:
+                return self.total
+            case Combine.AVERAGE:
+                return self.average
+            case Combine.LAST:
+                return self.last
+            case Combine.HIGHEST:
+                return self.highest
+
+
+type _Slots = dict[tuple[str, str, datetime], _Slot]
+
+_ONE_DAY: Final = timedelta(days=1)
+
+_SAMPLE_SLOTS: Final = """
+    SELECT metric, label, date_bin(%(step)s, at, %(epoch)s) AS slot,
+           sum(value), avg(value), (array_agg(value ORDER BY at DESC))[1],
+           max(value), count(*)
+    FROM operations_sample
+    WHERE metric = ANY(%(metrics)s) AND label = ANY(%(labels)s)
+      AND at >= %(start)s AND at < %(end)s
+    GROUP BY metric, label, slot
+"""
+_DAILY_SLOTS: Final = """
+    SELECT metric, label,
+           date_bin(%(step)s, day::timestamp AT TIME ZONE 'UTC', %(epoch)s) AS slot,
+           sum(total), sum(average * samples) / sum(samples),
+           (array_agg(last ORDER BY day DESC))[1], max(maximum), sum(samples)
+    FROM operations_dailysample
+    WHERE metric = ANY(%(metrics)s) AND label = ANY(%(labels)s)
+      AND day >= %(start)s AND day < %(end)s
+    GROUP BY metric, label, slot
+"""
+
+
+def read_series(
+    names: Iterable[str], time_range: TimeRange, *, end: datetime | None = None
+) -> dict[str, tuple[Series, ...]]:
+    """Each metric's series over ``time_range``, one for each label.
+
+    A label with nothing stored is there too, with only gaps. ``end`` in
+    the past reads an earlier period. The step still being filled is left
+    out while it has no row, since that is not yet a gap. So a year of a
+    sampled metric ends yesterday, with the last daily row.
+    """
+    now = timezone.now()
+    end = now if end is None else min(end, now)
+    metrics = [registry.get_metric(name) for name in dict.fromkeys(names)]
+    by_step: dict[timedelta, list[Metric]] = {}
+    for metric in metrics:
+        step = max(time_range.step, metric.cadence.value)
+        by_step.setdefault(step, []).append(metric)
+    found: dict[str, tuple[Series, ...]] = {}
+    for step, group in by_step.items():
+        last = registry.floor(end, step)
+        count = max(1, time_range.length // step)
+        times = [last - n * step for n in reversed(range(count))]
+        slots = _read_slots(group, step, times[0], last + step)
+        current = registry.floor(now, step)
+        for metric in group:
+            found[metric.name] = tuple(
+                _series(metric, label, step, times, slots, current)
+                for label in metric.labels
+            )
+    return {metric.name: found[metric.name] for metric in metrics}
+
+
+def _read_slots(
+    metrics: list[Metric], step: timedelta, start: datetime, end: datetime
+) -> _Slots:
+    """The stored steps of ``metrics`` from ``start`` until ``end``."""
+    daily = step >= _ONE_DAY
+    params: dict[str, Any] = {
+        "step": step,
+        "epoch": registry.EPOCH,
+        "metrics": [metric.name for metric in metrics],
+        "labels": sorted({label for metric in metrics for label in metric.labels}),
+        "start": start.date() if daily else start,
+        "end": end.date() if daily else end,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(_DAILY_SLOTS if daily else _SAMPLE_SLOTS, params)
+        return {
+            (metric, label, at): _Slot(total, average, last, highest, samples)
+            for metric, label, at, total, average, last, highest, samples in cursor
+        }
+
+
+def _series(
+    metric: Metric,
+    label: str,
+    step: timedelta,
+    times: list[datetime],
+    slots: _Slots,
+    current: datetime,
+) -> Series:
+    expected = step / metric.cadence.value
+    points = []
+    for at in times:
+        slot = slots.get((metric.name, label, at))
+        if slot is None:
+            if at != current:
+                points.append(Point(at=at, value=None, incomplete=False))
+            continue
+        points.append(
+            Point(
+                at=at,
+                value=slot.value(metric.combine),
+                incomplete=not metric.ranking and slot.samples < expected / 2,
+            )
+        )
+    return Series(metric=metric, label=label, step=step, points=tuple(points))
+
+
+def last_sample_at() -> datetime | None:
+    """When the newest sample was taken, to warn about old data (OD25)."""
+    latest: datetime | None = Sample.objects.aggregate(at=Max("at"))["at"]
+    return latest
