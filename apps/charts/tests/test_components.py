@@ -25,6 +25,7 @@ from apps.charts.components import (
     TimelineEvent,
     Unit,
 )
+from apps.operations.registry import Unit as MetricUnit
 
 START = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 STEP = timedelta(minutes=5)
@@ -120,7 +121,7 @@ def test_times_out_of_order_are_refused() -> None:
 
 def test_series_with_different_times_are_refused() -> None:
     with pytest.raises(ValueError, match="same times"):
-        chart(ChartSeries("a", points(1, 2)), ChartSeries("b", points(1)))
+        chart(ChartSeries("a", points(1, 2, 3)), ChartSeries("b", points(1)))
 
 
 def test_more_series_than_colors_are_refused() -> None:
@@ -311,6 +312,12 @@ def test_states() -> None:
     assert tile.message == "No data yet"
     meter = Meter("m", "M", Unit.COUNT, None, 3, Status.UNAVAILABLE)
     assert meter.message == "No data yet"
+
+
+def test_a_unit_of_the_store_needs_no_cast() -> None:
+    """mypy checks the argument's type here, and the test its text."""
+    tile = NumberTile("n", "N", MetricUnit.BYTES, 1500, None, "the day before")
+    assert tile.value_text == "1.5 KB"
 
 
 # Ranking

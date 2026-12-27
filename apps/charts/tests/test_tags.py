@@ -62,7 +62,11 @@ def every_component(text: str = "Some text", **fields: Any) -> dict[str, Any]:
             "number", text, Unit.COUNT, 3, 2, text, points(1, 3), HOUR, **available
         ),
         "status_tile": StatusTile(
-            "status", text, Status.WARNING, text, href=f"/a?b={text}"
+            "status",
+            text,
+            Status.WARNING,
+            text,
+            href=f"/a?b={text.replace(chr(32), chr(47))}",
         ),
         "meter": Meter("meter", text, Unit.COUNT, 3, 10, Status.OK, **available),
         "heatmap": Heatmap(

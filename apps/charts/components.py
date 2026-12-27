@@ -39,9 +39,18 @@ DAY = timedelta(days=1)
 # components can never make the same element id.
 _ID = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 
+# A path, a fragment, or https. No backslash, space, or control character
+# anywhere: a browser reads "/\\host" and "/<tab>/host" as "//host".
+_HREF = re.compile(r"(/(?!/)|#|https://)[^\\\s\x00-\x1f\x7f-\x9f]*")
+
 
 class Unit(StrEnum):
-    """What a number counts. Percent runs from 0 to 100."""
+    """What a number counts. Percent runs from 0 to 100.
+
+    A component takes any string with one of these values, so a unit from
+    another app's enum works, and stores this one. ``Status`` and
+    ``ChartKind`` are the same.
+    """
 
     COUNT = "count"
     SECONDS = "seconds"
@@ -167,8 +176,9 @@ _BYTES = (
 )
 
 
-def _display(unit: Unit, values: Iterable[float | None]) -> _Display:
+def _display(unit: str, values: Iterable[float | None]) -> _Display:
     """The one unit that suits the largest of ``values``."""
+    unit = Unit(unit)
     if unit is Unit.COUNT:
         return _Display(1, "")
     if unit is Unit.PERCENT:
@@ -226,6 +236,22 @@ class ChartSeries:
     def __post_init__(self) -> None:
         _check_text("series label", self.label)
         object.__setattr__(self, "points", tuple(self.points))
+
+
+def _same_times(series: ChartSeries, longest: ChartSeries) -> ChartSeries:
+    """``series`` with every time of ``longest``.
+
+    It may lack the newest one alone: ``read_series`` leaves out a step
+    that is still being filled, for each series on its own. That step has
+    no data yet.
+    """
+    times = [point.at for point in longest.points]
+    own = [point.at for point in series.points]
+    if own == times:
+        return series
+    if own != times[:-1]:
+        raise ValueError("Every series needs the same times.")
+    return ChartSeries(series.label, (*series.points, Point(times[-1], None)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,13 +349,13 @@ class TimeChart:
     """Lines, areas, or stacked bars over time.
 
     Every series has the same times, exactly ``step`` apart, with a gap as
-    a point without a value.
+    a point without a value. A series may lack only the newest time.
     """
 
     id: str
     title: str
-    kind: ChartKind
-    unit: Unit
+    kind: str
+    unit: str
     y_label: str
     step: timedelta
     series: Sequence[ChartSeries]
@@ -340,6 +366,8 @@ class TimeChart:
     def __post_init__(self) -> None:
         _check_id(self.id)
         _check_text("title", self.title)
+        object.__setattr__(self, "unit", Unit(self.unit))
+        object.__setattr__(self, "kind", ChartKind(self.kind))
         _check_text("axis label", self.y_label)
         object.__setattr__(self, "series", tuple(self.series))
         if not 1 <= len(self.series) <= MAX_SERIES:
@@ -348,9 +376,11 @@ class TimeChart:
             raise ValueError("Each series needs a label of its own.")
         for series in self.series:
             _check_points(series.points, self.step)
-        times = [point.at for point in self.series[0].points]
-        if any([point.at for point in other.points] != times for other in self.series):
-            raise ValueError("Every series needs the same times.")
+        longest = max(self.series, key=lambda series: len(series.points))
+        object.__setattr__(
+            self, "series", tuple(_same_times(one, longest) for one in self.series)
+        )
+        times = [point.at for point in longest.points]
         # A marker in the newest step counts, one outside the chart does not.
         markers = [
             marker
@@ -388,7 +418,7 @@ class TimeChart:
     def payload(self) -> dict[str, Any]:
         display = self._display
         return {
-            "kind": self.kind.value,
+            "kind": str(self.kind),
             "yLabel": self.y_label,
             "suffix": display.suffix,
             "step": round(self.step.total_seconds() * 1000),
@@ -446,7 +476,7 @@ class RankingChart:
 
     id: str
     title: str
-    unit: Unit
+    unit: str
     x_label: str
     ranked: Sequence[RankingRow]
     available: bool = True
@@ -454,6 +484,7 @@ class RankingChart:
     def __post_init__(self) -> None:
         _check_id(self.id)
         _check_text("title", self.title)
+        object.__setattr__(self, "unit", Unit(self.unit))
         _check_text("axis label", self.x_label)
         ranked = sorted(self.ranked, key=lambda row: row.value, reverse=True)
         object.__setattr__(self, "ranked", tuple(ranked))
@@ -515,7 +546,7 @@ class NumberTile:
 
     id: str
     title: str
-    unit: Unit
+    unit: str
     value: float | None
     previous: float | None
     previous_label: str
@@ -526,6 +557,7 @@ class NumberTile:
     def __post_init__(self) -> None:
         _check_id(self.id)
         _check_text("title", self.title)
+        object.__setattr__(self, "unit", Unit(self.unit))
         _check_text("previous label", self.previous_label)
         _check_number(self.value)
         _check_number(self.previous)
@@ -558,7 +590,8 @@ class NumberTile:
         before = _display(self.unit, [self.previous]).text(self.previous)
         since = f"from {before} in {self.previous_label}"
         change = self.value - self.previous
-        if not change:
+        # Float noise is no change: both numbers read the same.
+        if self.value_text == before:
             return f"No change {since}"
         direction = "Up" if change > 0 else "Down"
         if self.unit is Unit.PERCENT:
@@ -611,14 +644,15 @@ class NumberTile:
 class StatusTile:
     id: str
     title: str
-    status: Status
+    status: str
     reason: str
     href: str | None = None
 
     def __post_init__(self) -> None:
         _check_id(self.id)
         _check_text("title", self.title)
-        if self.href is not None and not re.match(r"/(?!/)|#|https://", self.href):
+        object.__setattr__(self, "status", Status(self.status))
+        if self.href is not None and not _HREF.fullmatch(self.href):
             raise ValueError("The href must be a path, a fragment, or https.")
 
 
@@ -628,15 +662,17 @@ class Meter:
 
     id: str
     title: str
-    unit: Unit
+    unit: str
     value: float | None
     limit: float
-    status: Status
+    status: str
     available: bool = True
 
     def __post_init__(self) -> None:
         _check_id(self.id)
         _check_text("title", self.title)
+        object.__setattr__(self, "unit", Unit(self.unit))
+        object.__setattr__(self, "status", Status(self.status))
         _check_number(self.value)
         _check_number(self.limit)
         if self.limit <= 0:
@@ -688,7 +724,7 @@ class Heatmap:
 
     id: str
     title: str
-    unit: Unit
+    unit: str
     points: Sequence[PointLike]
     available: bool = True
     days: tuple[HeatDay, ...] = field(init=False)
@@ -696,6 +732,7 @@ class Heatmap:
     def __post_init__(self) -> None:
         _check_id(self.id)
         _check_text("title", self.title)
+        object.__setattr__(self, "unit", Unit(self.unit))
         object.__setattr__(self, "points", tuple(self.points))
         _check_points(self.points, HOUR)
         if any(
