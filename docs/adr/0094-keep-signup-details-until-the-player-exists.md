@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-05
 - Amends: [ADR 0009](0009-personal-data.md) (where a new Account's details may live before the Player exists), [ADR 0017](0017-signup-age-screen.md) (the age is no longer held only in the signup session), [ADR 0019](0019-gender-division-required-at-signup.md) (the gender division is kept in the row too), [ADR 0022](0022-name-and-place-at-signup.md) (the name and place are kept with the age, and the Player is made on verification), [ADR 0023](0023-birth-and-division-set-once.md) (the set-once values may come from the row, and an existing Player's create changes none of them), [ADR 0051](0051-player-data-export.md) (the export gains a `signup_hold` section), [ADR 0070](0070-derive-the-legal-name.md) (a create for an Account with a Player answers 200, not 409)
+- Amended by: [ADR 0150](0150-no-external-ratings.md), note for issue #862 (the row also keeps the player's own estimated rating, when they gave one)
 
 This answers issue #476.
 

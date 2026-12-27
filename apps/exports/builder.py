@@ -118,6 +118,7 @@ from apps.notifications.models import Notification, PushSubscription
 from apps.partners.models import LinkConsent
 from apps.platform_links.services import links_of_player
 from apps.players import pictures
+from apps.players.estimate import format_estimated_rating
 from apps.players.models import (
     PictureReport,
     PictureReportReason,
@@ -287,6 +288,7 @@ def _signup_hold(account: "_User") -> ExportSignupHoldOut | None:
         gender_division=hold.gender_division,
         city=hold.city,
         region=hold.region,
+        estimated_rating=format_estimated_rating(hold.estimated_rating),
         created_at=hold.created_at,
     )
 

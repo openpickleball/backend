@@ -223,8 +223,8 @@ def test_a_doubles_answer(
         "provisional": True,
         "demonstration": True,
         "note": (
-            "An estimate from pilot ratings, not a promise. Live ratings are "
-            "provisional between replays, so the estimate can change."
+            "An estimate from pilot ratings, not a promise. Ratings change as "
+            "matches come in, so the estimate can change too."
         ),
     }
 

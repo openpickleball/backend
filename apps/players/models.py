@@ -25,6 +25,12 @@ from apps.encryption.fields import (
     EncryptedPositiveSmallIntegerField,
 )
 from apps.players.age import is_old_enough
+from apps.players.estimate import (
+    DECIMALS_MESSAGE,
+    ESTIMATED_RATING_MAX,
+    ESTIMATED_RATING_MIN,
+    NUMBER_MESSAGE,
+)
 from apps.public_ids.codes import CodeType
 from apps.public_ids.models import PublicCodeModel
 
@@ -63,6 +69,25 @@ _WHOLE_NUMBER = "Enter a whole number."
 _ON_OR_OFF = "Choose on or off."
 _INTEGER_MESSAGES = {"invalid": _WHOLE_NUMBER}
 _BIRTH_REQUIRED = "This field is required."
+# The player's own estimated rating (issue #862), as
+# ``apps.players.estimate`` words them. An in-range value has too many
+# digits only when it has too many decimals.
+_ESTIMATED_RATING_MESSAGES = {
+    "invalid": NUMBER_MESSAGE,
+    "min_value": NUMBER_MESSAGE,
+    "max_value": NUMBER_MESSAGE,
+    "max_whole_digits": NUMBER_MESSAGE,
+    "max_digits": DECIMALS_MESSAGE,
+    "max_decimal_places": DECIMALS_MESSAGE,
+}
+_ESTIMATED_RATING_VALIDATORS = (
+    MinValueValidator(ESTIMATED_RATING_MIN),
+    MaxValueValidator(ESTIMATED_RATING_MAX),
+)
+_ESTIMATED_RATING_IN_RANGE = Q(
+    estimated_rating__gte=ESTIMATED_RATING_MIN,
+    estimated_rating__lte=ESTIMATED_RATING_MAX,
+)
 CONTROL_CHARACTER_MESSAGE = "Remove control or invalid characters."
 # Control characters (Postgres cannot store NUL) and lone surrogates
 # (not encodable as UTF-8).
@@ -301,6 +326,21 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         db_default=True,
         error_messages={"invalid": _ON_OR_OFF, "null": _ON_OR_OFF},
     )
+    # The player's own estimate of their rating, asked once at sign-up and
+    # optional (issue #862, ADR 0150), and when they gave it. Never a seed:
+    # nothing that rates, ranks, or replays reads it. Set once, when the
+    # Player is created; Account deletion and the under-13 removal clear
+    # both. Only the player sees it. Plain, like ``RatingState.rating``: it
+    # identifies nobody, and the database can check it.
+    estimated_rating = models.DecimalField(
+        max_digits=3,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=_ESTIMATED_RATING_VALIDATORS,
+        error_messages=_ESTIMATED_RATING_MESSAGES,
+    )
+    estimated_rating_given_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -308,6 +348,21 @@ class Player(_LinkMessagesModel, PublicCodeModel):
                 # Refuses "" and whitespace only.
                 condition=~Q(display_name__regex=r"^\s*$"),
                 name="players_player_display_name_not_empty",
+            ),
+            models.CheckConstraint(
+                condition=_ESTIMATED_RATING_IN_RANGE,
+                name="players_player_estimated_rating_in_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    estimated_rating__isnull=True,
+                    estimated_rating_given_at__isnull=True,
+                )
+                | Q(
+                    estimated_rating__isnull=False,
+                    estimated_rating_given_at__isnull=False,
+                ),
+                name="players_player_estimated_rating_with_its_time",
             ),
         ]
         permissions = (
@@ -824,6 +879,16 @@ class SignupHold(_LinkMessagesModel, models.Model):
     # Plain, as on Player.
     city = models.CharField(max_length=100, blank=True)
     region = models.CharField(max_length=100, blank=True)
+    # The player's own estimated rating (issue #862), as on Player. It was
+    # given at ``created_at``.
+    estimated_rating = models.DecimalField(
+        max_digits=3,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=_ESTIMATED_RATING_VALIDATORS,
+        error_messages=_ESTIMATED_RATING_MESSAGES,
+    )
     # The Account's ``get_session_auth_hash()`` at signup: an HMAC of the
     # password hash, never the password. Verification makes the Player
     # only while it still matches, so details a stranger gave for someone
@@ -832,6 +897,14 @@ class SignupHold(_LinkMessagesModel, models.Model):
     password_marker = models.CharField(max_length=128)
     # The sweep deletes rows by this time.
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=_ESTIMATED_RATING_IN_RANGE,
+                name="players_signuphold_estimated_rating_in_range",
+            ),
+        ]
 
     def __str__(self) -> str:
         # The row id only, never a value (ADR 0009).

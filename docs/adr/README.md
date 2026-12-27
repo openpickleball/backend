@@ -213,4 +213,5 @@ Add each record here when it merges.
 - [0164. Live prediction results and the upset rate](0164-live-prediction-results.md) (issue #735; built)
 - [0165. What the operations dashboard measures, keeps, and shows](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (issue #803; accepted, nothing built)
 - [0166. Explain a match's rating change from the newest calculation](0166-explain-a-rating-change-from-the-newest-calculation.md) (issues #501 and #702; built)
+- [0167. The rating card and the rating change email do not say "Provisional"](0167-no-provisional-label-for-readers.md) (issue #864; built)
 - [0168. Where a player stands in their age group or division](0168-where-a-player-stands-in-their-group.md) (issue #738; proposed, nothing built)

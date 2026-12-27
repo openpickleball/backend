@@ -1,8 +1,9 @@
 """The signup details held for a new Account (issues #114, #215, #221, #222, #476).
 
 Signup asks for the birth year and month, the gender division, the first
-and last name, and optionally the city and region, before an Account
-exists (ADR 0017, ADR 0019, ADR 0022). The signup view holds them in the session,
+and last name, and optionally the city and region and the player's own
+estimated rating (#862), before an Account exists (ADR 0017, ADR 0019,
+ADR 0022, ADR 0150). The signup view holds them in the session,
 bound to the new Account (``hold_signup_details``), and the Player create
 endpoint (#124) reads them (``peek_signup_details``) and removes the hold
 bound to the Account once the Player exists, or when the Account
@@ -15,7 +16,8 @@ used before ADR 0070 (one legal name and the first name) is refused like a
 malformed one, so the Player create endpoint takes every value from its
 body. The hold also carries the version of each legal agreement the
 signup accepted (ADR 0026), which the signup view records for the new
-Account.
+Account, and the player's own estimated rating with the time of signup when
+they gave one (#862, ADR 0150).
 
 An under-13 age, at signup, at the signup age check (#223), or at the
 Player create endpoint, refuses the session (``refuse_signup``): it drops
@@ -37,8 +39,9 @@ The accounts app imports this module, so it never imports that app back.
 
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
-from typing import TYPE_CHECKING, TypedDict
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -48,6 +51,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from apps.encryption.keys import DecryptionError
+from apps.players.estimate import format_estimated_rating, parse_estimated_rating
 from apps.players.models import GenderDivision, Player, SignupHold
 from apps.players.services import create_player
 
@@ -94,7 +98,8 @@ def refuse_signup(session: "SessionBase") -> None:
 @dataclass(frozen=True)
 class SignupDetails:
     """A signup's birth year and month, gender division, first and last
-    name, and city and region (empty when not given)."""
+    name, and city and region (empty when not given), and the player's own
+    estimated rating with the time of signup (None when not given, #862)."""
 
     birth_year: int
     birth_month: int
@@ -103,6 +108,28 @@ class SignupDetails:
     last_name: str
     city: str
     region: str
+    estimated_rating: Decimal | None = None
+    estimated_rating_given_at: datetime | None = None
+
+
+def details_from_signup_form(cleaned: "Mapping[str, Any]") -> SignupDetails:
+    """The details from the sign-up form's cleaned data (``SignupAgeForm``).
+
+    Email sign-up and provider sign-up both use it, so neither misses a
+    field. An estimated rating gets the time of the call, the sign-up.
+    """
+    estimate = cleaned["estimated_rating"]
+    return SignupDetails(
+        birth_year=cleaned["birth_year"],
+        birth_month=cleaned["birth_month"],
+        gender_division=cleaned["gender_division"],
+        first_name=cleaned["first_name"],
+        last_name=cleaned["last_name"],
+        city=cleaned["city"],
+        region=cleaned["region"],
+        estimated_rating=estimate,
+        estimated_rating_given_at=None if estimate is None else timezone.now(),
+    )
 
 
 class NewProfile(TypedDict):
@@ -115,6 +142,8 @@ class NewProfile(TypedDict):
     gender_division: str
     city: str | None
     region: str | None
+    estimated_rating: Decimal | None
+    estimated_rating_given_at: datetime | None
 
 
 def profile_from_details(details: SignupDetails) -> NewProfile:
@@ -132,6 +161,8 @@ def profile_from_details(details: SignupDetails) -> NewProfile:
         "gender_division": details.gender_division,
         "city": details.city,
         "region": details.region,
+        "estimated_rating": details.estimated_rating,
+        "estimated_rating_given_at": details.estimated_rating_given_at,
     }
 
 
@@ -159,6 +190,10 @@ def hold_signup_details(
         "city": details.city,
         "region": details.region,
     }
+    given_at = details.estimated_rating_given_at
+    if details.estimated_rating is not None and given_at is not None:
+        held["estimated_rating"] = format_estimated_rating(details.estimated_rating)
+        held["estimated_rating_given_at"] = given_at.isoformat()
     if agreements is not None:
         held["agreements"] = dict(agreements)
     session[SIGNUP_DETAILS_SESSION_KEY] = held
@@ -171,9 +206,10 @@ def peek_signup_details(
 
     None when nothing is held, it is held for another Account (or none),
     or the held value is malformed, the old shape (a legal name and the
-    first name, no last name, ADR 0070) included. The Player create endpoint reads them
-    first and takes them only once the Player exists, so a create that
-    fails keeps them for a retry.
+    first name, no last name, ADR 0070) included. A missing or malformed
+    estimated rating, or its time, drops only the estimate (#862). The
+    Player create endpoint reads them first and takes them only once the
+    Player exists, so a create that fails keeps them for a retry.
     """
     held = session.get(SIGNUP_DETAILS_SESSION_KEY)
     if not isinstance(held, dict) or account.pk is None:
@@ -197,6 +233,7 @@ def peek_signup_details(
         return None
     if not isinstance(city, str) or not isinstance(region, str):
         return None
+    estimate, given_at = _held_estimate(held)
     return SignupDetails(
         birth_year=year,
         birth_month=month,
@@ -205,7 +242,26 @@ def peek_signup_details(
         last_name=last_name,
         city=city,
         region=region,
+        estimated_rating=estimate,
+        estimated_rating_given_at=given_at,
     )
+
+
+def _held_estimate(
+    held: "Mapping[str, object]",
+) -> tuple[Decimal, datetime] | tuple[None, None]:
+    """The session hold's estimated rating and its time, or neither."""
+    text = held.get("estimated_rating_given_at")
+    if not isinstance(text, str):
+        return None, None
+    try:
+        estimate = parse_estimated_rating(held.get("estimated_rating"))
+        given_at = datetime.fromisoformat(text)
+    except (ValidationError, ValueError):
+        return None, None
+    if estimate is None or timezone.is_naive(given_at):
+        return None, None
+    return estimate, given_at
 
 
 def take_signup_details(
@@ -242,7 +298,11 @@ def drop_signup_details(session: "SessionBase", account: "AbstractBaseUser") -> 
 def store_signup_hold(
     account: "AbstractBaseUser", details: SignupDetails
 ) -> SignupHold:
-    """Store a signup's details for its new Account (#476)."""
+    """Store a signup's details for its new Account (#476).
+
+    An estimated rating's time is the row's own ``created_at``, the moment
+    of signup, so no second time is stored (#862).
+    """
     return SignupHold.objects.create(
         account_id=account.pk,
         password_marker=account.get_session_auth_hash(),
@@ -253,6 +313,7 @@ def store_signup_hold(
         gender_division=details.gender_division,
         city=details.city,
         region=details.region,
+        estimated_rating=details.estimated_rating,
     )
 
 
@@ -269,6 +330,10 @@ def stored_signup_details(account: "AbstractBaseUser") -> SignupDetails | None:
         last_name=hold.last_name,
         city=hold.city,
         region=hold.region,
+        estimated_rating=hold.estimated_rating,
+        estimated_rating_given_at=(
+            None if hold.estimated_rating is None else hold.created_at
+        ),
     )
 
 
