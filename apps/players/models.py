@@ -328,11 +328,12 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     )
     # The player's own estimate of their rating, asked once at sign-up and
     # optional (issue #862, ADR 0150), and when they gave it. Never a seed:
-    # nothing that rates, ranks, or replays reads it. Given once,
-    # by the time the Player is created: after that the player may only
-    # remove it (``update_profile``). A removal, Account deletion, and the
-    # under-13 removal clear both. Only the player sees it. Plain, like ``RatingState.rating``: it
-    # identifies nobody, and the database can check it.
+    # nothing that rates, ranks, or replays reads it. Given once, by the time
+    # the Player is created: after that the player may only remove it
+    # (``update_profile``). A removal, Account deletion, and the under-13
+    # removal clear both. Only the player sees it. Plain, like
+    # ``RatingState.rating``: it identifies nobody, and the database can
+    # check it.
     estimated_rating = models.DecimalField(
         max_digits=3,
         decimal_places=2,

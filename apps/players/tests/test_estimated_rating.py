@@ -1,7 +1,8 @@
 """The estimate of their own rating a player may give at sign-up (#862).
 
-Stored on the sign-up holds and the Player with the time of sign-up, set
-once, and dropped alone when a held copy is bad. Made-up data only.
+Stored on the sign-up holds and the Player with the time of sign-up, given
+once and only removable after that, and dropped alone when a held copy is
+bad. Made-up data only.
 """
 
 from datetime import datetime, timedelta

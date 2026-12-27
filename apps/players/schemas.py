@@ -97,8 +97,13 @@ _ESTIMATED_RATING_IN = (
 )
 _ESTIMATED_RATING_OUT = (
     "The player's own estimate of their rating, given once, at signup or "
-    "when the Player was created, with two decimals; null when they gave none or "
-    "removed it. It is not a rating and never "
+    "when the Player was created, with two decimals; null when they gave none "
+    "or removed it. It is not a rating and never changes one. No other player "
+    "and no partner application sees it."
+)
+_ESTIMATED_RATING_WAITING = (
+    "The estimate of their own rating the player gave at signup, with two "
+    "decimals; null when they gave none. It is not a rating and never "
     "changes one. No other player and no partner application sees it."
 )
 
@@ -459,7 +464,7 @@ class SignupDetailsOut(Schema):
     gender_division: str = Field(description="``mens`` or ``womens``.")
     city: str
     region: str
-    estimated_rating: str | None = Field(description=_ESTIMATED_RATING_OUT)
+    estimated_rating: str | None = Field(description=_ESTIMATED_RATING_WAITING)
 
 
 class MyPlayerOut(Schema):
