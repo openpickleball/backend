@@ -19,7 +19,7 @@ Never paste a password, a key, a connection string, an address, or an id into an
 | Sentry cron monitor | the Sentry organization production already uses | see below |
 | Total | | $9.00 |
 
-With production's app at about $45 a month, all hosting comes to about $54 a month. Prices are from README, "Monthly cost". The cron monitor is one more monitor in the same Sentry organization. Whether it adds a charge was not checked: confirm it on Sentry's subscription page before you create it. The throwaway cluster for the drill (step 11) is billed by the hour while it exists, a few cents for a drill of a few hours; delete it when the drill is done.
+With production's app at about $45 a month, all hosting comes to about $54 a month. Prices are from README, "Monthly cost". Sentry's free plan [includes one cron monitor](https://docs.sentry.io/pricing/quotas/manage-cron-monitors/), and production's `worker-heartbeat` uses it (ADR 0169). So the backup's monitor needs a paid one, or another check-in service that gives a success URL and a failure URL. The owner chooses before step 7, and confirms the price on Sentry's subscription page. The throwaway cluster for the drill (step 11) is billed by the hour while it exists, a few cents for a drill of a few hours; delete it when the drill is done.
 
 ## 1. The backup account
 
@@ -87,7 +87,7 @@ Check: every query in [Data store access](data-store-access.md), section 4, give
 
 ## 7. The Sentry cron monitor
 
-Confirm the cost first (see What it costs). In the Sentry organization production uses, create a cron monitor for the job: schedule `17 3 * * *`, time zone UTC, with a check-in margin and an alert to the maintainers. Note its success and failure check-in URLs for step 8. A missed check-in alerts too, so a run that never started is seen. Nothing else alerts on a failed run.
+Choose the service and confirm the cost first (see What it costs): the free plan's one monitor is taken, and Sentry may leave a second one off. If you use Sentry, open the organization production uses and create a cron monitor for the job: schedule `17 3 * * *`, time zone UTC, with a check-in margin and an alert to the maintainers. Note its success and failure check-in URLs for step 8. A missed check-in alerts too, so a run that never started is seen. Nothing else alerts on a failed run.
 
 Check: the monitor shows its schedule in UTC and an alert rule that reaches the maintainers.
 
