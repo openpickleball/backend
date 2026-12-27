@@ -10,7 +10,7 @@
 - **"Your rating went up this year" means almost nothing by itself.** Of the players whose skill did not change, about half ended the year with a higher rating.
 - **In doubles, no measure works.** With false alarms held to about 5%, the best one found 15% of the players who clearly improved, and 35% of those who improved a lot.
 - **In singles, two measures come close** for players OPEN already knows well. Both still miss more than half of the clear improvers.
-- **No measure can see everyone getting better.** If all players improve together, their matches look exactly the same as if nobody had. So a chart of "how fast do players improve?" can't be made from match results.
+- **No measure can see everyone getting better.** If all players improve together, their matches look exactly the same as if nobody had. So a chart of "how fast do players improve?" can't be made from match results. It could even rise when nobody improves.
 
 The rating history can stay as it is. It should not be described as improvement.
 
@@ -41,7 +41,7 @@ The engine OPEN uses (1.1.0, parameter set `v1`) rated every match. The script w
 | `same_opponents` | Share of points against the same opponents, second half of the year minus the first |
 | `two_halves` | A rating made only from the second half's matches, minus one made only from the first half's |
 
-A player needs 10 matches in the year to be shown anything. Each measure is tried on everyone, and on players with an established rating at both ends of the year.
+A player needs 10 matches in the year to be shown anything. `same_opponents` also needs 3 opponents met in both halves, and `two_halves` needs 5 matches in each half. Each measure is tried on everyone, and on players with an established rating at both ends of the year. `standing` is tried only on the second group, the only one with a standing.
 
 ### What "good enough" means
 
@@ -55,7 +55,7 @@ Each measure got its own cutoffs, by format and number of matches, set on separa
 
 ## Results
 
-Established players only, since every measure is weaker or less fair without that limit:
+Established players only. Without that limit the two best measures, `year_change` and `beat_expected`, find fewer improvers and praise more level newcomers.
 
 | Measure | Singles: false alarms | Found at +0.25 | Found at +0.5 | Doubles: false alarms | Found at +0.25 | Found at +0.5 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -76,8 +76,8 @@ Ratings also move less than skill. A true gain of 0.5 raised the rating by 0.24 
 
 ### Who is wrongly praised
 
-- **New players.** Everyone starts at 3.5, so a good newcomer climbs without getting any better. For level players who joined at the start of the year, false alarms with `year_change` were 27% in singles and 20% in doubles.
-- **Partners of improving players.** In doubles, take a level player whose regular partner improved by 0.5. False alarms were 15% with `year_change`, 17% with `beat_expected`, and 22% with `standing` (121 players). Match results can't separate two people who always play together.
+- **New players.** This is why the table leaves them out. Everyone starts at 3.5, so a good newcomer climbs without getting any better. For level players who joined at the start of the year, false alarms with `year_change` were 27% in singles and 20% in doubles.
+- **Partners of improving players.** In doubles, take a level player whose regular partner improved by 0.5. False alarms were 15% with `year_change`, 17% with `beat_expected`, and 21% with `standing` (121 players). Match results can't separate two people who always play together.
 
 ### Players with few matches
 
@@ -95,25 +95,30 @@ This has a second effect. In a pool that is getting better, a player who keeps p
 
 We also tried new players joining at the old level while the others improve. The others gained 0.5 in skill, and their average rating rose by about 0.01.
 
+The average can also be wrong the other way. We tried weaker new players, who start 0.7 lower, in a pool where nobody improves on average. The players who were already there gained about 0.06 in rating, by beating the newcomers. (We added this after the first run.)
+
 ### If the noise or the pairing is different
 
 The test assumes how much a player's form varies from match to match, and that people mostly play others near their level. We tried other values:
 
-| Case | Best in singles, +0.25 and +0.5 | Best in doubles, +0.25 and +0.5 |
+| Case | Singles, found at +0.25 and +0.5 | Doubles, found at +0.25 and +0.5 |
 | --- | --- | --- |
 | Main case | 42%, 82% | 15%, 35% |
 | No change in form | 54%, 89% | 18%, 42% |
 | Twice the change in form | 28%, 60% | 12%, 20% |
 | Random opponents and partners (added after the first run) | 50%, 87% | 19%, 49% |
 
-All rows are `beat_expected`. It meets every limit in singles when form never changes. With random opponents it misses one limit by a little: 10.5% false alarms, against 10%, in one group of level players (373 players, a gap that chance could explain). In doubles nothing comes close in any case.
+All rows are `beat_expected` for established players. Where another measure finds more in doubles, it is by about one point at +0.25.
+
+`beat_expected` meets every limit in singles when form never changes. With random opponents it misses one limit by a little: 10.5% false alarms, against 10%, among level players who joined three months before the year (373 players, a gap that chance could explain). In doubles nothing comes close in any case.
 
 ## If the maintainer wants something anyway
 
 This is an option, not the recommendation. `year_change` for singles only, for players with an established rating at both ends of the year and about 50 or more matches in it.
 
-- **Who sees it:** only the player, in their own Insights. A chart for anyone else would invite the wrong conclusion. A community average would stay near zero whatever happens.
+- **Who sees it:** only the player, in their own Insights. A chart for anyone else would invite the wrong conclusion. A community average would follow who joins, not who improves.
 - **What it says:** "compared with the people you play", never "you improved".
+- **What it still gets wrong:** some players who joined shortly before the year. Among level ones who joined three months before it, false alarms were 9.5% in the main case, and 10% to 12% in the other three.
 - **What it needs first:** a check on real matches of how much a rating moves by chance.
 
 `beat_expected` finds slightly more, but it is harder to explain. It also fades once the rating catches up.
@@ -121,7 +126,7 @@ This is an option, not the recommendation. `year_change` for singles only, for p
 ## What made-up players can't show
 
 - **How much real players improve,** and how many do. Our mix is a guess.
-- **How much form really varies.** Our value comes from [the evaluation's simulated leagues](https://github.com/openpickleball/evaluation), where it is also an assumption.
+- **How much form really varies.** Our value comes from [the evaluation's simulated leagues](https://github.com/openpickleball/evaluation), where it is also assumed, not measured player by player.
 - **Real habits.** People stop playing, get hurt, change groups, and improve in jumps. Ours improve in a straight line and rarely stop.
 - **Real pools.** Ours is one group of 240 who can all meet. Small or separate groups are harder.
 - **Other kinds of matches.** Every match here is one league game to 11 with side-out scoring. The engine gives self-reported matches less weight.
