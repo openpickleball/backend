@@ -882,6 +882,19 @@ def test_the_status_page_entry_has_no_cron_monitor(sentry_on: None) -> None:
     assert _check_ins() == []
 
 
+@pytest.mark.parametrize(
+    "name", ["take-operations-samples", "roll-up-operations-samples"]
+)
+def test_od20_the_operations_entries_have_no_cron_monitor(
+    sentry_on: None, name: str
+) -> None:
+    options = _apply_beat_entry(name)
+    sentry_sdk.flush()
+
+    assert "sentry-monitor-slug" not in options.get("headers", {})
+    assert _check_ins() == []
+
+
 def test_a_late_status_page_check_sends_one_error_event_per_run(
     sentry_on: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

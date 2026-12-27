@@ -76,6 +76,7 @@ Gone with the database, and not recreated:
 | Test Partner Applications, Organizers, Clubs, Events, platform player links, and webhook endpoints | Partners register again |
 | Sessions, push subscriptions, and profile pictures | Players sign in and turn on notifications again |
 | The cache and queued tasks in Valkey | Cleared in step 23 |
+| The operations history (samples and daily rows) | Erased, which is accepted (ADR 0165). New samples start with the worker's first run |
 
 Unchanged on the same cluster: the users `open` and `open_app` (and `open_backup`, if it exists) and their passwords, the trusted sources, the CA certificate, `cluster_name` in `.do/production.yaml`, the Insights alert rules (docs/runbook.md, "Alerts"), Valkey's settings (`valkey_maxmemory_policy`, `valkey_timeout`), the app alerts and their destinations, the `production` GitHub environment, and Sentry's cron monitors. The Moderator group and its permissions come back with the migrations; only its members are set by hand. `FIELD_ENCRYPTION_KEYS` does not need to change. If you rotate it anyway, do it in step 25, before the first real sign-up.
 
@@ -407,7 +408,7 @@ Check: the verification email arrived, and the admin opens after the TOTP code.
 
 ### 30. The app works
 
-Check: `https://api.openpb.org/api/v1/health/ready` answers 200, `https://api.openpb.org/api/v1/status/email` answers `ok`, the staff Operations page (`<ADMIN_URL>operations/`) shows a worker heartbeat under 15 minutes old and short queues, the admin's periodic tasks list the beat entries, and Sentry's cron monitors for the frequent entries (`worker-heartbeat` and the 15-minute ones, except `check-status-page-runs`, which has none) check in again. The daily ones check in at their next run.
+Check: `https://api.openpb.org/api/v1/health/ready` answers 200, `https://api.openpb.org/api/v1/status/email` answers `ok`, the staff Operations page (`<ADMIN_URL>operations/`) shows a worker heartbeat under 15 minutes old and short queues, the admin's periodic tasks list the beat entries, and Sentry's cron monitors for the frequent entries (`worker-heartbeat` and the 15-minute ones, except `check-status-page-runs` and `take-operations-samples`, which have none) check in again. The daily ones check in at their next run, except `roll-up-operations-samples`, which has none.
 
 ### 31. The new wording
 
