@@ -42,7 +42,7 @@ These are different things and stay: a match's `external_id`, which is the sendi
 
 Signup asks one optional question: what the player thinks their rating is, from 2.00 to 8.00. The answer is the player's own estimate, not a rating from another system, so this decision allows it.
 
-- **Why OPEN asks.** The rating evaluation can later compare what players think of their level with the rating OPEN works out from their matches (openpickleball/engine#249, openpickleball/evaluation#47).
+- **Why OPEN asks.** The meaning of a rating gap is a declared choice, and OPEN ratings can't check it by themselves. The evaluation can later compare the gap between players' own estimates with the real scores (openpickleball/engine#249, by the rule set in advance in openpickleball/evaluation#47).
 - **Never a seed.** Every player still starts at the engine's default. Nothing that rates, ranks, or replays reads the answer, so ratings, reliability, rankings, and replays are the same with it and without it. Using it as a start would need a new decision.
 - **What is stored.** `estimated_rating` with two decimals, or nothing, and `estimated_rating_given_at`, the time of signup, on the Player. Until the Player exists, the signup hold keeps the estimate, and the row's `created_at` is its time (ADR 0094). A Player made from the create body gets the time of the create.
 - **What is accepted.** A plain number with at most two decimals. A value out of range, with more decimals, or that is not a number is refused with fixed text and never rounded. No message or API description shows an example value, because an example could sway the answer.

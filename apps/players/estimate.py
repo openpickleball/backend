@@ -1,7 +1,7 @@
 """A player's own estimate of their rating, given at sign-up (issue #862).
 
 An optional answer to one question, kept only to compare it later with the
-rating OPEN works out from matches (ADR 0150). It is never a seed: nothing
+scores of real matches (ADR 0150). It is never a seed: nothing
 that rates, ranks, or replays reads it. This module is the one parser of
 the answer, for the sign-up form, the Player create endpoint, and the
 session's sign-up hold. Messages are fixed text, never the value.
