@@ -434,8 +434,8 @@ class PlayerRatingLookupOut(Schema):
 _PEAK_RELIABILITY = (
     "The OPEN-earned reliability the engine stored with this rating, right "
     "after the match that set it, 0 to 100. Never below minimum_reliability. "
-    "The OPEN standard requires any "
-    "app that shows an OPEN rating to show its reliability next to it. "
+    "The OPEN standard requires any app that shows an OPEN rating to show its "
+    "reliability next to it. "
     + _MATCHES_COUNT
     + " "
     + _SELF_REPORTED_RULE
@@ -463,10 +463,10 @@ _WINDOW_PEAK = (
     "here. Look at the current rating too: a new match can take up to about a "
     "week to count here, so a rating that just went up can be higher than this "
     "peak until then. OPEN does not decide who may enter an event. Null when "
-    "no match in this rating format played in the window reached "
-    "minimum_reliability. That means not enough reliable matches in it yet, "
-    "not a low rating: look at the current rating and its reliability. OPEN never fills it from the "
-    "current rating or lifetime_high."
+    "no match in this rating format played in the window counts. That means "
+    "not enough reliable matches in the last window_days days, not a low "
+    "rating. Matches since the replay are not in yet. OPEN never fills it "
+    "from the current rating or lifetime_high."
 )
 _LIFETIME_HIGH = (
     "The player's highest rating from any match that left them with a "
@@ -487,9 +487,10 @@ _MINIMUM_RELIABILITY = (
     "keeping your own copy of it: it can change."
 )
 _NO_PEAK = (
-    "A format is missing when the replay has no match in it that reached "
-    "minimum_reliability; empty when none did. That means not enough reliable "
-    "matches yet, not a low rating: look at the current rating and its "
+    "When singles or doubles is missing, there are not enough reliable "
+    "matches yet: none left them with minimum_reliability or more. That is "
+    "not a low rating. Matches since the replay are not in yet, which can "
+    "take up to about a week, so look at the current rating and its "
     "reliability."
 )
 _PEAK_REPLAY = (
@@ -569,7 +570,8 @@ class PlayerPeakRatingsOut(Schema):
             "mixed_doubles, doubles_men, and doubles_women are category stats, "
             "not official OPEN ratings (official is false). Anyone but the "
             "player gets the category stats only while the player's gender "
-            "division setting shows them the division."
+            "division setting shows them the division. A missing category may "
+            "also be one the viewer may not see, so say nothing about it."
         )
     )
 

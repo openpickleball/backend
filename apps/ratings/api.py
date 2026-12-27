@@ -459,7 +459,7 @@ def get_player_peak_ratings(
     check which division a player may enter, since it stays up when the
     rating drops, until the match that set it leaves the window. Look at the
     current rating too: after a new match it can be higher than the peak.
-    `lifetime_high` is the highest from any match, a stat for a profile.
+    `lifetime_high` is the highest from any date, a stat for a profile.
     OPEN does not decide who may enter an event.
 
     A peak is the rating the engine stored right after one match, from the
@@ -468,8 +468,9 @@ def get_player_peak_ratings(
 
     Only matches after which the player's reliability was
     `minimum_reliability` or more count, so a guess from a player's first
-    matches is never a peak. No peak means not enough reliable matches yet,
-    not a low rating: look at the current rating and its reliability.
+    matches is never a peak. No singles or doubles peak means not enough
+    reliable matches yet, not a low rating. Matches since the last replay are
+    not in yet, so look at the current rating and its reliability.
 
     A new match sets no peak until the next replay. That can take up to
     about a week, though a change such as a void, a dispute, a correction,
@@ -1157,8 +1158,9 @@ def lookup_partner_ratings(
     With `include_peaks`, each found player also has `peak_ratings`: their
     highest singles and doubles ratings, each with its own reliability. Only
     matches after which the player's reliability was `minimum_reliability` or
-    more count. No peak means not enough reliable matches yet, not a low rating:
-    look at the current rating and its reliability. `window_peak` is from the
+    more count. No peak means not enough reliable matches yet, not a low rating.
+    Matches since the last replay are not in yet, so look at the current rating
+    and its reliability. `window_peak` is from the
     matches they played in the last `window_days` days. Use it to check which
     division a player may enter; OPEN does not decide that. Look at the current
     rating in `ratings` too: a new match can take up to about a week to count in
@@ -1230,8 +1232,9 @@ def lookup_partner_ratings_by_body(
     With `include_peaks`, each found player also has `peak_ratings`: their
     highest singles and doubles ratings, each with its own reliability. Only
     matches after which the player's reliability was `minimum_reliability` or
-    more count. No peak means not enough reliable matches yet, not a low rating:
-    look at the current rating and its reliability. `window_peak` is from the
+    more count. No peak means not enough reliable matches yet, not a low rating.
+    Matches since the last replay are not in yet, so look at the current rating
+    and its reliability. `window_peak` is from the
     matches they played in the last `window_days` days. Use it to check which
     division a player may enter; OPEN does not decide that. Look at the current
     rating in `ratings` too: a new match can take up to about a week to count in

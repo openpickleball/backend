@@ -7,8 +7,8 @@ No OPEN rating is live yet, so every rating, and every peak, is not final and ca
 ## The short version
 
 - To check which division a player may enter, look at their **window peak** and their **current rating**, and use the higher one.
-- The window peak is the player's highest rating from a match played in the last 12 months, once their rating was reliable (a reliability of 60 or more).
-- No peak means "not enough reliable matches yet". It does not mean a low rating. Look at the current rating and its reliability, or ask the player.
+- The window peak is the player's highest rating from a match played in the last 12 months that left them with a reliability of 60 or more.
+- No singles or doubles peak means "not enough reliable matches yet". It does not mean a low rating. Look at the current rating and its reliability, or ask the player.
 - This is a recommendation. OPEN never checks divisions and never refuses an entry. Your division rules are yours.
 
 ## Why not only the current rating
@@ -31,8 +31,9 @@ Each peak comes with the reliability it had then. Always show it next to the rat
 ## What to watch for
 
 - **New matches take up to about a week.** Peaks come from a full recalculation of every match, which normally runs about once a week. After a recent win, the current rating can be higher than the peak. That is why you look at both.
-- **No peak does not mean a low rating.** It means not enough reliable matches yet. The player may be new, may play few matches in this format, or may have only self-reported ones. Look at the current rating with its reliability, or ask the player.
-- **A disputed match does not count.** Any player in a match can dispute it. The match then leaves the peak, and the rating. It comes back, after the next recalculation, if everyone who disputed it withdraws, or if the organizer of that event confirms the result. If nobody settles the dispute within 30 days (the default), the match is voided and stays out. Without that match the player's reliability is lower after their later matches too, so some of those can stop counting for the peak. So a dispute of one match can leave a lower peak, or none. OPEN does not tell you that this happened. If a peak dropped or went away shortly before your event, ask the player. If the match was at your own event, a verified organizer can usually settle the dispute.
+- **The latest matches may not count for the peak.** After a long break, a player's reliability can be below 60 for a few matches. The current rating can then be higher than the peak too.
+- **No peak does not mean a low rating.** The player may be new, may play few matches in this format, or may have only self-reported ones. A player whose matches are from this week has a current rating and maybe no peak yet. An empty window peak beside a lifetime high means no reliable match in the last 12 months. Look at the current rating with its reliability, or ask the player.
+- **A disputed match does not count.** Any player in a match can dispute it. The match then leaves the peak, and the rating. It comes back, after the next recalculation, if everyone who disputed it withdraws, or if the organizer of that event confirms the result. If nobody settles the dispute within 30 days (the default), the match is voided and stays out. Without that match the player's reliability can be lower after their later matches, so some of those can stop counting for the peak. So a dispute of one match can leave a lower peak, or none. OPEN does not tell you that this happened. If a peak dropped or went away shortly before your event, ask the player. If the match was at your own event, a verified organizer can usually settle the dispute.
 - **Voided and corrected matches are gone.** Once the ratings are recalculated, normally within minutes, no peak rests on a voided match or on wrong scores.
 - **Peaks can change without a new match.** Every recalculation rates all matches again, so a correction to one match can move the ratings after it.
 
@@ -47,5 +48,6 @@ The player also sees the date of the match behind each peak. Others see it only 
 - **In OPEN:** `GET /api/v1/players/{code}/peak-ratings` (`get_player_peak_ratings`). `window_days` and `window_start` give the window, `minimum_reliability` gives the reliability a match must reach to count, and `replay` says which recalculation the peaks come from.
 - **For partner apps:** add `include_peaks=true` to the batch lookup, `GET /api/v1/partner/ratings`, or `"include_peaks": true` to the body of `POST /api/v1/partner/ratings/lookup`. Each player found then has `peak_ratings`, for singles and doubles, next to their current ratings. It needs the `ratings:read` scope and gives no dates of matches.
 - Show `minimum_reliability` from the answer, also when there is no peak. Don't keep your own copy: it can change.
-- When a format is missing, or `window_peak` is null, say "not enough reliable matches yet". Never show it as zero or as a low rating.
+- When singles or doubles is missing, say "not enough reliable matches yet". When only `window_peak` is null, say "not enough reliable matches in the last 12 months", with the time from `window_days`. Never show either as zero or as a low rating.
+- When mixed, men's, or women's doubles is missing, say nothing about it. The viewer may not be allowed to see it.
 - A deployment sets the window with `OPEN_PEAK_RATING_WINDOW_DAYS` (default 365).

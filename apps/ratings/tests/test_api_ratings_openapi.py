@@ -538,7 +538,13 @@ def test_the_peaks_state_the_minimum_reliability(
     assert "lowest reliability a match must leave the player with" in text
     assert "same for every player and rating format" in text
     peaks = _flat(schema["properties"]["peaks"]["description"])
-    assert "not enough reliable matches yet, not a low rating" in peaks
+    assert "not enough reliable matches yet" in peaks
+    assert "not a low rating" in peaks
+    # The other reasons a format can be missing. A partner only ever gets
+    # singles and doubles, so no category is hidden from it.
+    assert "since the replay are not in yet" in peaks
+    hidden_category = "category may also be one the viewer may not see"
+    assert (hidden_category in peaks) == (name == "PlayerPeakRatingsOut")
 
 
 @pytest.mark.parametrize("name", ["FormatPeaksOut", "PartnerFormatPeaksOut"])
@@ -547,6 +553,10 @@ def test_both_peaks_name_the_minimum_reliability(
 ) -> None:
     for field in _schema(document, name)["properties"].values():
         assert "minimum_reliability or more" in _flat(field["description"])
+    window_peak = _schema(document, name)["properties"]["window_peak"]
+    text = _flat(window_peak["description"])
+    assert "not enough reliable matches in the last window_days days" in text
+    assert "since the replay are not in yet" in text
 
 
 @pytest.mark.parametrize(
@@ -560,3 +570,10 @@ def test_the_peak_operations_say_which_matches_count(
 
     assert "reliability was `minimum_reliability` or more" in text
     assert "not enough reliable matches yet" in text
+    assert "since the last replay are not in yet" in text
+
+
+def test_the_lifetime_high_is_from_any_date(document: dict[str, Any]) -> None:
+    text = _flat(document["paths"][PEAKS]["get"]["description"])
+
+    assert "`lifetime_high` is the highest from any date" in text

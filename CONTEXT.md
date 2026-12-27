@@ -334,7 +334,7 @@ The append-only record of every change to a Player's Rating in one Rating Format
 _Avoid_: audit log (each change also records an Audit Event, a different thing).
 
 **Peak Rating**:
-A Player's highest Rating in one Rating Format right after a counted Match that left them with a Reliability of 60 or more, with the Reliability it had then. With no such Match there is no Peak Rating, which means not enough reliable Matches yet, not a low Rating. The window peak is from the Matches played in the last 12 months, and is the one OPEN recommends to organizers who check divisions. The Lifetime High is from such a Match of any date, a stat for a profile. Only a Replay's Match Updates count, so a new Match can set one after the next Replay, and nothing of a voided or corrected Match stays in one. OPEN applies no division rule. Backend: `apps.ratings.peaks`, with the minimum as `minimum_reliability` (ADR 0079).
+A Player's highest Rating in one Rating Format right after a counted Match that left them with a Reliability of 60 or more, with the Reliability it had then. With no such Match there is no Peak Rating: not enough reliable Matches yet, not a low Rating. The window peak is from the Matches played in the last 12 months, and is the one OPEN recommends to organizers who check divisions. The Lifetime High is from such a Match of any date, a stat for a profile. Only a Replay's Match Updates count, so a new Match can set one only after the next Replay, and nothing of a voided or corrected Match stays in one. OPEN applies no division rule. Backend: `apps.ratings.peaks`, with the minimum as `minimum_reliability` (ADR 0079).
 _Avoid_: best rating, calling a window peak a lifetime high.
 
 **Player Stats**:
