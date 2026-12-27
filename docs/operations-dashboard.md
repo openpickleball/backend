@@ -1,0 +1,103 @@
+# The Operations dashboard
+
+The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview with a tab for each area (#806, ADR 0165). It reads only: it changes nothing and sends nothing. `docs/runbook.md` says how staff use it. This page is for the people who change it.
+
+## Where things are
+
+| What | File |
+| --- | --- |
+| The tabs and what each one shows | `apps/operations/tabs.py` |
+| The parts a tab is made of, and `build_page()` | `apps/operations/dashboard.py` |
+| The limits | `apps/operations/thresholds.py` |
+| The live checks, each with its own time limit | `config/operations.py` |
+| The view and its addresses | `config/admin.py` (`OpenAdminSite.operations`) |
+| The templates | `apps/operations/templates/admin/operations/` |
+| The script and styles | `apps/operations/static/operations/` |
+| The charts, tiles, and their refresh | `apps/charts`, `docs/charts.md` |
+
+## Add to a tab
+
+Everything is in the `TABS` list. The overview is built from it, so a new tab gets its tile without more work.
+
+- **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
+- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. All charts of a page are read with one call.
+- **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs.
+- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every result that is not OK needs one. Add the heading to `Runbook` in `dashboard.py`, and each way your judge is not OK to `config/tests/test_fix_operations_runbook_targets.py`.
+
+```python
+Tab(
+    slug="delivery",
+    title="Delivery",
+    judge=_judge_delivery,
+    facts=(
+        Fact("Emails waiting", ALL_STAFF, lambda view: f"{_outbox(view).waiting:,}"),
+    ),
+)
+```
+
+Rules:
+
+- **Read through the view.** `view.need(name, function)` runs a check once for each page, however many parts use it. When the check fails, only the parts that need it say "unavailable". Use one name for one check. Pass `database=False` for a check that does not use Postgres.
+- **A failed read must not hide a problem.** A judge that uses two reads first looks at what it knows. It is "unavailable" only when nothing it could read is wrong.
+- **Use `kept_check()` for a slow check.** A page load runs it and keeps the result for up to an hour. A refresh shows the kept result with its time, and never runs the check.
+- **Take a limit from `thresholds.py`**, or from the function behind the public status page. Never write one in a judge, so the dashboard and the status page agree.
+- **No personal data.** Show counts, times, and codes. A count that only some staff may see goes in its own part.
+
+## Who sees what
+
+Each part has a `seen_by`: `ALL_STAFF`, `SUPERUSERS`, or a permission such as `matches.view_match`. Use the permission that guards the admin list the records are in. A part a person may not see is left out, and its check does not run for them. A tab with no visible part has no link and no tile, and its address answers 403.
+
+A judge must also respect this. It uses `view.may_see()` before it counts anything that is not for all staff, because its sentence is on the overview.
+
+## Addresses
+
+Each tab has its own address, `operations/<tab>/`, with `?range=` for the time range. All of it works without JavaScript. The server sends the whole page, or only the panel (`fragment.html`) when HTMX asks for it.
+
+## The refresh
+
+`dashboard.js` asks for the panel again 60 seconds after the last answer.
+
+- It uses `OpenCharts.refresh()`, so an open table, the scroll position, the focus, and a hover value stay.
+- It waits while the browser tab is hidden, while it is paused, and while a link is loading. After more than a minute hidden, it refreshes at once.
+- It sends the header `X-Operations-Refresh`. A request with it never makes the admin session longer, and never counts as activity.
+- It never waits longer than 60 seconds, also when the clock of the computer is set back.
+- After a server error or no answer it says so, and tries again a minute later.
+- When the admin session has ended, the server answers a refresh with 403, never with a redirect to the login page. The browser would follow the redirect with the same header, and the login page counts as activity. A link still leads to the login page.
+- After a 401, 403, or 404, or any other answer without the panel, it stops, says so, and shows a link to the page.
+
+A tab, range, or tile link swaps the panel. If the answer is not the panel, the link opens as a normal page.
+
+## HTMX
+
+There is one pinned copy, served from our own static files and never from a CDN. Only the Operations pages load it.
+
+| | |
+| --- | --- |
+| File | `apps/operations/static/operations/vendor/htmx/htmx-2.0.11.min.js` |
+| Version | 2.0.11 |
+| License | Zero-Clause BSD (0BSD), in `LICENSE` beside the file |
+| Source | npm package `htmx.org`, file `dist/htmx.min.js` |
+| Package integrity | `sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==` |
+| sha256 of the npm file | `d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717` |
+
+Our file is the npm file with a line break added at its end, which the `end-of-file-fixer` hook asks for. `test_vendored_htmx.py` checks the rest.
+
+The settings are in the `htmx-config` meta tag in `page.html`:
+
+- `allowEval` and `includeIndicatorStyles` are off. The Content Security Policy refuses both. For the same reason, use no `hx-on`, no `js:` value, and no filter in square brackets.
+- `historyCacheSize` is 0 and `refreshOnHistoryMiss` is on. The browser keeps no copy of a staff page, and Back loads the page from the server. HTMX still stores the current address in `sessionStorage`.
+- `attributesToSettle` is only `class`. Otherwise HTMX copies the inline style of the old chart to the new one, and the policy refuses it.
+- `scrollIntoViewOnBoost` is off, so the page does not jump when a tab changes.
+- `timeout` is 30 seconds.
+
+`hx-boost` is on the tabs, the ranges, and the tiles only. Put it on nothing wider: a "Review" link or an outside link has to open as a page. After a refresh, `dashboard.js` calls `htmx.process()`, because HTMX does not see the links that a refresh adds or changes (`docs/charts.md`, "Refresh and swap").
+
+pip-audit does not cover this file. Look at the [HTMX advisories](https://github.com/bigskysoftware/htmx/security/advisories) by hand before each release that changes the dashboard, and when an advisory is announced.
+
+To upgrade:
+
+1. Download the new package with `npm pack htmx.org@<version>` in an empty directory. Check that the sha512 of the file is the `dist.integrity` that `npm view htmx.org@<version>` shows.
+2. Copy `dist/htmx.min.js` and `LICENSE`. Delete the old file.
+3. Change the name in `page.html`, the version and hashes in `test_vendored_htmx.py`, the table above, and the Stack line in `CLAUDE.md`.
+4. Read the release notes for changes to `htmx.ajax()`, `hx-boost`, `hx-sync`, history, and the settings above.
+5. Open the page in a real browser with `CSP_REPORT_ONLY=false`. Check each tab and range, a refresh with an open table, Back, and a link after the session has ended. The console must show no policy violation.

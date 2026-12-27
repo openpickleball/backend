@@ -1,12 +1,13 @@
-"""The checks behind the staff Operations page in the admin (#141).
+"""The checks behind the staff Operations pages in the admin (#141, #806).
 
-``build_report()`` reads whether ratings, replays, moderation, and
-background work are keeping up, for ``OpenAdminSite.operations``. It reads
-only, and it holds no personal data: times, counts, versions, and
+They read whether ratings, replays, moderation, and background work are
+keeping up. ``apps.operations.tabs`` shows them, and
+``apps.operations.collectors`` stores some of them over time. They read
+only, and they hold no personal data: times, counts, versions, and
 fingerprints, never a name, an address, or an OPEN Code.
 
 Each check (each value with its own query or broker call) runs on its own
-through ``_run()``: a check that raises shows "unavailable", and the log
+through ``run_check()``: a check that raises shows "unavailable", and the log
 gets the check's name and the exception class only, never its text
 (driver and broker errors name hosts and ports), as ``config/health.py``
 does. Database checks run each in their own transaction with a
@@ -40,6 +41,7 @@ from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
 from apps.matches.models import Match, RatingFormat
+from apps.operations.thresholds import HEARTBEAT_LATE_AFTER
 from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
@@ -55,8 +57,6 @@ BROKER_TIMEOUT_SECONDS = 2
 # How long the worker inspection waits for replies, in seconds.
 INSPECT_TIMEOUT_SECONDS = 1.0
 REPLAYS_SHOWN = 10
-# A heartbeat older than this shows "late": three missed 5-minute runs.
-HEARTBEAT_LATE_AFTER = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -71,13 +71,6 @@ class Check[T]:
 class FormatCount:
     label: str
     count: int
-
-
-@dataclass(frozen=True)
-class RatingsSection:
-    latest_change: Check[datetime | None]
-    oldest_unrated: Check[datetime | None]
-    provisional: Check[tuple[FormatCount, ...]]
 
 
 @dataclass(frozen=True)
@@ -96,24 +89,6 @@ class ReplayRow:
 
 
 @dataclass(frozen=True)
-class ModerationSection:
-    disputed_or_held: Check[int]
-    # Moderator Questions and Re-reviews (#394), counts only.
-    open_questions: Check[int]
-    overdue_questions: Check[int]
-    open_rereviews: Check[int]
-    # App reviews (#560), a count only.
-    open_app_reviews: Check[int]
-
-
-@dataclass(frozen=True)
-class QueueRow:
-    name: str
-    waiting: Check[int]
-    consumed: Check[bool]
-
-
-@dataclass(frozen=True)
 class EmailOutbox:
     waiting: int
     oldest: datetime | None
@@ -125,17 +100,7 @@ class WorkerHeartbeat:
     late: bool
 
 
-@dataclass(frozen=True)
-class OperationsReport:
-    ratings: RatingsSection
-    replays: Check[tuple[ReplayRow, ...]]
-    moderation: ModerationSection
-    queues: tuple[QueueRow, ...]
-    email: Check[EmailOutbox]
-    heartbeat: Check[WorkerHeartbeat | None]
-
-
-def _run[T](name: str, fn: Callable[[], T]) -> Check[T]:
+def run_check[T](name: str, fn: Callable[[], T]) -> Check[T]:
     """Run one check. Any failure means unavailable, never an error page."""
     try:
         value = fn()
@@ -293,7 +258,11 @@ def _read_heartbeat() -> object:
 def worker_heartbeat() -> WorkerHeartbeat | None:
     """When a worker last ran the heartbeat task, or None when none has
     (or the 7-day cache entry expired)."""
-    value = _read_heartbeat()
+    return parse_heartbeat(_read_heartbeat())
+
+
+def parse_heartbeat(value: object) -> WorkerHeartbeat | None:
+    """What the cache holds under the heartbeat's key, checked."""
     if value is None:
         return None
     if not isinstance(value, datetime) or timezone.is_naive(value):
@@ -399,50 +368,3 @@ def _queues_from_replies(replies: object) -> frozenset[str]:
                 if isinstance(name, str):
                     names.add(name)
     return frozenset(names)
-
-
-def _queue_rows() -> tuple[QueueRow, ...]:
-    sizes = _run("broker_queue_sizes", broker_queue_sizes)
-    consuming = _run("consuming_queues", _consuming_queues)
-    rows = []
-    for name in _queue_names():
-        waiting: Check[int] = (
-            Check(value=sizes.value.get(name, 0), ok=True)
-            if sizes.ok and sizes.value is not None
-            else Check(value=None, ok=False)
-        )
-        consumed: Check[bool] = (
-            Check(value=name in consuming.value, ok=True)
-            if consuming.ok and consuming.value is not None
-            else Check(value=None, ok=False)
-        )
-        rows.append(QueueRow(name=name, waiting=waiting, consumed=consumed))
-    return tuple(rows)
-
-
-def build_report() -> OperationsReport:
-    """Run every check and return the page's data."""
-    return OperationsReport(
-        ratings=RatingsSection(
-            latest_change=_run("latest_rating_change", db_check(_latest_rating_change)),
-            oldest_unrated=_run(
-                "oldest_unrated_match", db_check(_oldest_unrated_match)
-            ),
-            provisional=_run("provisional_ratings", db_check(_provisional_ratings)),
-        ),
-        replays=_run("recent_replays", db_check(_recent_replays)),
-        moderation=ModerationSection(
-            disputed_or_held=_run(
-                "disputed_or_held", db_check(_disputed_or_held_count)
-            ),
-            open_questions=_run("open_questions", db_check(_open_question_count)),
-            overdue_questions=_run(
-                "overdue_questions", db_check(_overdue_question_count)
-            ),
-            open_rereviews=_run("open_rereviews", db_check(_open_rereview_count)),
-            open_app_reviews=_run("open_app_reviews", db_check(_open_app_review_count)),
-        ),
-        queues=_queue_rows(),
-        email=_run("email_outbox", db_check(email_outbox)),
-        heartbeat=_run("worker_heartbeat", worker_heartbeat),
-    )

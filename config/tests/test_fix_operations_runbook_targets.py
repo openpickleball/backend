@@ -1,0 +1,148 @@
+"""A result that is not OK linked to no help, or to a section without any
+(#806). Made-up data only."""
+
+import re
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from django.conf import settings as django_settings
+from django.core.cache import cache
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.accounts.tests.factories import UserFactory
+from apps.charts.components import Status
+from apps.operations.dashboard import View
+from apps.operations.models import Sample
+from apps.operations.services import TimeRange
+from apps.operations.tabs import TABS
+from apps.ratings.freshness import rating_freshness
+from apps.ratings.models import RatingReplayRequest, ReplayReason
+from config import operations
+from config.celery import HEARTBEAT_CACHE_KEY
+
+pytestmark = pytest.mark.django_db
+
+PAGE = "4-the-staff-operations-page"
+CAUSES = "common-causes"
+RUNBOOK_URL = "https://code.example.org/runbook.md"
+
+
+@pytest.fixture(autouse=True)
+def _clean_cache() -> Iterator[None]:
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def _down(*args: Any) -> Any:
+    raise ConnectionError("made-up host and port")
+
+
+def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make one area not OK, in one way."""
+    now = timezone.now()
+    beat_age = 40 if state == "late heartbeat" else 3
+    if state != "no heartbeat":
+        cache.set(HEARTBEAT_CACHE_KEY, now - timedelta(minutes=beat_age))
+    if state in ("long queue", "very long queue"):
+        value = 1000 if state == "very long queue" else 100
+        Sample.objects.create(metric="queue_length", label="email", at=now, value=value)
+    if state in ("emails late", "both late"):
+        monkeypatch.setattr("apps.operations.tabs.email_status", lambda: "delayed")
+    if state in ("webhooks late", "both late"):
+        monkeypatch.setattr("apps.operations.tabs.webhook_status", lambda: "delayed")
+    if state == "ratings late":
+        request = RatingReplayRequest.objects.create(
+            earliest_date=now.date(), reason=ReplayReason.VOID
+        )
+        RatingReplayRequest.objects.filter(pk=request.pk).update(
+            created_at=now - timedelta(hours=2)
+        )
+        assert rating_freshness().status == "delayed"
+    if state == "overdue question":
+        monkeypatch.setattr(operations, "_overdue_question_count", lambda: 2)
+    if state == "valkey down":
+        monkeypatch.setattr(operations, "_read_heartbeat", _down)
+    if state == "failed":
+        monkeypatch.setattr(operations, "_read_heartbeat", _down)
+        monkeypatch.setattr("apps.operations.tabs.email_status", _down)
+        monkeypatch.setattr("apps.operations.tabs.rating_freshness", _down)
+        monkeypatch.setattr(operations, "_disputed_or_held_count", _down)
+        monkeypatch.setattr(operations, "_overdue_question_count", _down)
+
+
+# Every way in which each judge does not say OK.
+STATES = [
+    ("tasks", "late heartbeat", Status.PROBLEM, CAUSES),
+    ("tasks", "very long queue", Status.PROBLEM, CAUSES),
+    ("tasks", "long queue", Status.WARNING, CAUSES),
+    ("tasks", "no heartbeat", Status.WARNING, PAGE),
+    ("tasks", "failed", Status.UNAVAILABLE, PAGE),
+    ("data-stores", "valkey down", Status.PROBLEM, CAUSES),
+    ("delivery", "emails late", Status.PROBLEM, "emails-are-late"),
+    ("delivery", "webhooks late", Status.PROBLEM, "webhook-events-arrive-late"),
+    ("delivery", "both late", Status.PROBLEM, CAUSES),
+    ("delivery", "failed", Status.UNAVAILABLE, PAGE),
+    ("ratings", "ratings late", Status.PROBLEM, "ratings-are-late"),
+    ("ratings", "failed", Status.UNAVAILABLE, PAGE),
+    ("matches", "failed", Status.UNAVAILABLE, PAGE),
+    ("activity", "overdue question", Status.WARNING, PAGE),
+    ("activity", "failed", Status.UNAVAILABLE, PAGE),
+]
+
+
+def _headings() -> set[str]:
+    runbook = (django_settings.BASE_DIR / "docs/runbook.md").read_text()
+    return {
+        re.sub(r"[^a-z0-9 _-]", "", heading.lower()).replace(" ", "-")
+        for heading in re.findall(r"^#+ (.+)$", runbook, re.MULTILINE)
+    }
+
+
+def test_every_tab_is_covered() -> None:
+    assert {slug for slug, *_ in STATES} == {tab.slug for tab in TABS}
+
+
+@pytest.mark.parametrize(("slug", "state", "status", "target"), STATES)
+def test_each_result_that_is_not_ok_links_to_help(
+    monkeypatch: pytest.MonkeyPatch,
+    slug: str,
+    state: str,
+    status: Status,
+    target: str,
+) -> None:
+    user: User = UserFactory.create(is_staff=True, is_superuser=True)
+    _set_up(state, monkeypatch)
+    [tab] = [tab for tab in TABS if tab.slug == slug]
+
+    found = tab.find(View(user, TimeRange.DAY))
+
+    assert found is not None
+    assert found.status is status
+    assert found.runbook == target
+    assert target in _headings()
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_the_warning_about_old_samples_links_to_help(
+    client: Client, settings: Any, stored: bool
+) -> None:
+    settings.OPERATIONS_RUNBOOK_URL = RUNBOOK_URL
+    client.force_login(UserFactory.create(is_staff=True, is_superuser=True))
+    if stored:
+        old = timezone.now() - timedelta(minutes=20)
+        Sample.objects.create(metric="emails_waiting", at=old, value=1)
+
+    html = client.get(
+        reverse("admin:operations_tab", args=["matches"])
+    ).content.decode()
+
+    found = re.search(r'<p[^>]*id="operations-warning">(.*?)</p>', html, re.DOTALL)
+    assert found
+    assert f'href="{RUNBOOK_URL}#{PAGE}"' in found.group(1)
+    assert "What to do" in found.group(1)

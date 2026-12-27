@@ -170,7 +170,7 @@ def end_login_without_account(session: SessionBase) -> None:
     clear_login(request)
 
 
-def check_lifetime(session: SessionBase) -> bool:
+def check_lifetime(session: SessionBase, *, touch: bool = True) -> bool:
     """Whether ``session`` may still be used: False once it has ended.
 
     It first ends a waiting login whose Account is gone
@@ -182,6 +182,10 @@ def check_lifetime(session: SessionBase) -> bool:
     session is short is read from the database again then, and whenever
     the stored value is missing or not a bool, so a membership gained
     mid-session applies at the next refresh (#232).
+
+    ``touch`` False is for a request nobody made by hand, a timed refresh of
+    an Operations page (#806, ADR 0165, OD27): last seen stays where it is.
+    The session ends at the same time as it would without that request.
     """
     end_login_without_account(session)
     if SESSION_KEY not in session:
@@ -199,13 +203,17 @@ def check_lifetime(session: SessionBase) -> bool:
         return False
     if now - seen >= settings.SESSION_SEEN_REFRESH_SECONDS:
         if not noted:
-            _note_short(session)
+            short = _holds_access_role(session)
             # A membership gained since may end the session already: check
             # the short ends from the last seen time before this refresh.
-            if now >= _ends(started, seen, short=_is_short(session)):
+            if now >= _ends(started, seen, short=short):
                 return False
-        _set_times(session, started, now)
-    elif noted:
+            if touch:
+                session[SESSION_SHORT_KEY] = short
+        if touch:
+            _set_times(session, started, now)
+            return True
+    if noted:
         _set_times(session, started, seen)
     return True
 

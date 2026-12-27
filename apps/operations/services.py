@@ -496,3 +496,19 @@ def last_sample_at() -> datetime | None:
     """
     latest: datetime | None = Sample.objects.aggregate(at=Max("at"))["at"]
     return latest
+
+
+def read_latest(
+    names: Iterable[str], since: datetime
+) -> dict[tuple[str, str], tuple[datetime, float]]:
+    """The newest sample of each series of ``names`` from ``since`` on, as
+    its time and value, by metric and label. A series without one is left
+    out. One query."""
+    metrics = [registry.get_metric(name).name for name in dict.fromkeys(names)]
+    rows = (
+        Sample.objects.filter(metric__in=metrics, at__gte=since)
+        .order_by("metric", "label", "-at")
+        .distinct("metric", "label")
+        .values_list("metric", "label", "at", "value")
+    )
+    return {(metric, label): (at, value) for metric, label, at, value in rows}

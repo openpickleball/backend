@@ -432,12 +432,15 @@ def test_the_operations_page_counts_open_reviews() -> None:
     _review()
     _review()
     _clear(_client(_moderator()), [_review()])
+    activity = reverse("admin:operations_tab", args=["activity"])
     staff: User = UserFactory.create(is_staff=True)
+    # The count needs the permission of its list (ADR 0165).
+    assert _client(staff).get(activity).status_code == 403
 
-    html = _get(_client(staff), reverse("admin:operations"))
+    html = _get(_client(_moderator()), activity)
 
     found = re.search(
-        r'<div class="module" id="ops-moderation">(.*?)</div>', html, re.DOTALL
+        r'<div class="module" id="ops-facts">(.*?)</div>', html, re.DOTALL
     )
     assert found
     section = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", found.group(1)))

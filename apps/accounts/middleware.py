@@ -1,4 +1,4 @@
-"""Account middleware (#100, ADR 0047, #337)."""
+"""Account middleware (#100, ADR 0047, #337, #806)."""
 
 from collections.abc import Callable
 from types import CodeType
@@ -7,9 +7,27 @@ from typing import Final
 from allauth.headless.internal.restkit.views import RESTView
 from django.contrib.auth.models import AnonymousUser
 from django.http import HttpRequest, HttpResponseBadRequest, HttpResponseBase
+from django.urls import reverse
 
 from apps.accounts.devices import write_marker
 from apps.accounts.sessions import check_lifetime, end_session
+
+# What the Operations pages' script sends with a refresh its timer made
+# (apps/operations/static/operations/dashboard.js).
+REFRESH_HEADER: Final = "X-Operations-Refresh"
+
+
+def is_background_refresh(request: HttpRequest) -> bool:
+    """Whether a timer, not a person, asked for this Operations page (#806).
+
+    Anyone can send the header. It only keeps their own session from
+    lasting longer.
+    """
+    return (
+        request.method in ("GET", "HEAD")
+        and request.headers.get(REFRESH_HEADER) == "true"
+        and request.path.startswith(reverse("admin:operations"))
+    )
 
 
 class SessionLifetimeMiddleware:
@@ -18,8 +36,10 @@ class SessionLifetimeMiddleware:
     It runs after ``AuthenticationMiddleware``. An ended session is
     deleted, with its user session row, and the request goes on signed
     out. The check also ends a login waiting at the MFA step whose Account
-    is gone (#882). App session tokens are checked when allauth's token strategy
-    looks them up (``apps.accounts.token_strategy``).
+    is gone (#882). App session tokens are checked when allauth's token
+    strategy looks them up (``apps.accounts.token_strategy``). A timed
+    refresh of an Operations page never moves the session's last seen time
+    (ADR 0165, OD27).
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]):
@@ -27,7 +47,9 @@ class SessionLifetimeMiddleware:
 
     def __call__(self, request: HttpRequest) -> HttpResponseBase:
         session = getattr(request, "session", None)
-        if session is not None and not check_lifetime(session):
+        if session is not None and not check_lifetime(
+            session, touch=not is_background_refresh(request)
+        ):
             end_session(session)
             request.user = AnonymousUser()
         return self.get_response(request)
