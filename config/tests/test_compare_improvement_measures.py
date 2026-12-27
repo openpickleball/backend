@@ -99,6 +99,17 @@ def test_only_a_rising_pool_moves_the_last_join_week() -> None:
     ]
 
 
+def test_weaker_newcomers_only_start_lower() -> None:
+    mixed = compare.make_people(world())
+    weaker = compare.make_people(world(pool=compare.WEAKER))
+
+    assert compare.NEWCOMER_DROP == 0.7
+    assert weaker == [
+        person if person.join == 0 else replace(person, start=person.start - 0.7)
+        for person in mixed
+    ]
+
+
 def test_match_counts_follow_the_play_rate() -> None:
     people = [
         replace(PERSON, id=f"P{number:03d}", rate=rate)
@@ -336,8 +347,29 @@ def test_improvement_caught_comes_with_the_number_of_players() -> None:
     rows = [row(1.0, change=0.5), row(0.0, change=0.5), row(1.0), row(None, change=0.5)]
     verdict = compare.Verdict("year_change", "everyone", rows, {10: 0.5}, {10: 0.5})
 
-    assert compare.BY_RATE["+0.5, 52 a year"](verdict) == "50.0% (2)"
-    assert compare.BY_RATE["+0.5, 12 a year"](verdict) == "- (0)"
+    assert compare.CAUGHT[0.5]["52 a year"](verdict) == "50.0% (2)"
+    assert compare.CAUGHT[0.5]["12 a year"](verdict) == "- (0)"
+    assert compare.CAUGHT[0.25]["52 a year"](verdict) == "- (0)"
+
+
+def test_the_main_table_names_the_group_with_the_most_false_alarms() -> None:
+    late = replace(PERSON, join=39)
+    rows = [row(0.0), row(0.0), row(1.0), row(1.0, change=0.5), row(None)]
+    rows += [replace(row(value), person=late) for value in (1.0, 1.0, 0.0)]
+    verdict = compare.Verdict("year_change", "everyone", rows, {10: 0.5}, {10: 0.5})
+    nobody = replace(verdict, rows=[row(None)])
+
+    cell = compare.MAIN["Group with the most false alarms"]
+    assert cell(verdict) == "66.7% (3, joined 3 months before)"
+    assert cell(nobody) == "-"
+
+
+def test_noise_among_level_players_in_a_group() -> None:
+    rows = [row(1.0), row(3.0), row(9.0, change=0.5), row(None)]
+    verdict = compare.Verdict("year_change", "everyone", rows, {}, {})
+
+    assert compare.GROUP_NOISE["52 a year"](verdict) == "1.414 (2)"
+    assert compare.GROUP_NOISE["12 a year"](verdict) == "- (0)"
 
 
 # The results file
@@ -357,12 +389,21 @@ def test_the_results_do_not_depend_on_the_workers(tmp_path: Path) -> None:
     assert "f9149f3c38a01efc" in text
     assert "1 of 1 test seeds" in text
     assert re.findall(r"^## (\d)", text, re.M) == list("123456")
-    assert re.findall(r"^### (.*, .*)$", text, re.M) == [
+    assert re.findall(r"^### (.*, .*)$", text.split("## 6")[1], re.M) == [
         f"{name}, {case}"
         for case in ("form SD 0.0", "form SD 0.4", "random pairing")
         for name in ("Singles", "Doubles")
     ]
-    assert "added after the first full run" in text
+    assert text.count("added after the first full run") == 2
+    assert "must meet it in both" in text
+    together = text.split("## 5")[1].split("## 6")[0]
+    cells = re.findall(
+        r"^\| (all|own change 0|established) \| (.*?) \|", together, re.M
+    )
+    pools = ("mixed", "lifted", "rising", "weaker newcomers")
+    assert cells == 2 * [
+        (who, pool) for who in ("all", "own change 0", "established") for pool in pools
+    ]
     lines = text.splitlines()
     for above, below in pairwise(lines):
         if above.startswith("|") and below.startswith("|"):

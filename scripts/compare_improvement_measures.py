@@ -76,6 +76,9 @@ OTHER_CASES = {
     "random pairing": (FORM_SD, RANDOM_PAIRING_SD),
 }
 LIFT = 0.5  # what the whole pool gains in the lifted and rising pools
+WEAKER = "weaker newcomers"
+NEWCOMER_DROP = 0.7  # how much lower later joiners start in that pool
+SHIFTED_POOLS = ("lifted", "rising", WEAKER)
 
 CALIBRATION_SEEDS = range(40)
 TEST_SEEDS = range(100, 140)
@@ -115,7 +118,7 @@ class World:
 
     seed: int
     rating_format: RatingFormat
-    pool: str = "mixed"  # or lifted, or rising
+    pool: str = "mixed"  # or one of SHIFTED_POOLS
     form_sd: float = FORM_SD
     pairing_sd: float = PAIRING_SD
     players: int = PLAYERS
@@ -189,6 +192,13 @@ def make_people(world: World) -> list[Person]:
             change = _pick(draws["change"], CHANGES)
             partner = next((other for other in ids if other != player), None)
             people.append(Person(player, start, change, rate, join, partner))
+    if world.pool == WEAKER:
+        return [
+            person
+            if person.join == 0
+            else replace(person, start=person.start - NEWCOMER_DROP)
+            for person in people
+        ]
     if world.pool == "rising":
         return [
             replace(person, join=RISING_JOIN_WEEK)
@@ -525,16 +535,28 @@ class Verdict:
         rates = [rate for rate in each if rate is not None]
         return stdev(rates) / math.sqrt(len(rates)) if len(rates) > 1 else None
 
+    def worst_group(self) -> tuple[float, int, str] | None:
+        """The group of level players with the most false alarms, and its size."""
+        rates = {
+            name: rate
+            for name, rule in GROUPS.items()
+            if (rate := self.shown(_both(LEVEL, rule))) is not None
+        }
+        if not rates:
+            return None
+        name = max(rates, key=rates.__getitem__)
+        return rates[name], sum(map(_both(LEVEL, GROUPS[name]), self.seen)), name
+
     def meets_bar(self) -> bool:
         """The bar, fixed before the first run."""
         level, worse = self.shown(LEVEL), self.shown(WORSE)
         some, much = self.shown(_changed(0.25)), self.shown(_changed(0.5))
         if level is None or worse is None or some is None or much is None:
             return False
-        groups = [self.shown(_both(LEVEL, rule)) for rule in GROUPS.values()]
+        worst = self.worst_group()
         return (
             level <= 0.06
-            and all(rate is None or rate <= 0.10 for rate in groups)
+            and (worst is None or worst[0] <= 0.10)
             and worse <= 0.01
             and some >= 0.5
             and much >= 0.8
@@ -555,11 +577,27 @@ def _count_column(who: Rule) -> Column:
     return lambda one: f"{_percent(one.shown(who))} ({sum(map(who, one.seen))})"
 
 
+def _by_group(who: Rule) -> dict[str, Column]:
+    return {name: _count_column(_both(who, rule)) for name, rule in GROUPS.items()}
+
+
+def _worst_group(one: Verdict) -> str:
+    worst = one.worst_group()
+    return "-" if worst is None else f"{_percent(worst[0])} ({worst[1]}, {worst[2]})"
+
+
+def _group_noise_column(who: Rule) -> Column:
+    def cell(one: Verdict) -> str:
+        values = _values(filter(who, one.seen), one.name)
+        return f"{_number(_spread(values))} ({len(values)})"
+
+    return cell
+
+
 def _noise_column(change: float) -> Column:
     def cell(one: Verdict) -> str:
         values = _values(filter(_changed(change), one.seen), one.name)
-        spread = stdev(values) if len(values) > 1 else None
-        return f"{_number(_mean(values))} ({_number(spread)})"
+        return f"{_number(_mean(values))} ({_number(_spread(values))})"
 
     return cell
 
@@ -579,6 +617,7 @@ MAIN: dict[str, Column] = {
     "False alarms, 95% threshold (SE)": lambda one: (
         f"{_percent(one.shown(LEVEL))} ({_percent(one.standard_error())})"
     ),
+    "Group with the most false alarms": _worst_group,
     "Got worse, shown as improving": lambda one: _percent(one.shown(WORSE)),
     "Caught at +0.25": lambda one: _percent(one.shown(_changed(0.25))),
     "Caught at +0.5": lambda one: _percent(one.shown(_changed(0.5))),
@@ -587,11 +626,9 @@ MAIN: dict[str, Column] = {
     ),
     "Meets the bar": lambda one: "yes" if one.meets_bar() else "no",
 }
-BY_GROUP = {group: _count_column(_both(LEVEL, rule)) for group, rule in GROUPS.items()}
-BY_RATE = {
-    f"+{change}, {rate} a year": _count_column(_both(_changed(change), _rate(rate)))
-    for change in (0.25, 0.5)
-    for rate in RATES
+CAUGHT = {change: _by_group(_changed(change)) for change in (0.25, 0.5)}
+GROUP_NOISE = {
+    name: _group_noise_column(_both(LEVEL, rule)) for name, rule in GROUPS.items()
 }
 NOISE = {f"{change:+}": _noise_column(change) for change in sorted(CHANGES)}
 NOISE["Correlation with the truth"] = _correlation
@@ -628,15 +665,20 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
             for pool in ("mixed", "lifted")
         )
         same = sum(map(str.__eq__, mixed, lifted))
+        early: dict[str, Rule] = {
+            "all": lambda row: True,
+            "own change 0": LEVEL,
+            "established": lambda row: row.established,
+        }
         lines = []
-        for who in ("all", "own change 0"):
-            for pool in ("mixed", "lifted", "rising"):
+        for who, rule in early.items():
+            for pool in ("mixed", *SHIFTED_POOLS):
                 some = [
                     row
                     for row in rows(fmt, pool, MAIN_CASE, test)
-                    if row.person.join == 0 and (who == "all" or LEVEL(row))
+                    if row.person.join == 0 and rule(row)
                 ]
-                gain = 0.0 if pool == "mixed" else LIFT
+                gain = LIFT if pool in ("lifted", "rising") else 0.0
                 truth = _mean([row.person.change + gain for row in some])
                 means = [truth, *(_mean(_values(some, name)) for name in MEASURES)]
                 lines.append([who, pool, *map(_number, means)])
@@ -648,16 +690,30 @@ def report(seasons: Mapping[World, Season], seeds: int, players: int) -> str:
 
     judged = {fmt: verdicts(fmt, MAIN_CASE) for fmt in FORMATS}
     parts = [_header(seeds, players)]
-    for title, columns in (
-        ("1. How each measure did", MAIN),
-        ("2. False alarms by group (number of level players)", BY_GROUP),
-        ("3. Improvement caught, by matches a year (number of players)", BY_RATE),
-        ("4. Mean (SD) of the value at each true change", NOISE),
-    ):
+    sections: dict[str, dict[str, Mapping[str, Column]]] = {
+        "1. How each measure did": {"": MAIN},
+        "2. False alarms by group (number of level players)": {"": _by_group(LEVEL)},
+        "3. Improvement caught, by group (number of players)": {
+            f", +{change}": columns for change, columns in CAUGHT.items()
+        },
+        "4. Mean (SD) of the value at each true change": {
+            "": NOISE,
+            ", SD among level players by group (number of players)": GROUP_NOISE,
+        },
+    }
+    for title, tables in sections.items():
         parts.append(f"## {title}")
         for fmt in FORMATS:
-            parts += [f"### {fmt.value.capitalize()}", _judged(judged[fmt], columns)]
-    parts.append("## 5. A pool that improves together")
+            for name, columns in tables.items():
+                parts += [
+                    f"### {fmt.value.capitalize()}{name}",
+                    _judged(judged[fmt], columns),
+                ]
+    parts += [
+        "## 5. A pool that improves together, or changes",
+        f"In the {WEAKER} pool nobody improves on average, but everyone who joins later"
+        f" starts {NEWCOMER_DROP} lower. It was added after the first full run.",
+    ]
     for fmt in FORMATS:
         parts += [f"### {fmt.value.capitalize()}", together(fmt)]
     parts += [
@@ -685,7 +741,8 @@ Generated by `scripts/compare_improvement_measures.py`, do not edit. Every playe
 - Thresholds from {seeds} of {len(CALIBRATION_SEEDS)} calibration seeds (from {CALIBRATION_SEEDS[0]}), results from {seeds} of {len(TEST_SEEDS)} test seeds (from {TEST_SEEDS[0]}).
 - "Shown a value" is a share of all players. Every other share is of the players who are shown a value.
 - since_start, year_change, and two_halves are in rating points, standing in percentiles, beat_expected and same_opponents in points out of 100.
-- The bar, in both formats: at most 5% false alarms (up to 6% allows for sampling error) and at most 10% in every group of table 2, at most 1% of the players who got worse shown as improving, and at least 50% caught at +0.25 and 80% at +0.5."""
+- The bar, in both formats: at most 5% false alarms (up to 6% allows for sampling error) and at most 10% in every group of table 2, at most 1% of the players who got worse shown as improving, and at least 50% caught at +0.25 and 80% at +0.5.
+- "Meets the bar" judges one format at a time. A good enough measure must meet it in both."""
 
 
 def _judged(verdicts: Iterable[Verdict], columns: Mapping[str, Column]) -> str:
@@ -711,6 +768,10 @@ def _mean(values: Sequence[float]) -> float | None:
     return fmean(values) if values else None
 
 
+def _spread(values: Sequence[float]) -> float | None:
+    return stdev(values) if len(values) > 1 else None
+
+
 def _percent(value: float | None) -> str:
     return "-" if value is None else f"{value:.1%}"
 
@@ -733,9 +794,7 @@ def _worlds(seeds: int, players: int) -> list[World]:
         for case in (MAIN_CASE, *OTHER_CASES.values())
         for seed in (*CALIBRATION_SEEDS[:seeds], *test)
     ]
-    seasons += [
-        (pool, MAIN_CASE, seed) for pool in ("lifted", "rising") for seed in test
-    ]
+    seasons += [(pool, MAIN_CASE, seed) for pool in SHIFTED_POOLS for seed in test]
     return [
         World(seed, fmt, pool, *case, players)
         for fmt in FORMATS
