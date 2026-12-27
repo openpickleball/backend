@@ -145,7 +145,6 @@ class CardRating:
     level: str
     # The ring's parts: the path, and whether the level fills it.
     ring: tuple[tuple[str, bool], ...]
-    provisional: bool
     demonstration: bool
     updated_at: datetime
 
@@ -164,7 +163,6 @@ def _card_rating(state: RatingState) -> CardRating:
         # The stored level only, as in the app: no reliability number.
         level=LEVEL_WORDS[out.reliability_level],
         ring=tuple((path, part < filled) for part, path in enumerate(_RING)),
-        provisional=out.provisional or not out.established,
         demonstration=out.demonstration,
         updated_at=out.updated_at.astimezone(UTC),
     )

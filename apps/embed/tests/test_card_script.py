@@ -160,7 +160,7 @@ def test_both_scripts_give_the_card_the_same_heights() -> None:
     # The browser tests measure the card in the second one only.
     old, new = (_style(path) for path in SOURCES.values())
 
-    assert "height: 37.5em" in old
+    assert "height: 34.5em" in old
     assert old == new
 
 
