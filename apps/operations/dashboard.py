@@ -17,6 +17,7 @@ shows how to add to them. This module loads no model until a page is read.
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
@@ -209,6 +210,16 @@ def kept_check[T](
 # The parts of a tab
 
 
+class Runbook(StrEnum):
+    """The headings of ``docs/runbook.md`` that a result links to."""
+
+    OPERATIONS_PAGE = "4-the-staff-operations-page"
+    EMAILS_LATE = "emails-are-late"
+    WEBHOOKS_LATE = "webhook-events-arrive-late"
+    RATINGS_LATE = "ratings-are-late"
+    COMMON_CAUSES = "common-causes"
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     """Whether an area is well, with the reason in one line.
@@ -352,7 +363,7 @@ class Tab:
             return None
         judge = self.judge
         return _part(f"{self.slug}-status", lambda: judge(view)) or Finding(
-            Status.UNAVAILABLE, "A check of this area failed."
+            Status.UNAVAILABLE, "A check of this area failed.", Runbook.OPERATIONS_PAGE
         )
 
     def read_facts(self, view: View) -> list[FactRow]:
@@ -446,6 +457,7 @@ class Page:
     now: datetime
     last_sample: "Check[datetime | None]"
     samples_are_late: bool
+    samples_runbook_href: str
     tabs: list[Link]
     ranges: list[Link]
     links: list[Link]
@@ -499,6 +511,7 @@ def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
         now=view.now,
         last_sample=view.last_sample_at,
         samples_are_late=view.samples_are_late,
+        samples_runbook_href=_runbook_href(Runbook.OPERATIONS_PAGE),
         tabs=_tab_links(visible, slug, view),
         ranges=_range_links(slug, view) if charts else [],
         links=_outside_links(),
@@ -510,7 +523,7 @@ def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
     return replace(
         page,
         finding=finding,
-        runbook_href=_runbook_href(finding),
+        runbook_href=_runbook_href(finding.runbook if finding else ""),
         note=tab.note,
         facts_title=tab.facts_title,
         facts=tab.read_facts(view),
@@ -565,8 +578,6 @@ def _outside_links() -> list[Link]:
     return [link for link in links if link.href]
 
 
-def _runbook_href(finding: Finding | None) -> str:
+def _runbook_href(heading: str) -> str:
     base: str = settings.OPERATIONS_RUNBOOK_URL
-    if finding is None or not finding.runbook or not base:
-        return ""
-    return f"{base}#{finding.runbook}"
+    return f"{base}#{heading}" if heading and base else ""

@@ -19,13 +19,14 @@ from apps.operations.dashboard import (
     Fact,
     Finding,
     HistoryChart,
+    Runbook,
     Section,
     Tab,
     View,
 )
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
-from apps.operations.tabs import TABS, Runbook
+from apps.operations.tabs import TABS
 from config import operations
 from config.celery import HEARTBEAT_CACHE_KEY
 

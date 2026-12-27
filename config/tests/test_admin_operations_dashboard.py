@@ -437,4 +437,6 @@ def test_the_links_come_from_settings(superuser_client: Client, settings: Any) -
             value
         )
     # No heartbeat yet is a warning, with its section of the runbook.
-    assert f'href="{LINKS["OPERATIONS_RUNBOOK_URL"]}#common-causes"' in html
+    assert (
+        f'href="{LINKS["OPERATIONS_RUNBOOK_URL"]}#4-the-staff-operations-page"' in html
+    )

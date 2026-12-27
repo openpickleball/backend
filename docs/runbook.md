@@ -197,6 +197,27 @@ Then the cause is probably OPEN's: its worker could not reach the internet for t
 
 One worker sends every event, beside all other tasks. The endpoints of one application share 30 seconds of each minute (ADR 0136), so one slow partner cannot hold the worker. Two or more slow applications together still can. Then every event waits its turn: a retry goes in turns, the application tried longest ago first, and the first try of a new event goes when its own message reaches the front of the queue. Nothing is lost before the 72 hour limit. To see who is slow, sum `duration_ms` of the last hour's `WebhookDelivery` rows by `endpoint__application`.
 
+### Emails are late
+
+The public email status (`/api/v1/status/email`) is `delayed`: a queued email has waited longer than `OPEN_EMAIL_DELAY_THRESHOLD_SECONDS` (default 30 minutes) and was neither sent nor given up. Most often the worker stopped, or a long task holds it.
+
+1. On the Tasks tab of the Operations page, look at the last worker heartbeat and the `email` queue. A late heartbeat or a queue that grows points at the worker: see step 2 for the `worker` and `beat` components.
+2. Search the worker logs and Sentry for `kept for the sweep`. It means that a send failed with an error on OPEN's side. The line names the email's row, its template, and the error's class. Fix the cause. The email stays queued.
+3. A lost queue message leaves nothing in the logs. `sweep_queued_emails` runs every 15 minutes and queues an email again when it is over an hour old and had no try in the last hour. It needs beat and the worker.
+4. A line `not sent` and `Deleted.` means that the email provider refused the email, or still failed after five retries. OPEN gave that email up, so it does not make the status late, but the player never got it. Check the provider's status page and its dashboard.
+5. If the emails cannot go out soon, note that `sweep_queued_emails` deletes a queued email after three days.
+
+The daily email budget does not make this status late. An email that waits for the budget is not queued yet: see [Email budget warnings](#email-budget-warnings).
+
+### Ratings are late
+
+The public rating status (`/api/v1/status/ratings`) is `delayed`: the oldest change that is not in the ratings has waited longer than `OPEN_RATING_DELAY_THRESHOLD_SECONDS` (default 1 hour). The change is a counted match, or a request for a replay. Nothing is lost, because the ratings always come from the ledger.
+
+1. On the Tasks tab of the Operations page, look at the last worker heartbeat and the `ratings` queue. A late heartbeat or a queue that grows points at the worker: see step 2 for the `worker` and `beat` components.
+2. Find out if a long replay is running. The one worker process does one task at a time, so everything else waits for it. The Ratings tab shows only finished replays, with how long each took. A replay is stopped after 30 minutes.
+3. Search the worker logs and Sentry for `Replay task failed` and `Live update task failed`. Each line names the error's class. After a failed live update, OPEN asks for a replay that includes the match. After a failed replay the request stays, and `replay_ratings` runs again every 15 minutes, so an error that comes back each time needs a fix.
+4. In Sentry Crons, check the `replay-ratings` monitor. If its runs are missing, beat stopped.
+
 ### A community chart is wrong or unsafe
 
 The community charts (`GET /api/v1/insights/community`, ADR 0153) come from two stored releases: the ratings by age and by division (`ratings_by_age`, `ratings_by_division`) are made once a month, and the other charts once a week. A third release has the two prediction charts, `live_predictions` and `upset_rate`. They are in the answer of `GET /api/v1/insights/predictions` instead (ADR 0164), where a withdrawn chart is null. They are made at most once a week, and only after at least 20 more matches. Withdraw a chart when its numbers are wrong, or when it shows something that ADR 0153 says must stay hidden. A chart that is only out of date is not wrong.

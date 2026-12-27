@@ -12,7 +12,6 @@ function behind the public status page.
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import Any, Final
 
 from django.urls import reverse
@@ -31,6 +30,7 @@ from apps.operations.dashboard import (
     Finding,
     HistoryChart,
     Kept,
+    Runbook,
     Section,
     Tab,
     Unavailable,
@@ -55,14 +55,6 @@ VIEW_MATCHES: Final = "matches.view_match"
 VIEW_QUESTIONS: Final = "clubs.view_organizerverificationrequest"
 VIEW_REREVIEWS: Final = "clubs.view_organizerrereview"
 VIEW_APP_REVIEWS: Final = "partners.view_applicationreview"
-
-
-class Runbook(StrEnum):
-    """The headings of ``docs/runbook.md`` that a problem links to."""
-
-    OPERATIONS_PAGE = "4-the-staff-operations-page"
-    WEBHOOKS_LATE = "webhook-events-arrive-late"
-    COMMON_CAUSES = "common-causes"
 
 
 # Text
@@ -139,7 +131,7 @@ def _judge_tasks(view: View) -> Finding:
         return _long_queues(Status.PROBLEM, long, waiting)
     if beat is None:
         return Finding(
-            Status.WARNING, "No worker heartbeat yet.", Runbook.COMMON_CAUSES
+            Status.WARNING, "No worker heartbeat yet.", Runbook.OPERATIONS_PAGE
         )
     if long := [name for name, value in waiting.items() if value >= QUEUE_WARNING]:
         return _long_queues(Status.WARNING, long, waiting)
@@ -190,7 +182,7 @@ def _judge_delivery(view: View) -> Finding:
     if emails and webhooks:
         return Finding(Status.OK, "Emails and webhook events are on time.")
     if webhooks:
-        return Finding(Status.PROBLEM, "Emails are late.", Runbook.COMMON_CAUSES)
+        return Finding(Status.PROBLEM, "Emails are late.", Runbook.EMAILS_LATE)
     if emails:
         return Finding(
             Status.PROBLEM, "Webhook events are late.", Runbook.WEBHOOKS_LATE
@@ -238,7 +230,7 @@ def _judge_ratings(view: View) -> Finding:
         Status.PROBLEM,
         f"The oldest change not in the ratings has waited "
         f"{timesince(view.now - waited, view.now)}.",
-        Runbook.COMMON_CAUSES,
+        Runbook.RATINGS_LATE,
     )
 
 
