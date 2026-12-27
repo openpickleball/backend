@@ -10,6 +10,9 @@ address, and the command prints the first ``DEV_LOGINS`` of them (#195).
 ``DEV_PASSWORD`` is a published, development-only value, not a secret:
 it is only ever set on records this DEBUG-only command makes.
 
+Every run also adds 13 months of made-up operations history (#804,
+``apps.devdata.operations``), for the staff Operations page.
+
 ``--insights empty|sparse|full`` makes one level of Insights data
 (#727, ``apps.devdata.insights``) in place of the default set, for an
 empty database. ``--seed N`` seeds Faker and factory_boy's shared random
@@ -25,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 
 MIN_PLAYERS = 4
 DEFAULT_PLAYERS = 20
@@ -55,7 +59,8 @@ class Command(BaseCommand):
         "confirmed Matches for local development, and print dev logins "
         "for the first Players. With --insights, make one level of "
         "Insights data instead, on an empty database; its ratings come "
-        "from one full replay at the end. Runs only with DJANGO_DEBUG on."
+        "from one full replay at the end. Either way, add made-up "
+        "operations history. Runs only with DJANGO_DEBUG on."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -143,6 +148,7 @@ class Command(BaseCommand):
             f"{summary.organizers} verified organizers, {summary.events} "
             f"events, and {summary.matches} confirmed matches."
         )
+        self._operations()
         self._logins(summary.logins)
 
     def _insights(self, summary: "insights.InsightsSummary") -> None:
@@ -161,7 +167,19 @@ class Command(BaseCommand):
             f"{summary.established_singles} established in singles, "
             f"{summary.established_doubles} in doubles."
         )
+        self._operations()
         self._logins(summary.logins)
+
+    def _operations(self) -> None:
+        # Imported here for the same reason as in handle(), after its check.
+        from factory.random import randgen
+
+        from apps.devdata.operations import seed_operations
+
+        metrics = seed_operations(timezone.now(), randgen)
+        self.stdout.write(
+            f"Added 13 months of made-up operations history for {metrics} metrics."
+        )
 
     def _logins(self, all_logins: "Sequence[DevLogin]") -> None:
         logins = all_logins[:DEV_LOGINS]
