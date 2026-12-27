@@ -104,7 +104,7 @@ The project owner decided issue #384 on 2026-12-26. Players want to find players
 
 A search by place alone is the easiest way to list players, since it needs no guess at a name.
 
-- **100 a day, at most 20 players each,** is at most 2,000 rows a day for one Account. A player who reads every page of ten places a day fits: 10 pages each. Copying 100,000 players this way takes one Account 50 days or more.
+- **100 a day, at most 20 players each,** is at most 2,000 rows a day for one Account. A player who reads ten places a day to the end fits: 10 pages each, at 20 a page. Copying 100,000 players this way takes one Account 50 days or more.
 - **Inside the 300, not on top of it,** so the most one Account can collect from search in a day stays at 6,000 rows, as before this amendment.
 - **200 players deep** covers a town or a mid-sized city in full. In a large city or a whole region it stops at names early in the alphabet, which is why the name can be added. A scraper cannot walk a whole region from one search.
 - Fixed windows still allow about twice a limit across midnight UTC, here about 200 place searches. Accepted, as above.
