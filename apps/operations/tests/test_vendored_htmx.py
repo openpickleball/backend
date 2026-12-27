@@ -26,6 +26,10 @@ LIBRARY = VENDOR / f"htmx-{VERSION}.min.js"
 # sha256 of dist/htmx.min.js in the npm package. Our file only adds the line
 # break at its end that the end-of-file hook asks for.
 SHA256 = "d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717"
+INTEGRITY = (
+    "sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt"
+    "636dtamA=="
+)
 TEMPLATES = settings.BASE_DIR / "apps/operations/templates/admin/operations"
 
 
@@ -39,6 +43,12 @@ def test_the_file_is_the_npm_file() -> None:
 def test_there_is_one_copy_of_the_library() -> None:
     copies = settings.BASE_DIR.glob("apps/*/static/**/*htmx*.js")
     assert list(copies) == [LIBRARY]
+
+
+def test_the_docs_record_the_file() -> None:
+    docs = (settings.BASE_DIR / "docs/operations-dashboard.md").read_text()
+    for fact in (LIBRARY.name, VERSION, SHA256, INTEGRITY):
+        assert fact in docs
 
 
 def test_production_storage_collects_the_files(tmp_path: Path) -> None:
