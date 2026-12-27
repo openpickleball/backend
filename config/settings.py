@@ -583,6 +583,34 @@ def _optional_origin(name: str, *, require_https: bool, reason: str = "") -> str
     return value
 
 
+# A link for staff to follow: https, a host, an optional port, then any
+# path and query of printable ASCII. No user info, fragment, space,
+# backslash, or control character.
+_LINK_URL = re.compile(
+    r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*"
+    r"(?::(?P<port>[1-9][0-9]{0,4}))?"
+    r"(?:[/?][!\"$-\[\]-~]*)?"
+)
+
+
+def _link_url(name: str) -> str:
+    """Read an optional https link, failing fast without echoing it.
+
+    Unset or empty gives "", and the page then leaves the link out.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return ""
+    match = _LINK_URL.fullmatch(value)
+    if match is None or int(match.group("port") or 1) > 65535:
+        raise ImproperlyConfigured(
+            f"{name} is not a link. Use an https URL with a host, with no user "
+            "info, fragment, space, or backslash, or leave it empty (see "
+            ".env.example)."
+        )
+    return value
+
+
 # A WebAuthn relying party ID: a lowercase DNS name of labels made of
 # a-z, 0-9, and inner hyphens, with at least one dot and a last label
 # that is not all digits (so no IP address), or localhost. No scheme,
@@ -3122,6 +3150,14 @@ SENTRY_ENABLE_LOGS = _flag("SENTRY_ENABLE_LOGS", False)
 # local development, sandboxes, and self-hosted copies never call GitHub.
 # It reaches a maintainer only with SENTRY_DSN set.
 STATUS_CHECKS_ALERT_ENABLED = _flag("STATUS_CHECKS_ALERT_ENABLED", False)
+
+# The links on the staff Operations pages (#806). Each is left out when
+# empty, the default. A problem links to its section of the runbook, so
+# OPERATIONS_RUNBOOK_URL is the address of docs/runbook.md itself.
+OPERATIONS_APP_PLATFORM_URL = _link_url("OPERATIONS_APP_PLATFORM_URL")
+OPERATIONS_SENTRY_URL = _link_url("OPERATIONS_SENTRY_URL")
+OPERATIONS_STATUS_PAGE_URL = _link_url("OPERATIONS_STATUS_PAGE_URL")
+OPERATIONS_RUNBOOK_URL = _link_url("OPERATIONS_RUNBOOK_URL")
 
 if SENTRY_DSN:
     from config.sentry import init_sentry

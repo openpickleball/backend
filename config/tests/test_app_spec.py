@@ -156,6 +156,9 @@ SECRETS = {
     "PROFILE_PICTURES_SECRET_ACCESS_KEY",
     # The Google OAuth client's secret (#177, ADR 0151).
     "GOOGLE_SECRET",
+    # Links for staff that hold account ids (#806).
+    "OPERATIONS_APP_PLATFORM_URL",
+    "OPERATIONS_SENTRY_URL",
 }
 BINDINGS = {
     "REDIS_URL": "${valkey.DATABASE_URL}",
@@ -179,6 +182,11 @@ LITERALS = {
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
     # The alert for a stopped status page check timer (#544, ADR 0112).
     "STATUS_CHECKS_ALERT_ENABLED": "true",
+    # The two public links on the staff Operations pages (#806).
+    "OPERATIONS_STATUS_PAGE_URL": "https://status.openpb.org/",
+    "OPERATIONS_RUNBOOK_URL": (
+        "https://github.com/openpickleball/backend/blob/main/docs/runbook.md"
+    ),
     # Passkeys for staff on the admin's own origin (#466, ADR 0158).
     "ADMIN_WEBAUTHN_ORIGIN": "https://api.openpb.org",
     # Sign in with Google (#177, ADR 0151). The client id is public.

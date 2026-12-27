@@ -40,6 +40,7 @@ from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
 from apps.matches.models import Match, RatingFormat
+from apps.operations.thresholds import HEARTBEAT_LATE_AFTER
 from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
@@ -55,8 +56,6 @@ BROKER_TIMEOUT_SECONDS = 2
 # How long the worker inspection waits for replies, in seconds.
 INSPECT_TIMEOUT_SECONDS = 1.0
 REPLAYS_SHOWN = 10
-# A heartbeat older than this shows "late": three missed 5-minute runs.
-HEARTBEAT_LATE_AFTER = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
