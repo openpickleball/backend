@@ -1,0 +1,411 @@
+"""How the Operations dashboard is put together (#806, ADR 0165).
+
+A tab is made of parts: facts (rows of a table), sections (anything else,
+with a template of its own), and history charts. Each part says who may
+see it (OD26), and ``may_see`` is the one place that decides. A tab has no
+permission of its own: a person sees it when they may see one of its
+parts, and the parts they may not see are left out.
+
+Every read goes through ``View.check``, so one that fails shows
+"unavailable" and leaves the rest of the page alone. The log gets the
+check's name and the exception's class only.
+
+``apps.operations.tabs`` lists the tabs. ``docs/operations-dashboard.md``
+shows how to add to them. This module loads no model until a page is read.
+"""
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final
+
+from django.core.cache import cache
+from django.utils import timezone
+from django.utils.text import slugify
+
+from apps.charts.components import (
+    UNAVAILABLE,
+    ChartKind,
+    ChartSeries,
+    Status,
+    Threshold,
+    TimeChart,
+)
+from apps.operations import registry
+from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from apps.operations.thresholds import SAMPLES_LATE_AFTER
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+    from apps.operations.services import Series, TimeRange
+    from config.operations import Check, WorkerHeartbeat
+
+# How long a refresh may show a check that only a page load runs.
+KEPT_SECONDS: Final = 3600
+
+
+class Unavailable(Exception):
+    """A part needs a check that failed. The check has logged it."""
+
+
+def may_see(user: "_User", seen_by: str) -> bool:
+    """Whether a staff member may see a part or a metric (OD26)."""
+    if seen_by == ALL_STAFF:
+        return True
+    if seen_by == SUPERUSERS:
+        return user.is_superuser
+    return user.has_perm(seen_by)
+
+
+class View:
+    """One request for a page: who asks, for which range, and what was read.
+
+    Each check runs once, and every part that needs it shares the result.
+    So a Valkey that does not answer costs one timeout, not several.
+    ``background`` is a timed refresh, which repeats no expensive check.
+    """
+
+    def __init__(
+        self,
+        user: "_User",
+        time_range: "TimeRange",
+        *,
+        background: bool = False,
+        now: datetime | None = None,
+    ) -> None:
+        self.user = user
+        self.time_range = time_range
+        self.background = background
+        self.now = timezone.now() if now is None else now
+        self._checks: dict[str, Check[Any]] = {}
+
+    def may_see(self, seen_by: str) -> bool:
+        return may_see(self.user, seen_by)
+
+    def check[T](
+        self, name: str, read: Callable[[], T], *, database: bool = True
+    ) -> "Check[T]":
+        """The result of ``read``, which runs once for each ``name``.
+
+        ``database`` runs it in a transaction of its own, under the
+        statement timeout. False is for a read that waits on another
+        service, so no transaction stays open meanwhile.
+        """
+        from config import operations
+
+        if name not in self._checks:
+            self._checks[name] = operations.run_check(
+                name, operations.db_check(read) if database else read
+            )
+        return self._checks[name]
+
+    def need[T](self, name: str, read: Callable[[], T], *, database: bool = True) -> T:
+        """The value of ``check``, or ``Unavailable`` when it failed."""
+        check = self.check(name, read, database=database)
+        if not check.ok:
+            raise Unavailable
+        # ``value`` is None when that is what ``read`` returned.
+        return check.value  # type: ignore[return-value]
+
+    # What several parts share
+
+    @property
+    def stored_heartbeat(self) -> "Check[object]":
+        """The page's one read of the cache, which also tells if it works."""
+        from config import operations
+
+        return self.check(
+            "worker_heartbeat", operations._read_heartbeat, database=False
+        )
+
+    @property
+    def cache_answers(self) -> bool:
+        return self.stored_heartbeat.ok
+
+    @property
+    def heartbeat(self) -> "WorkerHeartbeat | None":
+        from config import operations
+
+        if not self.cache_answers:
+            raise Unavailable
+        stored = self.stored_heartbeat.value
+        return self.need(
+            "worker_heartbeat_value",
+            lambda: operations.parse_heartbeat(stored),
+            database=False,
+        )
+
+    @property
+    def latest_samples(self) -> dict[tuple[str, str], tuple[datetime, float]]:
+        """The newest value of each series, none from old samples (OD25)."""
+        from apps.operations import services
+
+        names = [metric.name for metric in registry.metrics()]
+        since = self.now - SAMPLES_LATE_AFTER
+        return self.need("latest_samples", lambda: services.read_latest(names, since))
+
+    @property
+    def last_sample_at(self) -> "Check[datetime | None]":
+        from apps.operations import services
+
+        return self.check("last_sample_at", services.last_sample_at)
+
+    @property
+    def samples_are_late(self) -> bool:
+        """OD25, also when there is none. Not when it cannot be known."""
+        last = self.last_sample_at
+        return last.ok and (
+            last.value is None or self.now - last.value > SAMPLES_LATE_AFTER
+        )
+
+
+# Checks that a refresh does not repeat
+
+
+@dataclass(frozen=True, slots=True)
+class Kept[T]:
+    """A check's result, and when it ran. No time means that none is kept."""
+
+    value: T | None
+    ok: bool
+    checked_at: datetime | None
+
+
+def kept_check[T](
+    view: View, name: str, read: Callable[[], T], *, database: bool = True
+) -> Kept[T]:
+    """Run an expensive check on a page load, and only show it on a refresh.
+
+    The result stays in the cache for an hour, under a key from code. It
+    may hold names from code, times, counts, and flags, never anything
+    that names a person or a record (OD3).
+    """
+    key = f"operations:kept:{name}"
+    if not view.background:
+        check = view.check(name, read, database=database)
+        kept = (check.value, check.ok, view.now)
+        if view.cache_answers:
+            view.check(
+                f"keep_{name}",
+                lambda: cache.set(key, kept, KEPT_SECONDS),
+                database=False,
+            )
+        return Kept(*kept)
+    if not view.cache_answers:
+        return Kept(None, False, None)
+    found = view.check(f"kept_{name}", lambda: cache.get(key), database=False)
+    if not found.ok:
+        return Kept(None, False, None)
+    return Kept(None, True, None) if found.value is None else Kept(*found.value)
+
+
+# The parts of a tab
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """Whether an area is well, with the reason in one line.
+
+    ``runbook`` is the anchor of a heading in ``docs/runbook.md``.
+    """
+
+    status: Status
+    reason: str
+    runbook: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Value:
+    """The text of a fact, with an optional link beside it."""
+
+    text: str
+    href: str = ""
+    link: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Fact:
+    """One row of a tab's table."""
+
+    title: str
+    seen_by: str
+    read: Callable[[View], Value | str]
+
+
+@dataclass(frozen=True, slots=True)
+class FactRow:
+    title: str
+    value: Value
+
+
+@dataclass(frozen=True, slots=True)
+class Section:
+    """A part with its own template, which gets what ``build`` returns."""
+
+    title: str
+    seen_by: str
+    template: str
+    build: Callable[[View], dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class ShownSection:
+    id: str
+    title: str
+    template: str
+    available: bool
+    context: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryChart:
+    """The stored samples of one metric as lines.
+
+    Who may see it is the metric's own ``seen_by``. ``series_label`` names
+    the line of a metric without labels.
+    """
+
+    id: str
+    title: str
+    metric: str
+    y_label: str
+    series_label: str = ""
+    # A function, so the limit is read with the page.
+    threshold: Callable[[], Threshold] | None = None
+    on_overview: bool = False
+
+    @property
+    def seen_by(self) -> str:
+        return registry.get_metric(self.metric).seen_by
+
+    def draw(self, series: "Iterable[Series]") -> TimeChart:
+        metric = registry.get_metric(self.metric)
+        found = list(series)
+        return TimeChart(
+            id=self.id,
+            title=self.title,
+            kind=ChartKind.LINE,
+            unit=metric.unit,
+            y_label=self.y_label,
+            step=found[0].step,
+            series=[
+                ChartSeries(one.label or self.series_label or self.title, one.points)
+                for one in found
+            ],
+            threshold=None if self.threshold is None else self.threshold(),
+        )
+
+    def unavailable(self) -> TimeChart:
+        return TimeChart(
+            id=self.id,
+            title=self.title,
+            kind=ChartKind.LINE,
+            unit=registry.get_metric(self.metric).unit,
+            y_label=self.y_label,
+            step=timedelta(minutes=5),
+            series=[ChartSeries(self.title, ())],
+            available=False,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Tab:
+    """One area of the dashboard.
+
+    ``judge`` gives its status, on its tile and at its top. It sees every
+    check, so it must not tell a person about a part they may not see: ask
+    ``view.may_see`` first when the parts have different permissions.
+    """
+
+    slug: str
+    title: str
+    judge: Callable[[View], Finding] | None = None
+    facts: tuple[Fact, ...] = ()
+    sections: tuple[Section, ...] = ()
+    charts: tuple[HistoryChart, ...] = ()
+    facts_title: str = "Now"
+    note: str = ""
+
+    def for_viewer(self, view: View) -> "Tab":
+        """This tab with only the parts this person may see (OD26)."""
+        return replace(
+            self,
+            facts=tuple(p for p in self.facts if view.may_see(p.seen_by)),
+            sections=tuple(p for p in self.sections if view.may_see(p.seen_by)),
+            charts=tuple(p for p in self.charts if view.may_see(p.seen_by)),
+        )
+
+    def visible_to(self, view: View) -> bool:
+        mine = self.for_viewer(view)
+        return bool(mine.facts or mine.sections or mine.charts)
+
+    def find(self, view: View) -> Finding | None:
+        """The judge's finding. One that fails is unavailable."""
+        if self.judge is None:
+            return None
+        judge = self.judge
+        return _part(f"{self.slug}-status", lambda: judge(view)) or Finding(
+            Status.UNAVAILABLE, "A check of this area failed."
+        )
+
+    def read_facts(self, view: View) -> list[FactRow]:
+        return [FactRow(fact.title, _read_fact(fact, view)) for fact in self.facts]
+
+    def read_sections(self, view: View) -> list[ShownSection]:
+        return [_read_section(section, view) for section in self.sections]
+
+
+def _part[T](title: str, read: Callable[[], T]) -> T | None:
+    """What ``read`` returns, or None when it fails.
+
+    The log names it by its title, unless a check it needs has failed and
+    said so already.
+    """
+    from config import operations
+
+    def quietly() -> T | None:
+        try:
+            return read()
+        except Unavailable:
+            return None
+
+    return operations.run_check(slugify(title).replace("-", "_"), quietly).value
+
+
+def _read_fact(fact: Fact, view: View) -> Value:
+    value = _part(fact.title, lambda: fact.read(view))
+    if value is None:
+        return Value(UNAVAILABLE)
+    return Value(value) if isinstance(value, str) else value
+
+
+def _read_section(section: Section, view: View) -> ShownSection:
+    context = _part(section.title, lambda: section.build(view))
+    return ShownSection(
+        id=slugify(section.title),
+        title=section.title,
+        template=section.template,
+        available=context is not None,
+        context=context or {},
+    )
+
+
+def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
+    """The charts of one page, all read in one call."""
+    from apps.operations import services
+
+    charts = list(charts)
+    if not charts:
+        return []
+    names = [chart.metric for chart in charts]
+    found = view.check("history", lambda: services.read_series(names, view.time_range))
+    if found.value is None:
+        return [chart.unavailable() for chart in charts]
+    history = found.value
+    return [
+        _part(f"chart-{chart.id}", partial(chart.draw, history[chart.metric]))
+        or chart.unavailable()
+        for chart in charts
+    ]

@@ -6,7 +6,7 @@ only, and it holds no personal data: times, counts, versions, and
 fingerprints, never a name, an address, or an OPEN Code.
 
 Each check (each value with its own query or broker call) runs on its own
-through ``_run()``: a check that raises shows "unavailable", and the log
+through ``run_check()``: a check that raises shows "unavailable", and the log
 gets the check's name and the exception class only, never its text
 (driver and broker errors name hosts and ports), as ``config/health.py``
 does. Database checks run each in their own transaction with a
@@ -134,7 +134,7 @@ class OperationsReport:
     heartbeat: Check[WorkerHeartbeat | None]
 
 
-def _run[T](name: str, fn: Callable[[], T]) -> Check[T]:
+def run_check[T](name: str, fn: Callable[[], T]) -> Check[T]:
     """Run one check. Any failure means unavailable, never an error page."""
     try:
         value = fn()
@@ -292,7 +292,11 @@ def _read_heartbeat() -> object:
 def worker_heartbeat() -> WorkerHeartbeat | None:
     """When a worker last ran the heartbeat task, or None when none has
     (or the 7-day cache entry expired)."""
-    value = _read_heartbeat()
+    return parse_heartbeat(_read_heartbeat())
+
+
+def parse_heartbeat(value: object) -> WorkerHeartbeat | None:
+    """What the cache holds under the heartbeat's key, checked."""
     if value is None:
         return None
     if not isinstance(value, datetime) or timezone.is_naive(value):
@@ -401,8 +405,8 @@ def _queues_from_replies(replies: object) -> frozenset[str]:
 
 
 def _queue_rows() -> tuple[QueueRow, ...]:
-    sizes = _run("broker_queue_sizes", broker_queue_sizes)
-    consuming = _run("consuming_queues", _consuming_queues)
+    sizes = run_check("broker_queue_sizes", broker_queue_sizes)
+    consuming = run_check("consuming_queues", _consuming_queues)
     rows = []
     for name in _queue_names():
         waiting: Check[int] = (
@@ -423,25 +427,31 @@ def build_report() -> OperationsReport:
     """Run every check and return the page's data."""
     return OperationsReport(
         ratings=RatingsSection(
-            latest_change=_run("latest_rating_change", db_check(_latest_rating_change)),
-            oldest_unrated=_run(
+            latest_change=run_check(
+                "latest_rating_change", db_check(_latest_rating_change)
+            ),
+            oldest_unrated=run_check(
                 "oldest_unrated_match", db_check(_oldest_unrated_match)
             ),
-            provisional=_run("provisional_ratings", db_check(_provisional_ratings)),
+            provisional=run_check(
+                "provisional_ratings", db_check(_provisional_ratings)
+            ),
         ),
-        replays=_run("recent_replays", db_check(_recent_replays)),
+        replays=run_check("recent_replays", db_check(_recent_replays)),
         moderation=ModerationSection(
-            disputed_or_held=_run(
+            disputed_or_held=run_check(
                 "disputed_or_held", db_check(_disputed_or_held_count)
             ),
-            open_questions=_run("open_questions", db_check(_open_question_count)),
-            overdue_questions=_run(
+            open_questions=run_check("open_questions", db_check(_open_question_count)),
+            overdue_questions=run_check(
                 "overdue_questions", db_check(_overdue_question_count)
             ),
-            open_rereviews=_run("open_rereviews", db_check(_open_rereview_count)),
-            open_app_reviews=_run("open_app_reviews", db_check(_open_app_review_count)),
+            open_rereviews=run_check("open_rereviews", db_check(_open_rereview_count)),
+            open_app_reviews=run_check(
+                "open_app_reviews", db_check(_open_app_review_count)
+            ),
         ),
         queues=_queue_rows(),
-        email=_run("email_outbox", db_check(email_outbox)),
-        heartbeat=_run("worker_heartbeat", worker_heartbeat),
+        email=run_check("email_outbox", db_check(email_outbox)),
+        heartbeat=run_check("worker_heartbeat", worker_heartbeat),
     )
