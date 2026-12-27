@@ -6,7 +6,7 @@ paths:
 
 ## Operations samples (#804, ADR 0165)
 
-`apps/operations` keeps OPEN's measurements of its own services: the metric registry (`registry.py`), the first collectors (`collectors.py`: queue lengths, emails waiting, the oldest email's age, the worker heartbeat's age), the tables `Sample` (30 days) and `DailySample` (397 days), `take_samples`, `roll_up`, and `read_series` in `services.py`, and the `take_samples` and `roll_up_samples` tasks on the `default` queue with their beat entries. `apps/devdata/operations.py` seeds made-up history. No page shows any of it yet (#805, #806).
+`apps/operations` keeps OPEN's measurements of its own services: the metric registry (`registry.py`), the first collectors (`collectors.py`: queue lengths, emails waiting, the oldest email's age, the worker heartbeat's age), the tables `Sample` (30 days) and `DailySample` (397 days), `take_samples`, `roll_up`, and `read_series` in `services.py`, and the `take_samples` and `roll_up_samples` tasks on the `default` queue with their beat entries. `apps/devdata/operations.py` seeds made-up history. No page shows any of it yet (#806).
 
 ## Current status
 

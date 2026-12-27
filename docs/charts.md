@@ -48,14 +48,36 @@ Draw it in the template. Include `charts/head.html` on pages that show charts, a
 
 Put tiles in a `<div class="chart-tiles">` to lay them side by side.
 
+### Draw stored samples
+
+`read_series` in `apps/operations/services.py` returns what a chart needs. Pass its points, its `step`, and the unit of its metric as they are:
+
+```python
+found = read_series(["queue_length"], TimeRange.DAY)["queue_length"]
+queues = TimeChart(
+    id="queue-length",
+    title="Tasks waiting, 24 hours",
+    kind=ChartKind.LINE,
+    unit=found[0].metric.unit,
+    y_label="Tasks",
+    step=found[0].step,
+    series=[ChartSeries(one.label or "all queues", one.points) for one in found],
+)
+```
+
+A metric without labels has one series with the label `""`. Give it a label of your own, because an empty one is refused. `read_series` leaves out the step still being filled while a series has nothing in it, so one series can be a step shorter than the others. The chart shows no data there.
+
 Rules that hold for all of them:
 
 - A point has a time (`at`), a `value`, and `incomplete`. Any object with these three works, so the points of another app need no copy. A `value` of None is a gap, never zero.
-- Every series of a chart has the same times, exactly one `step` apart. A skipped time raises `ValueError`, because it would hide a gap.
+- Every series of a chart has the same times, exactly one `step` apart. Only the newest step may be missing. Any other skipped time raises `ValueError`, because it would hide a gap.
 - Times need a time zone. Pages show them in UTC.
 - Values are plain: counts, seconds, bytes, or percent from 0 to 100. The chart picks one unit that suits its largest value, such as ms or GB. Bytes count in thousands, so 1 GB is 1,000,000,000 bytes.
 - `available=False` shows "unavailable". A chart without a value shows "No data yet".
 - The caller decides the status of a tile or meter. No limit is set here.
+- The link of a status tile is a path, a fragment, or https, with no backslash, space, or control character.
+- A very small part of a stacked bar may be too thin to see. Give failures that matter a chart of their own.
+- A bar is centered on the start of its step, and a marker such as a deploy is drawn inside the bar of its step. The summary has its exact time.
 - An id is lowercase words joined by single hyphens, and is used once on a page. The parts of a component use `<id>--<part>`.
 
 Each chart has a summary and a "Show as table" view with the same text as its hover values. The canvas is hidden from screen readers. Without JavaScript the summaries, tables, tiles, and heatmaps still work.
@@ -64,11 +86,12 @@ Each chart has a summary and a "Show as table" view with the same text as its ho
 
 `static/charts/charts.js` sets `window.OpenCharts` with two functions.
 
-- **Refresh:** `OpenCharts.refresh(target, html)` gives the panel `target` new values from `html`, the new content of that panel. It keeps every element whose tag and id match, so an open hover value, an open table, the scroll position, and the keyboard focus stay. It changes only what differs. Use it for a timed refresh of the same tab and range.
+- **Refresh:** `OpenCharts.refresh(target, html)` gives the panel `target` new values from `html`, the new content of that panel. It keeps every element whose tag and id match, so an open hover value, an open table, the scroll position, and the keyboard focus stay. It changes only what differs. Use it for a timed refresh of the same tab and range. A refresh that changes the order of panels has to move some of them, and an open table that moved scrolls back to its start.
+- **Never pass a login page to `refresh()`.** When the admin session has ended, the server answers with one. Check the answer first (its status, whether it was redirected, and that the panel is in it), and stop refreshing when it is not the panel.
 - **Swap:** put new elements in the page in any way, such as HTMX does. The script sees the change by itself. It destroys each chart that left the page and draws each new one. Nothing has to be called.
 - `OpenCharts.sync()` does that same check by hand. Call it after changing the text of a chart's JSON block without changing any element.
 
-For a good refresh, give an id to any element that can come, go, or move. Elements without an id are matched by their order. Do not give the canvas or its box an id. HTMX copies attributes between an old and a new element with the same id, and the policy would refuse the style that Chart.js gives the canvas.
+For a good refresh, give an id to any element that can come, go, or move. Elements without an id are matched by their order, their class, and the ids inside them. Do not give the canvas or its box an id. HTMX copies attributes between an old and a new element with the same id, and the policy would refuse the style that Chart.js gives the canvas.
 
 The Content Security Policy (ADR 0040) allows no inline script, no inline style, and no eval. The components need none of them, so do not add any.
 
