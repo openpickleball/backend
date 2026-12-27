@@ -1782,8 +1782,8 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
 # Match predictions (#261, ADR 0146).
 
 PREDICTION_NOTE: Final = (
-    "An estimate from pilot ratings, not a promise. Live ratings are "
-    "provisional between replays, so the estimate can change."
+    "An estimate from pilot ratings, not a promise. Ratings change as "
+    "matches come in, so the estimate can change too."
 )
 PREDICTION_SINGLES_NOTE: Final = (
     "The odds have not been checked on singles matches yet: the parameters "
