@@ -5,6 +5,7 @@ validator (``docs/charts.md``). The dash pattern and fill differ as well.
 """
 
 import re
+from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -69,8 +70,6 @@ def test_every_theme_sets_the_same_colors() -> None:
 
 @pytest.mark.parametrize(("theme", "file"), [("light", "base"), ("dark", "dark_mode")])
 def test_the_surface_is_the_admin_background(theme: str, file: str) -> None:
-    from pathlib import Path
-
     css = Path(admin.__file__).parent / f"static/admin/css/{file}.css"
     found = re.search(r"--body-bg: #([0-9a-f]{3,6});", css.read_text())
     assert found is not None
