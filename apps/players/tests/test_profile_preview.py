@@ -180,7 +180,7 @@ def _world(setting: str, *, opponent_stats: str = SIGNED_IN) -> World:
         (doubles, RatingFormat.DOUBLES_MEN, 4.0),
     ):
         make_match_update(
-            match, replay, {owner: (rating, 50.0)}, rating_format=rating_format
+            match, replay, {owner: (rating, 80.0)}, rating_format=rating_format
         )
     get_user_model().objects.filter(pk=partner.account_id).update(is_active=False)
     values = SETTINGS[setting]

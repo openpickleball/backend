@@ -10,12 +10,17 @@ The backend only labels the reliability and the established flag the
 engine gave and the backend stored. It never computes or rounds
 reliability itself (hard rule 2). The stored value is compared exactly,
 so 59.6 is building.
+
+A match counts for a peak rating only when it left the player with a
+reliability of ``RELIABLE_FROM`` or more (``apps.ratings.peaks``, issue
+#866, ADR 0079).
 """
 
 from enum import StrEnum
 from typing import Final
 
-# The lowest stored reliability for each level above new.
+# The lowest stored reliability for each level above new. RELIABLE_FROM is the
+# minimum for a peak rating too, so changing it changes peaks.
 BUILDING_FROM: Final = 30.0
 RELIABLE_FROM: Final = 60.0
 

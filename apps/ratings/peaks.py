@@ -1,4 +1,5 @@
-"""Players' peak ratings: the highest rating a match brought them to (#174).
+"""Players' peak ratings: the highest reliable rating a match brought them to
+(#174, #866).
 
 An organizer may read a peak for division eligibility (hard rule 8), so a
 match that was voided or corrected must never keep one inflated. That is why
@@ -13,8 +14,15 @@ played in the last ``OPEN_PEAK_RATING_WINDOW_DAYS`` days, and the
 ``lifetime_high``, from all of them. Each is one row's stored
 ``rating_after`` with that row's own ``reliability_after``. Only a maximum
 over stored values, compared as stored (hard rule 2), and no eligibility
-rule. Every match counts, whoever may see it, so the values are the same for
-every viewer.
+rule.
+
+A match counts only when its stored ``reliability_after`` is
+``RELIABLE_FROM`` or more: a rating moves a lot in a player's first matches,
+so a high value before that can be a guess (#866). The filter comes before
+the highest is picked, so a higher unreliable match never hides a reliable
+one, and nothing stands in for a missing peak. ``minimum_reliability`` states
+the value the query used. Whether a viewer may see a match's players plays no
+part, so the values are the same for every viewer.
 
 ``MatchUpdate.players`` holds every player's ratings, so the player's own
 two values are taken from it in SQL and the rest never leaves the database.
@@ -64,6 +72,7 @@ from django.utils import timezone
 
 from apps.matches.models import Match, MatchParticipant, RatingFormat
 from apps.players.models import Player
+from apps.ratings.reliability import RELIABLE_FROM
 from apps.ratings.stats import (
     ORDER_OF_PLAY,
     SHARED_KEYS,
@@ -90,7 +99,7 @@ class Peak:
 @dataclass(frozen=True, slots=True)
 class FormatPeaks:
     """A player's two peaks in one rating format. ``window_peak`` is None
-    when no counted match was played in the window."""
+    when no match played in the window counts for a peak."""
 
     window_peak: Peak | None
     lifetime_high: Peak
@@ -110,10 +119,15 @@ class PeakReplay:
 
 @dataclass(frozen=True, slots=True)
 class PeakRatings:
-    """A player's peaks. ``replay`` is None when there is no peak."""
+    """A player's peaks. ``replay`` is None when there is no peak.
+
+    ``minimum_reliability`` is the lowest ``reliability_after`` that counts,
+    also when there is no peak.
+    """
 
     window_days: int
     window_start: date
+    minimum_reliability: float
     replay: PeakReplay | None
     formats: Mapping[RatingFormat, FormatPeaks]
 
@@ -185,8 +199,9 @@ def _rows(
     window_start: date,
 ) -> QuerySet[MatchParticipant, dict[str, Any]]:
     """At most two rows per player and rating format: the highest rating
-    from a match in the window, and the highest from one before it. A tie
-    goes to the first match in the order of play."""
+    from a match in the window, and the highest from one before it, of the
+    matches after which the player's reliability was ``RELIABLE_FROM`` or
+    more. A tie goes to the first match in the order of play."""
     asked = (
         MatchParticipant.objects.filter(player__in=player_ids)
         if player_ids
@@ -214,11 +229,14 @@ def _rows(
                 for field in PeakReplay.__dataclass_fields__
             },
         )
+        # Before the highest is picked. It also drops a row that does not
+        # name the player.
+        .filter(reliability__gte=RELIABLE_FROM)
         .order_by(
             "player_id",
             "rating_format",
             "in_window",
-            F("rating").desc(nulls_last=True),
+            F("rating").desc(),
             *ORDER_OF_PLAY,
         )
         .distinct("player_id", "rating_format", "in_window")
@@ -255,9 +273,6 @@ def _peaks(
         reached_on=reached_on,
         window_start=window_start,
     ):
-        if row["rating"] is None:
-            # The update does not name the player. The engine names all four.
-            continue
         # Every row names the newest replay: it replaced them all.
         replay = PeakReplay(
             **{
@@ -276,6 +291,7 @@ def _peaks(
         player_id: PeakRatings(
             window_days=window_days,
             window_start=window_start,
+            minimum_reliability=RELIABLE_FROM,
             replay=replay if player_id in by_player else None,
             formats={
                 key: FormatPeaks(
