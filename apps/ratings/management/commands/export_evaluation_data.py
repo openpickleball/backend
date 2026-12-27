@@ -93,7 +93,9 @@ class Command(BaseCommand):
             default=[],
             help=(
                 "When the daily expiry of disputes and holds ran, with its UTC "
-                "offset. Give each run of the last 48 hours, from Sentry Crons."
+                "offset. Give each run of the last 48 hours, from the worker's "
+                'runtime logs: the time of each line "Task apps.matches.tasks.'
+                'expire_disputes_and_holds[...] succeeded in ...".'
             ),
         )
         score.add_argument(
