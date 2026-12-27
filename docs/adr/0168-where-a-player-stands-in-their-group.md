@@ -1,10 +1,10 @@
 # 0168. Where a player stands in their age group or division
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Would amend: [ADR 0153](0153-rules-for-community-stats.md) (CS24: the backend may compare the player's own rating with a published chart, for that player only), and [ADR 0077](0077-leaving-rankings.md) and [ADR 0109](0109-rating-percentiles.md) (one more read of `ranking_visibility`, the player's own, only to say why they have no standing)
 
-This answers issue #738. It is a proposal: **nothing here is built**, and nothing should be until the maintainer accepts it.
+This answers issue #738. The maintainer accepted it on 2026-12-27. **Nothing here is built yet.**
 
 ## In short
 
@@ -30,7 +30,7 @@ The part by state is left out. The state chart shows no ratings, so there is not
 - The charts by age and by division ([ADR 0153](0153-rules-for-community-stats.md)) count only adults who are in rankings, show that detail, and have an established rating that is not provisional. A published group has a size range, a median, and a middle half, rounded to 0.1.
 - The maintainer said on 2026-12-26 that gender division is not a big secret. This proposal does not lean on that. It keeps the existing settings and the under-18 defaults for both details.
 
-## Proposed decision
+## Decision
 
 ### The rule
 
@@ -137,7 +137,7 @@ And the people in it:
 - "Top 25%" is about the counted players only: adults who appear in rankings and show that detail. The app should say "of the players counted".
 - A withdrawn chart takes the standing with it.
 - The Privacy Policy already says that the app can mark a player's own rating on a chart, and that only they see it. The build run should check whether it needs a sentence about the words "Top 25%".
-- When this is accepted, ADR 0077, ADR 0109, and ADR 0153 get their "Amended by" lines. The build updates `docs/insights/README.md`, `CONTEXT.md`, and the rules files.
+- The build gives ADR 0077, ADR 0109, and ADR 0153 their "Amended by" lines. It also updates `docs/insights/README.md`, `CONTEXT.md`, and the rules files.
 - A narrower band such as "Top 10%" would need a new number in the chart, and so a new record.
 
 ## Alternatives considered
