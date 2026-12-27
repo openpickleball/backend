@@ -20,7 +20,7 @@ Never paste a password, a key, a connection string, an address, an id, or a quer
 - The host and port of each cluster: `doctl databases connection <pg-cluster-id> --format Host,Port,User` and `doctl databases connection <valkey-cluster-id> --format Host,Port,User`. Never print the full connection, which holds the password.
 - The passwords of `doadmin`, `open`, and Valkey's user, from each cluster's page in the control panel. Type them only at a prompt.
 - No `PG*` variable set in your shell (`env | grep '^PG'` prints nothing): libpq reads them.
-- [Off-platform backup setup](offsite-backup-setup.md), for step 32. It comes with the #67 pull request (#748), which must be merged before the reset. Until then, the same steps are in README, "Off-platform backups".
+- [Off-platform backup setup](offsite-backup-setup.md), for step 32. README, "Off-platform backups", is a summary of it.
 
 The psql commands below connect with a keyword string and no password, so psql prompts for it:
 
@@ -418,7 +418,7 @@ Check: openpb.org and the app show the new Privacy Policy and Terms versions, an
 
 ### 32. The off-platform backup
 
-Follow [Off-platform backup setup](offsite-backup-setup.md) from its step 1, before other backlog work, as decided on #67 on 2026-12-19 (README, "Off-platform backups", until #748 is merged). In its step 6, `open_backup` and its grants already exist from step 20: add only the Droplet's `ip_addr` trusted source, and run its checks. Go on through its step 12, which records the first restore drill and closes SSH.
+Follow [Off-platform backup setup](offsite-backup-setup.md) from its step 1, before other backlog work, as decided on #67 on 2026-12-19 (README, "Off-platform backups"). In its step 6, `open_backup` and its grants already exist from step 20: add only the Droplet's `ip_addr` trusted source, and run its checks. Go on through its step 12, which records the first restore drill and closes SSH.
 
 If the off-platform backup is on: follow that runbook's "When production's cluster changes" section instead of starting from step 1, then restart the timer (`systemctl enable --now open-backup.timer`) and run `open-backup-run --check`. Delete every object in the backup bucket written before the drop.
 

@@ -12,14 +12,23 @@ for a player under 18, for every viewer (issue #563, ADR 0132).
 """
 
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from ninja import Field, Schema
-from pydantic import BeforeValidator, ConfigDict, StrictBool, StrictInt
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    StrictBool,
+    StrictInt,
+    WithJsonSchema,
+)
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from apps.players.age import age_group, age_limit_date, shown_age
+from apps.players.estimate import format_estimated_rating, parse_estimated_rating
 from apps.players.models import (
     SET_ONCE_CODE,
     SET_ONCE_MESSAGES,
@@ -70,6 +79,41 @@ _RATING_CHANGE_EMAILS = (
 )
 
 
+# No example value in these: it could sway the answer (ADR 0150).
+_ESTIMATED_RATING_IN = (
+    "The player's own estimate of their rating, optional: a number from 2.00 "
+    "to 8.00 with at most two decimals. Text is read exactly and a "
+    "JSON number as the nearest float, so send text to have it read as "
+    "typed. Null or an empty text means no answer and counts as not sent. "
+    "Any other value counts as a profile field: sent alone while details "
+    "stored at signup wait, it is read as replacing them, so the missing "
+    "ones get a 422 and the stored ones stay. An empty body confirms the stored estimate with the rest. It is "
+    "not a rating and never changes one. It is set once, here or at signup."
+)
+_ESTIMATED_RATING_OUT = (
+    "The player's own estimate of their rating, given once, at signup or "
+    "when the Player was created, with two decimals; null when they gave none. It is not a rating and never "
+    "changes one. No other player and no partner application sees it."
+)
+
+
+def _estimated_rating(value: object) -> Decimal | None:
+    """The body's estimate, or a fixed 422 with the parser's code (#862)."""
+    try:
+        return parse_estimated_rating(value)
+    except DjangoValidationError as error:
+        raise PydanticCustomError(error.code or "invalid", str(error.message)) from None
+
+
+EstimatedRatingIn = Annotated[
+    Decimal | None,
+    BeforeValidator(_estimated_rating),
+    WithJsonSchema(
+        {"anyOf": [{"type": "string"}, {"type": "number"}, {"type": "null"}]}
+    ),
+]
+
+
 class PlayerCreateIn(Schema):
     """A new Player for the signed-in Account.
 
@@ -108,6 +152,7 @@ class PlayerCreateIn(Schema):
     gender_division: str | None = None
     city: str | None = None
     region: str | None = None
+    estimated_rating: EstimatedRatingIn = Field(None, description=_ESTIMATED_RATING_IN)
     home_club: str | None = Field(None, description=_HOME_CLUB_IN)
 
 
@@ -150,12 +195,14 @@ _CITY_REGION_VISIBILITY = (
     "change it. Only the player can change it, and not to signed_in while "
     "name_format_locked is true (the player is 13 to 17). Changing it to "
     "private and sending the stored value are always accepted. At private "
-    "the player is also in no ranking with a region or city."
+    "the player is also in no ranking with a region or city, and no search "
+    "by region or city finds them, their own included."
 )
 _SEARCH_VISIBILITY = (
     "Whether the player appears in player search: signed_in to be found by "
-    "any signed-in player, private to be left out of every search, the "
-    "player's own included. It hides nothing else: the display name still "
+    "any signed-in player, by name or, while city_region_visibility is "
+    "signed_in too, by region and city; private to be left out of every "
+    "search, the player's own included. It hides nothing else: the display name still "
     "shows where it always does, and the player can still be named in a "
     "match by OPEN Code. An adult starts with signed_in, a player aged 13 to "
     "17 with private, kept at 18 until they change it. Only the player can "
@@ -191,7 +238,9 @@ _AREA_RANKING_VISIBILITY = (
     "signed_in to be listed, private to be left out of them while staying in "
     "the rankings with no area. Has no effect while ranking_visibility is "
     "private, and the player is never in an area ranking while "
-    "city_region_visibility is private." + _RANKING_NOTE
+    "city_region_visibility is private. It covers rankings only: a player "
+    "search by region or city follows search_visibility and "
+    "city_region_visibility instead." + _RANKING_NOTE
 )
 
 
@@ -390,6 +439,7 @@ class SignupDetailsOut(Schema):
     gender_division: str = Field(description="``mens`` or ``womens``.")
     city: str
     region: str
+    estimated_rating: str | None = Field(description=_ESTIMATED_RATING_OUT)
 
 
 class MyPlayerOut(Schema):
@@ -413,6 +463,10 @@ class MyPlayerOut(Schema):
     gender_division: str
     city: str
     region: str
+    estimated_rating: str | None = Field(description=_ESTIMATED_RATING_OUT)
+    estimated_rating_given_at: datetime | None = Field(
+        description="When the player gave the estimate; null without one."
+    )
     home_club: HomeClubOut | None
     recorded_match_emails: bool = Field(description=_RECORDED_MATCH_EMAILS)
     rating_change_emails: bool = Field(description=_RATING_CHANGE_EMAILS)
@@ -439,6 +493,8 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
         gender_division=player.gender_division,
         city=player.city,
         region=player.region,
+        estimated_rating=format_estimated_rating(player.estimated_rating),
+        estimated_rating_given_at=player.estimated_rating_given_at,
         home_club=home_club_out(player),
         recorded_match_emails=player.recorded_match_emails,
         rating_change_emails=player.rating_change_emails,
