@@ -92,7 +92,10 @@ STATUS_PAGE_BEAT_ENTRY: Final = "check-status-page-runs"
 # The operations samples (#804, ADR 0165 OD20) have no monitors either.
 # worker-heartbeat runs as often on the same queue and has one, so more
 # would only use up quota. An error in a task still sends an error event.
-OPERATIONS_BEAT_ENTRIES: Final = ("take-operations-samples",)
+OPERATIONS_BEAT_ENTRIES: Final = (
+    "take-operations-samples",
+    "roll-up-operations-samples",
+)
 
 # Request headers and WSGI values kept on an event. Everything else goes:
 # cookies, Authorization, allauth's session token and emailed keys, the

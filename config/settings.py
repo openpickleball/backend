@@ -1838,6 +1838,15 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="2-59/5"),
         "options": {"expire_seconds": 180},
     },
+    # Turns each finished UTC day of operations samples into daily rows and
+    # deletes the rows past their limits (#804, ADR 0165). It catches up on
+    # days it missed, so a run missed for an hour is dropped. No Sentry cron
+    # monitor.
+    "roll-up-operations-samples": {
+        "task": "apps.operations.tasks.roll_up_samples",
+        "schedule": crontab(hour=0, minute=27),
+        "options": {"expire_seconds": 3600},
+    },
     # Logs an error when the public status page's checks have stopped
     # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
     # on. Seven minutes past each quarter hour, away from the entries that

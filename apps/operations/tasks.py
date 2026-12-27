@@ -55,3 +55,16 @@ take_samples: "Task[..., None]" = shared_task(
     soft_time_limit=80,
     time_limit=90,
 )(_take_samples)
+
+
+def _roll_up_samples(self: "Task[..., None]") -> None:
+    """Turn finished days into daily rows and delete old rows (OD13)."""
+    _run(self, "roll_up", services.roll_up)
+
+
+roll_up_samples: "Task[..., None]" = shared_task(
+    bind=True,
+    name="apps.operations.tasks.roll_up_samples",
+    soft_time_limit=120,
+    time_limit=150,
+)(_roll_up_samples)

@@ -1,15 +1,20 @@
-"""Taking and storing operations samples (#804, ADR 0165).
+"""Taking, storing, and rolling up operations samples (#804, ADR 0165).
 
-``take_samples`` runs every 5 minutes, and is the only writer of
-samples. It names a failed collector by its metrics and the exception's
-class, never the exception's text, which can name hosts and values.
+``take_samples`` runs every 5 minutes and stores the numbers. It names a
+failed collector by its metrics and the exception's class, never the
+exception's text, which can name hosts and values. ``roll_up`` runs once
+a day, turns finished days into daily rows, and deletes what is past its
+limit (OD13).
 """
 
 import logging
 import math
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Final
 
 from celery.exceptions import SoftTimeLimitExceeded
+from django.db import connection
+from django.db.models import Max, Min
 from django.utils import timezone
 
 from apps.operations import registry
@@ -17,6 +22,10 @@ from apps.operations.models import DailySample, Sample
 from apps.operations.registry import Cadence, Collector, Combine, Metric, Reading
 
 logger = logging.getLogger(__name__)
+
+# How long each table is kept (OD13), in days.
+SAMPLE_DAYS: Final = 30
+DAILY_SAMPLE_DAYS: Final = 397
 
 
 class BadReading(ValueError):
@@ -155,3 +164,82 @@ def _store(collector: Collector, readings: list[Reading], now: datetime) -> None
         ],
         ignore_conflicts=True,
     )
+
+
+# Rolling up finished days
+
+
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, time(), tzinfo=UTC)
+
+
+def roll_up(now: datetime | None = None) -> None:
+    """Turn each finished UTC day into daily rows, then delete old rows.
+
+    Days are rolled up oldest first, from the last one done (again, so a
+    late sample counts), and an error stops the run before anything is
+    deleted. So no sample is deleted before its day has its daily rows,
+    and the next run catches up.
+    """
+    today = (timezone.now() if now is None else now).astimezone(UTC).date()
+    for day in _days_to_roll_up(today):
+        roll_up_day(day)
+    Sample.objects.filter(
+        at__lt=_midnight(today - timedelta(days=SAMPLE_DAYS))
+    ).delete()
+    DailySample.objects.filter(
+        day__lt=today - timedelta(days=DAILY_SAMPLE_DAYS)
+    ).delete()
+
+
+def _days_to_roll_up(today: date) -> list[date]:
+    oldest: datetime | None = Sample.objects.aggregate(at=Min("at"))["at"]
+    if oldest is None:
+        return []
+    start = oldest.astimezone(UTC).date()
+    # Daily and weekly metrics store their own daily rows during the day,
+    # so those rows do not say that a day was rolled up.
+    sampled = [m.name for m in registry.metrics() if not m.cadence.daily]
+    last: date | None = DailySample.objects.filter(
+        metric__in=sampled, day__lt=today
+    ).aggregate(day=Max("day"))["day"]
+    if last is not None:
+        start = max(start, last)
+    return [start + timedelta(days=n) for n in range((today - start).days)]
+
+
+def roll_up_day(day: date) -> None:
+    """Write one day's daily rows from its samples, in one statement.
+
+    It takes every stored series, also one that has since left the
+    registry, since the daily delete takes its samples too.
+    """
+    totals = [m.name for m in registry.metrics() if m.combine is Combine.TOTAL]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO operations_dailysample
+                (metric, label, day, minimum, average, maximum, last, total,
+                 samples)
+            SELECT metric, label, %(day)s, min(value), avg(value), max(value),
+                   (array_agg(value ORDER BY at DESC))[1],
+                   CASE WHEN metric = ANY(%(totals)s) THEN sum(value) END,
+                   count(*)
+            FROM operations_sample
+            WHERE at >= %(start)s AND at < %(end)s
+            GROUP BY metric, label
+            ON CONFLICT (metric, label, day) DO UPDATE SET
+                minimum = EXCLUDED.minimum,
+                average = EXCLUDED.average,
+                maximum = EXCLUDED.maximum,
+                last = EXCLUDED.last,
+                total = EXCLUDED.total,
+                samples = EXCLUDED.samples
+            """,
+            {
+                "day": day,
+                "totals": totals,
+                "start": _midnight(day),
+                "end": _midnight(day + timedelta(days=1)),
+            },
+        )

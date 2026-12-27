@@ -6,20 +6,24 @@ the original error propagates. Made-up data only.
 """
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from celery.schedules import crontab
 from django.conf import settings
+from django.utils import timezone
 
 from apps.operations import services, tasks
-from apps.operations.models import Sample
+from apps.operations.models import DailySample, Sample
+from apps.operations.registry import floor
 from apps.operations.tasks import OperationsTaskFailed
 from apps.operations.tests.registering import make_metric, register
 from config.celery import app as celery_app
 
 TAKE = "apps.operations.tasks.take_samples"
+ROLL_UP = "apps.operations.tasks.roll_up_samples"
 SECRET = "made-up secret detail"
 
 
@@ -37,6 +41,7 @@ def _run(task: Any, *, is_eager: bool) -> Any:
 
 CASES = [
     pytest.param(tasks.take_samples, "take_samples", id="take"),
+    pytest.param(tasks.roll_up_samples, "roll_up", id="roll_up"),
 ]
 
 
@@ -53,6 +58,30 @@ def test_od15_the_sampling_entry_expires_before_the_next_is_sent() -> None:
     assert entry["task"] == TAKE
     assert entry["schedule"] == crontab(minute="2-59/5")
     assert entry["options"] == {"expire_seconds": 180}
+
+
+def test_the_daily_task_has_its_name_queue_and_limits() -> None:
+    task = tasks.roll_up_samples
+    assert task.name == ROLL_UP
+    assert celery_app.amqp.router.route({}, ROLL_UP)["queue"].name == "default"
+    assert (task.soft_time_limit, task.time_limit) == (120, 150)
+
+
+def test_od13_the_daily_entry_runs_soon_after_midnight_utc() -> None:
+    entry = settings.CELERY_BEAT_SCHEDULE["roll-up-operations-samples"]
+    assert entry["task"] == ROLL_UP
+    assert entry["schedule"] == crontab(hour=0, minute=27)
+    assert entry["options"] == {"expire_seconds": 3600}
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("empty_registry")
+def test_the_daily_task_rolls_up_and_returns_nothing() -> None:
+    register(make_metric())
+    at = floor(timezone.now(), timedelta(days=1)) - timedelta(hours=3)
+    Sample.objects.create(metric="made_up", at=at, value=1)
+    assert tasks.roll_up_samples.delay().get() is None
+    assert DailySample.objects.get().day == at.date()
 
 
 @pytest.mark.django_db
