@@ -4,6 +4,7 @@
 - Date: 2026-12-26
 - Amends: [ADR 0140](0140-public-rating-card.md) (the card no longer says whether a rating is provisional)
 - Amends: [ADR 0145](0145-rating-change-emails.md) (the email no longer calls a rating provisional)
+- Amends: [ADR 0141](0141-rating-card-script.md) (the full card also has room beside a scrollbar)
 
 This answers issue #864. The project owner decided it there.
 
