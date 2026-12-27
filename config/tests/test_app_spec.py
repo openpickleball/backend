@@ -183,7 +183,7 @@ LITERALS = {
     # The alert for a stopped status page check timer (#544, ADR 0112).
     "STATUS_CHECKS_ALERT_ENABLED": "true",
     # The two public links on the staff Operations pages (#806).
-    "OPERATIONS_STATUS_PAGE_URL": "https://status.openpb.org/",
+    "OPERATIONS_STATUS_URL": "https://status.openpb.org/",
     "OPERATIONS_RUNBOOK_URL": (
         "https://github.com/openpickleball/backend/blob/main/docs/runbook.md"
     ),

@@ -415,7 +415,7 @@ def test_od25_an_unknown_last_sample_is_unavailable(
 LINKS = {
     "OPERATIONS_APP_PLATFORM_URL": "https://cloud.example.org/apps/1",
     "OPERATIONS_SENTRY_URL": "https://errors.example.org/issues/?project=1&a=b",
-    "OPERATIONS_STATUS_PAGE_URL": "https://status.example.org/",
+    "OPERATIONS_STATUS_URL": "https://status.example.org/",
     "OPERATIONS_RUNBOOK_URL": "https://code.example.org/runbook.md",
 }
 

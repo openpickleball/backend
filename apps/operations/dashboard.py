@@ -559,7 +559,7 @@ def _outside_links() -> list[Link]:
     links = (
         Link("App Platform", settings.OPERATIONS_APP_PLATFORM_URL),
         Link("Sentry", settings.OPERATIONS_SENTRY_URL),
-        Link("Status page", settings.OPERATIONS_STATUS_PAGE_URL),
+        Link("Status page", settings.OPERATIONS_STATUS_URL),
         Link("Runbook", settings.OPERATIONS_RUNBOOK_URL),
     )
     return [link for link in links if link.href]

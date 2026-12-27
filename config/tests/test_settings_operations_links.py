@@ -1,7 +1,7 @@
 """The four optional links on the staff Operations pages (#806).
 
 ``OPERATIONS_APP_PLATFORM_URL``, ``OPERATIONS_SENTRY_URL``,
-``OPERATIONS_STATUS_PAGE_URL``, and ``OPERATIONS_RUNBOOK_URL`` are each
+``OPERATIONS_STATUS_URL``, and ``OPERATIONS_RUNBOOK_URL`` are each
 empty or one https URL. A refused value stops startup, naming the variable
 and never echoing the value. Made-up hosts only.
 """
@@ -15,7 +15,7 @@ from config.tests.test_settings import LOCAL_DEBUG, PRODUCTION_LIKE, _run
 NAMES = (
     "OPERATIONS_APP_PLATFORM_URL",
     "OPERATIONS_SENTRY_URL",
-    "OPERATIONS_STATUS_PAGE_URL",
+    "OPERATIONS_STATUS_URL",
     "OPERATIONS_RUNBOOK_URL",
 )
 MARKER = "links-q7z.example.org"

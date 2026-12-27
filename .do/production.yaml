@@ -106,7 +106,7 @@ envs:
   - key: OPERATIONS_SENTRY_URL
     type: SECRET
     scope: RUN_TIME
-  - key: OPERATIONS_STATUS_PAGE_URL
+  - key: OPERATIONS_STATUS_URL
     value: https://status.openpb.org/
     scope: RUN_TIME
   - key: OPERATIONS_RUNBOOK_URL
