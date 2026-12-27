@@ -14,13 +14,17 @@ check's name and the exception's class only.
 shows how to add to them. This module loads no model until a page is read.
 """
 
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
+from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -29,6 +33,7 @@ from apps.charts.components import (
     ChartKind,
     ChartSeries,
     Status,
+    StatusTile,
     Threshold,
     TimeChart,
 )
@@ -409,3 +414,159 @@ def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
         or chart.unavailable()
         for chart in charts
     ]
+
+
+# A whole page
+
+OVERVIEW: Final = "Overview"
+_RANGE_TITLES: Final = {
+    "24h": "24 hours",
+    "7d": "7 days",
+    "30d": "30 days",
+    "13m": "13 months",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Link:
+    title: str
+    href: str
+    # An element id keeps the keyboard focus on a link over a swap.
+    id: str = ""
+    current: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """What ``templates/admin/operations/panel.html`` shows."""
+
+    title: str
+    # The address of the panel, which a refresh asks for again.
+    url: str
+    now: datetime
+    last_sample: "Check[datetime | None]"
+    samples_are_late: bool
+    tabs: list[Link]
+    ranges: list[Link]
+    links: list[Link]
+    charts: list[TimeChart]
+    tiles: list[StatusTile] = field(default_factory=list)
+    finding: Finding | None = None
+    runbook_href: str = ""
+    note: str = ""
+    facts_title: str = ""
+    facts: list[FactRow] = field(default_factory=list)
+    sections: list[ShownSection] = field(default_factory=list)
+
+    @property
+    def samples_late_minutes(self) -> int:
+        return int(SAMPLES_LATE_AFTER.total_seconds() // 60)
+
+
+def page_url(slug: str, time_range: "TimeRange") -> str:
+    """The address of a tab, or of the overview for an empty ``slug``."""
+    from apps.operations.services import TimeRange
+
+    path = (
+        reverse("admin:operations_tab", args=[slug])
+        if slug
+        else reverse("admin:operations")
+    )
+    if time_range is TimeRange.DAY:
+        return path
+    return f"{path}?range={time_range.slug}"
+
+
+def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
+    """The overview, or one tab, with only what this person may see.
+
+    An unknown tab is not found, and one they may not see is refused.
+    """
+    visible = [tab.for_viewer(view) for tab in tabs if tab.visible_to(view)]
+    tab = next((tab for tab in visible if tab.slug == slug), None)
+    if slug and tab is None:
+        if any(tab.slug == slug for tab in tabs):
+            raise PermissionDenied
+        raise Http404
+    charts = (
+        [chart for one in visible for chart in one.charts if chart.on_overview]
+        if tab is None
+        else tab.charts
+    )
+    page = Page(
+        title=OVERVIEW if tab is None else tab.title,
+        url=page_url(slug, view.time_range),
+        now=view.now,
+        last_sample=view.last_sample_at,
+        samples_are_late=view.samples_are_late,
+        tabs=_tab_links(visible, slug, view),
+        ranges=_range_links(slug, view) if charts else [],
+        links=_outside_links(),
+        charts=draw_charts(charts, view),
+    )
+    if tab is None:
+        return replace(page, tiles=[_tile(one, view) for one in visible])
+    finding = tab.find(view)
+    return replace(
+        page,
+        finding=finding,
+        runbook_href=_runbook_href(finding),
+        note=tab.note,
+        facts_title=tab.facts_title,
+        facts=tab.read_facts(view),
+        sections=tab.read_sections(view),
+    )
+
+
+def _tile(tab: Tab, view: View) -> StatusTile:
+    finding = tab.find(view) or Finding(Status.OK, "Nothing is checked here.")
+    return StatusTile(
+        id=f"tile-{tab.slug}",
+        title=tab.title,
+        status=finding.status,
+        reason=finding.reason,
+        href=page_url(tab.slug, view.time_range),
+    )
+
+
+def _tab_links(tabs: Iterable[Tab], current: str, view: View) -> list[Link]:
+    return [
+        Link(
+            title,
+            page_url(slug, view.time_range),
+            id=f"operations-tab-{slug or 'overview'}",
+            current=slug == current,
+        )
+        for slug, title in [("", OVERVIEW), *((tab.slug, tab.title) for tab in tabs)]
+    ]
+
+
+def _range_links(slug: str, view: View) -> list[Link]:
+    from apps.operations.services import TimeRange
+
+    return [
+        Link(
+            _RANGE_TITLES[time_range.slug],
+            page_url(slug, time_range),
+            id=f"operations-range-{time_range.slug}",
+            current=time_range is view.time_range,
+        )
+        for time_range in TimeRange
+    ]
+
+
+def _outside_links() -> list[Link]:
+    links = (
+        Link("App Platform", settings.OPERATIONS_APP_PLATFORM_URL),
+        Link("Sentry", settings.OPERATIONS_SENTRY_URL),
+        Link("Status page", settings.OPERATIONS_STATUS_PAGE_URL),
+        Link("Runbook", settings.OPERATIONS_RUNBOOK_URL),
+    )
+    return [link for link in links if link.href]
+
+
+def _runbook_href(finding: Finding | None) -> str:
+    base: str = settings.OPERATIONS_RUNBOOK_URL
+    if finding is None or not finding.runbook or not base:
+        return ""
+    return f"{base}#{finding.runbook}"

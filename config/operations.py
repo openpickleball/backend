@@ -1,8 +1,9 @@
-"""The checks behind the staff Operations page in the admin (#141).
+"""The checks behind the staff Operations pages in the admin (#141, #806).
 
-``build_report()`` reads whether ratings, replays, moderation, and
-background work are keeping up, for ``OpenAdminSite.operations``. It reads
-only, and it holds no personal data: times, counts, versions, and
+They read whether ratings, replays, moderation, and background work are
+keeping up. ``apps.operations.tabs`` shows them, and
+``apps.operations.collectors`` stores some of them over time. They read
+only, and they hold no personal data: times, counts, versions, and
 fingerprints, never a name, an address, or an OPEN Code.
 
 Each check (each value with its own query or broker call) runs on its own
@@ -73,13 +74,6 @@ class FormatCount:
 
 
 @dataclass(frozen=True)
-class RatingsSection:
-    latest_change: Check[datetime | None]
-    oldest_unrated: Check[datetime | None]
-    provisional: Check[tuple[FormatCount, ...]]
-
-
-@dataclass(frozen=True)
 class ReplayRow:
     created_at: datetime
     as_of: Any
@@ -95,24 +89,6 @@ class ReplayRow:
 
 
 @dataclass(frozen=True)
-class ModerationSection:
-    disputed_or_held: Check[int]
-    # Moderator Questions and Re-reviews (#394), counts only.
-    open_questions: Check[int]
-    overdue_questions: Check[int]
-    open_rereviews: Check[int]
-    # App reviews (#560), a count only.
-    open_app_reviews: Check[int]
-
-
-@dataclass(frozen=True)
-class QueueRow:
-    name: str
-    waiting: Check[int]
-    consumed: Check[bool]
-
-
-@dataclass(frozen=True)
 class EmailOutbox:
     waiting: int
     oldest: datetime | None
@@ -122,16 +98,6 @@ class EmailOutbox:
 class WorkerHeartbeat:
     at: datetime
     late: bool
-
-
-@dataclass(frozen=True)
-class OperationsReport:
-    ratings: RatingsSection
-    replays: Check[tuple[ReplayRow, ...]]
-    moderation: ModerationSection
-    queues: tuple[QueueRow, ...]
-    email: Check[EmailOutbox]
-    heartbeat: Check[WorkerHeartbeat | None]
 
 
 def run_check[T](name: str, fn: Callable[[], T]) -> Check[T]:
@@ -402,56 +368,3 @@ def _queues_from_replies(replies: object) -> frozenset[str]:
                 if isinstance(name, str):
                     names.add(name)
     return frozenset(names)
-
-
-def _queue_rows() -> tuple[QueueRow, ...]:
-    sizes = run_check("broker_queue_sizes", broker_queue_sizes)
-    consuming = run_check("consuming_queues", _consuming_queues)
-    rows = []
-    for name in _queue_names():
-        waiting: Check[int] = (
-            Check(value=sizes.value.get(name, 0), ok=True)
-            if sizes.ok and sizes.value is not None
-            else Check(value=None, ok=False)
-        )
-        consumed: Check[bool] = (
-            Check(value=name in consuming.value, ok=True)
-            if consuming.ok and consuming.value is not None
-            else Check(value=None, ok=False)
-        )
-        rows.append(QueueRow(name=name, waiting=waiting, consumed=consumed))
-    return tuple(rows)
-
-
-def build_report() -> OperationsReport:
-    """Run every check and return the page's data."""
-    return OperationsReport(
-        ratings=RatingsSection(
-            latest_change=run_check(
-                "latest_rating_change", db_check(_latest_rating_change)
-            ),
-            oldest_unrated=run_check(
-                "oldest_unrated_match", db_check(_oldest_unrated_match)
-            ),
-            provisional=run_check(
-                "provisional_ratings", db_check(_provisional_ratings)
-            ),
-        ),
-        replays=run_check("recent_replays", db_check(_recent_replays)),
-        moderation=ModerationSection(
-            disputed_or_held=run_check(
-                "disputed_or_held", db_check(_disputed_or_held_count)
-            ),
-            open_questions=run_check("open_questions", db_check(_open_question_count)),
-            overdue_questions=run_check(
-                "overdue_questions", db_check(_overdue_question_count)
-            ),
-            open_rereviews=run_check("open_rereviews", db_check(_open_rereview_count)),
-            open_app_reviews=run_check(
-                "open_app_reviews", db_check(_open_app_review_count)
-            ),
-        ),
-        queues=_queue_rows(),
-        email=run_check("email_outbox", db_check(email_outbox)),
-        heartbeat=run_check("worker_heartbeat", worker_heartbeat),
-    )

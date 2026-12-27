@@ -1,0 +1,9 @@
+<table>
+<thead>
+<tr><th scope="col">Queue</th><th scope="col">Tasks waiting</th><th scope="col">Worker</th></tr>
+</thead>
+<tbody>
+{% for row in section.rows %}<tr><th scope="row">{{ row.name }}</th><td>{% if row.waiting is None %}unavailable{% else %}{{ row.waiting }}{% endif %}</td><td>{{ row.worker }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<p>{% if section.workers.checked_at %}Workers checked at {{ section.workers.checked_at|date:"H:i" }} UTC. Load the page again to check now.{% else %}Load the page again to check the workers.{% endif %}</p>

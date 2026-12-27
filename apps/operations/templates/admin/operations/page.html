@@ -1,0 +1,25 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% comment %}
+An Operations page (#806): apps/operations/dashboard.py builds "page".
+It reads only: no form but the header's logout form, and no inline script
+or style (the Content Security Policy). Times, counts, versions, and
+fingerprints only, never personal data or an OPEN Code. Times are UTC.
+
+The panel is all that a tab, a range, or a refresh changes, and a fragment
+sends it alone. Every Operations page loads the chart files, because a tab
+with charts may take the place of one without.
+{% endcomment %}
+
+{% block title %}{{ page.title }} | Operations | {{ site_title }}{% endblock %}
+
+{% block extrahead %}{{ block.super }}{% include "charts/head.html" %}
+<link rel="stylesheet" href="{% static "operations/dashboard.css" %}">{% endblock %}
+
+{% block nav-sidebar %}{% endblock %}
+
+{% block content %}
+<div id="content-main">
+{% include "admin/operations/panel.html" %}
+</div>
+{% endblock %}

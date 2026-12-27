@@ -41,10 +41,11 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   confirm (``auth/webauthn/reauthenticate``). A staff Account without a
   method gets a page that tells it to set one up in the OPEN app.
 
-- ``operations/`` is the staff Operations page (#141): whether ratings,
-  replays, moderation, and background work are keeping up
-  (``config.operations``). It reads only, answers 405 to anything but
-  GET and HEAD, and shows no personal data. The admin index links to it.
+- ``operations/`` is the staff Operations dashboard (#141, #806, ADR
+  0165): an overview, and a tab for each area under ``operations/<tab>/``
+  (``apps.operations.tabs``). It reads only, answers 405 to anything but
+  GET and HEAD, and shows no personal data. A tab that a staff Account may
+  not see answers 403. The admin index links to the overview.
 - ``operations/charts/`` shows every chart component with made-up data
   (#805, ``apps.charts.demo``). It is there with DEBUG on only, and 404
   otherwise. Nothing links to it.
@@ -76,6 +77,7 @@ from django.http import (
 )
 from django.template.response import TemplateResponse
 from django.urls import URLPattern, URLResolver, path, reverse
+from django.utils.cache import patch_vary_headers
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
@@ -150,29 +152,50 @@ class OpenAdminSite(admin.AdminSite):
                 self.admin_view(self.charts_demo),
                 name="charts_demo",
             ),
+            path(
+                "operations/<slug:tab>/",
+                self.admin_view(self.operations),
+                name="operations_tab",
+            ),
             *super().get_urls(),
         ]
 
-    def operations(self, request: HttpRequest) -> HttpResponse:
-        """The staff Operations page (#141): read only, no personal data.
+    def operations(self, request: HttpRequest, tab: str = "") -> HttpResponse:
+        """The staff Operations dashboard: read only, no personal data.
 
         Served through ``admin_view``, so it opens under the same rules as
         every other admin page. It takes no action: anything but GET and
-        HEAD gets 405.
+        HEAD gets 405. HTMX and the page's timer get the panel alone.
         """
         if request.method not in ("GET", "HEAD"):
             return HttpResponseNotAllowed(["GET", "HEAD"])
-        # Imported here: it loads app models and the match admin.
-        from config.operations import build_report
+        account = _account(request)
+        if account is None:
+            raise PermissionDenied
+        # Imported here: they load app models and the match admin.
+        from apps.accounts.middleware import is_background_refresh
+        from apps.operations.dashboard import View, build_page
+        from apps.operations.services import TimeRange
+        from apps.operations.tabs import TABS
 
+        slug = request.GET.get("range", TimeRange.DAY.slug)
+        time_range = next((one for one in TimeRange if one.slug == slug), None)
+        if time_range is None:
+            raise Http404
+        view = View(account, time_range, background=is_background_refresh(request))
         request.current_app = self.name
-        context = {
-            **self.each_context(request),
-            "title": "Operations",
-            "report": build_report(),
-            "can_view_matches": request.user.has_perm("matches.view_match"),
-        }
-        return TemplateResponse(request, "admin/open_operations.html", context)
+        context = {"site_title": self.site_title, "page": build_page(view, TABS, tab)}
+        template = "admin/operations/fragment.html"
+        # After Back, a browser without the page asks for all of it.
+        if (
+            request.headers.get("HX-Request") != "true"
+            or request.headers.get("HX-History-Restore-Request") == "true"
+        ):
+            template = "admin/operations/page.html"
+            context |= {**self.each_context(request), "title": "Operations"}
+        response = TemplateResponse(request, template, context)
+        patch_vary_headers(response, ["HX-Request"])
+        return response
 
     def charts_demo(self, request: HttpRequest) -> HttpResponse:
         """Every chart component with made-up data (#805), DEBUG only."""
