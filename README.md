@@ -208,7 +208,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `OPERATIONS_APP_PLATFORM_URL` | The link to the app in App Platform on the staff Operations pages (#806), an https URL. Empty leaves it out. It holds an app id. | no | yes | `https://cloud.example.org/apps/<app id>` | console |
 | `OPERATIONS_SENTRY_URL` | The same, to the project in Sentry. It holds account names. | no | yes | `https://<organization>.example.org/issues/` | console |
 | `OPERATIONS_STATUS_URL` | The same, to the public status page. | no | no | `https://status.example.org/` | spec |
-| `OPERATIONS_RUNBOOK_URL` | The same, to `docs/runbook.md`. A problem links to its section there. | no | no | `https://code.example.org/docs/runbook.md` | spec |
+| `OPERATIONS_RUNBOOK_URL` | The same, to `docs/runbook.md`. A result that is not OK links to its section there. | no | no | `https://code.example.org/docs/runbook.md` | spec |
 | `PORT` | gunicorn's port. Default 8000. Process environment only. | no | no | `8000` | App Platform |
 | `WEB_CONCURRENCY` | gunicorn worker processes. Default 2. Process environment only. | no | no | `2` | default |
 

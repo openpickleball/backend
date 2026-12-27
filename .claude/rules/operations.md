@@ -8,7 +8,7 @@ paths:
 
 ## Operations samples and dashboard
 
-ADR 0165 holds the rules, each with a number (OD1 to OD32). Read it before adding a metric, and name tests after the rule (`test_od13_...`).
+ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before adding a metric, and name tests after the rule (`test_od13_...`).
 
 - `apps/operations` (#804) stores numbers about OPEN's services over time. A metric is one named measurement, and a series is a metric with one of its labels. `Sample` holds one number for each series and time, for 30 days. `DailySample` holds one row for each series and UTC day, for 397 days.
 - **To add a metric:** define a `Metric` in `apps/operations/collectors.py` and register it with `@collector(...)` on the function that reads it. The tables, the tasks, `read_series`, and the development seed need no change. One collector's metrics share one cadence.
