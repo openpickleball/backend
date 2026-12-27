@@ -193,7 +193,9 @@ _AREA_RANKING_VISIBILITY = (
     "signed_in to be listed, private to be left out of them while staying in "
     "the rankings with no area. Has no effect while ranking_visibility is "
     "private, and the player is never in an area ranking while "
-    "city_region_visibility is private." + _RANKING_NOTE
+    "city_region_visibility is private. It covers rankings only: a player "
+    "search by region or city follows search_visibility and "
+    "city_region_visibility instead." + _RANKING_NOTE
 )
 
 

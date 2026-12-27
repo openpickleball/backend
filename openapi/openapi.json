@@ -10555,7 +10555,7 @@
           },
           "offset": {
             "default": 0,
-            "description": "How many players to skip. Over 0 it needs region. offset plus limit may not pass 200: no search reaches more players.",
+            "description": "How many players to skip. Over 0 it needs region. No search reaches more than 200 players: an offset of 200 or more is refused, and a page that would pass player 200 is cut short there.",
             "minimum": 0,
             "title": "Offset",
             "type": "integer"
@@ -11045,7 +11045,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "anyOf": [
@@ -11147,7 +11147,7 @@
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -30564,13 +30564,13 @@
             }
           },
           {
-            "description": "How many players to skip. Over 0 it needs region. offset plus limit may not pass 200: no search reaches more players.",
+            "description": "How many players to skip. Over 0 it needs region. No search reaches more than 200 players: an offset of 200 or more is refused, and a page that would pass player 200 is cut short there.",
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "default": 0,
-              "description": "How many players to skip. Over 0 it needs region. offset plus limit may not pass 200: no search reaches more players.",
+              "description": "How many players to skip. Over 0 it needs region. No search reaches more than 200 players: an offset of 200 or more is refused, and a page that would pass player 200 is cut short there.",
               "minimum": 0,
               "title": "Offset",
               "type": "integer"

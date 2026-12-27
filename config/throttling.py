@@ -10,7 +10,9 @@ on several web instances and workers never lose a count. Django's Redis
 between creates the counter again with no expiry; ``_count`` sets the
 expiry again whenever a count is 1.
 
-Each request is counted against a list of windows (a minute and a day).
+Each request is counted against a list of windows (a minute and a day; a
+throttle can add a window for some requests, as player search does for a
+search with a region, #384).
 Each window is a fixed window: one counter per scope, window name, bucket,
 and window index (``int(now // period)``), kept until its window ends
 plus a margin. Windows are checked in order, and a later window counts the

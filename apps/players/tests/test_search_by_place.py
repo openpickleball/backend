@@ -170,9 +170,9 @@ def test_a_refused_city_names_the_city(viewer: Client, city: str, code: str) -> 
 
 
 @pytest.mark.parametrize(
-    ("limit", "offset"), [(20, 181), (1, 200), (10, 191), (10, 10**30)]
+    ("limit", "offset"), [(20, 200), (1, 200), (10, 201), (10, 10**30)]
 )
-def test_a_page_past_the_depth_is_refused(
+def test_an_offset_at_the_depth_or_past_it_is_refused(
     viewer: Client, limit: int, offset: int
 ) -> None:
     assert errors(search(viewer, region=REGION, limit=limit, offset=offset)) == [
@@ -180,11 +180,13 @@ def test_a_page_past_the_depth_is_refused(
     ]
 
 
-def test_the_default_limit_counts_toward_the_depth(viewer: Client) -> None:
-    assert search(viewer, region=REGION, offset=190).status_code == 200
-    assert errors(search(viewer, region=REGION, offset=191)) == [
-        ("query.offset", "too_deep")
-    ]
+@pytest.mark.parametrize(("limit", "offset"), [(20, 181), (1, 199), (15, 195)])
+def test_a_page_that_starts_within_the_depth_is_accepted(
+    viewer: Client, limit: int, offset: int
+) -> None:
+    response = search(viewer, region=REGION, limit=limit, offset=offset)
+
+    assert response.status_code == 200
 
 
 def test_a_refused_limit_or_offset_names_its_own_field(viewer: Client) -> None:

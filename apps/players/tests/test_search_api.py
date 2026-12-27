@@ -2,8 +2,9 @@
 
 A signed-in Account finds players to pick as opponents or partners by the
 start of a word in their display name. The minimum query length, the small
-limit, the inactive Account filter, and the per-Account throttle keep it
-from listing every player. Made-up data only.
+limit, the inactive Account filter, and the per-Account throttle keep a
+search by name only from listing every player. A search with a region is in
+``test_search_by_place.py``. Made-up data only.
 """
 
 from collections.abc import Iterator

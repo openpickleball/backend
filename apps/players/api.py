@@ -26,9 +26,9 @@ ADR 0018 as amended) while the player's ``city_region_visibility`` lets
 the viewer (``PlayerPrivacy.visible_to``), and current Ratings
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097), so a result never shows
 more than the profile and the rating lookup would.
-A query of at least three characters, at most ``SEARCH_MAX_LIMIT``
-results, and a per-Account throttle (``SearchThrottle``) keep it from
-listing every player.
+A search by name only needs at least three characters and lists at most
+``SEARCH_MAX_LIMIT`` players; those and a per-Account throttle
+(``SearchThrottle``) keep it from listing every player.
 
 A search may name a region, and a city in it, instead of or with ``q``
 (issue #384, ADR 0018 as amended). It matches the stored text as the area
@@ -190,7 +190,7 @@ SEARCH_MAX_LIMIT = 20
 SEARCH_MINUTE_LIMIT = 30
 SEARCH_DAY_LIMIT = 300
 SEARCH_PLACE_DAY_LIMIT = 100
-# The deepest player a search with a region reaches (offset plus limit).
+# The most players a search with a region reaches, over all its pages.
 SEARCH_DEPTH = 200
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
@@ -401,8 +401,10 @@ class PlayerSearchQuery(Schema):
         0,
         ge=0,
         description=(
-            "How many players to skip. Over 0 it needs region. offset plus "
-            f"limit may not pass {SEARCH_DEPTH}: no search reaches more players."
+            "How many players to skip. Over 0 it needs region. No search "
+            f"reaches more than {SEARCH_DEPTH} players: an offset of "
+            f"{SEARCH_DEPTH} or more is refused, and a page that would pass "
+            f"player {SEARCH_DEPTH} is cut short there."
         ),
     )
 
@@ -428,10 +430,9 @@ class PlayerSearchQuery(Schema):
             raise PydanticCustomError(
                 "region_required", "Give a region to skip players."
             )
-        # A refused limit has its own error: count it as the smallest one.
-        if value + info.data.get("limit", 1) > SEARCH_DEPTH:
+        if value >= SEARCH_DEPTH:
             raise PydanticCustomError(
-                "too_deep", "offset plus limit passes the last player a search reaches."
+                "too_deep", "offset passes the last player a search reaches."
             )
         return value
 
@@ -510,8 +511,10 @@ def find_players(
     Names that start with ``text`` come first, then by name (case
     insensitive), then by OPEN Code, so the order is total and pages never
     overlap. Without an area there are no pages, and whether more follow is
-    None. The caller checks that ``offset + limit`` does not pass
-    ``SEARCH_DEPTH``. One query.
+    None. With an area, a page that would pass ``SEARCH_DEPTH`` is cut short
+    there, with nothing more to follow, so ``has_more`` never points at a
+    page the API refuses. The caller checks that ``offset`` is under it. One
+    query.
     """
     players = Player.objects.filter(
         account__is_active=True, privacy__search_visibility=Visibility.SIGNED_IN
@@ -540,9 +543,8 @@ def find_players(
         )
         if area.city is not None:
             players = players.filter(Exact(Lower("city"), Lower(Value(area.city))))
-        if end < SEARCH_DEPTH:
-            # One more than asked, to tell whether more exist.
-            end += 1
+        # One more than asked, to tell whether more exist within the depth.
+        end = min(end + 1, SEARCH_DEPTH)
     rows = list(
         players.order_by(*order)
         # The account and privacy columns ``PlayerPrivacy.visible_to`` and
