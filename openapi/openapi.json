@@ -25548,6 +25548,125 @@
         ]
       }
     },
+    "/api/v1/organizer/organizers/{code}/close": {
+      "post": {
+        "description": "Close an Organizer that is not in use, for good. For any admin\nmember with MFA.\n\nIt must not be verified, have an open verification request (withdraw\nit first), have an Event, or own a partner application. Its name and\nthe text of its past verification requests are erased, and every\nmember, invite, and grant is removed, so it leaves\n`list_my_organizers` for every member and no longer counts toward the\nnumber an Account may create. Its other admins are told by email.\nNobody can open it again: create a new Organizer instead.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "close_organizer",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `request_open`: the Organizer already has an open request. Code `organizer_has_events`: the Organizer has an Event. Code `organizer_owns_application`: the Organizer owns a partner application.",
+            "x-error-codes": [
+              "already_verified",
+              "request_open",
+              "organizer_has_events",
+              "organizer_owns_application"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Close Organizer",
+        "tags": [
+          "organizers"
+        ]
+      }
+    },
     "/api/v1/organizer/organizers/{code}/club-grants": {
       "get": {
         "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one. Without MFA the answer is 403. Anyone else, a\nmember on a New Member Hold included, gets the same 404 as an unknown\ncode.",

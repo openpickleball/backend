@@ -32,8 +32,8 @@ through ``apps.clubs.self_service``:
   Account without MFA gets 403 ``mfa_required`` before any database
   lookup, the same for every well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
-  and removal, and the verification request (made, updated, or withdrawn)
-  need a recent two-factor step (``require_step_up``, #232, ADR 0057):
+  and removal, the verification request (made, updated, or withdrawn),
+  and the close (#889) need a recent two-factor step (``require_step_up``, #232, ADR 0057):
   an older one gets 403 ``reauthentication_required``, still before any
   lookup. A non-member, a match manager, and an unknown or malformed code
   (or member Player code) all get the same 404.
@@ -82,6 +82,12 @@ once, ``request_organizer_verification`` counts
 ``OrganizerVerificationRequestThrottle``, per Organizer per day, itself,
 after the unknown Club's 422, the admin check, and the 409s, so a request
 refused there spends nothing.
+
+``POST /organizer/organizers/{code}/close`` (``close_organizer``, #889)
+closes an Organizer that is not in use, for good, by the same order (MFA,
+the step-up, then the lookup). It answers 409 with a code for each reason
+it cannot be closed: ``already_verified``, ``request_open``,
+``organizer_has_events``, or ``organizer_owns_application``.
 
 The public listing on openpb.org (#539, ADR 0124):
 ``PUT /organizer/organizers/{code}/listing`` (``set_organizer_listing``)
@@ -1078,6 +1084,46 @@ def withdraw_organizer_verification_request(
         self_service.withdraw_verification_request(organizer_id, actor=account)
     except self_service.NotFound:
         raise Http404 from None
+    return Status(204, None)
+
+
+@organizer_router.post(
+    "/organizers/{code}/close",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
+    operation_id="close_organizer",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED,
+        ConflictCode.REQUEST_OPEN,
+        ConflictCode.ORGANIZER_HAS_EVENTS,
+        ConflictCode.ORGANIZER_OWNS_APPLICATION,
+    ),
+)
+def close_organizer(request: HttpRequest, code: OrganizerCode) -> Status[None]:
+    """Close an Organizer that is not in use, for good. For any admin
+    member with MFA.
+
+    It must not be verified, have an open verification request (withdraw
+    it first), have an Event, or own a partner application. Its name and
+    the text of its past verification requests are erased, and every
+    member, invite, and grant is removed, so it leaves
+    `list_my_organizers` for every member and no longer counts toward the
+    number an Account may create. Its other admins are told by email.
+    Nobody can open it again: create a new Organizer instead.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again
+    (`auth/2fa/reauthenticate` with a code, or
+    `auth/webauthn/reauthenticate` with a passkey), then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.close_organizer(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(204, None)
 
 
