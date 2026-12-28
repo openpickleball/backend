@@ -14,6 +14,10 @@ email, so a takeover of one admin's Account is seen by the rest:
   A change of nothing but a New Member Hold sends none, and
   ``record_cascaded_removals`` sends none (the parent row is going).
 - An Organizer verified or unverified (``apps.clubs.services``).
+- An Organizer closed by one of its admins (#889,
+  ``apps.clubs.self_service.close_organizer``): one notice, in place of
+  one for each membership and application grant the close removes, to the
+  Accounts that were its other admins.
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
@@ -76,6 +80,7 @@ class NoticeKind(StrEnum):
     APPLICATION_REGISTERED = "application_registered"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
+    ORGANIZER_CLOSED = "organizer_closed"
     MFA_REMOVED = "mfa_removed"
 
 
@@ -123,6 +128,10 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "Organizer {code} is no longer verified. Its members can no longer "
         "record counted matches for it."
     ),
+    NoticeKind.ORGANIZER_CLOSED: (
+        "Organizer {code} was closed by one of its admins. It has no members "
+        "now, and it cannot be opened again."
+    ),
     NoticeKind.MFA_REMOVED: (
         "A member of {scope} {code} removed their last two-factor method. "
         "They cannot act for the {scope} until they set one up again."
@@ -136,6 +145,13 @@ _FOLLOW_UP: Final = (
     "If you did not expect this change, sign in to OPEN and check who can act "
     "for the {scope}, and change your password if you think someone else used "
     "your account."
+)
+# After a close nobody can act for the Organizer, so there is nothing to
+# check there (#889).
+_CLOSED_FOLLOW_UP: Final = (
+    "If you did not expect this change, ask the organizer's other admins, and "
+    "change your password if you think someone else used your account. You can "
+    "create a new organizer in OPEN."
 )
 _ROLE_LABELS: Final[dict[str, str]] = {
     MemberRole.ADMIN: "admin",
@@ -151,7 +167,8 @@ class SecurityNotice:
     Code. ``exclude`` holds the Account ids that get no copy: the actor
     and the Account the change is about. ``told`` holds the Account ids
     that get a copy though they are no longer admins: a removed or demoted
-    admin, never the actor (``subject_told``). Plain values only, read
+    admin (``subject_told``), or the other admins of an Organizer that was
+    closed, never the actor. Plain values only, read
     when the change was made, since the rows may be gone at commit.
     """
 
@@ -181,6 +198,8 @@ class SecurityNotice:
         return text
 
     def follow_up(self) -> str:
+        if self.kind == NoticeKind.ORGANIZER_CLOSED:
+            return _CLOSED_FOLLOW_UP
         return _FOLLOW_UP.format(scope=self.scope)
 
 
