@@ -94,6 +94,13 @@ _Avoid_: venue, team.
 **Club Report**:
 A player's report of a Club to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0171). An Account has at most one open report per Club. A moderator closes a report, or taking the Club down closes all of them. A report changes nothing by itself, and nothing tells the Club's admins about one. Backend: `clubs.ClubReport`.
 
+**Club Picture**:
+A square picture that a Club's admins choose for it: a logo or a photo of the place (ADR 0172). Only an admin with MFA sets it, and only while Club pictures are turned on; an admin removes it at any time, and a moderator removes it after a Club Picture Report. Every signed-in Account that can read the Club sees it. It belongs to the Club, so it stays when the admin who uploaded it leaves OPEN. It is never in anything a Partner gets. Backend: `clubs.Club.picture_key`, `apps.clubs.club_pictures`.
+_Avoid_: logo, banner, Profile Picture (that one is a player's).
+
+**Club Picture Report**:
+A player's report of a Club Picture to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0172). An Account has at most one open report per Club. A moderator removes the picture (optionally blocking further uploads) or closes the report; a replace, an admin's removal, or taking the Club down leaves it open. Nothing tells the Club's admins about one. Backend: `clubs.ClubPictureReport`.
+
 **Taken Down Club**:
 A Club whose page an OPEN moderator took down, with a reason, until a moderator puts it back (ADR 0171). To everyone but its own admins it looks like a Club that does not exist: it is no one's home club, its grants give no consent, and no new Event or match names it. Recorded matches keep naming it, and what is stored stays. Backend: `clubs.Club.taken_down_at`, `apps.clubs.visibility`.
 _Avoid_: closed (that is an Organizer), deleted, suspended (that is a Partner Application).
