@@ -57,7 +57,7 @@ Uploads and reports have day limits of their own per Account: `API_CLUB_PICTURE_
 
 ## Consequences
 
-- **A rollback can delete Club pictures.** A release without this change knows only players' keys. If one runs for longer than a day, its sweep deletes every Club picture as unnamed. After the roll forward the Clubs still name the deleted files, so `picture` gives addresses that answer 404 until an admin uploads or removes the picture.
+- **A rollback can delete Club pictures.** A release without this change knows only players' keys. If its daily sweep runs even once, it deletes every Club picture stored more than a day earlier. So once Club pictures are on, a rollback past this change must be over before the next sweep (04:50 UTC). After the roll forward the Clubs still name the deleted files, so `picture` gives addresses that answer 404 until an admin uploads or removes the picture.
 - There is no automated scanning, as for players. A picture shows until someone reports it.
 - A Club cannot be deleted while a picture report of it is stored, open or closed (`PROTECT`), as with Club Reports.
 - Once a Club is deleted, its picture is deleted by the sweep within about a day.
