@@ -37,7 +37,8 @@ class SessionTokenStrategy(BaseSessionTokenStrategy):
             end_session(session)
             return None
         if session.modified:
-            # Last seen moved, or clocks were added: save it under its key.
+            # Last seen moved, clocks were added, or a waiting login ended:
+            # save it under its key.
             try:
                 session.save()
             except UpdateError:

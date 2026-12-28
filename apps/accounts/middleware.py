@@ -35,10 +35,11 @@ class SessionLifetimeMiddleware:
 
     It runs after ``AuthenticationMiddleware``. An ended session is
     deleted, with its user session row, and the request goes on signed
-    out. App session tokens are checked when allauth's token strategy
-    looks them up (``apps.accounts.token_strategy``). A timed refresh of an
-    Operations page never moves the session's last seen time (ADR 0165,
-    OD27).
+    out. The check also ends a login waiting at the MFA step whose Account
+    is gone (#882). App session tokens are checked when allauth's token
+    strategy looks them up (``apps.accounts.token_strategy``). A timed
+    refresh of an Operations page never moves the session's last seen time
+    (ADR 0165, OD27).
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]):
