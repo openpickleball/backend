@@ -2,7 +2,7 @@
 
 - Status: Proposed (waits for the maintainer's approval; nothing is built)
 - Date: 2026-12-27
-- Will amend, when it is built: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) and [ADR 0031](0031-rating-lookup-and-history.md) (a rating is stored as the engine gives it, but sent as its shown rating), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), [ADR 0156](0156-rating-change-on-a-players-match-list.md), [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md), and [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (a change is the difference of two shown ratings, not the engine's `delta`), [ADR 0051](0051-player-data-export.md), [ADR 0079](0079-peak-ratings.md), [ADR 0135](0135-webhook-events-outbox.md), [ADR 0145](0145-rating-change-emails.md), [ADR 0153](0153-rules-for-community-stats.md), and [ADR 0168](0168-where-a-player-stands-in-their-group.md) (each uses shown ratings)
+- Will amend, when it is built: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) and [ADR 0031](0031-rating-lookup-and-history.md) (a rating is stored as the engine gives it, but sent as its shown rating), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), [ADR 0156](0156-rating-change-on-a-players-match-list.md), [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md), and [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (a change is the difference of two shown ratings, not the engine's `delta`), [ADR 0051](0051-player-data-export.md), [ADR 0079](0079-peak-ratings.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0135](0135-webhook-events-outbox.md), [ADR 0145](0145-rating-change-emails.md), [ADR 0153](0153-rules-for-community-stats.md), and [ADR 0168](0168-where-a-player-stands-in-their-group.md) (each uses shown ratings), and [ADR 0074](0074-player-rankings.md) and [ADR 0146](0146-match-prediction.md) (order and chances rest on the real ratings, and the ratings beside them are shown)
 
 This is the decision record for issue #863. The maintainer chose the rule on 2026-12-26, and this record does not reopen it. It adds where the rule applies, what happens to stored ratings, and what the engine must provide.
 
@@ -57,8 +57,9 @@ Inside the backend:
 
 - **One place.** One module in `apps/ratings` gives the shown rating and the shown change. Everything that sends a rating uses it. It calls the engine through `apps/ratings/engine_adapter.py`, which stays the only module that imports the engine.
 - **Real for deciding, shown for sending.** Replays, live updates, predictions, ranks, percentiles, and the choice of a peak use the real rating. A shown rating is never stored on a rating row or given to the engine.
-- **The parameter set of the row decides.** Each rating row names its set. A `v1` row is sent as stored, and every later set goes through `shown_rating`. The check is on the row, not on the setting, because between a deploy and the recompute the stored ratings are still the old set's. A match update names its set through its replay. One from a live update has the same set as the newest replay, since a live update never continues across sets. Before any replay has run, that is the loaded set.
+- **The parameter set of the row decides.** Each rating row names its set. A `v1` row is sent as stored, and every later set goes through `shown_rating`. The check is on the row, not on the setting, because between a deploy and the recompute the stored ratings are still the old set's. A match update names its set through its replay. One from a live update has no replay, so its set is read from the rating history rows of the same match and format, which are written with it. Never guess it from the newest replay or the setting: right after `v2` is deployed, a match between players who have no rating yet is rated live under `v2`, while the newest replay is still `v1`.
 - **The rating is sent as the function returns it,** with no rounding by the backend. From 2.5 up that is the stored number. An app shows two decimals, as today.
+- **A change on a `v1` row stays the engine's `delta`,** as today. What follows is for later sets.
 - **The change is worked out from numbers at two decimals,** rounded with `two_decimals` in `apps/ratings/display.py`, the same way as the card and the email. So it always agrees with the two ratings when they are shown at two decimals. This holds above 2.5 too: from 3.004 to 3.006 is 3.00 to 3.01, so the change is +0.01, where today it is 0.002.
 
 ### What each place sends
@@ -72,7 +73,7 @@ Inside the backend:
 | The words that explain a change | The direction comes from the real change. "By less than 0.01" is used when the shown change is 0.00. The expected share of points does not change |
 | Average partner and opponent ratings | The average of the shown ratings |
 | Highlights and match map | `opponent_rating` is shown. The chance to win, and so which match is an upset, stays real |
-| Score simulation | `change` is the shown change. The adapter has to return the caller's rating before and after, because the change alone is not enough. It still returns nothing about another player |
+| Score simulation | `change` is the shown change. The adapter has to return the caller's rating before and after, because the change alone is not enough. It still returns nothing about another player. The words for a win that lowers the rating are used when the real change is below 0. When the shown change is then 0.00, they say that it lowers the rating by less than 0.01 |
 | Match prediction | The chance comes from real ratings. The ratings beside it are shown |
 | Rankings | Order, ties, and ranks go by the real rating. Two players can both show 2.01 with different ranks, as two with 3.412 and 3.414 can today |
 | Percentiles | No change. They count stored ratings, and a percentile is not a rating |
@@ -82,7 +83,7 @@ Inside the backend:
 | Community charts | The caller passes shown ratings to `disclosure.py` |
 | Group standing | Shown rating against shown chart (see below) |
 | Webhooks | `rating` and `old_rating` are shown, each by its own row's set. "Did a value change?" compares the values as sent. The payload version stays 2: the field is still the player's rating, the same as in the partner reads |
-| Rating card and rating change email | The shown rating, to two decimals |
+| Rating card and rating change email | The shown rating, to two decimals. The email leaves out a rating whose two numbers look the same, as today, so a real change from 1.50 to 1.52 is not in it |
 | Data export | The shown rating and change, also inside the player's own `rating.change` Audit Events, whose stored values are real. `rd` stays as stored |
 | Audit log in the admin | The real rating, as recorded. Only staff see it, and it is the record of what was stored |
 | Operations page, network stats, public rating status | No change: they send counts, dates, and versions |
@@ -92,7 +93,7 @@ Inside the backend:
 
 - **From a match update:** the row holds the real rating before and after, so both can be turned into shown ratings.
 - **From the rating history:** a row holds only the rating after and the engine's `delta`. The rating before is the player's previous history row in that format. It is always from the same parameter set, because a live update refuses to continue from another one. With no previous row, or after a removal, it is the rating after minus `delta`, at the 3 decimals the engine gives. The engine's starting rating is not used, because a doubles category can start from the player's doubles rating.
-- A change the backend can't tie to two real ratings stays null. It never falls back to the real `delta`.
+- Under `v2`, a change the backend can't tie to two real ratings is null. It never falls back to the real `delta`.
 
 ### Averages
 
@@ -103,7 +104,7 @@ An average is taken over shown ratings, so it can't be below 2.0 and it matches 
 
 ### Community charts
 
-`disclosure.py` refuses a rating outside 2.0 to 8.0. With real ratings, one ranked player below 2.0 would stop the whole weekly release, the match charts included, and the monthly one. With shown ratings nothing is out of range, and the module, its bands, and its limits do not change. A median and a middle half are single picked ratings, never averages (CS13), so the picked player is the same.
+`disclosure.py` refuses a rating outside 2.0 to 8.0. With real ratings, one ranked player below 2.0 would stop the whole weekly release, the match charts included. One who shows their age or division would stop the monthly one too. With shown ratings nothing is out of range, and the module, its bands, and its limits do not change. A median and a middle half are single picked ratings, never averages (CS13), so the picked player is the same.
 
 ### Group standing
 
