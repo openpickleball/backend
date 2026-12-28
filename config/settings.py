@@ -1156,7 +1156,8 @@ INSTALLED_APPS = [
     # organizers, events, and partners (#580, ADR 0143).
     "apps.network",
     # A player's insights about their own matches, such as the activity
-    # calendar (#726), the published prediction results (#724), and the
+    # calendar (#726), where they stand in their age group and division
+    # (#738, ADR 0168), the published prediction results (#724), and the
     # stored releases of the community charts (#722, ADR 0153) and of OPEN's
     # own prediction results (#735, ADR 0164).
     "apps.insights",

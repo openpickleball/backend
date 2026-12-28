@@ -142,7 +142,8 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # ``gender_division_visibility`` and ``age_group_visibility`` cover the
 # gender division, and the age and age group, on the profile (#404, #563).
 # They also decide who the community ratings by division and by age count
-# (#733, ADR 0153).
+# (#733, ADR 0153), and private ends the player's own group standing by that
+# detail at once (#738, ADR 0168).
 # ``search_visibility`` decides whether the player appears in player
 # search at all (#323): it hides no detail, but is a visibility level like
 # the rest. The two ranking settings (#322, ADR 0077, ADR 0103) decide
@@ -151,7 +152,8 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # with an area filter. ``ranking_visibility`` also decides whether the
 # player has a rating percentile and whether their rating counts in other
 # players' percentiles (#57, ADR 0109), and whether the player counts in any
-# community chart about players (#723, #733, ADR 0153). Each later setting is
+# community chart about players (#723, #733, ADR 0153). Private also ends the
+# player's own group standings at once (#738, ADR 0168). Each later setting is
 # added at the end, so the earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
@@ -633,8 +635,11 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     ``gender_division_visibility`` cannot be widened while the player is
     13 to 17 (``update_privacy``). The two
     ranking settings (#322, ADR 0077, ADR 0103) are read only by
-    ``apps.ratings.rankings.ranking_candidates``; the deprecated
-    ``division_ranking_visibility`` is read by nothing (ADR 0103).
+    ``apps.ratings.rankings.ranking_candidates``, except that
+    ``apps.insights.group_standing`` reads the player's own
+    ``ranking_visibility``, only to say why they have no group standing
+    (#738, ADR 0168); the deprecated ``division_ranking_visibility`` is read
+    by nothing (ADR 0103).
     """
 
     SETTINGS: ClassVar[tuple[str, ...]] = PRIVACY_SETTINGS
@@ -700,7 +705,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # The gender division, and the age with its group, on the profile
     # (issues #404 and #563). ``age_group_visibility`` covers both. Each
     # also decides whether the community ratings by that detail count the
-    # player, from the next release (#733, ADR 0153).
+    # player, from the next release (#733, ADR 0153), and private ends the
+    # player's own group standing by that detail at once (#738, ADR 0168).
     # The gender division setting also covers the doubles category stats
     # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
     # widen it (``update_privacy``, PR #487); the age is an ordinary
@@ -733,7 +739,10 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     # Which rankings the player appears in (issue #322, ADR 0077). Read
-    # only by ``apps.ratings.rankings.ranking_candidates``.
+    # only by ``apps.ratings.rankings.ranking_candidates``, except that
+    # ``apps.insights.group_standing`` reads the player's own
+    # ``ranking_visibility``, only to say why they have no group standing
+    # (#738, ADR 0168).
     # ``ranking_visibility`` is the main switch: at ``PRIVATE`` the player
     # is in no ranking, whatever the other says. ``area_ranking_visibility``
     # covers rankings with a region or city filter. ``ranking_visibility``
@@ -745,7 +754,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # their rating counts in nobody else's, read through
     # ``ranking_candidates`` too. It also decides whether the player counts
     # in any community chart about players (#723, #733, ADR 0153), from its
-    # next release. Their model default is private, so a row made
+    # next release, and private ends the player's own group standings at
+    # once. Their model default is private, so a row made
     # outside ``create_player()`` (and every row that existed before them)
     # starts out of every ranking; ``create_player()`` sets them for an
     # adult.

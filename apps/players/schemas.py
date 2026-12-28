@@ -183,8 +183,9 @@ _GENDER_DIVISION_VISIBILITY = (
     "Rankings exist only for singles and doubles, and follow their own "
     "settings. It also decides the ratings_by_division chart "
     "(GET /api/v1/insights/community): private leaves the player out of it "
-    "from its next release. It does not cover a partner application the "
-    "player allowed to "
+    "from its next release, and ends the player's own standing in their "
+    "division (GET /api/v1/me/insights/group-standing) at once. It does not "
+    "cover a partner application the player allowed to "
     "see their gender division through Log in with OPEN."
 )
 _AGE_GROUP_VISIBILITY = (
@@ -194,7 +195,9 @@ _AGE_GROUP_VISIBILITY = (
     "change it; the player may change it at any age. Neither is shown to "
     "anyone before 18, whatever this setting. It also decides the "
     "ratings_by_age chart (GET /api/v1/insights/community): private leaves "
-    "the player out of it from its next release. It does not cover a partner "
+    "the player out of it from its next release, and ends the player's own "
+    "standing in their age group (GET /api/v1/me/insights/group-standing) at "
+    "once. It does not cover a partner "
     "application the player allowed to see their age through Log in with OPEN."
 )
 
@@ -238,7 +241,8 @@ _RANKING_VISIBILITY = (
     "OPEN ratings, singles and doubles. It also decides the community stats: "
     "private leaves the player out of every community chart about players, "
     "such as the rating spread (GET /api/v1/insights/community), from its next "
-    "release."
+    "release, and ends the player's own standing in their age group and "
+    "division (GET /api/v1/me/insights/group-standing) at once."
     + _RANKING_NOTE
     + " Not to signed_in while name_format_locked is true (the player is 13 "
     "to 17), so a player aged 13 to 17 is in no ranking. Changing it to "

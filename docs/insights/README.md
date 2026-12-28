@@ -5,7 +5,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
 - [Can OPEN show a player that they improved?](05-improvement.md) tests ways to measure improvement on made-up players. None was good enough, and the maintainer has not decided yet.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, Match Map, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, Match Map, Group Standing, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -22,6 +22,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_my_highlights` | `GET /api/v1/me/insights/highlights` | Your upsets, best wins, and results by rating gap in one format |
 | `get_my_match_map` | `GET /api/v1/me/insights/match-map` | Your newest matches in one format, each with the other team's rating at the time |
+| `get_my_group_standing` | `GET /api/v1/me/insights/group-standing` | Where your rating stands in your age group and in your division, in one official format |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out, in a published evaluation and in OPEN's own matches |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
@@ -35,7 +36,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The group standing compares your stored rating with a community chart, and has a `reason` in place of the states below. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -54,6 +55,7 @@ These are plain counts of stored results and scores, worked out on request and n
 | `best_wins` | 3 wins | Your wins against the highest rated teams. See "Highlights" below |
 | `rating_gaps` | 5 matches in the group | Your wins and losses by how the other team was rated next to yours. See "Highlights" below |
 | `get_my_match_map` | 5 matches with stored ratings | See "Match map" below |
+| `get_my_group_standing` | 50 players in the group | See "Group standing" below |
 
 Each part has a `state`:
 
@@ -192,6 +194,22 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 - **Doubles** uses the overall doubles values for every doubles match, and the answer never says which kind it was.
 - **No names.** The answer does not say who else played. The match opens by its `code`.
 
+### Group standing
+
+`get_my_group_standing` takes a `rating_format`, `singles` or `doubles`. It compares your current rating with your group in the last monthly charts `ratings_by_age` and `ratings_by_division`, each on its own. [ADR 0168](../adr/0168-where-a-player-stands-in-their-group.md) has the rule and the reasons for it.
+
+| `standing` | When |
+| --- | --- |
+| `top_25` | Your rating is at least 0.05 above the top of the group's middle half |
+| `top_50` | Otherwise, it is at least 0.05 above the group's median |
+| `middle_or_below` | Otherwise |
+
+- **It counts nobody.** It reads the published charts and your own rows, never another player's. So it tells nothing about others that the chart does not, and between releases it moves only with your own rating, settings, or age, an engine upgrade, or a withdrawn chart.
+- **The 0.05** covers the rounding of the chart's numbers, so the answer never claims too much. It can claim less.
+- **Who gets one.** A player who counts by the chart's own rules now, in a group whose size range starts at 50 or more, when the rating and the chart have the same engine and parameter versions. Your age group goes by your age on January 1 of the chart's year.
+- **`reason`** says why there is no standing. The first that fits is given: `under_18`, `not_in_rankings`, `detail_hidden`, `not_established`, `provisional`, `not_enough_players`, or `unavailable`. None says how close a group is to 50.
+- **Only you see it.** It is not stored, and it is not on your profile, in your data export, or in a partner's answer.
+
 ## Prediction results
 
 `get_prediction_results` gives a fixed table, copied by hand from a public evaluation report into `apps/insights/published_predictions.py`. Each group holds the matches the engine gave a similar chance: the mean chance, how often it came true, the 95% range of that rate, and the number of matches. The backend calculates nothing here.
@@ -265,7 +283,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 - The same daily run then releases the two prediction charts, `live_predictions` and `upset_rate`, at most once a week, and only when at least 20 matches of both are new. New means recorded on a later UTC day than their last release, and not recorded again: a correction does not count, and neither does a match whose same players had one on the same day recorded by then. With fewer, the last release stays as it is, and the next day's run looks again. A new engine version, a voided match, or a deleted Account never causes one ([ADR 0164](../adr/0164-live-prediction-results.md)).
 - `apps.insights.tasks.release_monthly_charts` runs every day at 05:20 UTC and does the same for a calendar month in UTC. It makes the charts by age and by division.
 - Charts are never live. A week or a month that has a release never gets a second one. If one chart fails, the whole release of that cadence waits and the last one stays. The weekly charts and the prediction charts are tried apart, so an error in one leaves the other, and the task fails when either does.
-- Only the latest release is kept: one `CommunityRelease` row for the weekly charts, one for the monthly ones, and one for the prediction charts. The API reads the stored releases, never a match, a player, or a rating.
+- Only the latest release is kept: one `CommunityRelease` row for the weekly charts, one for the monthly ones, and one for the prediction charts. The two operations under `/api/v1/insights/` read the stored releases, never a match, a player, or a rating. The [group standing](#group-standing) reads the monthly one and the player's own rating.
 - A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release. A withdrawn prediction chart is null instead, and comes back only after 20 new matches.
 
 ### Reading the rating spread
