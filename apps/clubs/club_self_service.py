@@ -479,7 +479,8 @@ def _hold_organizer(raw: str) -> int | None:
     transaction ends, so it cannot be deleted before a grant names it.
 
     A delete that held the row first is waited for, and then the row is
-    gone: None. Django has no share modes, so this is raw SQL, as in
+    gone: None. A close (#889) is waited for too, and a closed Organizer
+    is None, like an unknown one. Django has no share modes, so this is raw SQL, as in
     ``apps.accounts.locks``.
     """
     code = normalize(raw, CodeType.ORGANIZER)
@@ -488,7 +489,8 @@ def _hold_organizer(raw: str) -> int | None:
     table = connection.ops.quote_name(Organizer._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT id FROM {table} WHERE public_code = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            f"SELECT id FROM {table} WHERE public_code = %s "  # noqa: S608 - table name from the model, value is a parameter
+            "AND closed_at IS NULL FOR KEY SHARE",
             [code],
         )
         row = cursor.fetchone()
@@ -501,8 +503,9 @@ def grant_organizer(
     """Allow the Organizer with ``organizer_code`` to name the Club.
 
     The Organizer need not be verified: the grant is consent, not trust.
-    ``NotFound`` for an unknown or malformed code, ``Conflict`` when the
-    Club already allows it. Records ``club_organizer_grant.add``.
+    ``NotFound`` for an unknown or malformed code and for a closed
+    Organizer (#889), ``Conflict`` when the Club already allows it.
+    Records ``club_organizer_grant.add``.
     """
     with transaction.atomic():
         club = _admin_club(club_id, actor)

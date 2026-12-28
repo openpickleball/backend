@@ -61,6 +61,8 @@ class ConflictCode(StrEnum):
     LISTING_UNVERIFIED = "listing_unverified"
     LISTING_AGE = "listing_age"
     ORGANIZER_TRIAL = "organizer_trial"
+    ORGANIZER_HAS_EVENTS = "organizer_has_events"
+    ORGANIZER_OWNS_APPLICATION = "organizer_owns_application"
     CHANGE_WINDOW_CLOSED = "change_window_closed"
     WEBHOOK_ENDPOINT_LIMIT = "webhook_endpoint_limit"
     WEBHOOK_ENDPOINT_OFF = "webhook_endpoint_off"
@@ -141,6 +143,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.ORGANIZER_TRIAL: (
         "the organizer is in its trial, or the match was recorded during it."
+    ),
+    ConflictCode.ORGANIZER_HAS_EVENTS: "the Organizer has an Event.",
+    ConflictCode.ORGANIZER_OWNS_APPLICATION: (
+        "the Organizer owns a partner application."
     ),
     ConflictCode.CHANGE_WINDOW_CLOSED: (
         "the Event ended more than 30 days ago, so its matches cannot change."

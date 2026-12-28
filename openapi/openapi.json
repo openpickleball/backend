@@ -3677,7 +3677,7 @@
         "type": "object"
       },
       "ExportVerificationRequestOut": {
-        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
+        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Its text is empty\nonce the Organizer is closed (#889). Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",
@@ -25548,6 +25548,125 @@
         ]
       }
     },
+    "/api/v1/organizer/organizers/{code}/close": {
+      "post": {
+        "description": "Close an Organizer that is not in use, for good. For any admin\nmember with MFA.\n\nIt must not be verified, have an open verification request (withdraw\nit first), have an Event, or own a partner application. Its name and\nthe text of its past verification requests are erased, and every\nmember, invite, and grant is removed, so it leaves\n`list_my_organizers` for every member and no longer counts toward the\nnumber an Account may create. Its other admins are told by email.\nNobody can open it again: create a new Organizer instead.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "close_organizer",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `request_open`: the Organizer already has an open request. Code `organizer_has_events`: the Organizer has an Event. Code `organizer_owns_application`: the Organizer owns a partner application.",
+            "x-error-codes": [
+              "already_verified",
+              "request_open",
+              "organizer_has_events",
+              "organizer_owns_application"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Close Organizer",
+        "tags": [
+          "organizers"
+        ]
+      }
+    },
     "/api/v1/organizer/organizers/{code}/club-grants": {
       "get": {
         "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one. Without MFA the answer is 403. Anyone else, a\nmember on a New Member Hold included, gets the same 404 as an unknown\ncode.",
@@ -27171,7 +27290,7 @@
         ]
       },
       "patch": {
-        "description": "Answer a moderator's question by updating the open verification\nrequest. For an admin member with MFA.\n\nSend the whole form again, as for `request_organizer_verification`,\nwith your changes. Allowed only while a moderator's question is open\n(409 otherwise); any accepted update answers it. Changing the website\nor the event listings resets the automated check states, and the\nchecks run again in the background. Limited per Organizer together\nwith `check_organizer_verification_request`; past that the answer is\n429 with a Retry-After header. A named Club that does not exist gets\n422 on ``clubs``. Nothing is verified automatically. 404 when no\nrequest is open.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
+        "description": "Answer a moderator's question by updating the open verification\nrequest. For an admin member with MFA.\n\nSend the whole form again, as for `request_organizer_verification`,\nwith your changes. Allowed only while a moderator's question is open\n(409 otherwise); any accepted update answers it. Changing the website\nor the event listings resets the automated check states, and the\nchecks run again in the background. Limited per Organizer and per\nAccount, each together with `check_organizer_verification_request`;\npast either the answer is 429 with a Retry-After header. A named Club that does not exist gets\n422 on ``clubs``. Nothing is verified automatically. 404 when no\nrequest is open.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
         "operationId": "update_organizer_verification_request",
         "parameters": [
           {
@@ -27303,7 +27422,7 @@
         ]
       },
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request. Limited per Organizer to a few requests a day, shared by\nits admins; past that the answer is 429 with a Retry-After header.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request. Limited to a few requests a day per Organizer, shared by\nits admins, and to a larger number a day per Account over all its\nOrganizers, closed ones included; past either the answer is 429 with a\nRetry-After header.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {
@@ -27437,7 +27556,7 @@
     },
     "/api/v1/organizer/organizers/{code}/verification-request/checks": {
       "post": {
-        "description": "Run the automated checks on the open verification request again.\nFor an admin member with MFA.\n\nThe checks run in the background: read the results later with\n`get_organizer_verification_request`. They only inform OPEN\nmoderators and never verify, refuse, or close the request. Limited\nper Organizer to a few runs an hour, shared by its admins; past that\nthe answer is 429 with a Retry-After header. 404 when no request is\nopen.",
+        "description": "Run the automated checks on the open verification request again.\nFor an admin member with MFA.\n\nThe checks run in the background: read the results later with\n`get_organizer_verification_request`. They only inform OPEN\nmoderators and never verify, refuse, or close the request. Limited to\na few runs an hour per Organizer, shared by its admins, and to a\nlarger number an hour per Account over all its Organizers, closed ones\nincluded; past either the answer is 429 with a Retry-After header. 404\nwhen no request is open.",
         "operationId": "check_organizer_verification_request",
         "parameters": [
           {

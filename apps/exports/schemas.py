@@ -246,7 +246,8 @@ class VerificationRequestStatus(StrEnum):
 
 class ExportVerificationRequestOut(Schema):
     """A verification request the Account submitted (#372, ADR 0054 as
-    amended): the form as sent and whether it is open. Never the old
+    amended): the form as sent and whether it is open. Its text is empty
+    once the Organizer is closed (#889). Never the old
     statement, the close reason, who closed it, the automated check
     results, or the evidence level a moderator accepted."""
 

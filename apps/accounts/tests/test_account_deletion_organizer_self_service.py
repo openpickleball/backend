@@ -9,11 +9,11 @@ Made-up data only.
 import pytest
 from allauth.account.models import EmailAddress
 
-from apps.accounts.deletion import REMOVED_ORGANIZER_NAME, delete_account
+from apps.accounts.deletion import delete_account
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
-from apps.clubs.models import MemberRole, OrganizerInvite
+from apps.clubs.models import REMOVED_ORGANIZER_NAME, MemberRole, OrganizerInvite
 from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerInviteFactory,

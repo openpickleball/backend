@@ -243,6 +243,40 @@ def test_a_removal_tells_the_other_admins(
     assert "was removed from organizer" in _notices()[0].body
 
 
+def test_a_removal_told_another_way_sends_nothing(
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    """A close (#889) sends one notice of its own for all it removes."""
+    organizer = OrganizerFactory.create()
+    actor, _other = _admin(organizer), _admin(organizer)
+    member = OrganizerMemberFactory.create(organizer=organizer)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_access_row(member, actor=actor, notify=False)
+
+    assert _notices() == []
+    assert not OrganizerMember.objects.filter(pk=member.pk).exists()
+
+
+def test_a_close_notice_says_there_is_nothing_left_to_check() -> None:
+    notice = notices.SecurityNotice(
+        kind=notices.NoticeKind.ORGANIZER_CLOSED,
+        scope=notices.ORGANIZER,
+        scope_id=1,
+        code="G-MADE-UP1",
+    )
+
+    assert notice.summary() == (
+        "Organizer G-MADE-UP1 was closed by one of its admins. It has no "
+        "members now, and it cannot be opened again."
+    )
+    assert notice.follow_up() == (
+        "If you did not expect this change, ask the organizer's other admins, "
+        "and change your password if you think someone else used your account. "
+        "You can create a new organizer in OPEN."
+    )
+
+
 def test_an_inactive_admin_gets_nothing(
     django_capture_on_commit_callbacks: Any,
 ) -> None:

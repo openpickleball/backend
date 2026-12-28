@@ -28,14 +28,18 @@ from apps.accounts.admin import UserAdmin
 from apps.accounts.deletion import (
     DELETED_EMAIL_DOMAIN,
     DELETED_PLAYER_NAME,
-    REMOVED_ORGANIZER_NAME,
     delete_account,
 )
 from apps.accounts.models import Agreement, AgreementAcceptance
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.models import ClubRole, Organizer, OrganizerMember
+from apps.clubs.models import (
+    REMOVED_ORGANIZER_NAME,
+    ClubRole,
+    Organizer,
+    OrganizerMember,
+)
 from apps.clubs.tests.factories import (
     ClubRoleFactory,
     OrganizerFactory,

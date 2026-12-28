@@ -27,7 +27,7 @@ The project owner's decisions on #231 (2026-12-06):
 - **Verifier separation.** The Account that verified an Organizer may never be its member (ADR 0021). The same now holds for applications: a grant to an application that Account owns is refused, under the Organizer lock, and so is the staff admin's choice of that Organizer as the owner of that Account's application, or of that Account as the owner of an application the Organizer owns or granted. A verify by an Account that owns an application the Organizer owns or granted is refused too. An unverify is not: a grant needs no consent from the application's owner, so refusing it would let an Organizer's admin keep a chosen moderator from unverifying it.
 - **Changes (amends ADR 0021).** An application changes a match it submitted only while it has event authority over the match's Event now: the Event's Organizer is verified and still owns or grants the application. Removing a grant, or unverifying the Organizer, ends the right to edit or void the matches the application submitted for that Organizer's Events.
 
-Each grant and removal records one `organizer_application_grant.add` or `.remove` Audit Event naming the acting admin, and the other admins get the existing security notice.
+Each grant and removal records one `organizer_application_grant.add` or `.remove` Audit Event naming the acting admin, and the other admins get the existing security notice. A close of the Organizer (#889, ADR 0054 as amended) removes its grants too, with one removal event each and one notice for the whole close.
 
 ## Consequences
 

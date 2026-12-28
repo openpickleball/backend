@@ -51,6 +51,7 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import (
+    CLOSED_ORGANIZER_MESSAGE,
     VERIFY_PERMISSION,
     EvidenceLevel,
     Organizer,
@@ -121,7 +122,8 @@ class NotAllowedToVerify(PermissionError):
 class VerificationEvidenceRefused(ValueError):
     """The Organizer has no open Verification Request, it is not the one
     the moderator read (#687), or it does not meet the evidence level the
-    moderator named (#372). Fixed text naming what is missing."""
+    moderator named (#372), or the Organizer is closed (#889). Fixed text
+    naming what is missing."""
 
 
 class NotAllowedToEndHolds(PermissionError):
@@ -183,6 +185,7 @@ def verify_organizer(
     lock, the open Verification Request is locked and must meet the level
     (``VerificationEvidenceRefused`` when there is none or it does not),
     for staff too (#372). A grant removed after this check is accepted.
+    A closed Organizer is refused the same way (#889).
 
     ``reviewed_request`` is the row id of the request the moderator read,
     the "Request number" on its admin page (#687). An admin member can
@@ -325,6 +328,9 @@ def _set_verified(
             )
         # After every actor check, before any write.
         if verified:
+            if locked.is_closed:
+                # Final (#889): nobody verifies a closed Organizer.
+                raise VerificationEvidenceRefused(CLOSED_ORGANIZER_MESSAGE)
             evidence_level = _check_evidence_level(evidence_level)
             _check_trial_days(trial_days, evidence_level)
         changed = locked.is_verified != verified
