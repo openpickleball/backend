@@ -82,8 +82,8 @@ def _with_home_player() -> Club:
 def _with_private_home_player() -> Club:
     club = _with_home_player()
     privacy = club.home_players.get().privacy
-    privacy.home_club_visibility = Visibility.PRIVATE
-    privacy.save(update_fields=["home_club_visibility"])
+    privacy.club_visibility = Visibility.PRIVATE
+    privacy.save(update_fields=["club_visibility"])
     return club
 
 

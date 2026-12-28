@@ -2,7 +2,7 @@
 
 Only the player sets or changes it, through ``create_player`` and
 ``update_profile``; others only remove it (Account deletion, the under-13
-removal, a Club delete). ``home_club_visibility`` decides who else sees
+removal, a Club delete). ``club_visibility`` decides who else sees
 it. Made-up data only.
 """
 
@@ -384,7 +384,7 @@ def test_a_private_home_club_is_null_for_another_account(club: Club) -> None:
     update_privacy(
         player=player,
         actor=player.account,
-        changes={"home_club_visibility": Visibility.PRIVATE},
+        changes={"club_visibility": Visibility.PRIVATE},
     )
 
     response = profile(signed_in(UserFactory.create()), player)

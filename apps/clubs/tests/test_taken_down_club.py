@@ -141,7 +141,7 @@ def _organizer_admin(organizer: Organizer) -> User:
 
 def _home_player(club: Club) -> Player:
     player: Player = PlayerFactory.create(account=UserFactory.create(), home_club=club)
-    player.privacy.home_club_visibility = "signed_in"
+    player.privacy.club_visibility = "signed_in"
     player.privacy.save()
     return player
 

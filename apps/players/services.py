@@ -253,6 +253,7 @@ GENDER_DIVISION_FROM_18_MESSAGE = (
 PICTURE_FROM_18_MESSAGE = (
     "Your profile picture can be shown to other players only from age 18."
 )
+CLUBS_FROM_18_MESSAGE = "Your clubs can be shown to other players only from age 18."
 # The settings a player aged 13 to 17 cannot widen to ``SIGNED_IN``
 # (issue #323), each with its fixed refusal. ``ranking_visibility`` is the
 # main ranking switch, so its lock keeps every player aged 13 to 17 out of
@@ -268,6 +269,8 @@ _WIDEN_FROM_18_MESSAGES = {
     "gender_division_visibility": GENDER_DIVISION_FROM_18_MESSAGE,
     # A player aged 13 to 17 cannot upload a picture either (ADR 0107).
     "picture_visibility": PICTURE_FROM_18_MESSAGE,
+    # A member list says who plays where, which one profile does not (#884).
+    "club_visibility": CLUBS_FROM_18_MESSAGE,
 }
 
 
@@ -487,8 +490,8 @@ def update_privacy(
     change to ``name_format`` follows ``_refuse_name_format``, and one to
     any setting in ``_WIDEN_FROM_18_MESSAGES`` (``search_visibility``,
     ``city_region_visibility``, ``ranking_visibility``,
-    ``gender_division_visibility``, and ``picture_visibility``, issue #323,
-    ADR 0097, ADR 0107) follows ``_refuse_widening_before_18``, all checked
+    ``gender_division_visibility``, ``picture_visibility``, and
+    ``club_visibility``, issue #323, ADR 0097, ADR 0107, ADR 0173) follows ``_refuse_widening_before_18``, all checked
     before anything is written. A
     ``name_format`` change rebuilds the display name from the stored first
     and last name in the same transaction (issue #354, ADR 0062). The
