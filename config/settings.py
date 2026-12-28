@@ -2821,6 +2821,12 @@ PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
 # apart, so profile pictures that are on do not turn them on.
 CLUB_PICTURES_ENABLED = _flag("CLUB_PICTURES_ENABLED", DEBUG)
 
+# Club members (#884, ADR 0173): joining a Club, its member list, and its
+# member count. Unset means on with DEBUG on and off otherwise. While off, a
+# player still sees and leaves their own Clubs, and a home club still makes
+# them a member, but nobody else is shown anything about it.
+CLUB_MEMBERS_ENABLED = _flag("CLUB_MEMBERS_ENABLED", DEBUG)
+
 
 def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]:
     """The storage of every picture. ``enabled_by`` names a switch that is
