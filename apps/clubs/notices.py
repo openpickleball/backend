@@ -153,13 +153,14 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "An OPEN moderator took the page of club {code} down. Other players "
         "can no longer open it or choose the club, and no new event or match "
         "can name it, even from an organizer or app the club already allowed. "
-        "Its admins can still open it, but they cannot change it or add an "
-        "admin. Matches already recorded stay as they are and still name the "
-        "club."
+        "Its admins can still open it, but they cannot change its details, "
+        "upload a picture, or add an admin. Matches already recorded stay as "
+        "they are and still name the club."
     ),
     NoticeKind.CLUB_PICTURE_REMOVED: (
-        "An OPEN moderator removed the picture of club {code}. Its admins can "
-        "upload another one."
+        # Not that they can upload another: the Club may be taken down, or
+        # Club pictures off.
+        "An OPEN moderator removed the picture of club {code}."
     ),
     NoticeKind.CLUB_PICTURE_BLOCKED: (
         "An OPEN moderator removed the picture of club {code}. Its admins can "

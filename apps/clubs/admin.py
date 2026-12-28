@@ -29,11 +29,17 @@ Player's OPEN Code. The Organizer change page shows a read-only
 both ``clubs.verify_organizer`` and ``clubs.view_organizerreport`` that
 are not members of that Organizer.
 
-Clubs and Club Reports (#888, ADR 0171). A moderator renames, takes down,
-and puts back Clubs with actions that need a typed reason
-(``apps.clubs.club_moderation``), and closes Club Reports with one
-(``apps.clubs.club_reports.close_club_report``). Neither works on a Club the
-viewer is an admin of, and no page tells them that it was reported.
+Clubs, Club Reports, and Club Picture Reports (#888, ADR 0171, #885, ADR
+0172). A moderator renames, takes down, and puts back Clubs with actions
+that need a typed reason (``apps.clubs.club_moderation``), and closes both
+kinds of report with one (``apps.clubs.club_reports.close_club_report``,
+``apps.clubs.club_picture_reports.close_club_picture_report``). Through an
+open Club Picture Report they see the Club's current picture and remove it,
+with or without a block of further uploads
+(``apps.clubs.club_pictures.moderator_remove_club_picture``). None of it
+works on a Club the viewer is an admin of, and no page tells them that it
+was reported. No page shows, and no lookup finds, a picture's key or
+version.
 
 Organizer Verification Requests (#229) are read-only here, for Accounts
 with ``clubs.view_organizerverificationrequest`` (the Moderator group),
@@ -333,6 +339,13 @@ class ClubAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Club]):
             "picture_upload_blocked",
         )
         return fields if obj is None else ("name", *fields)
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        """Refuse every lookup on the picture (Django answers 400): one such
+        as ``picture_key__startswith`` would find out the stored key."""
+        if lookup.startswith("picture_"):
+            return False
+        return super().lookup_allowed(lookup, value, request)
 
     def save_model(
         self,
@@ -1199,8 +1212,9 @@ class _ClubReportAdmin[Report: ClubReport | ClubPictureReport](
         return super().get_queryset(request).exclude(club_id__in=own)
 
     def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
-        """Refuse every lookup on the reporter (Django answers 400)."""
-        if lookup.startswith("reporter"):
+        """Refuse every lookup on the reporter, and on the version of a
+        reported picture (Django answers 400)."""
+        if lookup.startswith(("reporter", "picture_")):
             return False
         return super().lookup_allowed(lookup, value, request)
 
@@ -1243,7 +1257,7 @@ class _ClubReportAdmin[Report: ClubReport | ClubPictureReport](
     @admin.display(description="Club page")
     def club_page(self, report: Report) -> SafeString:
         return format_html(
-            '<a href="{}">Open the club to rename it or take it down</a>',
+            '<a href="{}">Open the club</a>',
             reverse(
                 "admin:clubs_club_change",
                 args=[report.club_id],
