@@ -43,9 +43,10 @@ if TYPE_CHECKING:
     from apps.matches.models import OfficialRatingFormat
 
 # The fewest players in a group that gives a standing. A release stores only
-# a size range, so the ranges under this are the ones in _TOO_SMALL.
+# a size range, so these are the ranges that start at it or above. One that
+# this version does not know, from a newer version's release, is too small.
 GROUP_STANDING_MINIMUM: Final = 50
-_TOO_SMALL: Final = frozenset({SizeRange.FROM_20})
+_LARGE_ENOUGH: Final = frozenset(SizeRange) - {SizeRange.FROM_20}
 # A published number can be this much lower than the stored rating behind it.
 MARGIN: Final = Decimal("0.05")
 
@@ -173,7 +174,7 @@ def _in_chart(
     name = detail.group_among(groups)
     if name is None:
         return _no(NoStanding.UNAVAILABLE)
-    if groups[name]["size"] in _TOO_SMALL:
+    if groups[name]["size"] not in _LARGE_ENOUGH:
         return _no(NoStanding.NOT_ENOUGH_PLAYERS)
     # A rating of another engine or parameter version is not comparable (CS22).
     version = {

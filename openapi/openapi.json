@@ -4219,7 +4219,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why there is no standing, the first that fits. under_18: you are under 18, or, for the age group, were not yet 18 on January 1 of the chart's year. not_in_rankings: ranking_visibility is private. detail_hidden: age_group_visibility, or gender_division_visibility, is private. not_established: you have no rating in this format, or it is not established yet. provisional: your rating changed since the last full recalculation, so wait for the next one. not_enough_players: the group has fewer than 50 players counted, or the chart has too few to show. unavailable: there is nothing to compare with right now. Null when there is a standing."
+            "description": "Why there is no standing, the first that fits. under_18: you are under 18, or, for the age group, were not yet 18 on January 1 of the chart's year. not_in_rankings: ranking_visibility is private. detail_hidden: age_group_visibility, or gender_division_visibility, is private. not_established: you have no rating in this format, or it is not established yet. provisional: your rating is new or changed since the last full recalculation, so wait for the next one. not_enough_players: the group has fewer than 50 players counted, or the chart has too few to show. unavailable: there is nothing to compare with right now. Null when there is a standing."
           },
           "released_on": {
             "anyOf": [

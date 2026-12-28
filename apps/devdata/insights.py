@@ -526,7 +526,9 @@ def seed_insights(*, level: Level, password: str, logins: int) -> InsightsSummar
     """Add one level of made-up Insights records and return what was added.
 
     The first ``logins`` adults are the dev login Players, whose matches
-    are made to show every Insights card.
+    are made to show every Insights card. The group standing (#738) shows by
+    division only: no age band reaches 50 counted players, so by age it says
+    ``not_enough_players``.
 
     Meant for an empty database: the minimums are counted over the whole
     network. Every Player's Account gets ``password`` and a verified login
