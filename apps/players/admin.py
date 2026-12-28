@@ -389,7 +389,9 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
         return super().get_queryset(request).exclude(player__account_id=request.user.pk)
 
     def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
-        if lookup.startswith("reporter"):
+        # Nor on the version of a reported picture: which rows a lookup
+        # lists would give it away.
+        if lookup.startswith(("reporter", "picture_")):
             return False
         return super().lookup_allowed(lookup, value, request)
 
