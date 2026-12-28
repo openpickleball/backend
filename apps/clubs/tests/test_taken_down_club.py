@@ -716,6 +716,12 @@ KNOWN_USES: dict[str, int] = {
     "apps/clubs/club_moderation.py": 1,
     "apps/clubs/club_reports.py": 1,
     "apps/clubs/club_self_service.py": 5,
+    # An upload's check before its lock, a moderator's removal, and a report,
+    # which then asks ``clubs_readable_by``.
+    "apps/clubs/club_pictures.py": 2,
+    "apps/clubs/club_picture_reports.py": 1,
+    # The sweep must keep a taken-down Club's picture.
+    "apps/players/pictures.py": 1,
     # The row a notice of a moved grant is about.
     "apps/clubs/models.py": 1,
     "apps/partners/models.py": 1,

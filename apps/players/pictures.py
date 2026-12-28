@@ -1,4 +1,6 @@
-"""Player profile pictures (#169, ADR 0107).
+"""Player profile pictures (#169, ADR 0107), and the processing, storage,
+deletion, and sweep that Club pictures share (#885, ADR 0172,
+``apps.clubs.club_pictures``).
 
 Only the player sets their own picture (``set_picture``), never before 18
 or with no birth year and month, never while a moderator blocked uploads,
@@ -10,7 +12,7 @@ version, or URL. Only a moderator's removal (or block) closes the open
 Picture Reports on the player: a replace, and the player's own removal,
 leave them open, so a new upload never dodges a report.
 
-The stored objects live in the ``profile_pictures`` storage under
+The stored objects of both live in the ``profile_pictures`` storage under
 ``pictures/<key>/<size>.webp``. New objects are written before the
 transaction that names them; a transaction that fails deletes them again
 (best effort, and the sweep deletes what is left). A replaced or removed
@@ -61,6 +63,7 @@ from PIL import Image, ImageCms, UnidentifiedImageError
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.clubs.models import Club
 from apps.players.models import PictureDeletion, PictureReport, Player
 from apps.players.services import (
     NotOwnPlayer,
@@ -814,7 +817,8 @@ def delete_removed() -> int:
 
 
 def sweep_unnamed(now: datetime | None = None) -> int:
-    """Delete stored pictures no Player names, older than ``SWEEP_AFTER``.
+    """Delete stored pictures that no Player and no Club names, older than
+    ``SWEEP_AFTER``.
 
     Catches objects a failed upload or a lost deletion left behind. An
     upload writes its objects before the transaction that names them, so
@@ -837,11 +841,15 @@ def sweep_unnamed(now: datetime | None = None) -> int:
     except FileNotFoundError:
         return 0
     candidates = [key for key in keys if is_key(key)]
-    named = set(
-        Player.objects.filter(picture_key__in=candidates).values_list(
+    # Every model that names a stored picture, taken-down Clubs included. One
+    # left out would lose its live pictures here.
+    named = {
+        key
+        for rows in (Player.objects, Club.objects)
+        for key in rows.filter(picture_key__in=candidates).values_list(
             "picture_key", flat=True
         )
-    )
+    }
     deleted = 0
     for key in candidates:
         # A named key costs no request.

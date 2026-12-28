@@ -31798,7 +31798,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's picture is open.",
+            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's or Club's picture is open.",
             "x-error-codes": [
               "picture_report_exists"
             ]
