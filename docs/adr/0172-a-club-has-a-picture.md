@@ -21,7 +21,7 @@ A Club's page shows a name, a city, and a region. OPEN already takes, checks, st
 
 ### Its own switch
 
-`CLUB_PICTURES_ENABLED` turns Club pictures on. Unset, it is on with DEBUG on and off otherwise. It is separate from `PROFILE_PICTURES_ENABLED`, which is already on in production: following that one would show Club pictures as soon as a release deploys, before the Privacy Policy describes them.
+`CLUB_PICTURES_ENABLED` turns Club pictures on. It is off in production until someone sets it. Unset, it is on only with DEBUG on. It is separate from `PROFILE_PICTURES_ENABLED`, which is already on in production: following that one would show Club pictures as soon as a release deploys, before the Privacy Policy describes them.
 
 While it is off, `picture` is null, the picture's address answers 404, and an upload or a report answers 403. Every removal, the deletion task, the sweep, and a moderator's review keep working.
 
