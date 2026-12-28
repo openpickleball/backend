@@ -92,7 +92,7 @@ Inside the backend:
 ### The rating before a change
 
 - **From a match update:** the row holds the real rating before and after, so both can be turned into shown ratings.
-- **From the rating history:** a row holds only the rating after and the engine's `delta`. The rating before is the player's previous history row in that format. It is always from the same parameter set, because a live update refuses to continue from another one. With no previous row, or after a removal, it is the rating after minus `delta`, at the 3 decimals the engine gives. The engine's starting rating is not used, because a doubles category can start from the player's doubles rating.
+- **From the rating history:** a row holds only the rating after and the engine's `delta`. The rating before is the player's previous history row in that format. It is always from the same parameter set, because a live update refuses to continue from another one. With no previous row, or after a removal, it is the rating after minus `delta`, rounded to the 3 decimals the engine gives a rating (`delta` has 5). The engine's starting rating is not used, because a doubles category can start from the player's doubles rating.
 - Under `v2`, a change the backend can't tie to two real ratings is null. It never falls back to the real `delta`.
 
 ### Averages
@@ -128,10 +128,11 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Replays (`RatingReplay`) | Provenance and real totals | Adds one | Never sent as a rating |
 | Audit Events | Real, append-only | Adds one per rating | Real in the admin, shown in the export |
 | Percentiles | A whole number, no rating | Rewritten by the next refresh | No change |
-| Community chart releases (`CommunityRelease`) | Published numbers: `v1` ones now, shown ones after | Nothing. Each chart is replaced at its next weekly or monthly release | A kept `v1` chart keeps its numbers and names its version. Group standing says `unavailable` until the next monthly release |
+| Community chart releases (`CommunityRelease`) | Published numbers: `v1` ones now, shown ones after | Nothing. The rating charts are replaced at their next weekly or monthly release. The two prediction charts hold chances, not ratings, and wait for 20 new matches | A kept `v1` chart keeps its numbers and names its version. Group standing says `unavailable` until the next monthly release |
 | Data exports already made | The numbers of that day | Nothing | As made. The link ends 24 hours after the file is ready, and the file is then deleted |
-| Webhook events, waiting or sent | The payload as it will be sent | Adds a new event for each rating whose sent values changed. No old payload is rebuilt | As stored. Deleted after 30 days |
+| Webhook events, waiting or sent | The payload as it will be sent | Adds an event for a singles or doubles rating whose sent values changed, for each linked application that listens. No old payload is rebuilt | As stored. Deleted after 30 days |
 | Rating Notices | No rating | Makes none for a rating the player already has | The email reads the ratings when it is sent, and shows them |
+| Emails waiting to be sent (`QueuedEmail`) | The finished text, with its numbers | Nothing | As written. It is sent or given up within 3 days |
 | Cached answers | Numbers as sent | Cleared for each changed rating, and gone after 5 minutes at most | The build raises the cache's `KEY_VERSION` |
 
 `v1` history next to `v2` history is a jump in scale, not a real change. #863 can't fix that, and it must not convert `v1` numbers. The database is recreated before the pilot opens (#711), after `v2` is live, so no pilot player will have a `v1` row. #881 keeps the rule that no `v1` rating is compared with a `v2` one, for a recap, an email, or a webhook that spans the switch.
