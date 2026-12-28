@@ -802,6 +802,7 @@ MODERATOR_PERMISSIONS: tuple[str, ...] = (
     "clubs.moderate_club",
     "clubs.view_club",
     "clubs.view_clubreport",
+    "clubs.view_clubpicturereport",
     "players.remove_underage_player",
     "players.view_player",
     "players.remove_picture",

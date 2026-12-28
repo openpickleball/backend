@@ -25,6 +25,8 @@ from apps.clubs.models import (
     Club,
     ClubInvite,
     ClubOrganizerGrant,
+    ClubPictureReport,
+    ClubPictureReportReason,
     ClubReport,
     ClubReportReason,
     ClubRole,
@@ -78,6 +80,19 @@ class ClubReportFactory(DjangoModelFactory[ClubReport]):
     club = SubFactory(ClubFactory)  # type: ignore[no-untyped-call]
     reporter = SubFactory(UserFactory)  # type: ignore[no-untyped-call]
     reason = ClubReportReason.OTHER
+
+
+class ClubPictureReportFactory(DjangoModelFactory[ClubPictureReport]):
+    """An open Club Picture Report (#885), with no Audit Event
+    (``report_club_picture`` records one)."""
+
+    class Meta:
+        model = ClubPictureReport
+
+    club = SubFactory(ClubFactory)  # type: ignore[no-untyped-call]
+    reporter = SubFactory(UserFactory)  # type: ignore[no-untyped-call]
+    reason = ClubPictureReportReason.OTHER
+    picture_version = "0" * 32
 
 
 class OrganizerFactory(DjangoModelFactory[Organizer]):

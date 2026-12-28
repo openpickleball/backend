@@ -185,6 +185,14 @@ class AuditAction(models.TextChoices):
     CLUB_PUT_BACK = "club.put_back", "Club put back"
     CLUB_REPORT_CREATE = "club_report.create", "Club reported"
     CLUB_REPORT_CLOSE = "club_report.close", "Club report closed"
+    CLUB_PICTURE_SET = "club.picture_set", "Club picture set"
+    CLUB_PICTURE_REMOVE = "club.picture_remove", "Club picture removed"
+    CLUB_PICTURE_BLOCK = "club.picture_block", "Club picture uploads blocked"
+    CLUB_PICTURE_REPORT_CREATE = "club_picture_report.create", "Club picture reported"
+    CLUB_PICTURE_REPORT_CLOSE = (
+        "club_picture_report.close",
+        "Club picture report closed",
+    )
     CLUB_INVITE_CREATE = "club_invite.create", "Club admin invited"
     CLUB_ROLE_ADD = "club_role.add", "Club role added"
     CLUB_ROLE_CHANGE = "club_role.change", "Club role changed"
