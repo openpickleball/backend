@@ -73,7 +73,7 @@ def test_a_take_down_notice_says_what_the_admins_cannot_do(
 
     [mail] = mailoutbox
     # They can still remove the picture, so not "cannot change it".
-    assert "cannot change it" not in str(mail.body)
+    assert "cannot change it or" not in str(mail.body)
     assert "they cannot change its details, upload a picture, or add an admin" in str(
         mail.body
     )
