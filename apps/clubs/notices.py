@@ -22,6 +22,8 @@ email, so a takeover of one admin's Account is seen by the rest:
   (``apps.clubs.club_moderation``, #888), to all its active admins. It
   never says that anyone reported the Club, and gives OPEN's contact
   address.
+- A Club's picture removed by a moderator, with or without a block of
+  further uploads (``apps.clubs.club_pictures``, #885), as above.
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
@@ -88,6 +90,8 @@ class NoticeKind(StrEnum):
     ORGANIZER_CLOSED = "organizer_closed"
     CLUB_RENAMED = "club_renamed"
     CLUB_TAKEN_DOWN = "club_taken_down"
+    CLUB_PICTURE_REMOVED = "club_picture_removed"
+    CLUB_PICTURE_BLOCKED = "club_picture_blocked"
     MFA_REMOVED = "mfa_removed"
 
 
@@ -139,7 +143,8 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "Organizer {code} was closed by one of its admins. It has no members "
         "now, and it cannot be opened again."
     ),
-    # Neither says why, or that anyone reported the Club (#888).
+    # None of these four says why, or that anyone reported the Club or its
+    # picture (#888, #885).
     NoticeKind.CLUB_RENAMED: (
         "An OPEN moderator changed the name of club {code}. Its admins can no "
         "longer change the name."
@@ -148,9 +153,18 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "An OPEN moderator took the page of club {code} down. Other players "
         "can no longer open it or choose the club, and no new event or match "
         "can name it, even from an organizer or app the club already allowed. "
-        "Its admins can still open it, but they cannot change it or add an "
-        "admin. Matches already recorded stay as they are and still name the "
-        "club."
+        "Its admins can still open it, but they cannot change its details, "
+        "upload a picture, or add an admin. Matches already recorded stay as "
+        "they are and still name the club."
+    ),
+    NoticeKind.CLUB_PICTURE_REMOVED: (
+        # Not that they can upload another: the Club may be taken down, or
+        # Club pictures off.
+        "An OPEN moderator removed the picture of club {code}."
+    ),
+    NoticeKind.CLUB_PICTURE_BLOCKED: (
+        "An OPEN moderator removed the picture of club {code}. Its admins can "
+        "no longer upload a picture."
     ),
     NoticeKind.MFA_REMOVED: (
         "A member of {scope} {code} removed their last two-factor method. "
@@ -177,6 +191,14 @@ _CLOSED_FOLLOW_UP: Final = (
 _MODERATED_FOLLOW_UP: Final = (
     "If you think this is a mistake, write to OPEN at {contact} and name the "
     "club's OPEN Code."
+)
+_MODERATED: Final = frozenset(
+    {
+        NoticeKind.CLUB_RENAMED,
+        NoticeKind.CLUB_TAKEN_DOWN,
+        NoticeKind.CLUB_PICTURE_REMOVED,
+        NoticeKind.CLUB_PICTURE_BLOCKED,
+    }
 )
 _ROLE_LABELS: Final[dict[str, str]] = {
     MemberRole.ADMIN: "admin",
@@ -225,7 +247,7 @@ class SecurityNotice:
     def follow_up(self) -> str:
         if self.kind == NoticeKind.ORGANIZER_CLOSED:
             return _CLOSED_FOLLOW_UP
-        if self.kind in {NoticeKind.CLUB_RENAMED, NoticeKind.CLUB_TAKEN_DOWN}:
+        if self.kind in _MODERATED:
             return _MODERATED_FOLLOW_UP.format(contact=security_contact())
         return _FOLLOW_UP.format(scope=self.scope)
 

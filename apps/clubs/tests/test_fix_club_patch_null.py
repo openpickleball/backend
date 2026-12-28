@@ -59,6 +59,7 @@ def test_a_null_field_is_not_changed(body: dict[str, None]) -> None:
         "city": "Made-up Town",
         "region": "MT",
         "taken_down": False,
+        "picture": None,
     }
     assert not AuditEvent.objects.filter(action=AuditAction.CLUB_CHANGE).exists()
 

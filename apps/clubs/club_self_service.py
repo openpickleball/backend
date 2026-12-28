@@ -23,7 +23,8 @@ Organizer's members with MFA still submit counted matches.
 
 A Club a moderator took down (#888, ADR 0171) refuses its admins a
 profile change, a new admin, and a new grant (``Conflict``, only after the
-admin check); they still read and remove its admins and grants. No invite
+admin check); they still read and remove its admins and grants, and
+remove its picture (``apps.clubs.club_pictures``, #885). No invite
 to it is accepted until it is put back.
 
 On these paths a Club always keeps one active admin with MFA

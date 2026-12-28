@@ -164,7 +164,7 @@ Throttles (ADR 0030): a router whose operations need sign-in passes
 share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer or a Club only its `OrganizerReportThrottle` or
-`ClubReportThrottle`. A public
+`ClubReportThrottle`, and so do the picture uploads and reports. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one

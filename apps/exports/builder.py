@@ -52,6 +52,8 @@ from pydantic import JsonValue
 from apps.accounts.models import AgreementAcceptance
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import (
+    ClubPictureReport,
+    ClubPictureReportReason,
     ClubReport,
     ClubReportReason,
     ClubRole,
@@ -71,6 +73,7 @@ from apps.exports.schemas import (
     ExportAccountOut,
     ExportAgreementOut,
     ExportAuditEventOut,
+    ExportClubPictureReportOut,
     ExportClubReportOut,
     ExportClubRoleOut,
     ExportConfirmationOut,
@@ -178,6 +181,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
         club_reports=_club_reports(account),
+        club_picture_reports=_club_picture_reports(account),
         picture_reports=_picture_reports(account),
         organizer_verification_requests=_verification_requests(account),
         partner_applications=_partner_applications(account),
@@ -620,6 +624,25 @@ def _club_reports(account: "_User") -> list[ExportClubReportOut]:
         ExportClubReportOut(
             club=row.club.public_code,
             reason=ClubReportReason(row.reason),
+            created_at=row.created_at,
+            closed_at=row.closed_at,
+        )
+        for row in rows
+    ]
+
+
+def _club_picture_reports(account: "_User") -> list[ExportClubPictureReportOut]:
+    # As the Club Reports: never the close reason or the closer.
+    rows = (
+        ClubPictureReport.objects.filter(reporter_id=account.pk)
+        .select_related("club")
+        .only("reason", "created_at", "closed_at", "club__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportClubPictureReportOut(
+            club=row.club.public_code,
+            reason=ClubPictureReportReason(row.reason),
             created_at=row.created_at,
             closed_at=row.closed_at,
         )

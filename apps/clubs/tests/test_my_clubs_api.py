@@ -64,7 +64,7 @@ def _admin_of(club: Club, account: User | None = None) -> User:
     return account
 
 
-def _club_out(club: Club) -> dict[str, str | bool]:
+def _club_out(club: Club) -> dict[str, Any]:
     club.refresh_from_db()
     return {
         "club": club.public_code,
@@ -72,6 +72,7 @@ def _club_out(club: Club) -> dict[str, str | bool]:
         "city": club.city,
         "region": club.region,
         "taken_down": False,
+        "picture": None,
     }
 
 
@@ -137,6 +138,7 @@ def test_another_accounts_club_is_never_listed_and_no_admin_is_named() -> None:
         "city",
         "region",
         "taken_down",
+        "picture",
     }
     text = response.content.decode()
     assert other.email not in text

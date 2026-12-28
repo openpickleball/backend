@@ -3,8 +3,8 @@ moderator took down.
 
 A taken-down Club (``Club.taken_down_at`` set, only by
 ``apps.clubs.club_moderation``) reads as one that does not exist to
-everyone but its own admins, who still read it and cannot change it. It
-gives no consent: its grants stay stored and count again after a put back.
+everyone but its own admins, who still read it and can remove its admins,
+grants, and picture (#885), but change nothing else. It gives no consent: its grants stay stored and count again after a put back.
 Recorded matches, existing Events, and a player's own data export keep
 naming it.
 

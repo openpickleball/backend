@@ -1364,7 +1364,8 @@ MIDDLEWARE = [
     # Refuses an oversized body on the CSV results upload route and its
     # preview's (#760) before anything reads it (#71). It must come before CsrfViewMiddleware.
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
-    # The same for the profile picture upload route (#169, ADR 0107).
+    # The same for the profile picture and Club picture upload routes (#169,
+    # ADR 0107, #885, ADR 0172).
     "apps.players.upload_limits.PictureBodyLimitMiddleware",
     # Makes a response that sets or deletes a cookie private, never
     # public, so no shared cache replays a cookie (#578, ADR 0129). Before
@@ -1769,8 +1770,8 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=40),
         "options": {"expire_seconds": 3600},
     },
-    # Retries queued profile picture deletions and deletes stored pictures
-    # no Player names after a day (#169, ADR 0107). A run missed for an
+    # Retries queued picture deletions and deletes stored pictures no Player
+    # and no Club names after a day (#169, ADR 0107, #885, ADR 0172). A run missed for an
     # hour is dropped.
     "sweep-profile-pictures": {
         "task": "apps.players.tasks.sweep_profile_pictures",
@@ -2051,6 +2052,13 @@ API_ORGANIZER_REPORT_THROTTLE_PER_DAY = _rate(
 # Reports of Clubs per Account per day (#888, ADR 0171), the report
 # operation's own throttle, apart from the Account throttle.
 API_CLUB_REPORT_THROTTLE_PER_DAY = _rate("API_CLUB_REPORT_THROTTLE_PER_DAY", 5)
+# Club picture uploads, and reports of Club pictures, per Account per day
+# (#885, ADR 0172), each operation's own throttle, apart from the Account
+# throttle and from the profile picture ones.
+API_CLUB_PICTURE_THROTTLE_PER_DAY = _rate("API_CLUB_PICTURE_THROTTLE_PER_DAY", 10)
+API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY = _rate(
+    "API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY", 5
+)
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
@@ -2806,17 +2814,22 @@ STORAGES = {
 # under var/profile-pictures otherwise (development). Tests use memory
 # storage (config/test_runner.py). A bucket needs its own endpoint and
 # keys, so boto3 never falls back to AWS variables or files on the host.
-# With DEBUG off and the setting on, a bucket is required. Errors name the
+# With DEBUG off and a setting on, a bucket is required. Errors name the
 # variable, never a value.
 PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
+# Club pictures (#885, ADR 0172) are kept in the same storage and turned on
+# apart, so profile pictures that are on do not turn them on.
+CLUB_PICTURES_ENABLED = _flag("CLUB_PICTURES_ENABLED", DEBUG)
 
 
-def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
+def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]:
+    """The storage of every picture. ``enabled_by`` names a switch that is
+    on, or is empty."""
     bucket = _raw("PROFILE_PICTURES_BUCKET").strip()
     if not bucket:
-        if enabled and not debug:
+        if enabled_by and not debug:
             raise ImproperlyConfigured(
-                "Set PROFILE_PICTURES_BUCKET when PROFILE_PICTURES_ENABLED is on "
+                f"Set PROFILE_PICTURES_BUCKET when {enabled_by} is on "
                 "and DJANGO_DEBUG is off (see .env.example)."
             )
         if not debug:
@@ -2853,7 +2866,10 @@ def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
 
 
 STORAGES["profile_pictures"] = _profile_pictures_storage(
-    debug=DEBUG, enabled=PROFILE_PICTURES_ENABLED
+    debug=DEBUG,
+    enabled_by=(PROFILE_PICTURES_ENABLED and "PROFILE_PICTURES_ENABLED")
+    or (CLUB_PICTURES_ENABLED and "CLUB_PICTURES_ENABLED")
+    or "",
 )
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static

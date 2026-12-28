@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-28
+- Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club that is taken down keeps its picture, which its admins still see and can remove; a take down leaves the reports of the picture open)
 
 This is the decision record for issue #888. It amends [ADR 0055](0055-club-self-service.md) (staff no longer handle duplicate and impostor Clubs alone), [ADR 0029](0029-moderator-review-in-the-admin.md) (the `Moderator` group also acts on Clubs), [ADR 0030](0030-api-throttling.md) (reporting a Club has a day limit of its own), [ADR 0048](0048-account-deletion.md) (deletion removes the Account's Club Reports), [ADR 0051](0051-player-data-export.md) (the export lists them), [ADR 0057](0057-organizer-and-club-admin-security.md) (two more security notices), and [ADR 0147](0147-club-events-list.md) (the Events of a Club that is taken down).
 

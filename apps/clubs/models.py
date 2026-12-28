@@ -54,6 +54,8 @@ CLOSE_FIELDS = ("closed_at",)
 # full save(), so an instance loaded before a take down or a moderator's
 # rename cannot undo it.
 CLUB_MODERATION_FIELDS = ("taken_down_at", "name_locked")
+# What only ``apps.clubs.club_pictures`` may set on a Club (#885).
+CLUB_PICTURE_FIELDS = ("picture_key", "picture_version", "picture_upload_blocked")
 # The name a closed Organizer (#889), or one whose only member's Account was
 # deleted (apps.accounts.deletion), holds: a name may be a person's (ADR
 # 0009).
@@ -67,8 +69,10 @@ VERIFY_PERMISSION = "clubs.verify_organizer"
 # The permission to view Organizer Reports in the admin (the Moderator
 # group holds it). The Organizer page's moderator review needs it too.
 REPORT_VIEW_PERMISSION = "clubs.view_organizerreport"
-# The permission to rename, take down, and put back a Club, and to close
-# Club Reports (apps.clubs.club_moderation, #888).
+# The permission to rename, take down, and put back a Club and to close Club
+# Reports (apps.clubs.club_moderation, #888), and to remove a Club's picture,
+# block further uploads, and close Club Picture Reports
+# (apps.clubs.club_pictures, #885).
 MODERATE_CLUB_PERMISSION = "clubs.moderate_club"
 # The permission to view Organizer Verification Requests in the admin
 # (the Moderator group holds it).
@@ -276,6 +280,20 @@ class Club(_CleanedTextModel):
     # it back (#888). The database default keeps an insert that does not
     # name the column (older code, during a deploy) working.
     name_locked = models.BooleanField(default=False, db_default=False, editable=False)
+    # The Club's picture (#885, ADR 0172), as on Player: a random key for
+    # its stored objects, which never leaves the server, and a random
+    # version for its address, both new on every upload and "" when there is
+    # none. A photo can show people, so it is treated as personal data.
+    picture_key = models.CharField(
+        max_length=32, blank=True, default="", db_default="", editable=False
+    )
+    picture_version = models.CharField(
+        max_length=32, blank=True, default="", db_default="", editable=False
+    )
+    # Set with a moderator's removal: the Club's admins cannot upload again.
+    picture_upload_blocked = models.BooleanField(
+        default=False, db_default=False, editable=False
+    )
 
     class Meta:
         permissions = (("moderate_club", "Can rename, take down, or put back a club"),)
@@ -292,21 +310,29 @@ class Club(_CleanedTextModel):
         return self.public_code
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save, without writing the moderation fields on a full save.
+        """Save, without writing the moderation or picture fields on a full
+        save.
 
         A full save of an existing Club writes every loaded field except
-        ``taken_down_at`` and ``name_locked`` (#888), so an instance loaded
-        before a moderator acted cannot undo it. A new Club must start with
-        neither, so a copy of a moderated one is refused before any code is
-        issued. An explicit ``update_fields`` that names either, and the raw
-        writes, set them with no check and no Audit Event: only
-        ``apps.clubs.club_moderation`` may.
+        ``CLUB_MODERATION_FIELDS`` (#888) and ``CLUB_PICTURE_FIELDS`` (#885),
+        so an instance loaded before a moderator acted, or before the picture
+        changed, cannot undo it. A new Club must start with none of them, so
+        a copy of a moderated one, or of one with a picture, is refused
+        before any code is issued. An explicit ``update_fields`` that names
+        one, and the raw writes, set them with no check and no Audit Event:
+        only ``apps.clubs.club_moderation`` and ``apps.clubs.club_pictures``
+        may.
         """
         if self._state.adding:
             if self.taken_down_at is not None or self.name_locked is True:
                 raise ValueError(
                     "A new club starts shown, with its name unlocked: change "
                     "that through apps.clubs.club_moderation."
+                )
+            if any(getattr(self, name) for name in CLUB_PICTURE_FIELDS):
+                raise ValueError(
+                    "A new club starts with no picture: set one through "
+                    "apps.clubs.club_pictures."
                 )
         elif kwargs.get("update_fields") is None:
             deferred = self.get_deferred_fields()
@@ -315,7 +341,7 @@ class Club(_CleanedTextModel):
                 for field in self._meta.concrete_fields
                 if not field.primary_key
                 and field.attname not in deferred
-                and field.name not in CLUB_MODERATION_FIELDS
+                and field.name not in (*CLUB_MODERATION_FIELDS, *CLUB_PICTURE_FIELDS)
             ]
         super().save(*args, **kwargs)
 
@@ -1222,6 +1248,87 @@ class ClubReport(_LinkMessagesModel):
         # The row id only, as OrganizerReport: the Account admin's delete
         # page lists it.
         return f"Club report {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
+class ClubPictureReportReason(models.TextChoices):
+    """Why an Account reports a Club's picture to OPEN Moderators (#885).
+
+    No free text: a report holds one of these and nothing the reporter
+    wrote. ``SHOWS_A_PERSON`` is how somebody in a photo asks for its
+    removal.
+    """
+
+    SEXUAL_CONTENT = "sexual_content", "Sexual content"
+    VIOLENCE_OR_HATE = "violence_or_hate", "Violence or hate"
+    NOT_THIS_CLUB = "not_this_club", "Not a picture of this club"
+    SHOWS_A_PERSON = "shows_a_person", "Shows a person who should not be in it"
+    OTHER = "other", "Other"
+
+
+class ClubPictureReport(_LinkMessagesModel):
+    """An Account's report of a Club's picture to OPEN Moderators (#885,
+    ADR 0172).
+
+    Create and close it only through ``apps.clubs.club_picture_reports`` and
+    ``apps.clubs.club_pictures``, which check the actor and record an Audit
+    Event. A report is open while ``closed_at`` is empty; an Account has at
+    most one open report per Club (a partial unique constraint). It stores
+    the version of the picture it was about, never the picture or its key.
+    Replacing or removing the picture leaves open reports open; a
+    moderator's removal or block closes every open one on the Club.
+
+    The reporter is held here and in the Audit Event's actor only. No API
+    response, email, or Club admin sees it, or that a report exists; the
+    admin shows it to moderators as the reporter's Player's OPEN Code.
+    """
+
+    club = models.ForeignKey(
+        Club,
+        on_delete=models.PROTECT,
+        related_name="picture_reports",
+        error_messages=_CLUB_MESSAGES,
+    )
+    # CASCADE: as OrganizerReport.reporter.
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        error_messages=_ACCOUNT_MESSAGES,
+    )
+    reason = models.CharField(
+        max_length=32,
+        choices=ClubPictureReportReason,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    picture_version = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["club", "reporter"],
+                condition=Q(closed_at__isnull=True),
+                name="clubs_one_open_picture_report_per_account",
+                violation_error_message=(
+                    "This account already has an open report on this picture."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(reason__in=ClubPictureReportReason.values),
+                name="clubs_clubpicturereport_reason_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only, as OrganizerReport: the Account admin's delete
+        # page lists it.
+        return f"Club picture report {self.pk}"
 
     @property
     def is_open(self) -> bool:

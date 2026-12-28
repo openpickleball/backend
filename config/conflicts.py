@@ -46,6 +46,7 @@ class ConflictCode(StrEnum):
     NO_OPEN_QUESTION = "no_open_question"
     REPORT_OPEN = "report_open"
     PICTURE_REPORT_EXISTS = "picture_report_exists"
+    PICTURE_UPLOAD_BLOCKED = "picture_upload_blocked"
     STAFF_DELETION = "staff_deletion"
     EVENT_LOCKED = "event_locked"
     EVENT_PROTECTED = "event_protected"
@@ -105,7 +106,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.REPORT_OPEN: "your earlier report on this Organizer or Club is open.",
     ConflictCode.PICTURE_REPORT_EXISTS: (
-        "your earlier report on this player's picture is open."
+        "your earlier report on this player's or Club's picture is open."
+    ),
+    ConflictCode.PICTURE_UPLOAD_BLOCKED: (
+        "OPEN moderators do not let this Club upload a picture."
     ),
     ConflictCode.STAFF_DELETION: "a staff Account cannot be deleted here.",
     ConflictCode.EVENT_LOCKED: (

@@ -19,6 +19,7 @@ from ninja import Field, Schema
 from pydantic import JsonValue
 
 from apps.clubs.models import (
+    ClubPictureReportReason,
     ClubReportReason,
     ClubRoleKind,
     OrganizerReportReason,
@@ -229,6 +230,15 @@ class ExportClubReportOut(Schema):
 
     club: str = Field(description="The Club's OPEN Code.")
     reason: ClubReportReason
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class ExportClubPictureReportOut(Schema):
+    """A Club Picture Report the Account filed (#885)."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    reason: ClubPictureReportReason
     created_at: datetime
     closed_at: datetime | None
 
@@ -536,6 +546,7 @@ class DataExportOut(Schema):
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
     club_reports: list[ExportClubReportOut]
+    club_picture_reports: list[ExportClubPictureReportOut]
     picture_reports: list[ExportPictureReportOut]
     organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]

@@ -632,7 +632,7 @@
         "type": "object"
       },
       "ClubOut": {
-        "description": "A Club's public profile: its OPEN Code (``club``), name, city, and\nregion. Any signed-in Account may read it, and only its own admins a\ntaken-down one. Never a row id or an admin.",
+        "description": "A Club's public profile: its OPEN Code (``club``), name, city,\nregion, and picture. Any signed-in Account may read it, and only its own\nadmins a taken-down one. Never a row id or an admin.",
         "properties": {
           "city": {
             "title": "City",
@@ -645,6 +645,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClubPictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The club's picture; null when it has none or Club pictures are off."
           },
           "region": {
             "title": "Region",
@@ -661,10 +672,82 @@
           "name",
           "city",
           "region",
-          "taken_down"
+          "taken_down",
+          "picture"
         ],
         "title": "ClubOut",
         "type": "object"
+      },
+      "ClubPictureOut": {
+        "description": "A Club's picture: the addresses of its two sizes, square WebP.\n\nEach is an API route that needs sign-in and changes with every new\npicture. It answers 404 once the picture is replaced or removed.",
+        "properties": {
+          "large": {
+            "description": "The 512 pixel picture.",
+            "title": "Large",
+            "type": "string"
+          },
+          "small": {
+            "description": "The 128 pixel picture.",
+            "title": "Small",
+            "type": "string"
+          }
+        },
+        "required": [
+          "small",
+          "large"
+        ],
+        "title": "ClubPictureOut",
+        "type": "object"
+      },
+      "ClubPictureReportIn": {
+        "additionalProperties": false,
+        "description": "A report of a Club's picture to OPEN Moderators.\n\n``reason`` is one of the listed reasons. ``shows_a_person`` is for a\npicture with somebody in it who should not be. There is no free text.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ClubPictureReportIn",
+        "type": "object"
+      },
+      "ClubPictureReportOut": {
+        "description": "The report just made: the Club's OPEN Code, the reason, and when it\nwas made. It never names the reporter.",
+        "properties": {
+          "club": {
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at"
+        ],
+        "title": "ClubPictureReportOut",
+        "type": "object"
+      },
+      "ClubPictureReportReason": {
+        "description": "Why an Account reports a Club's picture to OPEN Moderators (#885).\n\nNo free text: a report holds one of these and nothing the reporter\nwrote. ``SHOWS_A_PERSON`` is how somebody in a photo asks for its\nremoval.",
+        "enum": [
+          "sexual_content",
+          "violence_or_hate",
+          "not_this_club",
+          "shows_a_person",
+          "other"
+        ],
+        "title": "ClubPictureReportReason",
+        "type": "string"
       },
       "ClubReportIn": {
         "additionalProperties": false,
@@ -1121,6 +1204,13 @@
             "title": "Audit Events",
             "type": "array"
           },
+          "club_picture_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportClubPictureReportOut"
+            },
+            "title": "Club Picture Reports",
+            "type": "array"
+          },
           "club_reports": {
             "items": {
               "$ref": "#/components/schemas/ExportClubReportOut"
@@ -1366,6 +1456,7 @@
           "club_roles",
           "organizer_reports",
           "club_reports",
+          "club_picture_reports",
           "picture_reports",
           "organizer_verification_requests",
           "partner_applications",
@@ -2173,6 +2264,44 @@
           "actor"
         ],
         "title": "ExportAuditEventOut",
+        "type": "object"
+      },
+      "ExportClubPictureReportOut": {
+        "description": "A Club Picture Report the Account filed (#885).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportClubPictureReportOut",
         "type": "object"
       },
       "ExportClubReportOut": {
@@ -14807,7 +14936,7 @@
     },
     "/api/v1/clubs": {
       "get": {
-        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, and\nregion, and whether OPEN moderators took it down (`taken_down`).\nOrdered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
+        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, region,\nand picture, and whether OPEN moderators took it down (`taken_down`).\nOrdered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
         "operationId": "list_my_clubs",
         "parameters": [],
         "responses": {
@@ -15105,7 +15234,7 @@
     },
     "/api/v1/clubs/{code}": {
       "get": {
-        "description": "A Club's public profile: its OPEN Code, name, city, and region.\n\nFor any signed-in Account. An unknown code gets 404, and so does a\nClub OPEN moderators took down, except for its own admins, who read it\nwith `taken_down` true.",
+        "description": "A Club's public profile: its OPEN Code, name, city, region, and\npicture.\n\nFor any signed-in Account. An unknown code gets 404, and so does a\nClub OPEN moderators took down, except for its own admins, who read it\nwith `taken_down` true.",
         "operationId": "get_club",
         "parameters": [
           {
@@ -16583,6 +16712,551 @@
           }
         ],
         "summary": "Remove Club Organizer Grant",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/picture": {
+      "delete": {
+        "description": "Remove the Club's picture. For a Club admin with MFA.\n\n204 whether or not there was one. Works too while Club pictures are off\nand while OPEN moderators have the Club taken down. The stored picture is\ndeleted. Anyone else, and an unknown code, gets the same 404.",
+        "operationId": "delete_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Delete Club Picture",
+        "tags": [
+          "clubs"
+        ]
+      },
+      "post": {
+        "description": "Set the Club's picture, replacing any. For a Club admin with MFA.\n\nUse the Club's logo or a photo of the place, not a photo of people:\nevery signed-in Account can see it. ``file`` is a JPEG, PNG, or WebP\npicture of one frame, at most 5 MiB and 25 megapixels; anything else\ngets 422, and a larger body 413. OPEN stores it as two square WebP sizes\nwith no metadata (no location or camera details), never the file as\nsent.\n\nAnyone else, and an unknown code, gets the same 404. 403 while Club\npictures are off. 409 `club_taken_down` while OPEN moderators have the\nClub taken down, and 409 `picture_upload_blocked` after they blocked its\nuploads. 503 when the picture storage fails; nothing is kept then.\nLimited per Account to a few uploads a day; past that the answer is 429\nwith a Retry-After header.",
+        "operationId": "upload_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "title": "File",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "title": "FileParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `club_taken_down`: OPEN moderators took this Club down. Code `picture_upload_blocked`: OPEN moderators do not let this Club upload a picture.",
+            "x-error-codes": [
+              "club_taken_down",
+              "picture_upload_blocked"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Upload Club Picture",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/picture/reports": {
+      "post": {
+        "description": "Report a Club's picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown Club, one OPEN moderators took down (but\nfor its own admins), one with no picture, and an Account with no Player.\n409 while the Account's earlier report on this Club's picture is open.\n403 while Club pictures are off. Limited per Account to a few reports a\nday; past that the answer is 429 with a Retry-After header. The Club's\nadmins never learn that its picture was reported, or by whom.",
+        "operationId": "report_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClubPictureReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubPictureReportOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's or Club's picture is open.",
+            "x-error-codes": [
+              "picture_report_exists"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Report Club Picture Operation",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/picture/{version}/{size}": {
+      "get": {
+        "description": "One size of a Club's picture, as WebP.\n\nUse the addresses in a Club's ``picture``. For any signed-in Account that\ncan read the Club. The same 404 answers an unknown Club, one OPEN\nmoderators took down (but for its own admins), a version that is not the\ncurrent picture's (replaced or removed), and Club pictures being off. The\nanswer may be kept only by the viewer's own browser, which must check it\nagain each time: send its ETag back in ``If-None-Match`` to get 304. 503\nwhen the picture storage fails.",
+        "operationId": "get_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "size",
+            "required": true,
+            "schema": {
+              "enum": [
+                "128",
+                "512"
+              ],
+              "title": "Size",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The picture, a square WebP image."
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Club Picture",
         "tags": [
           "clubs"
         ]
@@ -31798,7 +32472,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's picture is open.",
+            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's or Club's picture is open.",
             "x-error-codes": [
               "picture_report_exists"
             ]
@@ -33410,7 +34084,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their admins and invites, and the Organizers and partner applications they grant. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their pictures, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

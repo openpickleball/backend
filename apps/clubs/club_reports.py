@@ -80,8 +80,9 @@ class NotAllowedToModerate(PermissionError):
 
 
 def may_moderate_club(actor: "_User | AnonymousUser", club_id: int) -> bool:
-    """True when ``actor`` may see and close reports on this Club, and
-    rename, take down, and put it back: an active Account with
+    """True when ``actor`` may see and close reports on this Club and on its
+    picture, rename it, take it down, and put it back, and remove its
+    picture and block further uploads: an active Account with
     ``clubs.moderate_club`` and no Club Role there."""
     return bool(
         actor.is_authenticated

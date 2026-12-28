@@ -40,6 +40,7 @@ MODERATOR_CODENAMES = {
     "moderate_club",
     "view_club",
     "view_clubreport",
+    "view_clubpicturereport",
 }
 
 

@@ -53,6 +53,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.players import pictures
 from apps.players.models import PictureReport, Player
+from apps.players.picture_api import review_response
 from apps.players.picture_reports import close_report
 from apps.players.pictures import REMOVE_PERMISSION as REMOVE_PICTURE_PERMISSION
 from apps.players.underage import (
@@ -388,7 +389,9 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
         return super().get_queryset(request).exclude(player__account_id=request.user.pk)
 
     def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
-        if lookup.startswith("reporter"):
+        # Nor on the version of a reported picture: which rows a lookup
+        # lists would give it away.
+        if lookup.startswith(("reporter", "picture_")):
             return False
         return super().lookup_allowed(lookup, value, request)
 
@@ -458,20 +461,7 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
         report = self.get_object(request, unquote(object_id))
         if report is None or not _shows_picture(report):
             raise Http404
-        try:
-            data = pictures.read_object(report.player.picture_key, pictures.SIZES[1])
-        except FileNotFoundError:
-            raise Http404 from None
-        except pictures.PictureStorageError:
-            return HttpResponse(
-                pictures.STORAGE_FAILED_MESSAGE,
-                status=503,
-                content_type="text/plain; charset=utf-8",
-            )
-        response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
-        response["Cache-Control"] = "private, no-store"
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
+        return review_response(report.player.picture_key)
 
     def _remove(
         self, request: HttpRequest, queryset: QuerySet[PictureReport], *, block: bool

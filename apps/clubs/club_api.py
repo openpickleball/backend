@@ -8,12 +8,14 @@
   is an admin of, each as ``get_club`` returns it, ordered by OPEN
   Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
-  Club's public profile (OPEN Code, name, city, region). A Club a
-  moderator took down (#888, ``apps.clubs.visibility``) is a 404 but for
-  its own admins, whose changes to it are a 409.
+  Club's public profile (OPEN Code, name, city, region, and picture). A
+  Club a moderator took down (#888, ``apps.clubs.visibility``) is a 404
+  but for its own admins. They can still remove its admins, grants, and
+  picture; their other changes to it are a 409.
 - The operations with a Club code in the path that change the Club or
-  list its admin data act for a Club admin: the profile change, admin
-  invites, the admin list and removal, and the Club Organizer Grants.
+  list its admin data act for a Club admin: the profile change, the
+  picture upload and removal, admin invites, the admin list and removal,
+  and the Club Organizer Grants.
   An Account without MFA gets 403 ``mfa_required`` before any database
   lookup, the same for every well-formed code (ADR 0043); a malformed
   code is already a 404 when ``PublicCodePath`` reads the path. Then the
@@ -25,6 +27,13 @@
 - ``POST /clubs/{code}/reports`` (``report_club``, #888): any signed-in
   Account with a Player reports a shown Club to moderators, through
   ``apps.clubs.club_reports``, with its own ``ClubReportThrottle``.
+- ``/clubs/{code}/picture`` (#885, ADR 0172), through
+  ``apps.clubs.club_pictures``: a Club admin with MFA uploads and removes
+  the Club's picture, with no recent two-factor step, since it does not
+  change who may act for the Club. Anyone who can read the Club gets it
+  from ``get_club_picture`` and may report it
+  (``apps.clubs.club_picture_reports``). The upload and the report have
+  their own throttles.
 - ``POST /clubs/invites/accept`` (``accept_club_invite``): the invited
   Account becomes an admin; every refusal is one 404.
 
@@ -41,18 +50,29 @@ from typing import Annotated
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.http import Http404, HttpRequest
-from ninja import Router, Status
+from django.http import Http404, HttpRequest, HttpResponse
+from django.utils.crypto import constant_time_compare
+from ninja import File, Router, Status, UploadedFile
 from ninja.errors import HttpError
 
-from apps.clubs import club_self_service, self_service
+from apps.clubs import club_pictures, club_self_service, self_service
 from apps.clubs.api import INVITE_SENT_MESSAGE, _mfa_admin
+from apps.clubs.club_picture_reports import (
+    ClubPictureReportExists,
+    ClubPictureReportRefused,
+    report_club_picture,
+)
 from apps.clubs.club_reports import (
     ClubReportExists,
     ClubReportRefused,
     report_club,
 )
-from apps.clubs.models import Club, ClubReportReason, ClubRoleKind
+from apps.clubs.models import (
+    Club,
+    ClubPictureReportReason,
+    ClubReportReason,
+    ClubRoleKind,
+)
 from apps.clubs.schemas import (
     ClubAdminOut,
     ClubCreateIn,
@@ -62,13 +82,22 @@ from apps.clubs.schemas import (
     ClubOrganizerGrantIn,
     ClubOrganizerGrantOut,
     ClubOut,
+    ClubPictureReportIn,
+    ClubPictureReportOut,
     ClubReportIn,
     ClubReportOut,
     ClubUpdateIn,
+    club_picture_out,
 )
 from apps.clubs.self_service import AddressNotVerified, NotFound
 from apps.clubs.visibility import clubs_readable_by, shown_clubs
 from apps.matches.api import request_account
+from apps.players.picture_api import (
+    WEBP_RESPONSE,
+    PictureSize,
+    picture_response,
+    upload_errors,
+)
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse, model_validation_error
@@ -116,6 +145,30 @@ class ClubReportThrottle(FixedWindowThrottle):
         return (("day", settings.API_CLUB_REPORT_THROTTLE_PER_DAY, DAY),)
 
 
+class ClubPictureThrottle(FixedWindowThrottle):
+    """Per-Account Club picture uploads per day, from
+    ``API_CLUB_PICTURE_THROTTLE_PER_DAY``, counted like
+    ``ClubInviteThrottle``: each upload decodes an image."""
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_CLUB_PICTURE_THROTTLE_PER_DAY, DAY),)
+
+
+class ClubPictureReportThrottle(FixedWindowThrottle):
+    """Per-Account reports of Club pictures per day, from
+    ``API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY``, counted like
+    ``ClubInviteThrottle``."""
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY, DAY),)
+
+
 def _club_out(club_id: int) -> ClubOut:
     """The Club for an admin of it, taken down or not."""
     club = Club.objects.filter(pk=club_id).first()
@@ -132,6 +185,7 @@ def _out(club: Club) -> ClubOut:
         city=club.city,
         region=club.region,
         taken_down=club.taken_down_at is not None,
+        picture=club_picture_out(club),
     )
 
 
@@ -179,8 +233,8 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
 def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
     """The Clubs you are an admin of.
 
-    Each with what `get_club` returns: its OPEN Code, name, city, and
-    region, and whether OPEN moderators took it down (`taken_down`).
+    Each with what `get_club` returns: its OPEN Code, name, city, region,
+    and picture, and whether OPEN moderators took it down (`taken_down`).
     Ordered by OPEN Code. Empty when you are an admin of none.
     No other admin is listed. No MFA is needed to read the list; every
     admin action on a Club needs MFA. Being a Club admin gives no
@@ -189,7 +243,14 @@ def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
     account = request_account(request)
     clubs = (
         Club.objects.filter(roles__account=account, roles__role=ClubRoleKind.ADMIN)
-        .only("public_code", "name", "city", "region", "taken_down_at")
+        .only(
+            "public_code",
+            "name",
+            "city",
+            "region",
+            "taken_down_at",
+            "picture_version",
+        )
         .order_by("public_code")
     )
     return [_out(club) for club in clubs]
@@ -227,7 +288,8 @@ def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> Clu
     operation_id="get_club",
 )
 def get_club(request: HttpRequest, code: ClubCode) -> ClubOut:
-    """A Club's public profile: its OPEN Code, name, city, and region.
+    """A Club's public profile: its OPEN Code, name, city, region, and
+    picture.
 
     For any signed-in Account. An unknown code gets 404, and so does a
     Club OPEN moderators took down, except for its own admins, who read it
@@ -306,6 +368,153 @@ def report_club_operation(
         ClubReportOut(
             club=club.public_code,
             reason=ClubReportReason(report.reason),
+            created_at=report.created_at,
+        ),
+    )
+
+
+@club_router.post(
+    "/{code}/picture",
+    response={
+        200: ClubOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+        413: ErrorResponse,
+        503: ErrorResponse,
+    },
+    operation_id="upload_club_picture",
+    openapi_extra=conflict_responses(
+        ConflictCode.CLUB_TAKEN_DOWN, ConflictCode.PICTURE_UPLOAD_BLOCKED
+    ),
+    throttle=ClubPictureThrottle("club_picture"),
+)
+def upload_club_picture(
+    request: HttpRequest, code: ClubCode, file: File[UploadedFile]
+) -> ClubOut:
+    """Set the Club's picture, replacing any. For a Club admin with MFA.
+
+    Use the Club's logo or a photo of the place, not a photo of people:
+    every signed-in Account can see it. ``file`` is a JPEG, PNG, or WebP
+    picture of one frame, at most 5 MiB and 25 megapixels; anything else
+    gets 422, and a larger body 413. OPEN stores it as two square WebP sizes
+    with no metadata (no location or camera details), never the file as
+    sent.
+
+    Anyone else, and an unknown code, gets the same 404. 403 while Club
+    pictures are off. 409 `club_taken_down` while OPEN moderators have the
+    Club taken down, and 409 `picture_upload_blocked` after they blocked its
+    uploads. 503 when the picture storage fails; nothing is kept then.
+    Limited per Account to a few uploads a day; past that the answer is 429
+    with a Retry-After header.
+    """
+    account = _mfa_admin(request)
+    if not club_pictures.club_pictures_enabled():
+        # Before the lookup, so the answer is the same for every code.
+        raise HttpError(403, club_pictures.PICTURES_DISABLED_MESSAGE)
+    club_id = _club_id(code)
+    try:
+        with upload_errors():
+            club_pictures.set_club_picture(club_id, actor=account, file=file)
+    except NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    return _club_out(club_id)
+
+
+@club_router.delete(
+    "/{code}/picture",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="delete_club_picture",
+)
+def delete_club_picture(request: HttpRequest, code: ClubCode) -> Status[None]:
+    """Remove the Club's picture. For a Club admin with MFA.
+
+    204 whether or not there was one. Works too while Club pictures are off
+    and while OPEN moderators have the Club taken down. The stored picture is
+    deleted. Anyone else, and an unknown code, gets the same 404.
+    """
+    account = _mfa_admin(request)
+    club_id = _club_id(code)
+    try:
+        club_pictures.remove_club_picture(club_id, actor=account)
+    except NotFound:
+        raise Http404 from None
+    return Status(204, None)
+
+
+@club_router.get(
+    "/{code}/picture/{version}/{size}",
+    response={304: None, 404: ErrorResponse, 503: ErrorResponse},
+    operation_id="get_club_picture",
+    openapi_extra=WEBP_RESPONSE,
+)
+def get_club_picture(
+    request: HttpRequest, code: ClubCode, version: str, size: PictureSize
+) -> HttpResponse:
+    """One size of a Club's picture, as WebP.
+
+    Use the addresses in a Club's ``picture``. For any signed-in Account that
+    can read the Club. The same 404 answers an unknown Club, one OPEN
+    moderators took down (but for its own admins), a version that is not the
+    current picture's (replaced or removed), and Club pictures being off. The
+    answer may be kept only by the viewer's own browser, which must check it
+    again each time: send its ETag back in ``If-None-Match`` to get 304. 503
+    when the picture storage fails.
+    """
+    club = get_by_public_code(clubs_readable_by(request_account(request)), code)
+    if not club_pictures.picture_shown(club) or not constant_time_compare(
+        version, club.picture_version
+    ):
+        raise Http404
+    return picture_response(
+        request, key=club.picture_key, version=club.picture_version, size=size
+    )
+
+
+@club_router.post(
+    "/{code}/picture/reports",
+    response={
+        201: ClubPictureReportOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="report_club_picture",
+    openapi_extra=conflict_responses(ConflictCode.PICTURE_REPORT_EXISTS),
+    throttle=ClubPictureReportThrottle("club_picture_report"),
+)
+def report_club_picture_operation(
+    request: HttpRequest, code: ClubCode, payload: ClubPictureReportIn
+) -> Status[ClubPictureReportOut]:
+    """Report a Club's picture to OPEN Moderators.
+
+    For a signed-in Account with a Player, about a picture it can see now.
+    The same 404 answers an unknown Club, one OPEN moderators took down (but
+    for its own admins), one with no picture, and an Account with no Player.
+    409 while the Account's earlier report on this Club's picture is open.
+    403 while Club pictures are off. Limited per Account to a few reports a
+    day; past that the answer is 429 with a Retry-After header. The Club's
+    admins never learn that its picture was reported, or by whom.
+    """
+    account = request_account(request)
+    club = get_by_public_code(clubs_readable_by(account).only("public_code"), code)
+    try:
+        report = report_club_picture(
+            club.pk, actor=account, reason=ClubPictureReportReason(payload.reason)
+        )
+    except club_pictures.ClubPicturesDisabled as error:
+        raise HttpError(403, str(error)) from None
+    except ClubPictureReportRefused:
+        raise Http404 from None
+    except ClubPictureReportExists as error:
+        raise Conflict(ConflictCode.PICTURE_REPORT_EXISTS, str(error)) from None
+    return Status(
+        201,
+        ClubPictureReportOut(
+            club=club.public_code,
+            reason=ClubPictureReportReason(report.reason),
             created_at=report.created_at,
         ),
     )

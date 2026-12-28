@@ -12,7 +12,7 @@ negative, counts as 0, since Django then reads no body.
 
 A POST to the CSV results upload route, or to its preview's (#760), keeps
 its own limit and its own 413 (``apps.matches.upload_limits``), and so does a POST to the profile
-picture upload route (``apps.players.upload_limits``, #169). With the setting None, as Django
+picture or Club picture upload route (``apps.players.upload_limits``, #169, #885). With the setting None, as Django
 allows, nothing is refused here.
 
 The middleware comes right after ``CorsMiddleware``, so the 413 carries
