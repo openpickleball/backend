@@ -141,6 +141,7 @@ class AuditAction(models.TextChoices):
     )
     ORGANIZER_CREATE = "organizer.create", "Organizer created"
     ORGANIZER_CHANGE = "organizer.change", "Organizer changed"
+    ORGANIZER_CLOSE = "organizer.close", "Organizer closed"
     ORGANIZER_INVITE_CREATE = "organizer_invite.create", "Organizer member invited"
     ORGANIZER_VERIFICATION_REQUEST_CREATE = (
         "organizer_verification_request.create",

@@ -20,6 +20,7 @@ from apps.accounts.mfa import has_mfa
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.clubs.invites import hash_invite_key, new_invite_key
 from apps.clubs.models import (
+    REMOVED_ORGANIZER_NAME,
     CheckState,
     Club,
     ClubInvite,
@@ -62,6 +63,18 @@ class OrganizerFactory(DjangoModelFactory[Organizer]):
         model = Organizer
 
     name = LazyFunction(_company_name)  # type: ignore[no-untyped-call]
+
+
+def closed_organizer() -> Organizer:
+    """An Organizer closed by a raw write (#889): the closed state and the
+    placeholder name, with no Audit Event. For tests of what a closed
+    Organizer refuses; ``self_service.close_organizer`` closes one."""
+    organizer: Organizer = OrganizerFactory.create()
+    Organizer.objects.filter(pk=organizer.pk).update(
+        name=REMOVED_ORGANIZER_NAME, closed_at=timezone.now()
+    )
+    organizer.refresh_from_db()
+    return organizer
 
 
 def verify_login_address(account: Any) -> Any:

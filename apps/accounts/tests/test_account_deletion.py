@@ -27,14 +27,18 @@ from oauth2_provider.models import get_access_token_model, get_device_grant_mode
 from apps.accounts.deletion import (
     DELETED_EMAIL_DOMAIN,
     DELETED_PLAYER_NAME,
-    REMOVED_ORGANIZER_NAME,
     AccountAlreadyDeleted,
     delete_account,
 )
 from apps.accounts.models import Agreement, AgreementAcceptance
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.models import ClubRole, OrganizerMember, OrganizerReport
+from apps.clubs.models import (
+    REMOVED_ORGANIZER_NAME,
+    ClubRole,
+    OrganizerMember,
+    OrganizerReport,
+)
 from apps.clubs.reports import RULE_REPORTER_DELETED, report_organizer
 from apps.clubs.tests.factories import (
     ClubRoleFactory,

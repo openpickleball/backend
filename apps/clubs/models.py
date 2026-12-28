@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldDoesNotExist, ValidationError
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower, Now
 
@@ -47,6 +47,15 @@ VERIFICATION_FIELDS = (
 # by a full save(), so a stale instance cannot list an Organizer again
 # after it was turned off.
 LISTING_FIELDS = ("listed",)
+# Written only by apps.clubs.self_service.close_organizer (#889), never by a
+# full save(), so an instance loaded before a close cannot reopen it.
+CLOSE_FIELDS = ("closed_at",)
+# The name a closed Organizer (#889), or one whose only member's Account was
+# deleted (apps.accounts.deletion), holds: a name may be a person's (ADR
+# 0009).
+REMOVED_ORGANIZER_NAME = "Removed organizer"
+# Fixed text, never a value.
+CLOSED_ORGANIZER_MESSAGE = "This organizer is closed."
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
@@ -326,6 +335,11 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     # now (``listed_organizers``). An unverify, and an Account deletion that
     # leaves no admin member, turn it off.
     listed = models.BooleanField(default=False, db_default=False, editable=False)
+    # When an admin member closed it (#889, ADR 0054 as amended); empty while
+    # it is open. Final: nobody reopens a closed Organizer. It has no name,
+    # member, invite, or grant, and gets no verification, member, grant,
+    # Event, or Partner Application.
+    closed_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         permissions = (("verify_organizer", "Can verify or unverify an organizer"),)
@@ -338,6 +352,10 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
                 condition=Q(verified_at__isnull=True, verified_by__isnull=True)
                 | Q(verified_at__isnull=False, verified_by__isnull=False),
                 name="organizer_verified_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(closed_at__isnull=True) | Q(verified_at__isnull=True),
+                name="clubs_organizer_closed_unverified",
             ),
         ]
 
@@ -370,6 +388,14 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         ``update_or_create`` with it in ``defaults``, and the raw writes.
         Change it only through ``apps.clubs.self_service.set_listing``;
         ``unverify_organizer`` and Account deletion turn it off.
+
+        ``closed_at`` (#889) is left out of a full save the same way, and
+        the same writes set it with no check: only
+        ``apps.clubs.self_service.close_organizer`` may. A new Organizer
+        must start open. A save of an existing row that writes ``name``
+        first locks the stored row (``FOR UPDATE``) and is refused when it
+        is closed, so an instance loaded before the close cannot write the
+        erased name back.
         """
         if self._state.adding:
             if self.verified_at is not None or self.verified_by_id is not None:
@@ -382,17 +408,41 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
                     "A new organizer starts off the public listing: list it "
                     "through apps.clubs.self_service."
                 )
-        elif kwargs.get("update_fields") is None:
+            if self.closed_at is not None:
+                raise ValueError(
+                    "A new organizer starts open: close it through "
+                    "apps.clubs.self_service."
+                )
+            super().save(*args, **kwargs)
+            return
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None:
             deferred = self.get_deferred_fields()
-            kwargs["update_fields"] = [
+            update_fields = [
                 field.name
                 for field in self._meta.concrete_fields
                 if not field.primary_key
                 and field.attname not in deferred
                 and field.name not in VERIFICATION_FIELDS
                 and field.name not in LISTING_FIELDS
+                and field.name not in CLOSE_FIELDS
             ]
-        super().save(*args, **kwargs)
+        # A one-pass iterator is read once.
+        kwargs["update_fields"] = update_fields = tuple(update_fields)
+        with transaction.atomic():
+            if "name" in update_fields and self._stored_closed():
+                raise ValidationError({"name": CLOSED_ORGANIZER_MESSAGE})
+            super().save(*args, **kwargs)
+
+    def _stored_closed(self) -> bool:
+        """Lock the stored row and return whether it is closed (#889)."""
+        return (
+            Organizer.objects.select_for_update()
+            .filter(pk=self.pk)
+            .values_list("closed_at", flat=True)
+            .first()
+            is not None
+        )
 
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
         """Delete an unverified Organizer. A verified one is refused.
@@ -421,6 +471,10 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         return self.verified_at is not None
 
     @property
+    def is_closed(self) -> bool:
+        return self.closed_at is not None
+
+    @property
     def in_trial(self) -> bool:
         """True while it is verified and its trial has not ended (#371).
 
@@ -429,6 +483,84 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         ``apps.matches.permissions.can_confirm_as_organizer``).
         """
         return self.verified_at is not None and self.trial_ended_at is None
+
+
+def hold_open_organizer(organizer_id: int) -> bool:
+    """Hold the Organizer row ``FOR KEY SHARE`` until the transaction ends,
+    and return whether it exists and is open (#889).
+
+    Call it in the transaction that makes a row naming the Organizer. A
+    close holds the row ``FOR UPDATE``, so one that came first is waited for
+    and then read, and one that comes after waits and sees the new row.
+    ``FOR KEY SHARE`` conflicts only with ``FOR UPDATE``. Django has no
+    share modes, so this is raw SQL, as in ``apps.accounts.locks``.
+    """
+    table = connection.ops.quote_name(Organizer._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT closed_at IS NULL FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            [organizer_id],
+        )
+        row = cursor.fetchone()
+    return row is not None and bool(row[0])
+
+
+def _named_organizer_id(row: models.Model) -> int | None:
+    """The id of the Organizer ``row.organizer`` names, or None when it
+    names none or the id is of the wrong type (field validation reports
+    both)."""
+    field = row._meta.get_field("organizer")
+    assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: the caller's own foreign key
+    try:
+        organizer_id = field.to_python(getattr(row, field.attname))
+    except ValidationError:
+        return None
+    return None if organizer_id is None else int(organizer_id)
+
+
+def names_closed_organizer(row: models.Model) -> bool:
+    """Whether ``row.organizer`` is closed now (#889), read without a lock:
+    for a form's message in ``clean()``, or under the caller's own lock."""
+    organizer_id = _named_organizer_id(row)
+    return (
+        organizer_id is not None
+        and Organizer.objects.filter(pk=organizer_id, closed_at__isnull=False).exists()
+    )
+
+
+def refuse_closed_organizer(
+    row: models.Model,
+    update_fields: Collection[str] | None = None,
+    *,
+    stored_organizer_id: int | None = None,
+) -> None:
+    """Refuse a save that would make ``row`` name a closed Organizer (#889).
+
+    Call it in the save's transaction, with the save's ``update_fields``.
+    It holds the Organizer (``hold_open_organizer``) only when the save
+    writes ``organizer`` and the row is new or its stored Organizer
+    differs: a close locks the Organizer before the rows that name it, so
+    a save that already holds an unchanged row must not wait for it. A
+    caller that read the stored Organizer under the row's lock passes it as
+    ``stored_organizer_id``; otherwise it is read here.
+    """
+    if update_fields is not None and not {"organizer", "organizer_id"}.intersection(
+        update_fields
+    ):
+        return
+    organizer_id = _named_organizer_id(row)
+    if organizer_id is None or organizer_id == stored_organizer_id:
+        return
+    if (
+        stored_organizer_id is None
+        and not row._state.adding
+        and type(row)
+        ._base_manager.filter(pk=row.pk, organizer_id=organizer_id)
+        .exists()
+    ):
+        return
+    if not hold_open_organizer(organizer_id):
+        raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
 
 
 def listed_organizers() -> "models.QuerySet[Organizer]":
@@ -450,7 +582,8 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
     records each add, change, and removal. While the Organizer is
     verified, the Account that verified it cannot be its member, so no
     one verifies an Organizer they act for.
-    ``clean()`` and ``save()`` refuse it. ``bulk_create`` and
+    ``clean()`` and ``save()`` refuse it, and any member of a closed
+    Organizer (#889). ``bulk_create`` and
     ``QuerySet.update`` skip the check, like any other raw write.
     """
 
@@ -501,19 +634,25 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
         return f"{self.organizer.public_code} {self.role}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save, refusing the Organizer's verifier as a member.
+        """Save, refusing the Organizer's verifier as a member, and any
+        member of a closed Organizer (#889).
 
         The Organizer row is locked first, as the services lock it, so a
-        verify and this save run in turn and the rule holds either way.
+        verify or a close and this save run in turn and the rules hold
+        either way.
         """
         with transaction.atomic():
             if self._account_verified_organizer(lock=True):
                 raise ValidationError({"account": _VERIFIER_MEMBER})
+            if names_closed_organizer(self):
+                raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
             super().save(*args, **kwargs)
 
     def clean(self) -> None:
         if self._account_verified_organizer(lock=False):
             raise ValidationError({"account": _VERIFIER_MEMBER})
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
         if (
             self.role == MemberRole.ADMIN
             and self.account_id is not None
@@ -805,6 +944,17 @@ class ClubOrganizerGrant(_LinkMessagesModel, AuditedAccessModel):
     def __str__(self) -> str:
         # Codes, never a name (CLAUDE.md, Personal data).
         return f"{self.club.public_code} {self.organizer.public_code}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save, refusing a grant to a closed Organizer (#889)."""
+        with transaction.atomic():
+            refuse_closed_organizer(self, kwargs.get("update_fields"))
+            super().save(*args, **kwargs)
+
+    def clean(self) -> None:
+        super().clean()
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
 
     def audit_values(self) -> dict[str, Any]:
         # OPEN Codes, never a name (ADR 0009).

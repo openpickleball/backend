@@ -139,6 +139,7 @@ from apps.audit.access import (
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.models import (
+    REMOVED_ORGANIZER_NAME,
     ClubInvite,
     ClubRole,
     MemberRole,
@@ -181,9 +182,6 @@ from apps.webhooks.outbox import delete_events_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
-
-# The name of an Organizer whose only member deleted their Account.
-REMOVED_ORGANIZER_NAME = "Removed organizer"
 
 # The Player fields Account deletion clears on a kept Player, and the
 # value each takes. Display name is required, so it takes a placeholder.
