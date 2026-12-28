@@ -108,9 +108,7 @@ LAST_ADMIN_MESSAGE: Final = (
 )
 ALREADY_ADMIN_MESSAGE: Final = "You are already an admin of this club."
 ALREADY_GRANTED_MESSAGE: Final = "This club already allows that organizer."
-# One text for every reason (issue #157): naming the reason would tell a
-# Club admin that a player chose the Club as their home club, even a
-# player who keeps it private.
+# One text for every reason. Players who chose the Club are not one (#884).
 NAMED_RENAME_MESSAGE: Final = (
     "This club's name is in use and cannot be changed here. "
     "Ask OPEN staff to rename it."
@@ -233,17 +231,13 @@ def update_club(
     ``club.change`` event naming the changed fields, never their values;
     no change records nothing. ``Conflict`` for any update of a taken-down
     Club, and for a new name once a moderator set it (#888) or while any
-    Event or Match names the Club, or any Player has it as their home
-    club (issue #157): participants see the name on recorded matches and
-    players chose it by name, so an OPEN moderator renames it
-    (``apps.clubs.club_moderation``). City and
-    region may still change. The refusal's text is the same whatever the
-    reason, so it never tells an admin that a player chose the Club as
-    their home club. The check reads committed Events, Matches,
-    and home clubs under the Club lock. A home club is set only while
-    its Club is held ``FOR KEY SHARE``, so a new one waits for the rename
-    (``apps.clubs.visibility.hold_shown_club``). So is a direct match that
-    names the Club (``apps.matches.services.hold_direct_authority``,
+    Event or Match names the Club: participants see the name on recorded
+    matches, so an OPEN moderator renames it
+    (``apps.clubs.club_moderation``). City and region may still change. Its
+    members and the players who have it as home club do not block a new name
+    (#884, ADR 0173): they see the new one. The check reads committed Events
+    and Matches under the Club lock. A direct match that names the Club holds
+    it ``FOR KEY SHARE`` (``apps.matches.services.hold_direct_authority``,
     #556), so the rename waits for it and then finds it. Nothing else on
     the Event or match paths locks the Club (their foreign keys are
     deferred, so the key check runs at their commit), so the check may
@@ -281,12 +275,10 @@ def update_club(
 
 
 def _is_named(club_id: int) -> bool:
-    """Whether any Event or Match names the Club, or any Player has it as
-    their home club (issue #157), whatever their privacy settings."""
+    """Whether any Event or Match names the Club."""
     return bool(
         Event.objects.filter(club_id=club_id).exists()
         or Match.objects.filter(club_id=club_id).exists()
-        or Player.objects.filter(home_club_id=club_id).exists()
     )
 
 

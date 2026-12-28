@@ -80,8 +80,7 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.NAME_LOCKED: (
         "the name cannot change now (a verified Organizer, or a Club that "
-        "an Event, a match, or a player names, or whose name OPEN moderators "
-        "set)."
+        "an Event or a match names, or whose name OPEN moderators set)."
     ),
     ConflictCode.CLUB_TAKEN_DOWN: "OPEN moderators took this Club down.",
     ConflictCode.OPEN_INVITES_LIMIT: "there are too many open invites.",

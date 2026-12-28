@@ -1,14 +1,13 @@
-"""A Club named on Events or recorded matches, or chosen as a home club,
-is not renamed by its admins (#230, #157).
+"""A Club named on Events or recorded matches is not renamed by its admins
+(#230); its members and home players do not stop a rename (#884).
 
 Participants see a Club's name on trusted, recorded matches and Events,
 so a Club admin's rename would change that text with no review, as a
 verified Organizer's rename would (ADR 0054). While any Event or Match
-names the Club, or any Player has it as their home club (whatever
-their privacy settings), ``update_club`` refuses a change of ``name``
-with ``Conflict`` (409); city and region may still change. The refusal
-has one fixed text whatever the reason, so it never tells an admin that
-a player chose the Club as their home club. Made-up data only.
+names the Club, ``update_club`` refuses a change of ``name`` with
+``Conflict`` (409) and one fixed text; city and region may still change.
+Players who chose the Club do not block it (ADR 0173), so nothing here
+tells an admin about them. Made-up data only.
 """
 
 import json
@@ -22,7 +21,7 @@ from django.test import Client
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.club_self_service import update_club
+from apps.clubs.club_self_service import MODERATOR_NAME_MESSAGE, update_club
 from apps.clubs.models import Club
 from apps.clubs.self_service import Conflict
 from apps.clubs.tests.factories import (
@@ -35,6 +34,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.tests.factories import MatchFactory
 from apps.players.models import Visibility
 from apps.players.tests.factories import PlayerFactory
+from config.conflicts import ConflictCode
 
 pytestmark = pytest.mark.django_db
 
@@ -75,6 +75,7 @@ def _with_match() -> Club:
 
 def _with_home_player() -> Club:
     club = ClubFactory.create(name="Made-up Named Courts")
+    # A home club is a membership too (#884).
     PlayerFactory.create(home_club=club)
     return club
 
@@ -89,7 +90,7 @@ def _with_private_home_player() -> Club:
 
 @pytest.mark.parametrize(
     "make",
-    [_with_event, _with_match, _with_home_player, _with_private_home_player],
+    [_with_event, _with_match],
 )
 def test_a_rename_is_refused_while_the_club_is_named(
     make: Callable[[], Club],
@@ -143,14 +144,29 @@ def test_the_api_answers_409_with_fixed_text() -> None:
     assert response.json()["message"] == RENAME_REFUSED
 
 
-def test_a_rename_passes_once_the_last_home_club_link_is_gone() -> None:
-    club = _with_home_player()
+@pytest.mark.parametrize("make", [_with_home_player, _with_private_home_player])
+def test_members_and_home_players_do_not_block_a_rename(
+    make: Callable[[], Club],
+) -> None:
+    club = make()
     admin = _admin_of(club)
-    club.home_players.update(home_club=None)
+    assert club.memberships.exists()
 
     assert update_club(club.pk, actor=admin, name="Made-up New Name") is True
+
     club.refresh_from_db()
     assert club.name == "Made-up New Name"
+
+
+def test_a_moderators_name_still_holds_with_members() -> None:
+    club = _with_home_player()
+    Club.objects.filter(pk=club.pk).update(name_locked=True)
+
+    with pytest.raises(Conflict) as caught:
+        update_club(club.pk, actor=_admin_of(club), name="Made-up New Name")
+
+    assert caught.value.code == ConflictCode.NAME_LOCKED
+    assert str(caught.value) == MODERATOR_NAME_MESSAGE
 
 
 def _rename_response(club: Club) -> tuple[int, bytes]:
@@ -166,7 +182,7 @@ def _rename_response(club: Club) -> tuple[int, bytes]:
 
 def test_the_refusal_does_not_say_which_reason_applies() -> None:
     event_only = _rename_response(_with_event())
-    home_club_only = _rename_response(_with_private_home_player())
+    match_only = _rename_response(_with_match())
 
     assert event_only[0] == 409
-    assert event_only == home_club_only
+    assert event_only == match_only
