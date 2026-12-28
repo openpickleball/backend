@@ -56,6 +56,7 @@ CLOSE_FIELDS = ("closed_at",)
 REMOVED_ORGANIZER_NAME = "Removed organizer"
 # Fixed text, never a value.
 CLOSED_ORGANIZER_MESSAGE = "This organizer is closed."
+MISSING_ORGANIZER_MESSAGE = "The organizer no longer exists."
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
@@ -543,6 +544,10 @@ def refuse_closed_organizer(
     a save that already holds an unchanged row must not wait for it. A
     caller that read the stored Organizer under the row's lock passes it as
     ``stored_organizer_id``; otherwise it is read here.
+
+    ``ValidationError`` on ``organizer`` when it is closed. ``ValueError``
+    with fixed text when it no longer exists (deleted after the row was
+    checked), which is no fault of the submitted value.
     """
     if update_fields is not None and not {"organizer", "organizer_id"}.intersection(
         update_fields
@@ -559,8 +564,11 @@ def refuse_closed_organizer(
         .exists()
     ):
         return
-    if not hold_open_organizer(organizer_id):
+    if hold_open_organizer(organizer_id):
+        return
+    if names_closed_organizer(row):
         raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
+    raise ValueError(MISSING_ORGANIZER_MESSAGE)
 
 
 def listed_organizers() -> "models.QuerySet[Organizer]":

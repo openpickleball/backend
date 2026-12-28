@@ -141,7 +141,8 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
         (``QuerySet.update``, raw SQL) skip all of this.
 
         A new Event, or one moved to another Organizer, holds that
-        Organizer and is refused when it is closed (#889).
+        Organizer and is refused when it is closed (#889), and raises
+        ``ValueError`` when it no longer exists.
         """
         # Copy each id from a cached related object saved after it was
         # assigned, as Django does during the save, so the checks below see

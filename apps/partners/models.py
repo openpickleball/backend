@@ -749,7 +749,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         service (``apps.partners.approval``) may.
 
         A new application, or one moved to another Organizer, holds that
-        Organizer and is refused when it is closed (#889).
+        Organizer and is refused when it is closed (#889), and raises
+        ``ValueError`` when it no longer exists.
         """
         update_fields = kwargs.get("update_fields")
         if self._state.adding and (
