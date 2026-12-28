@@ -1114,8 +1114,9 @@ class OrganizerInvite(_LinkMessagesModel, InviteModel):
     One invite per Organizer and address: inviting the address again
     replaces it. The address is an identifying field, so no admin, API
     response, Audit Event, or log line shows it; the row is deleted when
-    accepted, when it expires (``sweep_organizer_invites``), and at
-    Account deletion.
+    accepted, when it expires (``sweep_organizer_invites``), when its
+    sender is demoted or removed through self-service, when its Organizer
+    is closed (#889), and at Account deletion.
     """
 
     organizer = models.ForeignKey(
@@ -1168,8 +1169,9 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     (#470, ADR 0102; never ``statement``, ``listing_results``, or
     ``accepted_evidence_level``): a website, public
     event listings, expected volume, how the Organizer will submit, the
-    Clubs it runs events for, a note, and two attestations. Account
-    deletion blanks the free-text fields with the Organizer's name.
+    Clubs it runs events for, a note, and two attestations. A close of the
+    Organizer (#889), and the Account deletion of its only member, blank
+    the free-text fields with the Organizer's name.
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
     closed old requests. The check fields hold the automated checks
     (#373, ``apps.clubs.verification_checks``), which only its task
@@ -1186,7 +1188,7 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
         error_messages=_ORGANIZER_MESSAGES,
     )
     # The old form's text (ADR 0054). The new form has none; kept on old
-    # closed requests for moderators, blanked by Account deletion.
+    # closed requests for moderators, blanked with the other free text.
     statement = models.TextField(blank=True)
     # The structured form (#372). Every request made since has at least
     # one event link and both attestations (request_verification).
@@ -1280,8 +1282,8 @@ class OrganizerVerificationQuestion(_LinkMessagesModel):
 
     ``note`` is free text a moderator wrote; it may name a person. Only
     moderators and the Organizer's admin members read it, never in an
-    Audit Event, an email, or a log line. Account deletion blanks it with
-    the request's free text.
+    Audit Event, an email, or a log line. A close of the Organizer (#889)
+    and Account deletion blank it with the request's free text.
     """
 
     request = models.ForeignKey(
@@ -1290,8 +1292,8 @@ class OrganizerVerificationQuestion(_LinkMessagesModel):
         related_name="questions",
         error_messages=_REQUEST_MESSAGES,
     )
-    # Blank only so Account deletion can blank it: ask_question refuses a
-    # blank note.
+    # Blank only so a close of the Organizer or Account deletion can blank
+    # it: ask_question refuses a blank note.
     note = models.TextField(blank=True)
     asked_at = models.DateTimeField(auto_now_add=True)
     answered_at = models.DateTimeField(null=True, blank=True)

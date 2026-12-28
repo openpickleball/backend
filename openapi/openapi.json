@@ -3677,7 +3677,7 @@
         "type": "object"
       },
       "ExportVerificationRequestOut": {
-        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
+        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Its text is empty\nonce the Organizer is closed (#889). Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",

@@ -40,10 +40,12 @@ Organizer made here stays unverified until a moderator verifies it.
   member has no Organizer or admin authority. Demoting or removing an admin deletes the invites it
   sent there in the same transaction. Every refusal is ``NotFound``.
 
-On these paths an Organizer always keeps one active admin with MFA
+On these paths an open Organizer always keeps one active admin with MFA
 (``Conflict`` otherwise, #232), and removing TOTP refuses to leave one
-without (``apps.accounts.mfa_views``). Account deletion and the staff admin can still leave an
-Organizer without an admin; staff repair it. A verified Organizer is not
+without (``apps.accounts.mfa_views``). A close (#889) removes every
+member, for good. Account deletion and the staff admin can still leave an
+open Organizer without an admin; staff repair that one, never a closed
+one. A verified Organizer is not
 renamed here (``Conflict``). Once an Organizer is verified, an admin's
 invite gives the new member trusted-submitter authority (ADR 0021) once
 its New Member Hold ends and while the member has MFA, with no moderator

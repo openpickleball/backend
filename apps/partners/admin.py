@@ -559,7 +559,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         Refused with 403, writing nothing:
 
         - the application no longer exists, or the Organizer it names was
-          deleted;
+          deleted or closed (#889);
         - a field that ``get_readonly_fields`` names for the stored row,
           and that a full save writes, would get another value. That is
           the fields a review relied on, the registration data once given
@@ -586,7 +586,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         # deletion made read-only.
         owner_kept = obj.user_id is None or _hold_undeleted_account(obj.user_id)
         # An Organizer deleted since the form checked it would fail the
-        # foreign key check at commit.
+        # foreign key check at commit, and the model refuses a closed one.
         if obj.organizer_id is not None and not _hold_organizer(obj.organizer_id):
             raise PermissionDenied
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
@@ -623,11 +623,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     ) -> None:
         """Save a change only when the stored row still allows it
         (``_refuse_stale_save``), and an addition only when its owner
-        Account was not deleted and its Organizer still exists (#633):
-        the form checked both before a deletion in flight could commit,
-        so each is held here, before the insert, in Account deletion's
-        order (the Account, then the Organizer), and a deleted one
-        answers 403, writing nothing. Django's add and change views run
+        Account was not deleted and its Organizer still exists (#633) and
+        is open (#889): the form checked both before a deletion or a close
+        in flight could commit, so each is held here, before the insert,
+        in Account deletion's order (the Account, then the Organizer), and
+        a deleted or closed one answers 403, writing nothing. Django's add and change views run
         this in their transaction, so the locks last until the save
         commits."""
         if change:

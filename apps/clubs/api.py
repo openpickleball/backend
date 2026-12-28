@@ -28,13 +28,13 @@ through ``apps.clubs.self_service``:
   Organizer and is its only admin; 409 past the per-Account limit.
 - The operations with an Organizer code in the path, except the Club
   grant list below, act for an admin member: rename, invites, the member
-  list, a member's role and removal, and the verification request. An
-  Account without MFA gets 403 ``mfa_required`` before any database
+  list, a member's role and removal, the verification request, the public
+  listing, and the close (#889). An Account without MFA gets 403 ``mfa_required`` before any database
   lookup, the same for every well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
   and removal, the verification request (made, updated, or withdrawn),
-  and the close (#889) need a recent two-factor step (``require_step_up``, #232, ADR 0057):
-  an older one gets 403 ``reauthentication_required``, still before any
+  and the close need a recent two-factor step (``require_step_up``, #232,
+  ADR 0057): an older one gets 403 ``reauthentication_required``, still before any
   lookup. A non-member, a match manager, and an unknown or malformed code
   (or member Player code) all get the same 404.
 - ``POST /organizer/invites/accept`` (``accept_organizer_invite``): the

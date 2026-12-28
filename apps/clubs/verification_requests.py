@@ -37,7 +37,8 @@ checklist both use it, so they cannot disagree.
 ``blank_free_text()`` clears the free text (the old statement, the
 website, the event links, the platform name, the note, the listing
 check results, and the notes of its Moderator Questions, #394) of an
-Organizer whose only member deletes their Account (ADR 0048).
+Organizer whose only member deletes their Account (ADR 0048), or that an
+admin member closes (#889).
 """
 
 import secrets
@@ -311,8 +312,8 @@ def withdrawn_before(request: OrganizerVerificationRequest) -> int:
 
 
 def blank_free_text(organizer_id: int) -> None:
-    """Clear the free text of every request on the Organizer (Account
-    deletion, under its Organizer lock): the old statement, the website,
+    """Clear the free text of every request on the Organizer (for Account
+    deletion and a close, #889, each under its Organizer lock): the old statement, the website,
     the event links, the platform name, the note, the listing check
     results, and its Moderator Questions' notes (#394). Each may describe
     or name the person."""

@@ -503,8 +503,9 @@ def grant_organizer(
     """Allow the Organizer with ``organizer_code`` to name the Club.
 
     The Organizer need not be verified: the grant is consent, not trust.
-    ``NotFound`` for an unknown or malformed code, ``Conflict`` when the
-    Club already allows it. Records ``club_organizer_grant.add``.
+    ``NotFound`` for an unknown or malformed code and for a closed
+    Organizer (#889), ``Conflict`` when the Club already allows it.
+    Records ``club_organizer_grant.add``.
     """
     with transaction.atomic():
         club = _admin_club(club_id, actor)
