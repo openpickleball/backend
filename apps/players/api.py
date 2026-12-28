@@ -84,7 +84,7 @@ Account that played none of the matches, through the same code
 
 import contextlib
 import unicodedata
-from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, ClassVar
 
 from django.conf import settings
 from django.contrib.sessions.backends.base import SessionBase, UpdateError
@@ -95,7 +95,6 @@ from django.db.models.functions import Lower
 from django.db.models.lookups import Exact
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.crypto import constant_time_compare
-from django.utils.http import parse_etags
 from ninja import Field, File, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
@@ -125,6 +124,12 @@ from apps.players.models import (
     PictureReportReason,
     Player,
     Visibility,
+)
+from apps.players.picture_api import (
+    WEBP_RESPONSE,
+    PictureSize,
+    picture_response,
+    upload_errors,
 )
 from apps.players.picture_reports import ReportExists, ReportRefused, report_picture
 from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
@@ -1130,19 +1135,7 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
 
 # Profile pictures (#169, ADR 0107).
 
-PictureSize = Literal["128", "512"]
 PICTURE_REPORT_EXISTS_MESSAGE = "You already have an open report on this picture."
-_PICTURE_CACHE_CONTROL = "private, no-cache"
-_WEBP_RESPONSE = {
-    "responses": {
-        200: {
-            "description": "The picture, a square WebP image.",
-            "content": {
-                "image/webp": {"schema": {"type": "string", "format": "binary"}}
-            },
-        }
-    }
-}
 
 
 class ProfilePictureThrottle(FixedWindowThrottle):
@@ -1205,23 +1198,10 @@ def upload_my_player_picture(
     if refusal is not None:
         raise HttpError(403, refusal)
     try:
-        pictures.set_picture(player=player, actor=account, file=file)
-    except pictures.PictureTooLarge:
-        raise HttpError(413, pictures.PICTURE_TOO_LARGE_MESSAGE) from None
-    except pictures.PictureRefused:
-        raise NinjaValidationError(
-            [
-                {
-                    "loc": ("file", "file"),
-                    "type": "invalid",
-                    "msg": pictures.NOT_A_PICTURE_MESSAGE,
-                }
-            ]
-        ) from None
+        with upload_errors():
+            pictures.set_picture(player=player, actor=account, file=file)
     except (pictures.PicturesDisabled, pictures.UploadNotAllowed) as error:
         raise HttpError(403, str(error)) from None
-    except pictures.PictureStorageError:
-        raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
     except NotOwnPlayer:
         raise Http404 from None
     player = _own_player(account)
@@ -1252,7 +1232,7 @@ def delete_my_player_picture(request: HttpRequest) -> Status[None]:
     "/{code}/picture/{version}/{size}",
     response={304: None, 404: ErrorResponse, 503: ErrorResponse},
     operation_id="get_player_picture",
-    openapi_extra=_WEBP_RESPONSE,
+    openapi_extra=WEBP_RESPONSE,
 )
 def get_player_picture(
     request: HttpRequest, code: PlayerCode, version: str, size: PictureSize
@@ -1277,35 +1257,9 @@ def get_player_picture(
         or not pictures.picture_shown_to(player, viewer)
     ):
         raise Http404
-    etag = f'"{player.picture_version}-{size}"'
-    headers = {"Cache-Control": _PICTURE_CACHE_CONTROL, "ETag": etag}
-    if _matches_etag(request, etag):
-        response = HttpResponse(status=304)
-    else:
-        try:
-            data = pictures.read_object(player.picture_key, int(size))
-        except FileNotFoundError:
-            raise Http404 from None
-        except pictures.PictureStorageError:
-            raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
-        response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
-    for name, value in headers.items():
-        response[name] = value
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
-
-
-def _matches_etag(request: HttpRequest, etag: str) -> bool:
-    """Whether ``If-None-Match`` names ``etag``, by weak comparison over
-    the whole list (RFC 9110 13.1.2), or is ``*``."""
-    tags = parse_etags(request.headers.get("If-None-Match", ""))
-    if "*" in tags:
-        return True
-
-    def opaque(tag: str) -> str:
-        return tag.removeprefix("W/")
-
-    return opaque(etag) in {opaque(tag) for tag in tags}
+    return picture_response(
+        request, key=player.picture_key, version=player.picture_version, size=size
+    )
 
 
 @router.post(

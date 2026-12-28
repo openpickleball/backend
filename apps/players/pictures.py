@@ -44,7 +44,8 @@ import re
 import secrets
 import struct
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import IO, TYPE_CHECKING, Final
 
@@ -468,6 +469,33 @@ RULE_MODERATOR_REMOVED: Final = "moderator_removed"
 RULE_MODERATOR_BLOCKED: Final = "moderator_blocked"
 
 
+def new_token() -> str:
+    """A new random picture key or version."""
+    return secrets.token_hex(16)
+
+
+@contextmanager
+def new_picture(images: dict[int, bytes]) -> Iterator[str]:
+    """Store ``images`` under a new key, then run the body in a transaction.
+
+    Yields the key, for the body to write on the row that names it. When
+    the transaction does not commit, the objects are deleted again.
+    """
+    key = new_token()
+    # Set by the first hook after the commit: from then on a row names the
+    # new objects, so a later error must not delete them.
+    committed: list[bool] = []
+    try:
+        save_objects(key, images)
+        with transaction.atomic():
+            transaction.on_commit(lambda: committed.append(True))
+            yield key
+    except BaseException:
+        if not committed:
+            _discard(key)
+        raise
+
+
 def set_picture(
     *, player: Player, actor: "_User | AnonymousUser | None", file: IO[bytes]
 ) -> Player:
@@ -487,39 +515,27 @@ def set_picture(
         raise PicturesDisabled
     if refusal is not None:
         raise UploadNotAllowed(refusal)
-    images = process_upload(file)
-    key = secrets.token_hex(16)
-    # Set by the first hook after the commit: from then on the Player
-    # names the new objects, so a later error must not delete them.
-    committed: list[bool] = []
-    try:
-        save_objects(key, images)
-        with transaction.atomic():
-            transaction.on_commit(lambda: committed.append(True))
-            locked = _hold_and_lock(player, actor)
-            refusal = upload_refusal(locked)
-            if refusal == UPLOAD_DISABLED_MESSAGE:
-                raise PicturesDisabled
-            if refusal is not None:
-                raise UploadNotAllowed(refusal)
-            old_key = locked.picture_key
-            locked.picture_key = key
-            locked.picture_version = secrets.token_hex(16)
-            locked.save(update_fields=["picture_key", "picture_version"])
-            if old_key:
-                _queue_deletion(old_key)
-            # Open Picture Reports stay open: a replace never dodges one.
-            # The field name only: never the key, version, or URL.
-            record_event(
-                action=AuditAction.PLAYER_PICTURE_SET,
-                target=locked,
-                actor=actor,
-                after={"fields": ["picture"], "replaced": bool(old_key)},
-            )
-    except BaseException:
-        if not committed:
-            _discard(key)
-        raise
+    with new_picture(process_upload(file)) as key:
+        locked = _hold_and_lock(player, actor)
+        refusal = upload_refusal(locked)
+        if refusal == UPLOAD_DISABLED_MESSAGE:
+            raise PicturesDisabled
+        if refusal is not None:
+            raise UploadNotAllowed(refusal)
+        old_key = locked.picture_key
+        locked.picture_key = key
+        locked.picture_version = new_token()
+        locked.save(update_fields=["picture_key", "picture_version"])
+        if old_key:
+            queue_deletion(old_key)
+        # Open Picture Reports stay open: a replace never dodges one.
+        # The field name only: never the key, version, or URL.
+        record_event(
+            action=AuditAction.PLAYER_PICTURE_SET,
+            target=locked,
+            actor=actor,
+            after={"fields": ["picture"], "replaced": bool(old_key)},
+        )
     player.picture_key = locked.picture_key
     player.picture_version = locked.picture_version
     return player
@@ -691,10 +707,10 @@ def _clear(locked: Player) -> None:
     locked.picture_version = ""
     locked.save(update_fields=["picture_key", "picture_version"])
     if key:
-        _queue_deletion(key)
+        queue_deletion(key)
 
 
-def _queue_deletion(key: str) -> None:
+def queue_deletion(key: str) -> None:
     """Record ``key`` for deletion and run the task after commit."""
     PictureDeletion.objects.get_or_create(key=key)
     transaction.on_commit(_start_deletion)
