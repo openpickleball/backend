@@ -121,7 +121,6 @@ from apps.accounts.mfa import has_mfa
 from apps.clubs import self_service
 from apps.clubs.models import (
     CheckState,
-    Club,
     MemberRole,
     Organizer,
     OrganizerMember,
@@ -159,6 +158,7 @@ from apps.clubs.verification_checks import (
     queue_checks,
 )
 from apps.clubs.verification_questions import answer_by
+from apps.clubs.visibility import shown_clubs
 from apps.clubs.website_host import stored_website_host
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
@@ -708,7 +708,9 @@ def request_organizer_verification(
     account = _mfa_admin(request)
     require_step_up(request)
     # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
-    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+    if shown_clubs().filter(public_code__in=payload.clubs).count() != len(
+        payload.clubs
+    ):
         _unknown_club()
     organizer_id = _organizer_id(code)
     try:
@@ -910,13 +912,13 @@ def _form_out(
     ``accepted_evidence_level``, the requesting Account, or a row id."""
     method = verification.submission_method
     stored = _strings(verification.club_codes)
-    # Only Clubs that exist now, in the stored order, so the form sent
-    # back unchanged passes the unknown Club check (#470). The stored
+    # Only Clubs that exist and are shown (#888) now, in the stored order, so the form
+    # sent back unchanged passes the unknown Club check (#470). The stored
     # codes stay for moderators.
     existing = set(
-        Club.objects.filter(public_code__in=stored).values_list(
-            "public_code", flat=True
-        )
+        shown_clubs()
+        .filter(public_code__in=stored)
+        .values_list("public_code", flat=True)
     )
     return OrganizerVerificationFormOut(
         website=verification.website,
@@ -1077,7 +1079,9 @@ def update_organizer_verification_request(
     account = _mfa_admin(request)
     require_step_up(request)
     # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
-    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+    if shown_clubs().filter(public_code__in=payload.clubs).count() != len(
+        payload.clubs
+    ):
         _unknown_club()
     verification = _open_request(account, code)
     # Counted only now, after the admin check, so a refused caller spends

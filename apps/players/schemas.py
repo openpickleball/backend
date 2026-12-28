@@ -453,9 +453,10 @@ class HomeClubOut(Schema):
 
 
 def home_club_out(player: Player) -> HomeClubOut | None:
-    """The player's home club, or None when they have none."""
+    """The player's home club, or None when they have none or OPEN moderators
+    took it down (#888). The stored choice stays for a put back."""
     club = player.home_club
-    if club is None:
+    if club is None or club.taken_down_at is not None:
         return None
     return HomeClubOut(code=club.public_code, name=club.name)
 

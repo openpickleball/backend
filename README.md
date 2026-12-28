@@ -127,6 +127,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `OPEN_EMAIL_DELAY_THRESHOLD_SECONDS` | How long the oldest queued email may wait before the public email status reports `delayed` (ADR 0112), 1500 to 86400. Default 1800. | no | no | `1800` | default |
 | `OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS` | How long a due webhook event may wait, with its endpoint neither tried nor resting, before the public webhook status reports `delayed` (ADR 0112), 2400 to 86400. Default 3600. | no | no | `3600` | default |
 | `API_ORGANIZER_REPORT_THROTTLE_PER_DAY` | Organizer Reports per Account per day (ADR 0037). Default 5. | no | no | `5` | default |
+| `API_CLUB_REPORT_THROTTLE_PER_DAY` | Club Reports per Account per day (ADR 0171). Default 5. | no | no | `5` | default |
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |
 | `API_PICTURE_REPORT_THROTTLE_PER_DAY` | Profile picture reports per Account per day (ADR 0107). Default 5. | no | no | `5` | default |

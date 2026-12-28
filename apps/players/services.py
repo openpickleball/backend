@@ -21,12 +21,13 @@ from typing import TYPE_CHECKING
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError
-from django.db import connection, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club
+from apps.clubs.visibility import hold_shown_club
 from apps.players.age import is_minor
 from apps.players.estimate import REMOVE_ONLY_MESSAGE
 from apps.players.models import (
@@ -140,17 +141,11 @@ def _refuse_non_club(value: object) -> None:
 def _hold_club(club: Club) -> None:
     """Hold the Club row ``FOR KEY SHARE``, or refuse it as unknown.
 
-    Call inside the write transaction, so a Club deleted meanwhile is a
-    fixed ``ValidationError`` instead of a foreign key error at commit,
-    and a delete that comes later waits for the commit and then clears
-    the home club (``SET_NULL``). Django has no share modes, so this is
-    raw SQL, as in ``apps.accounts.locks``.
+    Call inside the write transaction, so a Club deleted or taken down
+    (#888) meanwhile is a fixed ``ValidationError``, and a delete that comes
+    later waits for the commit and then clears the home club (``SET_NULL``).
     """
-    table = connection.ops.quote_name(Club._meta.db_table)
-    with connection.cursor() as cursor:
-        cursor.execute(f"SELECT id FROM {table} WHERE id = %s FOR KEY SHARE", [club.pk])  # noqa: S608 - table name from the model, value is a parameter
-        found = cursor.fetchone() is not None
-    if not found:
+    if not hold_shown_club(club.pk):
         raise ValidationError({"home_club": [ValidationError(UNKNOWN_CLUB_MESSAGE)]})
 
 

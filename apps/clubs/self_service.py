@@ -152,6 +152,7 @@ from apps.clubs.verification_requests import (
     https_link,
     new_domain_token,
 )
+from apps.clubs.visibility import shown_club_q, shown_clubs
 from apps.emails.services import queue_email
 from apps.matches.permissions import is_organizer_member
 from apps.players.age import is_adult
@@ -842,15 +843,15 @@ def _check_form(form: VerificationRequestForm) -> None:
 def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
     """Hold the named Club rows ``FOR KEY SHARE`` in id order, so none is
     deleted before the request names it, and return their ids.
-    ``UnknownClub`` when one does not exist. Django has no share modes,
-    so this is raw SQL, as in ``apps.accounts.locks``."""
+    ``UnknownClub`` when one does not exist or is taken down (#888). Django has no share
+    modes, so this is raw SQL, as in ``apps.accounts.locks``."""
     if not codes:
         return []
     table = connection.ops.quote_name(Club._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
             f"SELECT id FROM {table} WHERE public_code = ANY(%s) "  # noqa: S608 - table name from the model, the list is a parameter
-            "ORDER BY id FOR KEY SHARE",
+            "AND taken_down_at IS NULL ORDER BY id FOR KEY SHARE",
             [list(codes)],
         )
         ids = [int(row[0]) for row in cursor.fetchall()]
@@ -970,8 +971,8 @@ def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
 
     The admins' form lists only Clubs that exist now, and a Club delete
     keeps the stored codes for moderators, so a stored code whose Club is
-    gone keeps its stored place. The form's codes fill the other places
-    in order, and any left over follow. The form cannot name a removed
+    gone, or taken down (#888), keeps its stored place. The form's codes fill the other
+    places in order, and any left over follow. The form cannot name a removed
     Club (``UnknownClub``), so no code appears twice. The unchanged form
     stores the same list.
 
@@ -986,7 +987,7 @@ def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
         else []
     )
     existing = set(
-        Club.objects.filter(public_code__in=old).values_list("public_code", flat=True)
+        shown_clubs().filter(public_code__in=old).values_list("public_code", flat=True)
     )
     removed = [code for code in old if code not in existing]
     dropped = set(removed[max(CLUBS_MAX - len(codes), 0) :])
@@ -1137,13 +1138,15 @@ def list_club_grants(
     organizer_id: int, *, actor: "_User"
 ) -> list[OrganizerClubGrantView]:
     """The Clubs that granted the Organizer a Club Organizer Grant (#230),
-    by Club OPEN Code. For a member, either role (``is_organizer_member``,
-    #776); ``NotFound`` for anyone else. A read that decides nothing, so it
-    takes no lock."""
+    by Club OPEN Code, a taken-down one left out (#888). For a member, either role
+    (``is_organizer_member``, #776); ``NotFound`` for anyone else. A read that decides
+    nothing, so it takes no lock."""
     if not is_organizer_member(actor, organizer_id):
         raise NotFound
     grants = (
-        ClubOrganizerGrant.objects.filter(organizer_id=organizer_id)
+        ClubOrganizerGrant.objects.filter(
+            shown_club_q("club__"), organizer_id=organizer_id
+        )
         .select_related("club")
         .order_by("club__public_code")
     )

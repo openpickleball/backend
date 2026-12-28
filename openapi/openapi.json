@@ -632,7 +632,7 @@
         "type": "object"
       },
       "ClubOut": {
-        "description": "A Club's public profile: its OPEN Code (``club``), name, city, and\nregion. Any signed-in Account may read it. Never a row id or an\nadmin.",
+        "description": "A Club's public profile: its OPEN Code (``club``), name, city, and\nregion. Any signed-in Account may read it, and only its own admins a\ntaken-down one. Never a row id or an admin.",
         "properties": {
           "city": {
             "title": "City",
@@ -649,16 +649,72 @@
           "region": {
             "title": "Region",
             "type": "string"
+          },
+          "taken_down": {
+            "description": "Whether OPEN moderators took the club down. Only its own admins ever see true: for anyone else a taken-down club is not found.",
+            "title": "Taken Down",
+            "type": "boolean"
           }
         },
         "required": [
           "club",
           "name",
           "city",
-          "region"
+          "region",
+          "taken_down"
         ],
         "title": "ClubOut",
         "type": "object"
+      },
+      "ClubReportIn": {
+        "additionalProperties": false,
+        "description": "A report of a Club to OPEN Moderators.\n\n``reason`` is one of the listed reasons. There is no free text.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/ClubReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ClubReportIn",
+        "type": "object"
+      },
+      "ClubReportOut": {
+        "description": "The report just made: the Club's OPEN Code, the reason, and when it\nwas made. It never names the reporter.",
+        "properties": {
+          "club": {
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at"
+        ],
+        "title": "ClubReportOut",
+        "type": "object"
+      },
+      "ClubReportReason": {
+        "description": "Why an Account reports a Club to OPEN Moderators (#888).\n\nNo free text: a report holds one of these and nothing the reporter\nwrote.",
+        "enum": [
+          "pretends_to_be_another_club",
+          "duplicate",
+          "offensive_name",
+          "not_a_real_club",
+          "other"
+        ],
+        "title": "ClubReportReason",
+        "type": "string"
       },
       "ClubRoleKind": {
         "description": "A role an Account holds at a Club. A Club has only admins (ADR 0021).",
@@ -1065,6 +1121,13 @@
             "title": "Audit Events",
             "type": "array"
           },
+          "club_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportClubReportOut"
+            },
+            "title": "Club Reports",
+            "type": "array"
+          },
           "club_roles": {
             "items": {
               "$ref": "#/components/schemas/ExportClubRoleOut"
@@ -1302,6 +1365,7 @@
           "organizer_memberships",
           "club_roles",
           "organizer_reports",
+          "club_reports",
           "picture_reports",
           "organizer_verification_requests",
           "partner_applications",
@@ -2109,6 +2173,44 @@
           "actor"
         ],
         "title": "ExportAuditEventOut",
+        "type": "object"
+      },
+      "ExportClubReportOut": {
+        "description": "A Club Report the Account filed (#888).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportClubReportOut",
         "type": "object"
       },
       "ExportClubRoleOut": {
@@ -14704,7 +14806,7 @@
     },
     "/api/v1/clubs": {
       "get": {
-        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, and\nregion. Ordered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
+        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, and\nregion, and whether OPEN moderators took it down (`taken_down`).\nOrdered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
         "operationId": "list_my_clubs",
         "parameters": [],
         "responses": {
@@ -14889,7 +14991,7 @@
     },
     "/api/v1/clubs/invites/accept": {
       "post": {
-        "description": "Accept an invite to be a Club admin, with the key from its email.\n\nSign in with the invited address, verified, and have a player\nprofile. A key that is unknown, malformed, expired, already used, or\nfor another address, an unverified address, an Account with no\nplayer, and anyone else refused get the same 404. 409 when you are\nalready an admin; the invite is used up then too.",
+        "description": "Accept an invite to be a Club admin, with the key from its email.\n\nSign in with the invited address, verified, and have a player\nprofile. A key that is unknown, malformed, expired, already used, or\nfor another address, an unverified address, an Account with no\nplayer, a Club OPEN moderators took down, and anyone else refused get\nthe same 404. 409 when you are\nalready an admin; the invite is used up then too.",
         "operationId": "accept_club_invite",
         "parameters": [],
         "requestBody": {
@@ -15002,7 +15104,7 @@
     },
     "/api/v1/clubs/{code}": {
       "get": {
-        "description": "A Club's public profile: its OPEN Code, name, city, and region.\n\nFor any signed-in Account. An unknown code gets 404.",
+        "description": "A Club's public profile: its OPEN Code, name, city, and region.\n\nFor any signed-in Account. An unknown code gets 404, and so does a\nClub OPEN moderators took down, except for its own admins, who read it\nwith `taken_down` true.",
         "operationId": "get_club",
         "parameters": [
           {
@@ -15110,7 +15212,7 @@
         ]
       },
       "patch": {
-        "description": "Change the Club's name, city, or region. For a Club admin with MFA.\n\nA field left out or null is not changed. Anyone else, and an unknown\ncode, gets the same 404. 409 for a new name once the Club's name is\nin use on OPEN, with one fixed text whatever the reason: OPEN staff\nrename it then. The city and region may still change.",
+        "description": "Change the Club's name, city, or region. For a Club admin with MFA.\n\nA field left out or null is not changed. Anyone else, and an unknown\ncode, gets the same 404. 409 for a new name once the Club's name is\nin use on OPEN, with one fixed text whatever the reason: OPEN staff\nrename it then. 409 too for a new name once OPEN moderators set it. The\ncity and region may still change. 409 `club_taken_down` for any change\nwhile OPEN moderators have the Club taken down.",
         "operationId": "update_club",
         "parameters": [
           {
@@ -15192,9 +15294,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names, or whose name OPEN moderators set). Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "name_locked"
+              "name_locked",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -15604,7 +15707,7 @@
         ]
       },
       "post": {
-        "description": "Let a Partner Application name the Club on matches it submits\ndirectly, with no Event, by its client_id. For a Club admin with\ntwo-factor authentication.\n\nThe grant is permission to name the Club, nothing more: it does not\nconfirm a match, and it does not cover a match with an Event, which\nneeds the Club's grant to that Event's Organizer. Only an application\nOPEN approved to submit matches directly can be granted; any other\nclient_id gets the same 422. 409 when the Club already grants it. The\nClub's other admins are told by email.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Let a Partner Application name the Club on matches it submits\ndirectly, with no Event, by its client_id. For a Club admin with\ntwo-factor authentication.\n\nThe grant is permission to name the Club, nothing more: it does not\nconfirm a match, and it does not cover a match with an Event, which\nneeds the Club's grant to that Event's Organizer. Only an application\nOPEN approved to submit matches directly can be granted; any other\nclient_id gets the same 422. 409 when the Club already grants it, or\nOPEN moderators took the Club down. The Club's other admins are told by email.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "grant_club_application",
         "parameters": [
           {
@@ -15686,9 +15789,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "already_granted"
+              "already_granted",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -15849,7 +15953,7 @@
     },
     "/api/v1/clubs/{code}/events": {
       "get": {
-        "description": "The Events at a Club, past and future. Newest start date first.\n\nFor any signed-in Account. Lists the Events of verified organizers\nthat the Club allows to name it and that still have a member. An\nEvent's organizer is not shown.\nAn unknown code gets 404.",
+        "description": "The Events at a Club, past and future. Newest start date first.\n\nFor any signed-in Account. Lists the Events of verified organizers\nthat the Club allows to name it and that still have a member. An\nEvent's organizer is not shown.\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins.",
         "operationId": "list_club_events",
         "parameters": [
           {
@@ -15983,7 +16087,7 @@
     },
     "/api/v1/clubs/{code}/invites": {
       "post": {
-        "description": "Invite an email address to be an admin of the Club. For a Club\nadmin with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already an admin, or was invited before: an invite email\nwith a link that works once goes to any address that is not an\nadmin's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_club_invite`). 409 when\nthe Club has too many open invites. Limited per Account to a number\nof invites a day; past that the answer is 429 with a Retry-After\nheader.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Invite an email address to be an admin of the Club. For a Club\nadmin with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already an admin, or was invited before: an invite email\nwith a link that works once goes to any address that is not an\nadmin's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_club_invite`). 409 when\nthe Club has too many open invites, or OPEN moderators took it down.\nLimited per Account to a number\nof invites a day; past that the answer is 429 with a Retry-After\nheader.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "invite_club_admin",
         "parameters": [
           {
@@ -16065,9 +16169,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "open_invites_limit"
+              "open_invites_limit",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -16228,7 +16333,7 @@
         ]
       },
       "post": {
-        "description": "Allow an Organizer to name the Club on its Events and matches. For\na Club admin with MFA.\n\nThe grant is consent, not trust: only a verified Organizer's matches\ncount, and this changes nothing about verification. An unknown or\nmalformed Organizer code gets the same 404 as an unknown Club. 409\nwhen the Club already allows it.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Allow an Organizer to name the Club on its Events and matches. For\na Club admin with MFA.\n\nThe grant is consent, not trust: only a verified Organizer's matches\ncount, and this changes nothing about verification. An unknown or\nmalformed Organizer code gets the same 404 as an unknown Club. 409\nwhen the Club already allows it, or OPEN moderators took it down.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "grant_club_organizer",
         "parameters": [
           {
@@ -16310,9 +16415,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "already_granted"
+              "already_granted",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -16476,6 +16582,139 @@
           }
         ],
         "summary": "Remove Club Organizer Grant",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/reports": {
+      "post": {
+        "description": "Report a Club to OPEN Moderators.\n\nFor a signed-in Account with a Player. 404 for an unknown Club, a Club\nOPEN moderators took down, and an Account with no Player; 409 while the\nAccount's earlier report on it is open. Limited per Account to a few\nreports a day; past that the answer is 429 with a Retry-After header.\nThe Club's admins never learn that it was reported, or by whom.",
+        "operationId": "report_club",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClubReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubReportOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `report_open`: your earlier report on this Organizer or Club is open.",
+            "x-error-codes": [
+              "report_open"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Report Club Operation",
         "tags": [
           "clubs"
         ]
@@ -25254,7 +25493,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names, or whose name OPEN moderators set).",
             "x-error-codes": [
               "name_locked"
             ]
@@ -28146,7 +28385,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `report_open`: your earlier report on this Organizer is open.",
+            "description": "Conflict. Code `report_open`: your earlier report on this Organizer or Club is open.",
             "x-error-codes": [
               "report_open"
             ]

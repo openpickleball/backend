@@ -18,7 +18,12 @@ from typing import Final, Literal
 from ninja import Field, Schema
 from pydantic import JsonValue
 
-from apps.clubs.models import ClubRoleKind, OrganizerReportReason, SubmissionMethod
+from apps.clubs.models import (
+    ClubReportReason,
+    ClubRoleKind,
+    OrganizerReportReason,
+    SubmissionMethod,
+)
 from apps.clubs.schemas import OrganizerMembershipOut
 from apps.matches.models import (
     ConfirmationDecision,
@@ -215,6 +220,15 @@ class ExportOrganizerReportOut(Schema):
 
     organizer: str = Field(description="The Organizer's OPEN Code.")
     reason: OrganizerReportReason
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class ExportClubReportOut(Schema):
+    """A Club Report the Account filed (#888)."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    reason: ClubReportReason
     created_at: datetime
     closed_at: datetime | None
 
@@ -521,6 +535,7 @@ class DataExportOut(Schema):
     organizer_memberships: list[OrganizerMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
+    club_reports: list[ExportClubReportOut]
     picture_reports: list[ExportPictureReportOut]
     organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]

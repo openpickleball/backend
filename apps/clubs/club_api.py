@@ -8,7 +8,9 @@
   is an admin of, each as ``get_club`` returns it, ordered by OPEN
   Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
-  Club's public profile (OPEN Code, name, city, region).
+  Club's public profile (OPEN Code, name, city, region). A Club a
+  moderator took down (#888, ``apps.clubs.visibility``) is a 404 but for
+  its own admins, whose changes to it are a 409.
 - The operations with a Club code in the path that change the Club or
   list its admin data act for a Club admin: the profile change, admin
   invites, the admin list and removal, and the Club Organizer Grants.
@@ -20,6 +22,9 @@
   gets 403 ``reauthentication_required``, still before any lookup. A
   non-admin and an unknown or malformed code (or admin Player code, or
   granted Organizer code) all get the same 404.
+- ``POST /clubs/{code}/reports`` (``report_club``, #888): any signed-in
+  Account with a Player reports a shown Club to moderators, through
+  ``apps.clubs.club_reports``, with its own ``ClubReportThrottle``.
 - ``POST /clubs/invites/accept`` (``accept_club_invite``): the invited
   Account becomes an admin; every refusal is one 404.
 
@@ -42,7 +47,12 @@ from ninja.errors import HttpError
 
 from apps.clubs import club_self_service, self_service
 from apps.clubs.api import INVITE_SENT_MESSAGE, _mfa_admin
-from apps.clubs.models import Club, ClubRoleKind
+from apps.clubs.club_reports import (
+    ClubReportExists,
+    ClubReportRefused,
+    report_club,
+)
+from apps.clubs.models import Club, ClubReportReason, ClubRoleKind
 from apps.clubs.schemas import (
     ClubAdminOut,
     ClubCreateIn,
@@ -52,9 +62,12 @@ from apps.clubs.schemas import (
     ClubOrganizerGrantIn,
     ClubOrganizerGrantOut,
     ClubOut,
+    ClubReportIn,
+    ClubReportOut,
     ClubUpdateIn,
 )
 from apps.clubs.self_service import AddressNotVerified, NotFound
+from apps.clubs.visibility import clubs_readable_by, shown_clubs
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
@@ -91,13 +104,34 @@ class ClubInviteThrottle(FixedWindowThrottle):
         return (("day", settings.API_CLUB_INVITE_THROTTLE_PER_DAY, DAY),)
 
 
+class ClubReportThrottle(FixedWindowThrottle):
+    """Per-Account Club reports per day, from
+    ``API_CLUB_REPORT_THROTTLE_PER_DAY``, counted like
+    ``ClubInviteThrottle``."""
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_CLUB_REPORT_THROTTLE_PER_DAY, DAY),)
+
+
 def _club_out(club_id: int) -> ClubOut:
+    """The Club for an admin of it, taken down or not."""
     club = Club.objects.filter(pk=club_id).first()
     if club is None:
         # The Club went meanwhile (a concurrent delete).
         raise Http404
+    return _out(club)
+
+
+def _out(club: Club) -> ClubOut:
     return ClubOut(
-        club=club.public_code, name=club.name, city=club.city, region=club.region
+        club=club.public_code,
+        name=club.name,
+        city=club.city,
+        region=club.region,
+        taken_down=club.taken_down_at is not None,
     )
 
 
@@ -146,7 +180,8 @@ def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
     """The Clubs you are an admin of.
 
     Each with what `get_club` returns: its OPEN Code, name, city, and
-    region. Ordered by OPEN Code. Empty when you are an admin of none.
+    region, and whether OPEN moderators took it down (`taken_down`).
+    Ordered by OPEN Code. Empty when you are an admin of none.
     No other admin is listed. No MFA is needed to read the list; every
     admin action on a Club needs MFA. Being a Club admin gives no
     authority to record matches.
@@ -154,15 +189,10 @@ def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
     account = request_account(request)
     clubs = (
         Club.objects.filter(roles__account=account, roles__role=ClubRoleKind.ADMIN)
-        .only("public_code", "name", "city", "region")
+        .only("public_code", "name", "city", "region", "taken_down_at")
         .order_by("public_code")
     )
-    return [
-        ClubOut(
-            club=club.public_code, name=club.name, city=club.city, region=club.region
-        )
-        for club in clubs
-    ]
+    return [_out(club) for club in clubs]
 
 
 @club_router.post(
@@ -177,7 +207,8 @@ def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> Clu
     Sign in with the invited address, verified, and have a player
     profile. A key that is unknown, malformed, expired, already used, or
     for another address, an unverified address, an Account with no
-    player, and anyone else refused get the same 404. 409 when you are
+    player, a Club OPEN moderators took down, and anyone else refused get
+    the same 404. 409 when you are
     already an admin; the invite is used up then too.
     """
     account = request_account(request)
@@ -198,16 +229,20 @@ def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> Clu
 def get_club(request: HttpRequest, code: ClubCode) -> ClubOut:
     """A Club's public profile: its OPEN Code, name, city, and region.
 
-    For any signed-in Account. An unknown code gets 404.
+    For any signed-in Account. An unknown code gets 404, and so does a
+    Club OPEN moderators took down, except for its own admins, who read it
+    with `taken_down` true.
     """
-    return _club_out(_club_id(code))
+    return _out(get_by_public_code(clubs_readable_by(request_account(request)), code))
 
 
 @club_router.patch(
     "/{code}",
     response={200: ClubOut, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="update_club",
-    openapi_extra=conflict_responses(ConflictCode.NAME_LOCKED),
+    openapi_extra=conflict_responses(
+        ConflictCode.NAME_LOCKED, ConflictCode.CLUB_TAKEN_DOWN
+    ),
 )
 def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> ClubOut:
     """Change the Club's name, city, or region. For a Club admin with MFA.
@@ -215,7 +250,9 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
     A field left out or null is not changed. Anyone else, and an unknown
     code, gets the same 404. 409 for a new name once the Club's name is
     in use on OPEN, with one fixed text whatever the reason: OPEN staff
-    rename it then. The city and region may still change.
+    rename it then. 409 too for a new name once OPEN moderators set it. The
+    city and region may still change. 409 `club_taken_down` for any change
+    while OPEN moderators have the Club taken down.
     """
     account = _mfa_admin(request)
     club_id = _club_id(code)
@@ -237,6 +274,44 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
 
 
 @club_router.post(
+    "/{code}/reports",
+    response={201: ClubReportOut, 404: ErrorResponse, 409: ErrorResponse},
+    operation_id="report_club",
+    openapi_extra=conflict_responses(ConflictCode.REPORT_OPEN),
+    throttle=ClubReportThrottle("club_report"),
+)
+def report_club_operation(
+    request: HttpRequest, code: ClubCode, payload: ClubReportIn
+) -> Status[ClubReportOut]:
+    """Report a Club to OPEN Moderators.
+
+    For a signed-in Account with a Player. 404 for an unknown Club, a Club
+    OPEN moderators took down, and an Account with no Player; 409 while the
+    Account's earlier report on it is open. Limited per Account to a few
+    reports a day; past that the answer is 429 with a Retry-After header.
+    The Club's admins never learn that it was reported, or by whom.
+    """
+    account = request_account(request)
+    club = get_by_public_code(shown_clubs().only("pk"), code)
+    try:
+        report = report_club(
+            club.pk, actor=account, reason=ClubReportReason(payload.reason)
+        )
+    except ClubReportRefused:
+        raise Http404 from None
+    except ClubReportExists as error:
+        raise Conflict(ConflictCode.REPORT_OPEN, str(error)) from None
+    return Status(
+        201,
+        ClubReportOut(
+            club=club.public_code,
+            reason=ClubReportReason(report.reason),
+            created_at=report.created_at,
+        ),
+    )
+
+
+@club_router.post(
     "/{code}/invites",
     response={
         202: ClubInviteSentOut,
@@ -245,7 +320,9 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
         409: ErrorResponse,
     },
     operation_id="invite_club_admin",
-    openapi_extra=conflict_responses(ConflictCode.OPEN_INVITES_LIMIT),
+    openapi_extra=conflict_responses(
+        ConflictCode.OPEN_INVITES_LIMIT, ConflictCode.CLUB_TAKEN_DOWN
+    ),
     throttle=ClubInviteThrottle("club_invite"),
 )
 def invite_club_admin(
@@ -259,7 +336,8 @@ def invite_club_admin(
     with a link that works once goes to any address that is not an
     admin's, replacing an earlier invite to it. The invitee accepts
     while signed in with that address (`accept_club_invite`). 409 when
-    the Club has too many open invites. Limited per Account to a number
+    the Club has too many open invites, or OPEN moderators took it down.
+    Limited per Account to a number
     of invites a day; past that the answer is 429 with a Retry-After
     header.
 
@@ -377,7 +455,9 @@ def list_club_organizer_grants(
         409: ErrorResponse,
     },
     operation_id="grant_club_organizer",
-    openapi_extra=conflict_responses(ConflictCode.ALREADY_GRANTED),
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_GRANTED, ConflictCode.CLUB_TAKEN_DOWN
+    ),
 )
 def grant_club_organizer(
     request: HttpRequest, code: ClubCode, payload: ClubOrganizerGrantIn
@@ -388,7 +468,7 @@ def grant_club_organizer(
     The grant is consent, not trust: only a verified Organizer's matches
     count, and this changes nothing about verification. An unknown or
     malformed Organizer code gets the same 404 as an unknown Club. 409
-    when the Club already allows it.
+    when the Club already allows it, or OPEN moderators took it down.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again

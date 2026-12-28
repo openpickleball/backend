@@ -36,6 +36,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.clubs.models import Club, Organizer, OrganizerMember
+from apps.clubs.visibility import shown_clubs
 from apps.events.models import Event
 from apps.events.schemas import (
     EventCreateIn,
@@ -134,7 +135,7 @@ def _club(raw: str | None) -> Club | None:
     if raw is None:
         return None
     code = normalize(raw, CodeType.CLUB)
-    club = Club.objects.filter(public_code=code).first() if code else None
+    club = shown_clubs().filter(public_code=code).first() if code else None
     if club is None:
         raise NinjaValidationError(
             [{"loc": ("body", "club"), "type": "invalid", "msg": UNKNOWN_CLUB_MESSAGE}]

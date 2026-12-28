@@ -106,6 +106,7 @@ from pydantic_core import PydanticCustomError
 from apps.accounts.addresses import has_verified_login_address
 from apps.accounts.forms import PlayerNamesForm
 from apps.clubs.models import Club
+from apps.clubs.visibility import shown_clubs
 from apps.matches.api import request_account
 from apps.matches.models import Match, MatchStatus, RatingFormat
 from apps.matches.pagination import (
@@ -711,14 +712,14 @@ def get_player(
 def _home_club(code: str | None) -> Club | None:
     """The Club ``code`` names, None for null, or a fixed 422.
 
-    An unknown and a malformed code get the same 422 on
+    An unknown, a taken-down (#888), and a malformed code get the same 422 on
     ``body.home_club``, never the code (CLAUDE.md, API).
     """
     if code is None:
         return None
     canonical = normalize(code, CodeType.CLUB)
     club = (
-        Club.objects.filter(public_code=canonical).first()
+        shown_clubs().filter(public_code=canonical).first()
         if canonical is not None
         else None
     )

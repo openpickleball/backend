@@ -97,6 +97,7 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, PydanticCustomError
 
 from apps.clubs.models import Club
+from apps.clubs.visibility import shown_clubs
 from apps.events.models import Event
 from apps.matches.models import (
     BestOf,
@@ -486,7 +487,7 @@ def resolve_submission(
     if submission.club is not None:
         club_code = normalize(submission.club, CodeType.CLUB)
         club = (
-            Club.objects.filter(public_code=club_code).first()
+            shown_clubs().filter(public_code=club_code).first()
             if club_code is not None
             else None
         )

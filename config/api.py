@@ -26,8 +26,8 @@ Organizer memberships (/api/v1/organizer/organizers), and at
 /api/v1/organizers/ a report of a verified Organizer to OPEN Moderators
 (/api/v1/organizers/{code}/reports), and at /api/v1/clubs Club
 self-service (`apps.clubs.club_api.club_router`, #230): creating and
-reading a Club, its profile, admins, invites, and Club Organizer Grants,
-the Club's application grants
+reading a Club, reporting one to OPEN Moderators (#888), its profile, admins, invites,
+and Club Organizer Grants, the Club's application grants
 (`apps.partners.club_api.club_router`, #556), and the Club's Events
 (`apps.events.club_api.club_events_router`, #260). The
 public rating status (`apps.ratings.api.status_router`, #140) is at
@@ -163,7 +163,8 @@ Throttles (ADR 0030): a router whose operations need sign-in passes
 `throttle=config.throttling.account_throttle` next to its `auth`, so they
 share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
-an Organizer only its `OrganizerReportThrottle`. A public
+an Organizer or a Club only its `OrganizerReportThrottle` or
+`ClubReportThrottle`. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
