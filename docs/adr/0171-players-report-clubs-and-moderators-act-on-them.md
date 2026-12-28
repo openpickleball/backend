@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-28
 
-This is the decision record for issue #888. It amends [ADR 0055](0055-club-self-service.md) (staff no longer handle duplicate and impostor Clubs alone), [ADR 0029](0029-moderator-review-in-the-admin.md) (the `Moderator` group also acts on Clubs), [ADR 0030](0030-api-throttling.md) (reporting a Club has a day limit of its own), [ADR 0048](0048-account-deletion.md) (deletion removes the Account's Club Reports), and [ADR 0051](0051-player-data-export.md) (the export lists them).
+This is the decision record for issue #888. It amends [ADR 0055](0055-club-self-service.md) (staff no longer handle duplicate and impostor Clubs alone), [ADR 0029](0029-moderator-review-in-the-admin.md) (the `Moderator` group also acts on Clubs), [ADR 0030](0030-api-throttling.md) (reporting a Club has a day limit of its own), [ADR 0048](0048-account-deletion.md) (deletion removes the Account's Club Reports), [ADR 0051](0051-player-data-export.md) (the export lists them), [ADR 0057](0057-organizer-and-club-admin-security.md) (two more security notices), and [ADR 0147](0147-club-events-list.md) (the Events of a Club that is taken down).
 
 ## Context
 
@@ -42,12 +42,12 @@ Nothing stored is removed, so putting the page back restores everything. Until t
 - It is no one's home club on any profile, the player's own included, and nobody can choose it.
 - Its grants to Organizers and Partner Applications give no consent. No new Event or match names it. An Event that already names it takes no new result or correction, as when a Club removes a grant. Voids still work.
 - It cannot help verify an Organizer.
-- Nobody can become its admin.
+- Nobody can become its admin through an invite. Staff can still add one in the admin.
 - It still counts toward the number of Clubs its admins may create.
 - Recorded matches and existing Events keep naming it, and no rating changes.
 - A player's data export still lists it, since the export shows what OPEN stores.
 
-The rule is in one place, `apps/clubs/visibility.py`. Every read of a Club goes through it, and a test lists the exceptions.
+The rule is in one place, `apps/clubs/visibility.py`. Every read of a Club goes through it. A test lists the exceptions, but does not see a read through a relation, such as a player's home club.
 
 ### What the Club's admins see
 
@@ -69,7 +69,7 @@ Memberships do not exist yet. This is a recommendation, open until #884 is built
 - An Event created, or a result of an Event submitted, at the same moment as a take down may still name the Club, as with a removed grant (ADR 0055).
 - A player who saves another home club, or none, while theirs is taken down has replaced it. Putting the Club back does not change that. The player's own profile reads null meanwhile, so an app sends `home_club` only when the player changed it.
 - A verified Organizer that runs an Event at a Club that is taken down cannot add results to it until the Club is put back. A moderator should look at the Club's Events first.
-- A Club that was ever reported cannot be deleted, so the record of reports stays (`PROTECT`). An admin of a Club cannot delete it in OPEN's admin, reported or not, so the refusal tells them nothing.
+- A Club cannot be deleted while a report of it is stored, open or closed (`PROTECT`). A report goes only when its reporter's Account is deleted. An admin of a Club cannot delete it in OPEN's admin, reported or not, so the refusal tells them nothing.
 - A moderator's typed reason is stored in the audit log for good, so it must not hold the Club's name. The admin says so, but cannot check it.
 - The name of a Club that is taken down still shows on recorded matches. Rename it as well when the name itself is the problem.
 
