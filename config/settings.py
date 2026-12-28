@@ -2048,6 +2048,9 @@ API_PARTNER_THROTTLE_PER_DAY = _rate("API_PARTNER_THROTTLE_PER_DAY", 10_000)
 API_ORGANIZER_REPORT_THROTTLE_PER_DAY = _rate(
     "API_ORGANIZER_REPORT_THROTTLE_PER_DAY", 5
 )
+# Reports of Clubs per Account per day (#888, ADR 0171), the report
+# operation's own throttle, apart from the Account throttle.
+API_CLUB_REPORT_THROTTLE_PER_DAY = _rate("API_CLUB_REPORT_THROTTLE_PER_DAY", 5)
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)

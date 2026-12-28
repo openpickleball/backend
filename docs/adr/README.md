@@ -217,3 +217,4 @@ Add each record here when it merges.
 - [0168. Where a player stands in their age group or division](0168-where-a-player-stands-in-their-group.md) (issue #738; built)
 - [0169. OPEN reports its own late or failing scheduled jobs](0169-open-reports-its-own-late-scheduled-jobs.md) (issue #142; built)
 - [0170. No rating shown below 2.0: the backend keeps the real rating and sends a shown one](0170-shown-ratings-never-below-2.md) (issue #863; proposed, nothing built, and needs an engine release)
+- [0171. Players report Clubs, and moderators rename them or take them down](0171-players-report-clubs-and-moderators-act-on-them.md) (issue #888; built)

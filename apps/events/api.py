@@ -36,6 +36,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.clubs.models import Club, Organizer, OrganizerMember
+from apps.clubs.visibility import shown_clubs
 from apps.events.models import Event
 from apps.events.schemas import (
     EventCreateIn,
@@ -134,7 +135,7 @@ def _club(raw: str | None) -> Club | None:
     if raw is None:
         return None
     code = normalize(raw, CodeType.CLUB)
-    club = Club.objects.filter(public_code=code).first() if code else None
+    club = shown_clubs().filter(public_code=code).first() if code else None
     if club is None:
         raise NinjaValidationError(
             [{"loc": ("body", "club"), "type": "invalid", "msg": UNKNOWN_CLUB_MESSAGE}]
@@ -154,8 +155,10 @@ def create_organizer_event(
     """Create an Event for a verified Organizer the Account is a member of.
 
     The Account needs two-factor authentication. 403 for any other
-    Organizer, an unknown one included, and for a member without it. A Club must have
-    granted the Organizer a Club Organizer Grant (422 on ``club``).
+    Organizer, an unknown one included, and for a member without it. A Club
+    must have granted the Organizer a Club Organizer Grant and be available
+    now: a Club whose page an OPEN moderator took down is refused (422 on
+    ``club``).
     """
     account = request_account(request)
     code = normalize(payload.organizer, CodeType.ORGANIZER)

@@ -1,6 +1,7 @@
 # 0147. Signed-in players see a Club's Events, not who runs them
 
 - Status: Proposed
+- Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: the Events of a Club that is taken down are a 404 for everyone but its own admins)
 - Date: 2026-12-19
 
 This answers issue #260.

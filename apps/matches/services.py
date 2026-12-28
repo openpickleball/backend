@@ -114,6 +114,7 @@ from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club, Organizer
+from apps.clubs.visibility import hold_shown_club
 from apps.events.models import Event
 from apps.matches.counting import (
     day_before,
@@ -1551,9 +1552,10 @@ def hold_direct_authority(
 
     With a Club, three rows are locked ``FOR KEY SHARE``, in this order:
 
-    1. the Club. A removal through ``apps.partners.club_grants`` holds it
-       ``FOR UPDATE`` and then takes the grant, and the new Match's foreign
-       key needs it at commit, so taking the grant first would deadlock;
+    1. the Club, which must not be taken down (#888). A removal through
+       ``apps.partners.club_grants`` holds it ``FOR UPDATE`` and then takes the grant,
+       and the new Match's foreign key needs it at commit, so taking the grant first
+       would deadlock;
     2. the application. Deleting one locks it and then its grants;
     3. the grant, so a delete of its row that holds neither of the others
        is waited for, or waits, too.
@@ -1585,7 +1587,7 @@ def hold_direct_authority(
     deletion locks the Player before the Account's applications, which
     keeps that order.
     """
-    if club_id is not None and not _key_share_row(Club, id=club_id):
+    if club_id is not None and not hold_shown_club(club_id):
         raise MatchPermissionDenied
     pk_column = application._meta.pk.column
     assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column

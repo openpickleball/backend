@@ -128,13 +128,14 @@ def _millis(moment: datetime) -> datetime:
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
-def _club_out(club: Club) -> dict[str, str]:
+def _club_out(club: Club) -> dict[str, str | bool]:
     club.refresh_from_db()
     return {
         "club": club.public_code,
         "name": club.name,
         "city": club.city,
         "region": club.region,
+        "taken_down": False,
     }
 
 
@@ -158,6 +159,7 @@ def test_create_makes_the_account_the_only_admin() -> None:
         "name": "Made-up Courts",
         "city": "Made-up City",
         "region": "MU",
+        "taken_down": False,
     }
     assert list(ClubRole.objects.values_list("account_id", "role")) == [
         (account.pk, "admin")
@@ -361,6 +363,7 @@ def test_an_admin_changes_the_profile_with_a_field_name_event() -> None:
         "name": "Made-up New",
         "city": "Made-up Town",
         "region": "",
+        "taken_down": False,
     }
     [event] = AuditEvent.objects.filter(action=AuditAction.CLUB_CHANGE)
     assert event.before is None

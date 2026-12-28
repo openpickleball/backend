@@ -25,6 +25,8 @@ from apps.clubs.models import (
     Club,
     ClubInvite,
     ClubOrganizerGrant,
+    ClubReport,
+    ClubReportReason,
     ClubRole,
     ClubRoleKind,
     EvidenceLevel,
@@ -54,6 +56,28 @@ class ClubFactory(DjangoModelFactory[Club]):
     name = LazyFunction(_company_name)  # type: ignore[no-untyped-call]
     city = LazyFunction(lambda: _faker.city()[:100])  # type: ignore[no-untyped-call]
     region = LazyFunction(lambda: _faker.state()[:100])  # type: ignore[no-untyped-call]
+
+
+def taken_down_club(**kwargs: Any) -> Club:
+    """A Club taken down by a raw write (#888), with no Audit Event or
+    notice. For tests of what a taken-down Club hides and refuses;
+    ``club_moderation.take_down_club`` takes one down."""
+    club: Club = ClubFactory.create(**kwargs)
+    club.taken_down_at = timezone.now()
+    club.save(update_fields=["taken_down_at"])
+    return club
+
+
+class ClubReportFactory(DjangoModelFactory[ClubReport]):
+    """An open Club Report, with no Audit Event (``report_club`` records
+    one). The reporter has no Player unless the test gives one."""
+
+    class Meta:
+        model = ClubReport
+
+    club = SubFactory(ClubFactory)  # type: ignore[no-untyped-call]
+    reporter = SubFactory(UserFactory)  # type: ignore[no-untyped-call]
+    reason = ClubReportReason.OTHER
 
 
 class OrganizerFactory(DjangoModelFactory[Organizer]):

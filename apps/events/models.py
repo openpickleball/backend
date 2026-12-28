@@ -37,6 +37,7 @@ from apps.clubs.models import (
     names_closed_organizer,
     refuse_closed_organizer,
 )
+from apps.clubs.visibility import shown_club_q
 from apps.public_ids.codes import CodeType
 
 # Messages never include the submitted value (CLAUDE.md, API). Django's
@@ -307,6 +308,9 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
             )
             if stored == {"club_id": self.club_id, "organizer_id": self.organizer_id}:
                 return False
+        # A taken-down Club's grant gives no consent (#888).
         return not ClubOrganizerGrant.objects.filter(
-            club_id=self.club_id, organizer_id=self.organizer_id
+            shown_club_q("club__"),
+            club_id=self.club_id,
+            organizer_id=self.organizer_id,
         ).exists()

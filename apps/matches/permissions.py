@@ -45,7 +45,8 @@ A Club Role gives no authority to submit or change a match.
 Club consent: a match with an Event that names a Club, or whose Event
 names one, needs a Club Organizer Grant from each such Club to the Event's
 Organizer. The grant is consent, not trust: the Organizer must still be
-verified. Both Clubs are read from the database (the Event's by the
+verified. A taken-down Club's grants, of either kind, give no consent until it
+is put back (#888). Both Clubs are read from the database (the Event's by the
 Event's id). A direct match that names a Club needs that Club's Club
 Application Grant to the application instead (#556,
 ``club_grants_application``). It gives an application with direct
@@ -241,6 +242,7 @@ from apps.clubs.models import (
     OrganizerMember,
     not_held,
 )
+from apps.clubs.visibility import shown_club_q
 from apps.events.models import Event
 from apps.matches.models import (
     DIRECT_MATCH_TYPES,
@@ -483,14 +485,15 @@ def partner_readable(application: "PartnerApplication") -> Q:
 def _clubs_consent(organizer_id: int, club_ids: Collection[int | None]) -> bool:
     """True when every Club in ``club_ids`` granted ``organizer_id`` a Club
     Organizer Grant (ADR 0021). Consent is independent of the actor and of
-    verification; ``None`` entries name no Club.
+    verification; ``None`` entries name no Club. A taken-down Club's grant
+    gives no consent (#888), here and in the functions below.
     """
     named: set[int] = {club_id for club_id in club_ids if club_id is not None}
     if not named:
         return True
     granted = set(
         ClubOrganizerGrant.objects.filter(
-            organizer_id=organizer_id, club_id__in=named
+            shown_club_q("club__"), organizer_id=organizer_id, club_id__in=named
         ).values_list("club_id", flat=True)
     )
     return granted == named
@@ -501,7 +504,7 @@ def club_grants_application(application: "PartnerApplication", club_id: int) -> 
     (its Club Application Grant, #556). Read from the database by ids.
     Not a check of direct authority, which every use needs too."""
     return ClubApplicationGrant.objects.filter(
-        club_id=club_id, application_id=application.pk
+        shown_club_q("club__"), club_id=club_id, application_id=application.pk
     ).exists()
 
 
@@ -511,6 +514,7 @@ def may_name_its_club_q() -> Q:
     return Q(club__isnull=True) | Q(
         Exists(
             ClubApplicationGrant.objects.filter(
+                shown_club_q("club__"),
                 club_id=OuterRef("club_id"),
                 application_id=OuterRef("submitted_by_application_id"),
             )
@@ -608,8 +612,9 @@ def can_submit_direct(actor: Actor, *, club: str | None) -> bool:
     endpoints call it before they resolve any Player, Club, or platform
     player ID, so a refused application learns nothing about them. The
     grant is looked up by the application and the Club's code, so a
-    malformed code, an unknown one, and a Club that does not grant the
-    application are one refusal. ``record_match()`` checks every rule
+    malformed code, an unknown one, a taken-down one (#888), and a Club that
+    does not grant the application are one refusal. ``record_match()`` checks
+    every rule
     again. Read from the database by id.
     """
     application = _saved_application(actor)
@@ -621,7 +626,9 @@ def can_submit_direct(actor: Actor, *, club: str | None) -> bool:
     return (
         code is not None
         and ClubApplicationGrant.objects.filter(
-            application_id=application.pk, club__public_code=code
+            shown_club_q("club__"),
+            application_id=application.pk,
+            club__public_code=code,
         ).exists()
     )
 
@@ -792,6 +799,9 @@ MODERATOR_PERMISSIONS: tuple[str, ...] = (
     "clubs.view_organizerverificationrequest",
     "clubs.view_organizerverificationquestion",
     "clubs.view_organizerrereview",
+    "clubs.moderate_club",
+    "clubs.view_club",
+    "clubs.view_clubreport",
     "players.remove_underage_player",
     "players.view_player",
     "players.remove_picture",

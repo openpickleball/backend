@@ -18,6 +18,10 @@ email, so a takeover of one admin's Account is seen by the rest:
   ``apps.clubs.self_service.close_organizer``): one notice, in place of
   one for each membership and application grant the close removes, to the
   Accounts that were its other admins.
+- A Club renamed or taken down by a moderator
+  (``apps.clubs.club_moderation``, #888), to all its active admins. It
+  never says that anyone reported the Club, and gives OPEN's contact
+  address.
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
@@ -53,6 +57,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 
+from apps.accounts.email_change import security_contact
 from apps.clubs.emails import SECURITY_NOTICE, render_security_notice
 from apps.clubs.models import ClubRole, ClubRoleKind, MemberRole, OrganizerMember
 from apps.emails.services import queue_email
@@ -81,6 +86,8 @@ class NoticeKind(StrEnum):
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
     ORGANIZER_CLOSED = "organizer_closed"
+    CLUB_RENAMED = "club_renamed"
+    CLUB_TAKEN_DOWN = "club_taken_down"
     MFA_REMOVED = "mfa_removed"
 
 
@@ -132,6 +139,19 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "Organizer {code} was closed by one of its admins. It has no members "
         "now, and it cannot be opened again."
     ),
+    # Neither says why, or that anyone reported the Club (#888).
+    NoticeKind.CLUB_RENAMED: (
+        "An OPEN moderator changed the name of club {code}. Its admins can no "
+        "longer change the name."
+    ),
+    NoticeKind.CLUB_TAKEN_DOWN: (
+        "An OPEN moderator took the page of club {code} down. Other players "
+        "can no longer open it or choose the club, and no new event or match "
+        "can name it, even from an organizer or app the club already allowed. "
+        "Its admins can still open it, but they cannot change it or add an "
+        "admin. Matches already recorded stay as they are and still name the "
+        "club."
+    ),
     NoticeKind.MFA_REMOVED: (
         "A member of {scope} {code} removed their last two-factor method. "
         "They cannot act for the {scope} until they set one up again."
@@ -152,6 +172,11 @@ _CLOSED_FOLLOW_UP: Final = (
     "If you did not expect this change, ask the organizer's other admins, and "
     "change your password if you think someone else used your account. You can "
     "create a new organizer in OPEN."
+)
+# What a moderator did to a Club, the Club's admins cannot undo (#888).
+_MODERATED_FOLLOW_UP: Final = (
+    "If you think this is a mistake, write to OPEN at {contact} and name the "
+    "club's OPEN Code."
 )
 _ROLE_LABELS: Final[dict[str, str]] = {
     MemberRole.ADMIN: "admin",
@@ -200,6 +225,8 @@ class SecurityNotice:
     def follow_up(self) -> str:
         if self.kind == NoticeKind.ORGANIZER_CLOSED:
             return _CLOSED_FOLLOW_UP
+        if self.kind in {NoticeKind.CLUB_RENAMED, NoticeKind.CLUB_TAKEN_DOWN}:
+            return _MODERATED_FOLLOW_UP.format(contact=security_contact())
         return _FOLLOW_UP.format(scope=self.scope)
 
 

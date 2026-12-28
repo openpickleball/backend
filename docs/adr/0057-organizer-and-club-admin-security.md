@@ -7,6 +7,7 @@
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#687, 2026-12-19: withdrawing a verification request also needs the step-up)
 - Amended by: [ADR 0155](0155-previewing-a-results-file.md) (#760: the preview of a results file also needs the step-up)
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (#889, 2026-12-27: closing an Organizer needs the step-up, and its other admins get one notice of the close)
+- Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: a moderator's rename or take down of a Club sends its admins a security notice, which names OPEN's contact address)
 - Date: 2026-11-27
 
 This amends [ADR 0054](0054-organizer-self-service.md) (a new member of a verified Organizer no longer gets authority at once), [ADR 0055](0055-club-self-service.md) (the last Club admin must have MFA), [ADR 0047](0047-account-security-limits-and-sessions.md) (shorter sessions for members and Club admins), and [ADR 0021](0021-organizers-are-the-trusted-submitters.md)'s threat model (a taken-over admin Account is now named and bounded).

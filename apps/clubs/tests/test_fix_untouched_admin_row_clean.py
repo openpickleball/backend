@@ -103,7 +103,7 @@ def test_renaming_an_organizer_with_a_deactivated_admin_saves(client: Client) ->
     assert organizer.name == "Made-up Renamed Ladder"
 
 
-def test_renaming_a_club_with_a_deactivated_admin_saves(client: Client) -> None:
+def test_changing_a_club_with_a_deactivated_admin_saves(client: Client) -> None:
     club = ClubFactory.create()
     role = ClubRoleFactory.create(
         club=club, account=verify_login_address(UserFactory.create())
@@ -116,8 +116,8 @@ def test_renaming_a_club_with_a_deactivated_admin_saves(client: Client) -> None:
     response = client.post(
         reverse("admin:clubs_club_change", args=[club.pk]),
         {
-            "name": "Made-up Renamed Club",
-            "city": club.city,
+            # The name is read-only here since #888: a moderator changes it.
+            "city": "Made-up New City",
             "region": club.region,
             "roles-TOTAL_FORMS": "1",
             "roles-INITIAL_FORMS": "1",
@@ -132,4 +132,4 @@ def test_renaming_a_club_with_a_deactivated_admin_saves(client: Client) -> None:
 
     assert response.status_code == 302
     club.refresh_from_db()
-    assert club.name == "Made-up Renamed Club"
+    assert club.city == "Made-up New City"

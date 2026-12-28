@@ -17,7 +17,8 @@ security-sensitive (CLAUDE.md, hard rule 8).
   moderators have checked the name of such an application, which the
   admin sees. Every other ``client_id``, unknown or malformed included,
   gets one fixed ``UnknownApplication`` that never says which rule
-  refused it. One the Club already grants is a ``Conflict``.
+  refused it. One the Club already grants is a ``Conflict``, and so is every
+  grant while the Club is taken down (#888).
 - ``remove_club_grant``: removes a grant, whatever the application may do
   now. Recorded matches keep the Club; the application's next match that
   names it is refused.
@@ -26,8 +27,8 @@ Every function acts for a current Club admin with MFA
 (``apps.clubs.club_self_service``); anyone else gets ``NotFound``, the
 same as an unknown Club, before any application is read. The grant is the
 Club's: it stays when the admin who made it leaves the Club or deletes
-their Account. It also stays, and does nothing, while the application has
-no direct authority.
+their Account. It also stays, and does nothing, while the application has no
+direct authority or the Club is taken down (#888).
 
 An add and a removal go through ``apps.audit.access``, which records one
 Audit Event and schedules the notice to the Club's other admins.
@@ -49,8 +50,13 @@ from django.db.models import QuerySet
 
 from apps.audit.access import delete_access_row, save_access_row
 from apps.clubs import self_service
-from apps.clubs.club_self_service import _admin_club, _is_club_admin
+from apps.clubs.club_self_service import (
+    _admin_club,
+    _is_club_admin,
+    _shown_admin_club,
+)
 from apps.clubs.models import Club
+from apps.clubs.visibility import shown_club_q
 from apps.matches.permissions import has_direct_authority
 from apps.partners.grants import (
     ApplicationStatus,
@@ -131,9 +137,12 @@ def clubs_for_application(
 ) -> QuerySet[ClubApplicationGrant]:
     """The grants ``application`` holds, with their Clubs, by the Club's
     OPEN Code. Read live by the application's id; listed whether or not
-    the application has direct authority now."""
+    the application has direct authority now. A taken-down Club is left
+    out (#888)."""
     return (
-        ClubApplicationGrant.objects.filter(application_id=application.pk)
+        ClubApplicationGrant.objects.filter(
+            shown_club_q("club__"), application_id=application.pk
+        )
         .select_related("club")
         .order_by("club__public_code")
     )
@@ -147,13 +156,17 @@ def grant_club_application(
 
     ``UnknownApplication`` for a malformed ``client_id`` before any query.
     ``NotFound`` unless ``actor`` is an admin of the Club with MFA.
-    ``Conflict`` for an application the Club already grants, and
+    ``Conflict`` for an application the Club already grants, or while the
+    Club is taken down (#888), and
     ``UnknownApplication`` for any other that may not be granted.
     """
     if not is_client_id(client_id):
         raise UnknownApplication
     with transaction.atomic():
-        club = _locked_club(club_id, actor)
+        try:
+            club = _shown_admin_club(club_id, actor)
+        except self_service.NotFound:
+            raise NotFound from None
         application = _hold_application(client_id)
         if application is None:
             raise UnknownApplication

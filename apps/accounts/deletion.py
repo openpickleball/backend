@@ -14,8 +14,8 @@
   it owns (#29; the applications stay), its data export (ADR 0051), its
   in-app notifications and push subscriptions (ADR 0075), its match
   notices waiting for a digest email (``NoticeDigestEntry``, #37), the
-  Organizer Reports it filed (an open one is closed first, with an Audit
-  Event), the Organizer and Club Invites addressed to its addresses or
+  Organizer Reports and Club Reports (#888) it filed (an open one is closed first, with
+  an Audit Event), the Organizer and Club Invites addressed to its addresses or
   sent by it (#229, #230), queued emails to its addresses, and the admin
   log entries tied to it;
 - its Organizer memberships and Club Roles, through ``apps.audit.access``
@@ -81,7 +81,8 @@ application's trial match, which takes the acting Account the same way,
 #559), then every Organizer of its memberships and of its reports by id
 (``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
 take an Organizer before its report or membership rows), then the
-membership and report rows, then the Account's Partner Applications by
+membership and report rows (Club Reports last, never their Club, #888),
+then the Account's Partner Applications by
 id (``FOR UPDATE``). The Player's rating percentiles are deleted under
 the Player lock, locked by row id first. The percentile refresh (#57)
 takes each Player whose rows it writes ``FOR KEY SHARE`` before any
@@ -138,9 +139,11 @@ from apps.audit.access import (
 )
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.clubs.club_reports import delete_reporter_club_reports
 from apps.clubs.models import (
     REMOVED_ORGANIZER_NAME,
     ClubInvite,
+    ClubReport,
     ClubRole,
     MemberRole,
     Organizer,
@@ -284,6 +287,7 @@ def delete_account(
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
         delete_reporter_reports(locked, actor=event_actor)
+        delete_reporter_club_reports(locked, actor=event_actor)
         # The Picture Reports it filed and the ones on its Player (#169,
         # ADR 0107), after the Player lock, all in one query ordered by
         # row id, so two deletions never wait on each other's rows.
@@ -575,6 +579,7 @@ def _log_targets(
             OrganizerReport,
             _pks(OrganizerReport.objects.filter(reporter_id=account.pk)),
         ),
+        (ClubReport, _pks(ClubReport.objects.filter(reporter_id=account.pk))),
     ]
     if player is not None:
         targets.append((Player, [player.pk]))

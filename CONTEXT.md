@@ -88,8 +88,15 @@ _Avoid_: trust level, verification tier.
 A player's report of a verified Organizer to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0037). An Account has at most one open report per Organizer. A moderator closes a report, or an unverify of the Organizer closes all of them. A report changes nothing by itself: moderators decide only whether the Organizer stays verified, and may void its matches in bulk. The Organizer never learns who reported it. Backend: `clubs.OrganizerReport`.
 
 **Club**:
-A place or group where players play, with a name and an optional city and region. A Club is never verified and is not a trusted submitter: it decides only who may name it: Organizers, through Club Organizer Grants (ADR 0021), and Partner Applications on their Direct Matches, through Club Application Grants (ADR 0128). An Account with a verified login address creates a Club and becomes its admin (ADR 0055). Backend: `clubs.Club`.
+A place or group where players play, with a name and an optional city and region. A Club is never verified and is not a trusted submitter: it decides only who may name it: Organizers, through Club Organizer Grants (ADR 0021), and Partner Applications on their Direct Matches, through Club Application Grants (ADR 0128). An Account with a verified login address creates a Club and becomes its admin (ADR 0055). A moderator can rename it or take it down (ADR 0171). Backend: `clubs.Club`.
 _Avoid_: venue, team.
+
+**Club Report**:
+A player's report of a Club to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0171). An Account has at most one open report per Club. A moderator closes a report, or taking the Club down closes all of them. A report changes nothing by itself, and nothing tells the Club's admins about one. Backend: `clubs.ClubReport`.
+
+**Taken Down Club**:
+A Club whose page an OPEN moderator took down, with a reason, until a moderator puts it back (ADR 0171). To everyone but its own admins it looks like a Club that does not exist: it is no one's home club, its grants give no consent, and no new Event or match names it. Recorded matches keep naming it, and what is stored stays. Backend: `clubs.Club.taken_down_at`, `apps.clubs.visibility`.
+_Avoid_: closed (that is an Organizer), deleted, suspended (that is a Partner Application).
 
 **Club Role**:
 An Account's role at a Club. The only Club Role is admin (ADR 0021). A Club admin manages the Club's profile, its other admins (by Club Invite), its Club Organizer Grants, and its Club Application Grants. A Club Role gives no authority to submit, confirm, or change a match. Backend: `clubs.ClubRole`.

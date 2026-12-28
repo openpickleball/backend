@@ -25,6 +25,7 @@ from apps.clubs.invites import (
 )
 from apps.clubs.models import (
     CheckState,
+    ClubReportReason,
     MemberRole,
     Organizer,
     OrganizerReportReason,
@@ -507,8 +508,9 @@ class OrganizerVerificationFormOut(Schema):
     are ``OrganizerVerificationRequestIn``'s, so the app can send it back
     with ``update_organizer_verification_request``. ``website`` is empty
     when there is none, and ``clubs`` holds the OPEN Codes of the named
-    Clubs that exist now, in the order given (a Club deleted since is
-    left out, so the form sent back unchanged passes the Club check).
+    Clubs that exist and are available now, in the order given (a Club deleted
+    since, or one whose page an OPEN moderator took down, is left out, so the
+    form sent back unchanged passes the Club check).
     ``events_per_month``, ``matches_per_month``, and ``submission_method``
     are null only on a request stored without them (none made through
     this API)."""
@@ -561,13 +563,19 @@ class OrganizerVerificationChecksOut(Schema):
 
 class ClubOut(Schema):
     """A Club's public profile: its OPEN Code (``club``), name, city, and
-    region. Any signed-in Account may read it. Never a row id or an
-    admin."""
+    region. Any signed-in Account may read it, and only its own admins a
+    taken-down one. Never a row id or an admin."""
 
     club: str
     name: str
     city: str
     region: str
+    taken_down: bool = Field(
+        description=(
+            "Whether OPEN moderators took the club down. Only its own admins "
+            "ever see true: for anyone else a taken-down club is not found."
+        )
+    )
 
 
 class ClubCreateIn(Schema):
@@ -623,6 +631,26 @@ class ClubUpdateIn(Schema):
     @classmethod
     def _region(cls, value: object) -> str | None:
         return None if value is None else _region_text(value)
+
+
+class ClubReportIn(Schema):
+    """A report of a Club to OPEN Moderators.
+
+    ``reason`` is one of the listed reasons. There is no free text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: ClubReportReason
+
+
+class ClubReportOut(Schema):
+    """The report just made: the Club's OPEN Code, the reason, and when it
+    was made. It never names the reporter."""
+
+    club: str
+    reason: ClubReportReason
+    created_at: datetime
 
 
 class ClubInviteIn(Schema):

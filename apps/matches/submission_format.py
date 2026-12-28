@@ -97,6 +97,7 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, PydanticCustomError
 
 from apps.clubs.models import Club
+from apps.clubs.visibility import shown_clubs
 from apps.events.models import Event
 from apps.matches.models import (
     BestOf,
@@ -310,7 +311,10 @@ class MatchSubmissionIn(Schema):
     ``tournament``, ``league``, or ``rec_verified``. With an Event,
     ``match_type`` is refused and the Event's kind sets it. ``club`` is a
     Club's OPEN Code; with no Event, the Club must grant the application
-    (#556). A missing scoring type means side-out, a missing game target 11, a
+    (#556). A Club that is not available now, because an OPEN moderator took
+    its page down, is refused: with an Event as unknown (422
+    ``unknown_club``), with no Event with 403 ``forbidden`` (#888).
+    A missing scoring type means side-out, a missing game target 11, a
     missing win-by 2, a missing score cap none (#564), and a missing
     best-of is inferred from the games. Each team is a list of
     player references; each game the points each team won. The field
@@ -486,7 +490,7 @@ def resolve_submission(
     if submission.club is not None:
         club_code = normalize(submission.club, CodeType.CLUB)
         club = (
-            Club.objects.filter(public_code=club_code).first()
+            shown_clubs().filter(public_code=club_code).first()
             if club_code is not None
             else None
         )
