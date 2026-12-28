@@ -15,6 +15,9 @@ moderator read, shown on that request's page. It must be the open
 request's, and it is needed once the Organizer withdrew one. The list
 shows whether each Organizer is in its trial, and its page the trial
 fields and progress (counts and a date only) and the accepted level.
+The list also shows whether each is closed (#889), and the page of a
+closed one is view-only: nobody renames it, gives it a member, or reopens
+it, staff included.
 
 Organizer Reports (#271) are read-only here. A moderator closes open
 ones with the close action, which needs a typed reason and calls
@@ -69,6 +72,7 @@ from typing import Any
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected as django_delete_selected
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
@@ -272,7 +276,7 @@ class ClubOrganizerGrantAdmin(
 
 @admin.register(Organizer)
 class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
-    list_display = ("public_code", "name", "is_verified", "in_trial")
+    list_display = ("public_code", "name", "is_verified", "in_trial", "is_closed")
     readonly_fields = (
         "public_code",
         "verified_at",
@@ -284,6 +288,8 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         # The public listing consent (#539): only an admin member's opt-in
         # and Account deletion change it.
         "listed",
+        # Only an admin member's close sets it (#889).
+        "closed_at",
     )
     search_fields = ("public_code", "name")
     inlines = (OrganizerMemberInline,)
@@ -294,6 +300,37 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         "delete_selected",
     )
     action_form = OrganizerActionForm
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: Organizer | None = None
+    ) -> bool:
+        """Never on a closed Organizer (#889): Django then shows its page
+        view-only, its members included, and refuses a post."""
+        if obj is not None and obj.is_closed:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def save_model(
+        self,
+        request: HttpRequest,
+        obj: Organizer,
+        form: forms.ModelForm[Organizer],
+        change: bool,
+    ) -> None:
+        """Refuse a change of an Organizer that was closed after the form
+        loaded it (#889). The lock is kept until the save commits, so a
+        close at the same moment runs before this check or after the save."""
+        if change:
+            # Not a filter on closed_at: an open row would not be locked.
+            stored = (
+                Organizer.objects.select_for_update()
+                .filter(pk=obj.pk)
+                .values_list("closed_at", flat=True)
+                .first()
+            )
+            if stored is not None:
+                raise PermissionDenied
+        super().save_model(request, obj, form, change)
 
     def _shows_review(self, request: HttpRequest, obj: Organizer | None) -> bool:
         # Never to a member of the Organizer: its open reports would tell
@@ -507,6 +544,10 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
     @admin.display(boolean=True, description="In trial")
     def in_trial(self, organizer: Organizer) -> bool:
         return organizer.in_trial
+
+    @admin.display(boolean=True, description="Closed")
+    def is_closed(self, organizer: Organizer) -> bool:
+        return organizer.is_closed
 
     @admin.display(description="Trial progress")
     def trial_progress_display(self, organizer: Organizer) -> str:
