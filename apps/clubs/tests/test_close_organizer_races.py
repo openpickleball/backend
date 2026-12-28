@@ -9,7 +9,6 @@ waits for it, so each order is certain. Made-up data only.
 """
 
 import threading
-import time
 from collections.abc import Callable
 from typing import Any
 
@@ -47,6 +46,7 @@ from apps.clubs.tests.factories import (
     request_form,
     verification_request,
 )
+from apps.clubs.tests.locks import WAIT_SECONDS, wait_until_blocked_by_this_connection
 from apps.events.services import save_event
 from apps.events.tests.factories import EventFactory
 from apps.partners.models import OrganizerApplicationGrant
@@ -56,7 +56,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 NAME = "Made-up Riverside Ladder"
 REFUSED = (NotFound, ValidationError, VerificationEvidenceRefused)
-WAIT_SECONDS = 30
 
 
 @pytest.fixture(autouse=True)
@@ -158,21 +157,6 @@ REMOVED: list[Rival] = [
 ]
 
 
-def _wait_until_blocked_by_this_connection() -> None:
-    deadline = time.monotonic() + WAIT_SECONDS
-    while time.monotonic() < deadline:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT count(*) FROM pg_locks "
-                "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
-            )
-            [waiting] = cursor.fetchone()
-        if waiting:
-            return
-        time.sleep(0.02)
-    raise AssertionError("The second change never waited for the first.")
-
-
 def _run_in_turn(first: Change, second: Change) -> BaseException | None:
     """Run ``first``, then ``second`` on another connection, and commit
     ``first`` once ``second`` waits for it. Returns what ``second`` raised."""
@@ -192,7 +176,7 @@ def _run_in_turn(first: Change, second: Change) -> BaseException | None:
         with transaction.atomic():
             first()
             thread.start()
-            _wait_until_blocked_by_this_connection()
+            wait_until_blocked_by_this_connection()
     finally:
         # Never outlives the test, whose patches keep the audit table empty.
         if thread.ident is not None:
