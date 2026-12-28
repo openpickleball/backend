@@ -2068,14 +2068,17 @@ API_ORGANIZER_INVITE_THROTTLE_PER_DAY = _rate(
 API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 # Evidence check runs an Organizer's admins may ask for per Organizer per
 # hour (#373), counted after the admin check, apart from the Account
-# throttle: each run fetches the Organizer's links.
+# throttle: each run fetches the Organizer's links. Counted per Account
+# too, over all its Organizers, at this times
+# ORGANIZER_CREATE_LIMIT_PER_ACCOUNT, so a closed Organizer gives no new
+# budget (#889).
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
 )
 # New verification requests per Organizer per day (#687), counted after the
 # admin check and the 409s, apart from the Account throttle:
 # an admin can withdraw a request and send another, and each one reaches
-# moderators.
+# moderators. Counted per Account too, like the check runs (#889).
 API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY = _rate(
     "API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY", 5
 )
