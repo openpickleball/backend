@@ -1,6 +1,7 @@
 # OPEN backend
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/openpickleball/backend/badge)](https://scorecard.dev/viewer/?uri=github.com/openpickleball/backend)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18906/badge)](https://www.bestpractices.dev/projects/18906)
 
 Backend services and APIs for [OPEN](https://github.com/openpickleball), the Open Pickleball Evaluation Network.
 
