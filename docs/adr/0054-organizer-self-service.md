@@ -35,7 +35,7 @@ ADR 0021 makes the verified Organizer the only trusted submitter, but only staff
   - Refused with 409, in this order: a verified Organizer (`already_verified`), an open verification request (`request_open`, withdraw it first), an Event (`organizer_has_events`), or a Partner Application it owns, in any state (`organizer_owns_application`, since other Organizers may use that application, so staff move it first). A match belongs to an Organizer only through its Event, and an Event a match names is never deleted, so the Event check covers every match, voided ones included.
   - The row is kept and marked with `closed_at`, because a verification request protects its Organizer. In one transaction the invites, the Club Organizer Grants, the Organizer Application Grants, and the memberships are deleted, the name becomes the placeholder that Account deletion uses, and the free text of its past requests is blanked. The erasing cannot wait: with the memberships gone, Account deletion no longer finds the Organizer.
   - The last admin rule does not apply. The Organizer leaves every member's list, and stops counting toward the create limit. A place that a close frees gives no new verification requests or checks beyond the old bound: both limits are also counted per Account (ADR 0064 as amended).
-  - Nobody reopens it, staff included. It gets no verification, member, grant, Event, or Partner Application, and no new name: the models refuse each under the Organizer's lock, and a check constraint refuses a closed Organizer that is verified. The admin shows it view-only.
+  - Nobody reopens it, staff included. It gets no verification, member, grant, Event, or Partner Application, and no new name: `verify_organizer` and the models refuse each while holding the Organizer's row, and a check constraint refuses a closed Organizer that is verified. The admin shows it view-only.
   - One `organizer.close` Audit Event holds `closed_at` and the field name `name`, never the name, and each membership and grant removed has its own removal event. The other admins get one notice of the close.
 - Reuse. `apps/clubs/invites.py` holds the generic rules: the abstract `InviteModel` (address, key hash, sender, lifetime), key making and hashing, address normalization with the Account email rules, the lookup by hash, the match to a verified login address, and the sweep. `OrganizerInvite` adds the Organizer and the role; the Club invite (#230) adds its own.
 
@@ -45,7 +45,6 @@ ADR 0021 makes the verified Organizer the only trusted submitter, but only staff
 - An Organizer can be set up without staff, but it records nothing that counts until a moderator verifies it.
 - A third party can make OPEN send an invite email to any address, bounded by the day throttle, the open invite cap, and the per-Account Organizer limit. The email names no person and asks for nothing but a sign-in.
 - Two answers can differ by timing (an email is queued for a new address, not for a member's), which is accepted: the bodies and status codes are the same.
-
 - A close blanks the website and event links of the past requests, so a later applicant is no longer matched to the closed Organizer by domain. The match by a shared member stays, since it reads the Audit Events.
 - Platform player links that an Organizer's members confirmed while it was verified stay after a close. They count for nothing, because no unverified Organizer's link counts.
 
@@ -53,7 +52,6 @@ ADR 0021 makes the verified Organizer the only trusted submitter, but only staff
 
 - Deleting the Organizer instead of closing it: refused, a verification request protects the row, and the record of the request must stay.
 - Keeping the memberships of a closed Organizer and hiding them: refused, every rule that reads a membership would need to know about the closed state.
-
 - Members by email in the member list: refused, an email is never returned by any API except to the Account itself (ADR 0009).
 - Invite by Player code: an Organizer often invites a helper who has no Player yet, and a code lookup would confirm a Player exists to the inviter.
 - A requester field on the verification request: the create event's actor already names the Account, and moderators verify the Organizer, not the person who asked.

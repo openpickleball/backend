@@ -76,8 +76,8 @@ same order as ``request_verification``, then the open request row, then
 its open question row, each ``FOR UPDATE``. ``withdraw_verification_request``
 (#687) takes the Account, the Organizer, then the open request row.
 ``close_organizer`` (#889) takes the Account, the Organizer, then its
-invites, Club grants, application grants, and members, each kind in id
-order, and never a Club, an Event, or a Partner Application. So no path
+invites, Club grants, application grants, and members, the last three in
+id order, and never a Club, an Event, or a Partner Application. So no path
 may wait for an Organizer while it holds one of those rows
 (``apps.clubs.models.refuse_closed_organizer``). A
 Re-review row is inserted only under the Organizer lock
