@@ -43,8 +43,9 @@ A player's profile (issue #124): any signed-in Account sees a player's
 OPEN Code and display name, and their city and region while the
 player's ``city_region_visibility`` lets the viewer. A player whose
 Account is inactive gets the same 404 as an unknown or malformed code
-(ADR 0008, ADR 0015). The profile shows the player's home
-club (issue #157) while ``home_club_visibility`` lets the viewer. That
+(ADR 0008, ADR 0015). The profile shows the player's home club (issue #157)
+while ``home_club_visibility`` lets the viewer and the Club is not taken down
+(#888). That
 setting covers the home club only: the match history still names each
 match's Club. It shows the gender division while
 ``gender_division_visibility`` lets the viewer, and the age in whole years
@@ -1085,8 +1086,13 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     at signup: ``privacy.name_format`` chooses "First Last" or "First L."
     and rebuilds the display name, and ``full`` is refused while the
     player is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``
-    takes a Club OPEN Code, or null to remove it; an unknown or malformed
-    code gets a 422. ``recorded_match_emails`` takes only true or false, at
+    takes a Club OPEN Code, or null to remove it; an unknown or malformed code
+    gets a 422, and so does a Club that is not available now, because an OPEN
+    moderator took its page down. While the player's own Club is not available,
+    ``home_club`` reads as null and the choice is kept: it comes back with the
+    Club, unless another home club or null is sent, so send ``home_club`` only
+    when the player changed it. ``recorded_match_emails`` takes only true or
+    false, at
     any age, and turns off one email, never an in-app notification (issue
     #303). ``rating_change_emails`` works the same way for the daily rating
     change email (issue #58). ``estimated_rating`` takes only null, which

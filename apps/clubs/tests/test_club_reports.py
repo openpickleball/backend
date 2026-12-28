@@ -14,7 +14,9 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
+from django.db import connection
 from django.test import Client, override_settings
+from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
@@ -273,6 +275,20 @@ def test_a_bad_body_is_422_with_no_echo(club: Club, body: object) -> None:
     assert response.status_code == 422
     assert "MARKER" not in response.content.decode()
     assert not ClubReport.objects.exists()
+
+
+def test_the_operation_looks_the_club_up_once(club: Club) -> None:
+    account = _reporter()
+
+    with CaptureQueriesContext(connection) as queries:
+        assert _post(account, club.public_code).status_code == 201
+
+    lookups = [
+        query["sql"]
+        for query in queries
+        if query["sql"].startswith('SELECT "clubs_club"') and "LIMIT 21" in query["sql"]
+    ]
+    assert len(lookups) == 1, lookups
 
 
 def test_a_second_open_report_is_409(club: Club) -> None:

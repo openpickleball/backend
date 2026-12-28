@@ -234,7 +234,8 @@ def update_club(
     Club, and for a new name once a moderator set it (#888) or while any
     Event or Match names the Club, or any Player has it as their home
     club (issue #157): participants see the name on recorded matches and
-    players chose it by name, so staff rename it in the admin. City and
+    players chose it by name, so an OPEN moderator renames it
+    (``apps.clubs.club_moderation``). City and
     region may still change. The refusal's text is the same whatever the
     reason, so it never tells an admin that a player chose the Club as
     their home club. The check reads committed Events, Matches,

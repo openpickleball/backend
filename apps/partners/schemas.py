@@ -438,8 +438,8 @@ class ApplicationGrantIn(Schema):
 class PartnerClubOut(Schema):
     """A Club that lets your application name it on your direct matches
     (#654), by OPEN Code and name. ``granted_at`` is when the Club's admin
-    granted it. The grant works only while your application is approved
-    to submit directly."""
+    granted it. The grant works only while your application is approved to
+    submit directly and the Club is available."""
 
     club: str = Field(description="The Club's OPEN Code.")
     name: str = Field(description="The Club's name.")

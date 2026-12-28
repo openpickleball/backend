@@ -368,7 +368,8 @@ def update_profile(
     division), even one sent with its stored value (ADR 0023). Nothing is
     saved or recorded when any of these is raised, or when no value
     changed. ``home_club`` takes a Club or None, which removes it (issue
-    #157); a Club that is gone is a ``ValidationError`` with fixed text.
+    #157); a Club that is gone or taken down (#888) is a ``ValidationError``
+    with fixed text.
     ``recorded_match_emails`` turns the recorded match email on or off
     (issue #303), and ``rating_change_emails`` the rating change email
     (issue #58), each at any age. ``estimated_rating`` takes only None,

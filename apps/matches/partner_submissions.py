@@ -15,9 +15,9 @@ recording it, so all three keep one order (ADR 0085):
    authority and, for a match that names a Club, that Club's grant (#556,
    ``permissions.can_submit_direct``). A refusal is
    ``MatchPermissionDenied``, before any Player, Club, or platform player
-   link is read: resolution reveals whether a code exists. A Club that
-   does not grant the application is refused here whether or not it
-   exists, and a malformed code the same way.
+   link is read: resolution reveals whether a code exists. A Club that does not
+   grant the application is refused here whether or not it exists or is taken
+   down (#888), and a malformed code the same way.
 3. The Players and Club (``resolve_submission``), with the application's
    platform player resolver, asked for only now.
 4. ``record_submission`` in its own transaction, which runs every

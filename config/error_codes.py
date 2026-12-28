@@ -102,14 +102,18 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Your application may not do this, for example submit a match for "
         "this Event, or a match with no Event without approval to submit "
         "matches directly or with a Club that has not granted your "
-        "application. It never says which rule refused it. Creating rating "
-        "cards answers it for a player's token.",
+        "application. A Club that is not available now, because an OPEN "
+        "moderator took its page down, is refused the same way. The answer "
+        "never says which rule refused it. Creating rating cards answers it for a "
+        "player's token.",
         Retry.AFTER_CHANGE,
         "Check that the Event's Organizer owns or granted your application "
         "and is verified, and that the match's Club allows that Organizer. "
         "For a match with no Event, check that your application is approved "
         "to submit matches directly, and that the Club it names grants your "
-        "application, or leave out `club`. Do not retry until that changes. "
+        "application, or leave out `club`. A Club that is not available now "
+        "works again, with its grants, once its page is back. Do not retry "
+        "until that changes. "
         "To create rating cards, use a client credentials token.",
     ),
     ErrorCode(
@@ -334,7 +338,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "unknown_club",
         422,
-        "No Club has this OPEN Code.",
+        "No Club has this OPEN Code, or the Club is not available now, "
+        "because an OPEN moderator took its page down.",
         Retry.AFTER_FIX,
         "Check the Club code, or leave `club` out.",
     ),

@@ -17,7 +17,8 @@ security-sensitive (CLAUDE.md, hard rule 8).
   moderators have checked the name of such an application, which the
   admin sees. Every other ``client_id``, unknown or malformed included,
   gets one fixed ``UnknownApplication`` that never says which rule
-  refused it. One the Club already grants is a ``Conflict``.
+  refused it. One the Club already grants is a ``Conflict``, and so is every
+  grant while the Club is taken down (#888).
 - ``remove_club_grant``: removes a grant, whatever the application may do
   now. Recorded matches keep the Club; the application's next match that
   names it is refused.
@@ -26,8 +27,8 @@ Every function acts for a current Club admin with MFA
 (``apps.clubs.club_self_service``); anyone else gets ``NotFound``, the
 same as an unknown Club, before any application is read. The grant is the
 Club's: it stays when the admin who made it leaves the Club or deletes
-their Account. It also stays, and does nothing, while the application has
-no direct authority.
+their Account. It also stays, and does nothing, while the application has no
+direct authority or the Club is taken down (#888).
 
 An add and a removal go through ``apps.audit.access``, which records one
 Audit Event and schedules the notice to the Club's other admins.

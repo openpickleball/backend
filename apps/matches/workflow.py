@@ -4329,7 +4329,8 @@ def release_application_matches(
     The same checks as ``release_submission_batch``, in the same order;
     an application with no stored row raises ``ValueError``. While the
     application has no direct authority, every match is refused, and so is
-    one whose Club no longer grants the application (#556). A correction
+    one whose Club no longer grants the application (#556) or is taken down
+    (#888). A correction
     or a repeat always is (``_only_its_players_decide``, #558).
     """
     from apps.partners.models import PartnerApplication
@@ -4356,8 +4357,9 @@ def _hold_release(match: Match) -> Match:
     application's (#557), the Match's row lock, then, for a match that
     names a Club, the Club row, then the application row and the Club's
     grant (``hold_direct_authority``, #556), always last. An Organizer that
-    is no longer verified, an application with no direct authority, or one
-    the match's Club no longer grants, raises ``MatchActionDenied``.
+    is no longer verified, an application with no direct authority, or one the
+    match's Club no longer grants or whose Club is taken down (#888), raises
+    ``MatchActionDenied``.
     """
     advisory_lock(stored_lineup_lock_key(match))
     stored = (

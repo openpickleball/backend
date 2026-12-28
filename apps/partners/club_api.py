@@ -18,8 +18,9 @@ removal also needs a recent two-factor step (``require_step_up``, ADR
 0057), still before any lookup, since it changes who may name the Club.
 Anyone else, and an unknown or malformed Club code or grant, gets the
 same 404. A client_id that cannot be granted, for any reason, gets one
-fixed 422 on ``body.application`` that never repeats it; one the Club
-already grants gets 409 ``already_granted``.
+fixed 422 on ``body.application`` that never repeats it; one the Club already
+grants gets 409 ``already_granted``, and any grant while OPEN moderators have
+the Club taken down gets 409 ``club_taken_down`` (#888).
 """
 
 from django.http import Http404, HttpRequest

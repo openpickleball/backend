@@ -307,6 +307,15 @@ def test_a_moderator_closes_reports(client: Client, club: Club) -> None:
     assert _act(client, REPORTS, "close_selected", reports, reason=REASON) == []
 
 
+@pytest.mark.parametrize("page", [CLUBS, REPORTS])
+def test_the_reason_box_asks_to_leave_the_name_out(
+    client: Client, club: Club, page: str
+) -> None:
+    ClubReportFactory.create(club=club)
+
+    assert "Reason (without the club&#x27;s name):" in _page(client, page)
+
+
 def test_closing_needs_a_reason(client: Client, club: Club) -> None:
     report = ClubReportFactory.create(club=club)
 

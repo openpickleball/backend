@@ -251,18 +251,20 @@ BLANK_HOLD_REASON = "Give a reason to end new member holds."
 REVIEW_FIELD = "moderator_review"
 
 
-class ClubActionForm(ReasonActionForm):
-    """The reason, plus the new name for a rename (#888).
-
-    The reason goes into an Audit Event, which never holds a Club's name.
-    Checked by the actions, as in ``OrganizerActionForm``.
-    """
+class ClubReasonActionForm(ReasonActionForm):
+    """The reason for an action on a Club or its reports (#888). It goes
+    into an Audit Event, which never holds a Club's name."""
 
     reason = forms.CharField(
         required=False,
         label="Reason (without the club's name):",
         widget=forms.TextInput(attrs={"size": 40}),
     )
+
+
+class ClubActionForm(ClubReasonActionForm):
+    """The reason, plus the new name for a rename (#888). Checked by the
+    actions, as in ``OrganizerActionForm``."""
 
     new_name = forms.CharField(
         required=False,
@@ -1161,7 +1163,7 @@ class ClubReportAdmin(admin.ModelAdmin[ClubReport]):
     search_fields = ("club__public_code",)
     ordering = ("-created_at", "-pk")
     actions = ("close_selected",)
-    action_form = ReasonActionForm
+    action_form = ClubReasonActionForm
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[ClubReport]:
         """Every report except those on a Club the viewer is an admin of."""

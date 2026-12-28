@@ -292,7 +292,7 @@ def report_club_operation(
     The Club's admins never learn that it was reported, or by whom.
     """
     account = request_account(request)
-    club = get_by_public_code(shown_clubs().only("pk"), code)
+    club = get_by_public_code(shown_clubs().only("public_code"), code)
     try:
         report = report_club(
             club.pk, actor=account, reason=ClubReportReason(payload.reason)

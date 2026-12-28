@@ -508,8 +508,9 @@ class OrganizerVerificationFormOut(Schema):
     are ``OrganizerVerificationRequestIn``'s, so the app can send it back
     with ``update_organizer_verification_request``. ``website`` is empty
     when there is none, and ``clubs`` holds the OPEN Codes of the named
-    Clubs that exist now, in the order given (a Club deleted since is
-    left out, so the form sent back unchanged passes the Club check).
+    Clubs that exist and are available now, in the order given (a Club deleted
+    since, or one whose page an OPEN moderator took down, is left out, so the
+    form sent back unchanged passes the Club check).
     ``events_per_month``, ``matches_per_month``, and ``submission_method``
     are null only on a request stored without them (none made through
     this API)."""

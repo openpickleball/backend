@@ -53,8 +53,9 @@ owns it and each that granted it, by OPEN Code, never by name. A token
 with ``matches:write`` or ``matches:read`` (either is enough;
 ``PartnerAuth(any_of=...)``) and the per application throttle.
 It also holds ``GET /partner/clubs`` (``list_partner_clubs``, #654, ADR
-0128 as amended): the Clubs that grant the calling application, by OPEN
-Code and name, paged, with the same auth and throttle.
+0128 as amended): the Clubs that grant the calling application and are not
+taken down (#888), by OPEN Code and name, paged, with the same auth and
+throttle.
 """
 
 from collections.abc import Callable
@@ -584,8 +585,10 @@ class PartnerClubPagination(LimitOffsetPagination):
 )
 @paginate(PartnerClubPagination)
 def list_partner_clubs(request: HttpRequest) -> QuerySet[ClubApplicationGrant]:
-    """The Clubs that let your application name them on your direct
-    matches, by OPEN Code and name, ordered by OPEN Code.
+    """The Clubs that let your application name them on your direct matches, by
+    OPEN Code and name, ordered by OPEN Code. A Club that is not available now,
+    because an OPEN moderator took its page down, is left out until its page is
+    back; its grant is kept.
 
     A Club's admin grants your application from the Club's side, with
     your client_id. A grant takes effect only while your application is

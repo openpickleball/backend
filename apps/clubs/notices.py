@@ -145,9 +145,11 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "longer change the name."
     ),
     NoticeKind.CLUB_TAKEN_DOWN: (
-        "An OPEN moderator took club {code} down. Only its admins can see it "
-        "now, and they cannot change it. Matches already recorded stay as they "
-        "are."
+        "An OPEN moderator took the page of club {code} down. Other players "
+        "can no longer open it or choose the club. Its admins can still open "
+        "it, but they cannot change it, add an admin, or allow anyone new to "
+        "name it. Matches already recorded stay as they are and still name "
+        "the club."
     ),
     NoticeKind.MFA_REMOVED: (
         "A member of {scope} {code} removed their last two-factor method. "

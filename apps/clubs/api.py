@@ -1226,7 +1226,9 @@ def list_organizer_club_grants(
     matches. For a member with MFA, admin or match manager.
 
     Each with its OPEN Code, name, city, region, and when it allowed the
-    Organizer, ordered by Club code. A Club decides this; the Organizer
+    Organizer, ordered by Club code. A Club that is not available now, because
+    an OPEN moderator took its page down, is left out until its page is back;
+    its grant is kept. A Club decides this; the Organizer
     cannot add or remove one. Without MFA the answer is 403. Anyone else, a
     member on a New Member Hold included, gets the same 404 as an unknown
     code.

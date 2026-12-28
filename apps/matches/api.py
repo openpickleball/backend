@@ -933,8 +933,10 @@ def correct_disputed_match(
     two-factor authentication, who plays neither in the match nor in the
     correction, once the organizer's trial has ended and for a match not
     recorded during it. The correction also
-    needs the consent of every Club the match names to your organizer;
-    without it you get 404 as well. The disputed match is voided and the
+    needs the consent of every Club the match names to your organizer; without
+    it you get 404 as well. A Club that is not available now, because an OPEN
+    moderator took its page down, gives no consent. The disputed match is
+    voided and the
     correction, given as for a new match, is created confirmed and returned.
     A player of the disputed match the correction leaves out, whose
     account is active, gets the void notice: an email and an in-app
@@ -1040,8 +1042,10 @@ def resolve_void_dispute(
     the match again as a new confirmed match, with the same players,
     scores, and event, and returns the new match: a voided match never
     changes, so the old one stays voided. ``restored`` also needs the
-    consent of every club the match names to your organizer; without it
-    you get 404 as well, and the dispute stays open. ``upheld`` does not
+    consent of every club the match names to your organizer; without it you get
+    404 as well, and the dispute stays open. A Club that is not available now,
+    because an OPEN moderator took its page down, gives no consent. ``upheld``
+    does not
     need it. The reason is required and is kept in the match's audit log,
     which cannot be erased, so do not name a player in it.
 
@@ -1089,8 +1093,10 @@ def correct_disputed_void(
     leaves out, its location, its labels, and its order come from the
     voided match, as for ``correct_disputed_match``. A player of the voided
     match the correction leaves out, whose account is active, gets the
-    void notice. The correction also needs the consent of every club the
-    match names to your organizer; without it you get 404 as well. The
+    void notice. The correction also needs the consent of every club the match
+    names to your organizer; without it you get 404 as well. A Club that is not
+    available now, because an OPEN moderator took its page down, gives no
+    consent. The
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it.
 
@@ -2164,7 +2170,10 @@ def submit_partner_match(
     the Event's Organizer is in its trial period. An application approved
     to submit matches directly may leave out `event` and label the match
     with `match_type` instead. Such a match may name a `club` only while
-    that Club grants your application: a Club admin adds the grant. It is
+    that Club grants your application: a Club admin adds the grant. A Club that
+    is not available now, because an OPEN moderator took its page down, is
+    refused as if it had not granted you, and its grant works again once its
+    page is back. It is
     `confirmed`, or, while your application is in its trial period,
     `pending` until a player on each team confirms it or an OPEN
     moderator releases it. After your trial period it is still `pending`
@@ -2206,8 +2215,9 @@ def submit_partner_match(
     Club (422), then the match itself (403, 422, or 409). With no Event,
     the Event step is skipped, and the authority check is your
     application's approval to submit directly and, when the match names
-    a `club`, that Club's grant to your application. Without either, it
-    is the same 403, also for a Club code that does not exist. A
+    a `club`, that Club's grant to your application. Without either, it is the
+    same 403, also for a Club code that does not exist and for a Club that is
+    not available now, because an OPEN moderator took its page down. A
     platform player ID then finds only a player who linked it through Log
     in with OPEN. A repeated `external_id` is a 409 that names the earlier
     match. A match sent again more than 30 days after it was played (UTC)
@@ -2353,7 +2363,8 @@ def check_partner_matches_bulk(
 
     A pass is advisory. The Ledger, the Organizer's verification and
     grants, your approval to submit directly, a Club's grant to your
-    application, platform player links, Event dates, and players can
+    application, whether a Club is available, platform player links, Event
+    dates, and players can
     change between the check and the submission, and another submission
     can land first, so the submission's own answer is the one that counts.
     The check counts once against your application's rate limit, like a
@@ -2419,8 +2430,9 @@ def _changeable_match(application: "PartnerApplication", code: str) -> Match:
     (``can_submit_for_event``), or its own direct match with no Event
     (#555, ADR 0128) while it has direct authority now
     (``can_change_match``: a direct label, ``has_direct_authority``; the
-    read stays, decision D5). A Club that removed its grant refuses the
-    correction and the vouch in the workflow (#556), never the void.
+    read stays, decision D5). A Club that removed its grant, or is taken down
+    (#888), refuses the correction and the vouch in the workflow (#556), never
+    the void.
     Checked before any body field is read. The workflow checks again under its locks.
     """
     match = get_by_public_code(own_matches(application), code)
@@ -2487,7 +2499,9 @@ def update_partner_match(
     does a correction of a match whose Club, or whose Event's Club, has
     since removed its grant to the Organizer, and, for a match with no
     Event, of a match whose Club has since removed its grant to your
-    application.
+    application. A Club that is not available now, because an OPEN moderator
+    took its page down, counts as one that removed its grant, until its page is
+    back.
     """
     application = partner_application(request)
     match = _changeable_match(application, code)
@@ -2646,9 +2660,10 @@ def vouch_for_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedM
     has not confirmed. When that report has the same scores, it is your
     match told again: it never holds yours, and a vouch is a 409. A match
     with an Event, another application's
-    match, a match after your approval to submit directly ends, a match
-    whose Club has since removed its grant to your application (its
-    players still may), and an unknown code all get the same 404.
+    match, a match after your approval to submit directly ends, a match whose
+    Club has since removed its grant to your application, or is not available
+    now because an OPEN moderator took its page down (its players still may),
+    and an unknown code all get the same 404.
     """
     application = partner_application(request)
     match = _changeable_match(application, code)

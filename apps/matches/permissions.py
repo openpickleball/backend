@@ -45,7 +45,8 @@ A Club Role gives no authority to submit or change a match.
 Club consent: a match with an Event that names a Club, or whose Event
 names one, needs a Club Organizer Grant from each such Club to the Event's
 Organizer. The grant is consent, not trust: the Organizer must still be
-verified. Both Clubs are read from the database (the Event's by the
+verified. A taken-down Club's grants, of either kind, give no consent until it
+is put back (#888). Both Clubs are read from the database (the Event's by the
 Event's id). A direct match that names a Club needs that Club's Club
 Application Grant to the application instead (#556,
 ``club_grants_application``). It gives an application with direct
@@ -611,8 +612,9 @@ def can_submit_direct(actor: Actor, *, club: str | None) -> bool:
     endpoints call it before they resolve any Player, Club, or platform
     player ID, so a refused application learns nothing about them. The
     grant is looked up by the application and the Club's code, so a
-    malformed code, an unknown one, and a Club that does not grant the
-    application are one refusal. ``record_match()`` checks every rule
+    malformed code, an unknown one, a taken-down one (#888), and a Club that
+    does not grant the application are one refusal. ``record_match()`` checks
+    every rule
     again. Read from the database by id.
     """
     application = _saved_application(actor)

@@ -969,11 +969,12 @@ def _form_values(form: VerificationRequestForm) -> dict[str, object]:
 def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
     """The Club codes to store for an update's ``codes`` (#470).
 
-    The admins' form lists only Clubs that exist now, and a Club delete
-    keeps the stored codes for moderators, so a stored code whose Club is
+    The admins' form lists only Clubs that exist now and are not taken down
+    (#888), and a Club delete or take down keeps the stored codes for
+    moderators, so a stored code whose Club is
     gone, or taken down (#888), keeps its stored place. The form's codes fill the other
-    places in order, and any left over follow. The form cannot name a removed
-    Club (``UnknownClub``), so no code appears twice. The unchanged form
+    places in order, and any left over follow. The form cannot name such a Club
+    (``UnknownClub``), so no code appears twice. The unchanged form
     stores the same list.
 
     The list never holds more than ``CLUBS_MAX`` codes. The form's codes
@@ -1019,7 +1020,8 @@ def update_verification_request(
     question. Any accepted update answers the question, even one that
     changes nothing. A changed website or event links resets the check
     states (``domain_token`` stays), so a passed check never carries over
-    to a new website. A stored code of a Club deleted since keeps its place
+    to a new website. A stored code of a Club deleted or taken down (#888)
+    since keeps its place
     (``_keep_removed_clubs``) while the list stays within ``CLUBS_MAX``,
     so the admins' form sent back unchanged changes nothing. Records one ``organizer_verification_request.change``
     with the changed field names only (and, when the reset changed them,
