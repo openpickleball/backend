@@ -131,7 +131,7 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Community chart releases (`CommunityRelease`) | Published numbers: `v1` ones now, shown ones after | Nothing. The rating charts are replaced at their next weekly or monthly release. The two prediction charts hold chances, not ratings, and wait for 20 new matches | A kept `v1` chart keeps its numbers and names its version. Group standing says `unavailable` until the next monthly release |
 | Data exports already made | The numbers of that day | Nothing | As made. The link ends 24 hours after the file is ready, and the file is then deleted |
 | Webhook events, waiting or sent | The payload as it will be sent | Adds an event for a singles or doubles rating whose sent values changed, for each linked application that listens. No old payload is rebuilt | As stored. Deleted after 30 days |
-| Rating Notices | No rating | Makes none for a rating the player already has | The email reads the ratings when it is sent, and shows them |
+| Rating Notices | No rating | Makes none for a rating the player already has | The email reads the ratings when it is written, and gives the shown ones |
 | Emails waiting to be sent (`QueuedEmail`) | The finished text, with its numbers | Nothing | As written. It is sent or given up within 3 days |
 | Cached answers | Numbers as sent | Cleared for each changed rating, and gone after 5 minutes at most | The build raises the cache's `KEY_VERSION` |
 
