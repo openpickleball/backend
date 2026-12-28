@@ -2143,8 +2143,10 @@ _PARTNER_SUBMIT_OPENAPI = {
                 "Code `forbidden`: your application may not submit a match for "
                 "this Event, or with this Club, or, with no Event, is not "
                 "approved to submit matches directly or names a Club that has "
-                "not granted your application. The message never says which rule "
-                "refused it."
+                "not granted your application or is not available now, because "
+                "an OPEN moderator took its page down. A match for an Event "
+                "whose own Club is not available gets it too. The message "
+                "never says which rule refused it."
             )
         }
     }

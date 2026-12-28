@@ -102,10 +102,11 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Your application may not do this, for example submit a match for "
         "this Event, or a match with no Event without approval to submit "
         "matches directly or with a Club that has not granted your "
-        "application. A Club that is not available now, because an OPEN "
-        "moderator took its page down, is refused the same way. The answer "
-        "never says which rule refused it. Creating rating cards answers it for a "
-        "player's token.",
+        "application. It also answers a match with no Event that names a "
+        "Club that is not available now, because an OPEN moderator took its "
+        "page down, and a match for an Event whose own Club is not "
+        "available. The answer never says which rule refused it. "
+        "Creating rating cards answers it for a player's token.",
         Retry.AFTER_CHANGE,
         "Check that the Event's Organizer owns or granted your application "
         "and is verified, and that the match's Club allows that Organizer. "
