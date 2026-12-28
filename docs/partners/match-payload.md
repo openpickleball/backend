@@ -244,7 +244,7 @@ A Club can remove its grant at any time. Then:
 
 A Club may also be not available now, because an OPEN moderator took its page down. The same rules then apply as after a removed grant, for as long as the page is down: a new match that names the Club, a correction, a vouch, and a moderator's release are refused, and you can still void a match after your trial period. OPEN keeps the grant. When a moderator puts the page back, the grant works again and the Club does not have to grant your application a second time. For a match with no Event, no answer says which of the two happened.
 
-This also holds for a match with an Event. While the Event's Club is not available, a new match for that Event gets 403 `forbidden`, and a correction gets 404. A match that names such a Club in `club` gets 422 `unknown_club`.
+A Club that is not available also affects matches with an Event. While the Event's Club is not available, a new match for that Event gets 403 `forbidden`, and a correction gets 404. A match that names such a Club in `club` gets 422 `unknown_club`.
 
 ## Teams and games
 
