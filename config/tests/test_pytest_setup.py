@@ -87,6 +87,7 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
     may_match = {
         "ADMIN_URL",
         "PROFILE_PICTURES_ENABLED",
+        "CLUB_PICTURES_ENABLED",
         "RATING_CHANGE_EMAILS_ENABLED",
         "MATCH_PREDICTIONS_ENABLED",
         "RATING_SIMULATIONS_ENABLED",
@@ -135,6 +136,9 @@ def test_debug_off_run_keeps_test_overrides() -> None:
             "DATABASE_POOLED": "",
             # Nothing listens here. The cache must not be used.
             "REDIS_URL": "redis://127.0.0.1:1/0",
+            # Off: on, either needs a bucket with DEBUG off.
+            "PROFILE_PICTURES_ENABLED": "",
+            "CLUB_PICTURES_ENABLED": "",
             "CSRF_TRUSTED_ORIGINS": "",
             "CORS_ALLOWED_ORIGINS": "",
             # https, since DEBUG is off.
