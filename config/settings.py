@@ -1364,7 +1364,8 @@ MIDDLEWARE = [
     # Refuses an oversized body on the CSV results upload route and its
     # preview's (#760) before anything reads it (#71). It must come before CsrfViewMiddleware.
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
-    # The same for the profile picture upload route (#169, ADR 0107).
+    # The same for the profile picture and Club picture upload routes (#169,
+    # ADR 0107, #885, ADR 0172).
     "apps.players.upload_limits.PictureBodyLimitMiddleware",
     # Makes a response that sets or deletes a cookie private, never
     # public, so no shared cache replays a cookie (#578, ADR 0129). Before

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.core.files.storage import InMemoryStorage
 from django.db import transaction
 from django.db.models import QuerySet
 from django.test import Client
@@ -26,6 +27,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.audit.models import AuditEvent
 from apps.clubs import self_service
+from apps.clubs.club_picture_reports import ClubPictureReportRefused
 from apps.clubs.club_self_service import CLUB_TAKEN_DOWN_MESSAGE
 from apps.clubs.invites import hash_invite_key
 from apps.clubs.models import (
@@ -49,6 +51,12 @@ from apps.clubs.tests.factories import (
     verified_organizer,
     verify_login_address,
 )
+from apps.clubs.tests.picture_support import (
+    club_pictures_on,
+    picture_objects,
+    picture_report,
+    upload,
+)
 from apps.clubs.verification_requests import evidence_level_met, granted_club_codes
 from apps.clubs.visibility import clubs_readable_by, hold_shown_club, shown_clubs
 from apps.events.tests.factories import EventFactory
@@ -71,8 +79,11 @@ from apps.partners.tests.factories import ClubApplicationGrantFactory
 from apps.players.models import Player
 from apps.players.services import UNKNOWN_CLUB_MESSAGE, update_profile
 from apps.players.tests.factories import PlayerFactory
+from apps.players.tests.picture_support import picture_storage, stored_names
 from apps.public_ids.api import PublicCodePath
 from apps.public_ids.codes import CodeType
+
+__all__ = ["club_pictures_on", "picture_storage"]
 
 pytestmark = pytest.mark.django_db
 
@@ -397,6 +408,52 @@ def _organizer_club_grants(club: Club) -> Check:
     )
 
 
+def _picture_on_the_page(club: Club) -> Check:
+    upload(club)
+    account = UserFactory.create()
+
+    def check() -> bool:
+        response = _send(account, "get", f"{BASE}/{club.public_code}")
+        return response.json().get("picture") is not None
+
+    return check
+
+
+def _picture_route(club: Club) -> Check:
+    upload(club)
+    account = UserFactory.create()
+    path = f"{BASE}/{club.public_code}/picture/{club.picture_version}/512"
+    return lambda: _send(account, "get", path).status_code == 200
+
+
+def _report_picture_api(club: Club) -> Check:
+    upload(club)
+    path = f"{BASE}/{club.public_code}/picture/reports"
+
+    def check() -> bool:
+        # A new reporter each time: an Account has one open report.
+        reporter = PlayerFactory.create().account
+        response = _send(reporter, "post", path, {"reason": "other"})
+        assert response.status_code in {201, 404}, response.content
+        return bool(response.status_code == 201)
+
+    return check
+
+
+def _report_picture_service(club: Club) -> Check:
+    """The rule under the lock, for a take down after the API's read."""
+    upload(club)
+
+    def check() -> bool:
+        try:
+            picture_report(club)
+        except ClubPictureReportRefused:
+            return False
+        return True
+
+    return check
+
+
 READS = {
     "get_club": _get_club,
     "list_club_events": _list_club_events,
@@ -418,9 +475,14 @@ READS = {
     "verification evidence": _request_evidence,
     "partner clubs": _partner_clubs,
     "organizer club grants": _organizer_club_grants,
+    "picture on the page": _picture_on_the_page,
+    "picture route": _picture_route,
+    "picture report through the API": _report_picture_api,
+    "picture report under the lock": _report_picture_service,
 }
 
 
+@pytest.mark.usefixtures("club_pictures_on")
 @pytest.mark.parametrize("read", READS.values(), ids=READS.keys())
 def test_a_take_down_hides_the_club_and_a_put_back_shows_it_again(
     read: Callable[[Club], Check], club: Club
@@ -495,6 +557,7 @@ def test_an_admin_sees_that_the_club_is_taken_down(club: Club) -> None:
         "city": club.city,
         "region": club.region,
         "taken_down": True,
+        "picture": None,
     }
     (listed,) = _send(admin, "get", BASE).json()
     assert listed["club"] == club.public_code
@@ -607,6 +670,24 @@ def test_an_admin_still_reads_and_removes_admins_and_grants(club: Club) -> None:
     ):
         assert _send(admin, "delete", f"{path}/{part}").status_code == 204
     assert ClubRole.objects.filter(club=club).count() == 1
+
+
+def test_an_admin_still_sees_and_removes_the_picture(
+    club: Club, club_pictures_on: InMemoryStorage
+) -> None:
+    upload(club)
+    admin = _admin_of(club)
+    path = f"{BASE}/{club.public_code}"
+    _take_down(club)
+
+    picture = _send(admin, "get", path).json()["picture"]
+
+    assert picture is not None
+    assert _send(admin, "get", picture["large"]).status_code == 200
+    # Still stored, for a put back.
+    assert stored_names(club_pictures_on) == picture_objects(club)
+    assert _send(admin, "delete", f"{path}/picture").status_code == 204
+    assert _send(admin, "get", path).json()["picture"] is None
 
 
 def test_an_invite_waits_for_the_put_back(club: Club) -> None:
