@@ -1770,8 +1770,8 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=40),
         "options": {"expire_seconds": 3600},
     },
-    # Retries queued profile picture deletions and deletes stored pictures
-    # no Player names after a day (#169, ADR 0107). A run missed for an
+    # Retries queued picture deletions and deletes stored pictures no Player
+    # and no Club names after a day (#169, ADR 0107, #885, ADR 0172). A run missed for an
     # hour is dropped.
     "sweep-profile-pictures": {
         "task": "apps.players.tasks.sweep_profile_pictures",

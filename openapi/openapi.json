@@ -34084,7 +34084,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their admins and invites, and the Organizers and partner applications they grant. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their pictures, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

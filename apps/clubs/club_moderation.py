@@ -16,7 +16,9 @@ after a person, and Audit Events are never erased.
 
 A rename and a take down tell the Club's admins by email (security notices,
 ``apps.clubs.notices``), which never say that anyone reported the Club. No
-Match or rating changes.
+Match or rating changes. A moderator removes a Club's picture through
+``apps.clubs.club_pictures`` (#885), and a take down leaves the reports of
+it open.
 
 Lock order: the Club (``FOR UPDATE``), then its report rows by id. Never
 lock a Match, a Player, or a lineup while holding the Club: a submission

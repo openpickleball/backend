@@ -8,12 +8,14 @@
   is an admin of, each as ``get_club`` returns it, ordered by OPEN
   Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
-  Club's public profile (OPEN Code, name, city, region). A Club a
-  moderator took down (#888, ``apps.clubs.visibility``) is a 404 but for
-  its own admins, whose changes to it are a 409.
+  Club's public profile (OPEN Code, name, city, region, and picture). A
+  Club a moderator took down (#888, ``apps.clubs.visibility``) is a 404
+  but for its own admins. They can still remove its admins, grants, and
+  picture; their other changes to it are a 409.
 - The operations with a Club code in the path that change the Club or
-  list its admin data act for a Club admin: the profile change, admin
-  invites, the admin list and removal, and the Club Organizer Grants.
+  list its admin data act for a Club admin: the profile change, the
+  picture upload and removal, admin invites, the admin list and removal,
+  and the Club Organizer Grants.
   An Account without MFA gets 403 ``mfa_required`` before any database
   lookup, the same for every well-formed code (ADR 0043); a malformed
   code is already a 404 when ``PublicCodePath`` reads the path. Then the

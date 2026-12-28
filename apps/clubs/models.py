@@ -69,8 +69,10 @@ VERIFY_PERMISSION = "clubs.verify_organizer"
 # The permission to view Organizer Reports in the admin (the Moderator
 # group holds it). The Organizer page's moderator review needs it too.
 REPORT_VIEW_PERMISSION = "clubs.view_organizerreport"
-# The permission to rename, take down, and put back a Club, and to close
-# Club Reports (apps.clubs.club_moderation, #888).
+# The permission to rename, take down, and put back a Club and to close Club
+# Reports (apps.clubs.club_moderation, #888), and to remove a Club's picture,
+# block further uploads, and close Club Picture Reports
+# (apps.clubs.club_pictures, #885).
 MODERATE_CLUB_PERMISSION = "clubs.moderate_club"
 # The permission to view Organizer Verification Requests in the admin
 # (the Moderator group holds it).
