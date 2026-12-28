@@ -9,13 +9,16 @@ the Account's own waiting signup details (``get_my_signup_details``,
 #476), and in the Account's own data export (``download_data_export``,
 #39).
 The age and the age group, derived from the birth year and month, are
-guarded the same way. Two operations are exceptions. One is a player's
+guarded the same way. Three operations are exceptions. One is a player's
 profile (``get_player``), which shows the gender division, the age, and the age
 group, and nothing else of these, while the player's
 ``gender_division_visibility`` and ``age_group_visibility`` let the viewer
-(issues #404 and #563, ADR 0132). The other is
+(issues #404 and #563, ADR 0132). The second is
 ``get_linked_player_eligibility``, which shows a partner the age and the
-gender division of the player whose token it holds. Every other
+gender division of the player whose token it holds. The third is
+``get_my_group_standing`` (#738, ADR 0168), which shows the Account's own
+Player the name of their own age band and division in a community chart, never
+the age. Every other
 operation's responses are walked in the committed OpenAPI document and in
 the live one, and two operations that show other players, and allauth's
 session payload, are called. Made-up data only.
@@ -71,6 +74,9 @@ ALLOWED: dict[str, frozenset[str]] = {
     "get_player": PROFILE_ALLOWED,
     # For a partner, with the player's own token (ADR 0132).
     "get_linked_player_eligibility": frozenset({"gender_division", "age"}),
+    # Its "age" is the standing in the Account's own age group, not an age
+    # (#738, ADR 0168).
+    "get_my_group_standing": frozenset({"age"}),
 }
 FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
 FULL_NAME = f"{FIRST_NAME} {LAST_NAME}"
