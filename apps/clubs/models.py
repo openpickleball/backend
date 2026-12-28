@@ -955,8 +955,13 @@ class ClubOrganizerGrant(_LinkMessagesModel, AuditedAccessModel):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Save, refusing a grant to a closed Organizer (#889)."""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            # Read a one-pass iterator once, and hand Django the same values.
+            update_fields = tuple(update_fields)
+            kwargs["update_fields"] = update_fields
         with transaction.atomic():
-            refuse_closed_organizer(self, kwargs.get("update_fields"))
+            refuse_closed_organizer(self, update_fields)
             super().save(*args, **kwargs)
 
     def clean(self) -> None:

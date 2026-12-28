@@ -753,6 +753,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         ``ValueError`` when it no longer exists.
         """
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            # Read a one-pass iterator once, and hand Django the same values.
+            update_fields = tuple(update_fields)
+            kwargs["update_fields"] = update_fields
         if self._state.adding and (
             kwargs.get("force_update") or update_fields is not None
         ):
