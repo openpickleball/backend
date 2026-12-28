@@ -73,6 +73,7 @@ from apps.exports.schemas import (
     ExportAccountOut,
     ExportAgreementOut,
     ExportAuditEventOut,
+    ExportClubMembershipOut,
     ExportClubPictureReportOut,
     ExportClubReportOut,
     ExportClubRoleOut,
@@ -125,6 +126,7 @@ from apps.partners.models import LinkConsent
 from apps.platform_links.services import links_of_player
 from apps.players import pictures
 from apps.players.estimate import format_estimated_rating
+from apps.players.memberships import stored_memberships
 from apps.players.models import (
     PictureReport,
     PictureReportReason,
@@ -178,6 +180,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         ratings=_ratings(player),
         rating_history=_rating_history(player),
         organizer_memberships=_memberships(account),
+        club_memberships=_club_memberships(player),
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
         club_reports=_club_reports(account),
@@ -555,6 +558,17 @@ def _memberships(account: "_User") -> list[OrganizerMembershipOut]:
             listed=row.organizer.listed,
         )
         for row in rows
+    ]
+
+
+def _club_memberships(player: Player | None) -> list[ExportClubMembershipOut]:
+    if player is None:
+        return []
+    return [
+        ExportClubMembershipOut(
+            club=club.public_code, name=club.name, joined_at=joined_at
+        )
+        for club, joined_at in stored_memberships(player)
     ]
 
 

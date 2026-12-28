@@ -93,7 +93,7 @@ def test_set_once_values_are_ignored_and_the_home_club_applied() -> None:
     assert Player.objects.get(pk=player.pk).home_club_id == club.pk
     _unchanged(player)
     event = AuditEvent.objects.get(action=AuditAction.PLAYER_PROFILE_CHANGE)
-    assert event.after == {"changed_fields": ["home_club"]}
+    assert event.after == {"changed_fields": ["clubs", "home_club"]}
 
 
 def test_an_unknown_home_club_gets_the_patch_422() -> None:

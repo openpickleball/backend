@@ -22,6 +22,7 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("players.PlayerPrivacy", "player"): "profile.privacy",
     ("players.SignupHold", "account"): "signup_hold",
     ("clubs.OrganizerMember", "account"): "organizer_memberships",
+    ("players.ClubMembership", "player"): "club_memberships",
     ("clubs.ClubRole", "account"): "club_roles",
     ("clubs.OrganizerReport", "reporter"): "organizer_reports",
     ("clubs.ClubReport", "reporter"): "club_reports",

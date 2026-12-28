@@ -65,12 +65,12 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.models import Club
 from apps.players.models import PictureDeletion, PictureReport, Player
-from apps.players.services import (
+from apps.players.ownership import (
     NotOwnPlayer,
-    _lock_own_player,
-    _refuse_unless_owner,
-    is_name_format_locked,
+    lock_own_player,
+    refuse_unless_owner,
 )
+from apps.players.services import is_name_format_locked
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -512,7 +512,7 @@ def set_picture(
     check comes before anything is stored. Replaces any earlier picture,
     whose objects are deleted after commit.
     """
-    _refuse_unless_owner(player, actor)
+    refuse_unless_owner(player, actor)
     refusal = upload_refusal(player)
     if refusal == UPLOAD_DISABLED_MESSAGE:
         raise PicturesDisabled
@@ -551,7 +551,7 @@ def remove_picture(*, player: Player, actor: "_User | AnonymousUser | None") -> 
     Account. Works whatever the setting, so turning it off never strands
     a stored face. No picture: nothing written, False.
     """
-    _refuse_unless_owner(player, actor)
+    refuse_unless_owner(player, actor)
     with transaction.atomic():
         locked = _hold_and_lock(player, actor)
         if not locked.picture_key:
@@ -700,7 +700,7 @@ def clear_for_removal(player: Player) -> list[str]:
 def _hold_and_lock(player: Player, actor: "_User | AnonymousUser | None") -> Player:
     if actor is None or actor.pk is None or not hold_active_account(actor.pk):
         raise NotOwnPlayer("Only the player can change their own Player.")
-    return _lock_own_player(player, actor)
+    return lock_own_player(player, actor)
 
 
 def _clear(locked: Player) -> None:

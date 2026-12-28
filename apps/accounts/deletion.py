@@ -28,6 +28,8 @@
   blanked. An Organizer it leaves with no admin member (the only-member
   case included) leaves the public Organizer listing (``listed``
   cleared, with an ``organizer.change`` event, #539);
+- its Player's Club memberships (#884, ADR 0173), with no event of their
+  own;
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
   with no event of their own;
 - its Player's stored rating percentiles (#57, ADR 0109,
@@ -97,6 +99,9 @@ rows in row id order and neither then needs the other's Player lock.
 The Player's Rating Notice (#58) is deleted under the Player lock: a
 rating change takes the Player before the notice, and the daily sender
 takes the Account before the notice and no Player lock after it.
+The Player's Club memberships (#884) are deleted under the Player lock too,
+never their Club: a join, a leave, and a Club's delete all take the Player
+before a membership row.
 The Player's webhook events (#85) are deleted under the Player lock too,
 locked by row id first: a rating change takes the Player before it writes
 one. The record of each try to send one (#86) goes with it, and is only
@@ -167,6 +172,7 @@ from apps.notifications.services import (
 )
 from apps.partners.models import LinkConsent, LinkRequest
 from apps.platform_links.services import delete_links_for_player
+from apps.players.memberships import delete_memberships_of
 from apps.players.models import (
     DEPRECATED_PRIVACY_SETTINGS,
     NameFormat,
@@ -332,6 +338,9 @@ def delete_account(
             # Platform player IDs are identifying (ADR 0009, #82). Under
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
+            # Which Clubs the player is in (#884, ADR 0173), under the Player
+            # lock a join takes, so none lands on the Player meanwhile.
+            delete_memberships_of(player.pk)
             # Rating percentiles (#57, ADR 0109), under the Player lock: a
             # refresh that would write this Player's rows waits for it in
             # its own Player lock, before any write, and its final delete
