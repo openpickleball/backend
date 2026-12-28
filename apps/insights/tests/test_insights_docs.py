@@ -11,6 +11,7 @@ from django.conf import settings
 from apps.insights import (
     community,
     disclosure,
+    group_standing,
     highlights,
     match_map,
     milestones,
@@ -47,6 +48,7 @@ MEASURES: dict[str, dict[str, tuple[ModuleType, str]]] = {
         "best_wins": (highlights, "BEST_WINS_MINIMUM"),
         "rating_gaps": (highlights, "RATING_GAP_MINIMUM"),
         "get_my_match_map": (match_map, "MATCH_MAP_MINIMUM"),
+        "get_my_group_standing": (group_standing, "GROUP_STANDING_MINIMUM"),
     },
     "Community charts": {
         "rating_spread": (disclosure, "MINIMUM_SPREAD"),
@@ -155,6 +157,7 @@ def test_no_minimum_in_the_code_is_left_out() -> None:
         opponents,
         highlights,
         match_map,
+        group_standing,
         disclosure,
         published_predictions,
         percentiles,

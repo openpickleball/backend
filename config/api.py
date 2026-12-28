@@ -97,8 +97,10 @@ recaps (#782) at /api/v1/me/insights/recap/month and
 /api/v1/me/insights/recap/events/{code}, their milestones (#785) at
 /api/v1/me/insights/milestones, the opponents they met most (#783) at
 /api/v1/me/insights/opponents, their upsets, best wins, and results by
-rating gap (#731) at /api/v1/me/insights/highlights, and their matches by
-the other team's rating at the time (#786) at /api/v1/me/insights/match-map.
+rating gap (#731) at /api/v1/me/insights/highlights, their matches by
+the other team's rating at the time (#786) at /api/v1/me/insights/match-map,
+and where they stand in their age group and division (#738) at
+/api/v1/me/insights/group-standing.
 How the engine's predictions turned out, in the published evaluation and in
 OPEN's own matches (`apps.insights.api.router`, #724, #735), the same for
 everyone signed in, is at /api/v1/insights/predictions, and the weekly and

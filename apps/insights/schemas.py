@@ -7,6 +7,12 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.insights.disclosure import SizeRange
+from apps.insights.group_standing import (
+    GROUP_STANDING_MINIMUM,
+    GroupStandings,
+    NoStanding,
+    Standing,
+)
 from apps.insights.highlights import (
     BEST_WINS_LIMIT,
     RATING_GAP_MINIMUM,
@@ -840,6 +846,79 @@ def match_map_out(found: MatchMap) -> MatchMapOut:
         matches_left_out=found.matches_left_out,
         older_matches_count=found.older_matches_count,
         matches=[_match_map_item_out(match) for match in found.matches],
+        demonstration=DEMONSTRATION_RATINGS,
+    )
+
+
+class GroupStandingQuery(Schema):
+    """The official rating to compare."""
+
+    rating_format: OfficialRatingFormat = Field(
+        description="The official rating: singles or doubles. Mixed, men's, and "
+        "women's doubles are category stats and have no group standing."
+    )
+
+
+class GroupStandingOut(Schema):
+    """Where you stand in one group, or why there is no standing.
+
+    Exactly one of standing and reason is set.
+    """
+
+    standing: Standing | None = Field(
+        description="Among the players counted in your group: top_25 (at least "
+        "75 percent of their ratings are lower than yours), top_50 (at least "
+        "half are), or middle_or_below (around or below the middle). It never "
+        "claims too much, but close to a line it can say less than is true. "
+        "Null when there is a reason."
+    )
+    group: str | None = Field(
+        description="Your group, by its name in the chart: an age band such as 50 "
+        "and over, or a division (mens or womens). Age bands merge, so show the "
+        "name as it is, never a fixed list. Null without a standing."
+    )
+    released_on: date | None = Field(
+        description="The date of the monthly chart your rating is compared "
+        "with. Null without a standing."
+    )
+    reason: NoStanding | None = Field(
+        description="Why there is no standing, the first that fits. under_18: "
+        "you are under 18, or, for the age group, were not yet 18 on January 1 "
+        "of the chart's year. not_in_rankings: ranking_visibility is private. "
+        "detail_hidden: age_group_visibility, or gender_division_visibility, is "
+        "private. not_established: you have no rating in this format, or it is "
+        "not established yet. provisional: your rating changed since the last "
+        "full recalculation, so wait for the next one. not_enough_players: the "
+        f"group has fewer than {GROUP_STANDING_MINIMUM} players counted, or the "
+        "chart has too few to show. unavailable: there is nothing to compare "
+        "with right now. Null when there is a standing."
+    )
+
+
+class GroupStandingsOut(Schema):
+    """Where you stand in your age group and in your division, in one format.
+
+    Both can change: no OPEN rating is live yet.
+    """
+
+    rating_format: OfficialRatingFormat = Field(
+        description="The official rating asked for."
+    )
+    age: GroupStandingOut = Field(
+        description="In your age group, by your age on January 1 of the chart's year."
+    )
+    division: GroupStandingOut = Field(description="In your gender division.")
+    demonstration: Literal[True] = Field(
+        description="Always true: no OPEN rating is live yet, so every standing can "
+        "change."
+    )
+
+
+def group_standings_out(found: GroupStandings) -> GroupStandingsOut:
+    return GroupStandingsOut(
+        rating_format=found.rating_format,
+        age=GroupStandingOut.from_orm(found.age),
+        division=GroupStandingOut.from_orm(found.division),
         demonstration=DEMONSTRATION_RATINGS,
     )
 

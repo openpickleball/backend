@@ -4195,6 +4195,111 @@
         "title": "GameTarget",
         "type": "integer"
       },
+      "GroupStandingOut": {
+        "description": "Where you stand in one group, or why there is no standing.\n\nExactly one of standing and reason is set.",
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your group, by its name in the chart: an age band such as 50 and over, or a division (mens or womens). Age bands merge, so show the name as it is, never a fixed list. Null without a standing.",
+            "title": "Group"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoStanding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no standing, the first that fits. under_18: you are under 18, or, for the age group, were not yet 18 on January 1 of the chart's year. not_in_rankings: ranking_visibility is private. detail_hidden: age_group_visibility, or gender_division_visibility, is private. not_established: you have no rating in this format, or it is not established yet. provisional: your rating changed since the last full recalculation, so wait for the next one. not_enough_players: the group has fewer than 50 players counted, or the chart has too few to show. unavailable: there is nothing to compare with right now. Null when there is a standing."
+          },
+          "released_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date of the monthly chart your rating is compared with. Null without a standing.",
+            "title": "Released On"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Among the players counted in your group: top_25 (at least 75 percent of their ratings are lower than yours), top_50 (at least half are), or middle_or_below (around or below the middle). It never claims too much, but close to a line it can say less than is true. Null when there is a reason."
+          }
+        },
+        "required": [
+          "standing",
+          "group",
+          "released_on",
+          "reason"
+        ],
+        "title": "GroupStandingOut",
+        "type": "object"
+      },
+      "GroupStandingQuery": {
+        "description": "The official rating to compare.",
+        "properties": {
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating: singles or doubles. Mixed, men's, and women's doubles are category stats and have no group standing."
+          }
+        },
+        "required": [
+          "rating_format"
+        ],
+        "title": "GroupStandingQuery",
+        "type": "object"
+      },
+      "GroupStandingsOut": {
+        "description": "Where you stand in your age group and in your division, in one format.\n\nBoth can change: no OPEN rating is live yet.",
+        "properties": {
+          "age": {
+            "$ref": "#/components/schemas/GroupStandingOut",
+            "description": "In your age group, by your age on January 1 of the chart's year."
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: no OPEN rating is live yet, so every standing can change.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "division": {
+            "$ref": "#/components/schemas/GroupStandingOut",
+            "description": "In your gender division."
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating asked for."
+          }
+        },
+        "required": [
+          "rating_format",
+          "age",
+          "division",
+          "demonstration"
+        ],
+        "title": "GroupStandingsOut",
+        "type": "object"
+      },
       "HeadToHeadOut": {
         "description": "A player's record against one opponent, from the player's side.\n\nCounts counted matches where the two were on opposite teams. Doubles\nis overall doubles only: mixed, men's, and women's doubles name the\nplayers' gender divisions.",
         "properties": {
@@ -7136,6 +7241,20 @@
         ],
         "title": "NetworkStatusOut",
         "type": "object"
+      },
+      "NoStanding": {
+        "description": "Why a player has no standing. The first that fits is given.",
+        "enum": [
+          "under_18",
+          "not_in_rankings",
+          "detail_hidden",
+          "not_established",
+          "provisional",
+          "not_enough_players",
+          "unavailable"
+        ],
+        "title": "NoStanding",
+        "type": "string"
       },
       "NotificationKind": {
         "description": "What a notification is about. The app words each one.",
@@ -11094,7 +11213,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
+            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their age group (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
           },
           "area_ranking_visibility": {
             "anyOf": [
@@ -11127,7 +11246,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their division (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -11171,7 +11290,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "anyOf": [
@@ -11203,7 +11322,7 @@
         "properties": {
           "age_group_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
+            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their age group (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11215,7 +11334,7 @@
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their division (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11231,7 +11350,7 @@
           },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -13206,6 +13325,16 @@
           "1,000 or more"
         ],
         "title": "SizeRange",
+        "type": "string"
+      },
+      "Standing": {
+        "description": "Where a player stands among the players counted in their group.",
+        "enum": [
+          "top_25",
+          "top_50",
+          "middle_or_below"
+        ],
+        "title": "Standing",
         "type": "string"
       },
       "StoredRatingOut": {
@@ -18631,6 +18760,102 @@
           }
         ],
         "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/group-standing": {
+      "get": {
+        "description": "Where you stand in your age group and in your division, in one format.\n\nCompares your current rating with the monthly charts ratings_by_age and\nratings_by_division of get_community_insights: top_25, top_50, or\nmiddle_or_below. There is no exact place, and no other number. The two\nare apart, and there is none for both together.\n\nSay \"of the players counted\" with it. The charts count only adults who\nappear in rankings, show that detail to other players, and have an\nestablished rating that is up to date. For middle_or_below, say \"around or\nbelow the middle\".\n\nYou get a standing only while you are counted by the same rules, so\nleaving rankings or hiding the detail ends it at once. Otherwise reason\nsays why there is none. Reasons about settings are facts: do not push a\nplayer to change one, and if you link to a setting, say what turning it\non shows to others. For not_enough_players and unavailable, do not guess\nhow many players are missing.\n\nThe charts change once a month, so show released_on. No OPEN rating is\nlive yet, so label this as not final.\n\nOnly you can see it: it is not on your profile, and no partner gets it.\nWith no player yet, both reasons are not_established. Not stored by\nclients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_group_standing",
+        "parameters": [
+          {
+            "description": "The official rating: singles or doubles. Mixed, men's, and women's doubles are category stats and have no group standing.",
+            "in": "query",
+            "name": "rating_format",
+            "required": true,
+            "schema": {
+              "description": "The official rating: singles or doubles. Mixed, men's, and women's doubles are category stats and have no group standing.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "OfficialRatingFormat",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupStandingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Group Standing",
         "tags": [
           "insights"
         ]
@@ -32802,7 +33027,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, how the engine's predictions turned out in the published evaluation and in OPEN's own matches, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, where their rating stands in their age group and in their division, how the engine's predictions turned out in the published evaluation and in OPEN's own matches, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {

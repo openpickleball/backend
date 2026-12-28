@@ -22,6 +22,7 @@ The code is in `apps/insights`. When you change a measure or a minimum, change t
 | `get_my_frequent_opponents` | `GET /api/v1/me/insights/opponents` | The opponents you met most, with your record against each |
 | `get_my_highlights` | `GET /api/v1/me/insights/highlights` | Your upsets, best wins, and results by rating gap in one format |
 | `get_my_match_map` | `GET /api/v1/me/insights/match-map` | Your newest matches in one format, each with the other team's rating at the time |
+| `get_my_group_standing` | `GET /api/v1/me/insights/group-standing` | Where your rating stands in your age group and in your division, in one official format |
 | `get_prediction_results` | `GET /api/v1/insights/predictions` | How the engine's predictions turned out, in a published evaluation and in OPEN's own matches |
 | `get_community_insights` | `GET /api/v1/insights/community` | Charts about OPEN as a whole |
 
@@ -35,7 +36,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The group standing compares your stored rating with a community chart, and has a `reason` in place of the states below. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -54,6 +55,7 @@ These are plain counts of stored results and scores, worked out on request and n
 | `best_wins` | 3 wins | Your wins against the highest rated teams. See "Highlights" below |
 | `rating_gaps` | 5 matches in the group | Your wins and losses by how the other team was rated next to yours. See "Highlights" below |
 | `get_my_match_map` | 5 matches with stored ratings | See "Match map" below |
+| `get_my_group_standing` | 50 players in the group | See "Group standing" below |
 
 Each part has a `state`:
 
@@ -191,6 +193,22 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 - **Values can change.** A match rated by a live update is marked `provisional` until the next replay. Before the first replay, the others are only in `matches_left_out`.
 - **Doubles** uses the overall doubles values for every doubles match, and the answer never says which kind it was.
 - **No names.** The answer does not say who else played. The match opens by its `code`.
+
+### Group standing
+
+`get_my_group_standing` takes a `rating_format`, `singles` or `doubles`. It compares your current rating with your group in the last monthly charts `ratings_by_age` and `ratings_by_division`, each on its own. [ADR 0168](../adr/0168-where-a-player-stands-in-their-group.md) has the rule and the reasons for it.
+
+| `standing` | When |
+| --- | --- |
+| `top_25` | Your rating is at least 0.05 above the top of the group's middle half |
+| `top_50` | Otherwise, it is at least 0.05 above the group's median |
+| `middle_or_below` | Otherwise |
+
+- **It counts nobody.** It reads the published charts and your own rows, never another player's. So it tells nothing about others that the chart does not, and between releases it moves only with your own rating, settings, or age, an engine upgrade, or a withdrawn chart.
+- **The 0.05** covers the rounding of the chart's numbers, so the answer never claims too much. It can claim less.
+- **Who gets one.** A player who counts by the chart's own rules now, in a group whose size range starts at 50 or more, when the rating and the chart have the same engine and parameter versions. Your age group goes by your age on January 1 of the chart's year.
+- **`reason`** says why there is no standing. The first that fits is given: `under_18`, `not_in_rankings`, `detail_hidden`, `not_established`, `provisional`, `not_enough_players`, or `unavailable`. None says how close a group is to 50.
+- **Only you see it.** It is not stored, and it is not on your profile, in your data export, or in a partner's answer.
 
 ## Prediction results
 
