@@ -1204,6 +1204,13 @@
             "title": "Audit Events",
             "type": "array"
           },
+          "club_picture_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportClubPictureReportOut"
+            },
+            "title": "Club Picture Reports",
+            "type": "array"
+          },
           "club_reports": {
             "items": {
               "$ref": "#/components/schemas/ExportClubReportOut"
@@ -1449,6 +1456,7 @@
           "club_roles",
           "organizer_reports",
           "club_reports",
+          "club_picture_reports",
           "picture_reports",
           "organizer_verification_requests",
           "partner_applications",
@@ -2256,6 +2264,44 @@
           "actor"
         ],
         "title": "ExportAuditEventOut",
+        "type": "object"
+      },
+      "ExportClubPictureReportOut": {
+        "description": "A Club Picture Report the Account filed (#885).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportClubPictureReportOut",
         "type": "object"
       },
       "ExportClubReportOut": {

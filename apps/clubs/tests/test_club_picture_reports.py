@@ -7,14 +7,18 @@ The Club's admins are told of a removal, and never of a report. Made-up
 data only.
 """
 
+import json
 from typing import Any
 
 import pytest
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import InMemoryStorage
 from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
 from pytest_django.fixtures import Settings
 
+from apps.accounts.deletion import delete_account
 from apps.accounts.locks import hold_active_account
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -59,6 +63,7 @@ from apps.clubs.tests.picture_support import (
     picture_report,
     upload,
 )
+from apps.exports.builder import build_export
 from apps.players.pictures import PictureChanged, ReportClosed
 from apps.players.tests.factories import PlayerFactory
 from apps.players.tests.picture_support import (
@@ -467,3 +472,80 @@ def test_a_reporters_reports_are_deleted(club_pictures_on: InMemoryStorage) -> N
     assert not AuditEvent.objects.filter(
         target_object_id=str(closed.pk), action=AuditAction.CLUB_PICTURE_REPORT_CLOSE
     ).exists()
+
+
+def test_deleting_the_account_deletes_its_reports_and_their_log_entries(
+    club_pictures_on: InMemoryStorage,
+) -> None:
+    report = picture_report(club_with_picture())
+    other = picture_report(report.club)
+    LogEntry.objects.create(
+        user=moderator(),
+        content_type=ContentType.objects.get_for_model(ClubPictureReport),
+        object_id=str(report.pk),
+        action_flag=CHANGE,
+    )
+
+    delete_account(report.reporter, actor=report.reporter)
+
+    assert list(ClubPictureReport.objects.all()) == [other]
+    [event] = events(AuditAction.CLUB_PICTURE_REPORT_CLOSE)
+    assert after(event)["rule"] == "reporter_deleted"
+    assert event.actor_user_id is None
+    assert not LogEntry.objects.exists()
+
+
+def test_the_picture_stays_when_its_uploader_and_last_admin_is_deleted(
+    club_pictures_on: InMemoryStorage, django_capture_on_commit_callbacks: Any
+) -> None:
+    club = ClubFactory.create()
+    account = club_admin(club)
+    set_club_picture(club.pk, actor=account, file=jpeg_upload())
+    club.refresh_from_db()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_account(account, actor=account)
+
+    assert not ClubRole.objects.filter(club=club).exists()
+    club.refresh_from_db()
+    assert picture_objects(club) == stored_names(club_pictures_on)
+    assert club_pictures.picture_shown(club)
+
+
+# The data export
+
+
+def test_the_export_lists_the_reporters_own_reports(
+    club_pictures_on: InMemoryStorage,
+) -> None:
+    club = club_with_picture()
+    report = picture_report(club, ClubPictureReportReason.SHOWS_A_PERSON)
+    picture_report(club)
+    closer = moderator()
+    close_club_picture_report(report, actor=closer, reason=REASON)
+
+    exported = build_export(report.reporter).model_dump(mode="json")
+
+    [entry] = exported["club_picture_reports"]
+    assert set(entry) == {"club", "reason", "created_at", "closed_at"}
+    assert (entry["club"], entry["reason"]) == (club.public_code, "shows_a_person")
+    assert entry["closed_at"] is not None
+    text = json.dumps(exported)
+    for hidden in (REASON, closer.email, club.picture_key, club.picture_version):
+        assert hidden not in text
+
+
+def test_an_admins_export_says_nothing_of_a_report(
+    club_pictures_on: InMemoryStorage,
+) -> None:
+    club = ClubFactory.create()
+    admin = club_admin(club)
+    set_club_picture(club.pk, actor=admin, file=jpeg_upload())
+    report = picture_report(club)
+
+    exported = build_export(admin).model_dump(mode="json")
+
+    assert exported["club_picture_reports"] == []
+    text = json.dumps(exported)
+    assert "club_picture_report." not in text
+    assert report.reporter.email not in text
