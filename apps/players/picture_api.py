@@ -1,5 +1,5 @@
-"""What the profile picture and Club picture operations share (#169, #885):
-the answer of a stored picture, and the errors of an upload.
+"""What the profile picture and Club picture operations and admin pages share
+(#169, #885): the answer of a stored picture, and the errors of an upload.
 
 A caller checks who may see the picture first. Nothing here holds a
 picture key but the storage read, and no error names one.
@@ -53,6 +53,25 @@ def picture_response(
         response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
     response["Cache-Control"] = _CACHE_CONTROL
     response["ETag"] = etag
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def review_response(key: str) -> HttpResponse:
+    """The large picture with ``key``, for a moderator's admin page, which
+    checks the moderator first. Never kept by the browser."""
+    try:
+        data = pictures.read_object(key, pictures.SIZES[1])
+    except FileNotFoundError:
+        raise Http404 from None
+    except pictures.PictureStorageError:
+        return HttpResponse(
+            pictures.STORAGE_FAILED_MESSAGE,
+            status=503,
+            content_type="text/plain; charset=utf-8",
+        )
+    response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
+    response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
 
