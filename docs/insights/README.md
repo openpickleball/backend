@@ -5,7 +5,7 @@ This page is for contributors. It defines every number the Insights API gives, w
 - [ADR 0153](../adr/0153-rules-for-community-stats.md) holds the rules for community charts, CS1 to CS25. If this page and the record disagree, the record is right.
 - [The proposal](03-proposal.md) is the plan from before anything was built. It is a record, and parts of it have been replaced.
 - [Can OPEN show a player that they improved?](05-improvement.md) tests ways to measure improvement on made-up players. None was good enough, and the maintainer has not decided yet.
-- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, Match Map, and Community Stats.
+- `CONTEXT.md` defines the words: Personal Insights, Season Recap, Month Recap, Event Recap, Milestone, Frequent Opponent, Upset, Rating Gap, Match Map, Group Standing, and Community Stats.
 
 The code is in `apps/insights`. When you change a measure or a minimum, change this page in the same pull request. `apps/insights/tests/test_insights_docs.py` compares the tables here with the code.
 
@@ -283,7 +283,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 - The same daily run then releases the two prediction charts, `live_predictions` and `upset_rate`, at most once a week, and only when at least 20 matches of both are new. New means recorded on a later UTC day than their last release, and not recorded again: a correction does not count, and neither does a match whose same players had one on the same day recorded by then. With fewer, the last release stays as it is, and the next day's run looks again. A new engine version, a voided match, or a deleted Account never causes one ([ADR 0164](../adr/0164-live-prediction-results.md)).
 - `apps.insights.tasks.release_monthly_charts` runs every day at 05:20 UTC and does the same for a calendar month in UTC. It makes the charts by age and by division.
 - Charts are never live. A week or a month that has a release never gets a second one. If one chart fails, the whole release of that cadence waits and the last one stays. The weekly charts and the prediction charts are tried apart, so an error in one leaves the other, and the task fails when either does.
-- Only the latest release is kept: one `CommunityRelease` row for the weekly charts, one for the monthly ones, and one for the prediction charts. The API reads the stored releases, never a match, a player, or a rating.
+- Only the latest release is kept: one `CommunityRelease` row for the weekly charts, one for the monthly ones, and one for the prediction charts. The two operations under `/api/v1/insights/` read the stored releases, never a match, a player, or a rating. The [group standing](#group-standing) reads the monthly one and the player's own rating.
 - A wrong or unsafe chart is withdrawn with `withdraw_community_chart` ([runbook](../runbook.md#a-community-chart-is-wrong-or-unsafe)). It is then missing from the answer, not `sparse`, until its next release. A withdrawn prediction chart is null instead, and comes back only after 20 new matches.
 
 ### Reading the rating spread

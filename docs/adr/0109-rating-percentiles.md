@@ -8,6 +8,7 @@
 - Amended by: [ADR 0143](0143-public-network-stats.md) (#580: the public network stats hold a rounded count of rated players, a wider population than a percentile's; the rating lookup still holds no count)
 - Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: community charts about players count the same population, and the rating spread shows it in rounded counts, and the charts by age, division, and state count only its players who also show that detail, and give size ranges, never a count; the rating lookup still holds no count; the rating spread, #723, and the ratings by age and by division, #733, are built, and the state chart is not yet)
 - Amended by: [ADR 0169](0169-open-reports-its-own-late-scheduled-jobs.md) (OPEN itself reports a stopped refresh, not a Sentry cron monitor)
+- Amended by: [ADR 0168](0168-where-a-player-stands-in-their-group.md) (#738: one more read of `ranking_visibility`, the player's own, only to say why they have no group standing; `percentile_population()` still decides who counts)
 
 This answers issue #57. It builds on [ADR 0074](0074-player-rankings.md) and [ADR 0077](0077-leaving-rankings.md) (who appears in a ranking), [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (singles and doubles are the only official ratings), and [ADR 0108](0108-rating-lookup-cache.md) (the rating lookup cache). It amends ADR 0048, ADR 0051, ADR 0077, and ADR 0108 as listed above.
 

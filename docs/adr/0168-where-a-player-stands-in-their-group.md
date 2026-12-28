@@ -2,9 +2,9 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Would amend: [ADR 0153](0153-rules-for-community-stats.md) (CS24: the backend may compare the player's own rating with a published chart, for that player only), and [ADR 0077](0077-leaving-rankings.md) and [ADR 0109](0109-rating-percentiles.md) (one more read of `ranking_visibility`, the player's own, only to say why they have no standing)
+- Amends: [ADR 0153](0153-rules-for-community-stats.md) (CS24: the backend may compare the player's own rating with a published chart, for that player only), and [ADR 0077](0077-leaving-rankings.md) and [ADR 0109](0109-rating-percentiles.md) (one more read of `ranking_visibility`, the player's own, only to say why they have no standing)
 
-This answers issue #738. The maintainer accepted it on 2026-12-27. **Nothing here is built yet.**
+This answers issue #738. The maintainer accepted it on 2026-12-27. It is built: `GET /api/v1/me/insights/group-standing`, `get_my_group_standing`, from `apps/insights/group_standing.py`.
 
 ## In short
 
@@ -90,7 +90,7 @@ The answer goes only to the player, so it may say why. The backend gives a fixed
 
 The first row that fits is the one given. The age comes first, because a player under 18 cannot turn on rankings. The words about settings are facts, not a push: if the app links to a setting, it should also say what turning it on shows to others. The last two rows say nothing about how close a group is to 50.
 
-`percentile_population()` still decides who counts. The operation reads the player's own `ranking_visibility` only to give the reason. Today ADR 0077 and ADR 0109 let no other code read that setting, so this would amend both, and the build changes the rule in `.claude/rules/ratings.md`.
+`percentile_population()` still decides who counts. The operation reads the player's own `ranking_visibility` only to give the reason. ADR 0077 and ADR 0109 let no other code read that setting, so this amends both.
 
 ### Who sees it
 

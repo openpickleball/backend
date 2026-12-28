@@ -225,6 +225,10 @@ until a full replay runs (ADR 0161). Until then:
   rate, unless it gives the player a first rating.
 - The weekly scheduled replay moves every rating too, if no match comes first.
 
+After that replay, a player's group standing (ADR 0168) says `unavailable` until
+the next monthly release of the community charts, because the released chart is
+from the old version. That is not a fault.
+
 The recompute does the same without waiting for a match. Run it by hand:
 
 1. Deploy the release that holds the new pin. Wait until the deployment is
