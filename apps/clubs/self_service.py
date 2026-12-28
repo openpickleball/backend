@@ -415,12 +415,19 @@ def close_organizer(organizer_id: int, *, actor: "_User") -> None:
             raise Conflict(
                 ConflictCode.ORGANIZER_OWNS_APPLICATION, OWNS_APPLICATION_MESSAGE
             )
-        members = list(organizer.members.order_by("pk"))
         organizer.invites.all().delete()
-        for club_grant in organizer.club_grants.order_by("pk"):
+        # Each kind is locked, all of it, before its first delete: staff can
+        # move a grant or a member to another Organizer without this one's
+        # lock, and one moved while this waits is no longer in the list.
+        for club_grant in list(
+            organizer.club_grants.select_for_update(of=("self",)).order_by("pk")
+        ):
             delete_access_row(club_grant, actor=actor)
-        for application_grant in organizer.application_grants.order_by("pk"):
+        for application_grant in list(
+            organizer.application_grants.select_for_update(of=("self",)).order_by("pk")
+        ):
             delete_access_row(application_grant, actor=actor, notify=False)
+        members = list(organizer.members.select_for_update(of=("self",)).order_by("pk"))
         for member in members:
             delete_access_row(member, actor=actor, notify=False)
         blank_free_text(organizer.pk)
