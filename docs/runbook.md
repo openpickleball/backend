@@ -177,8 +177,8 @@ The app's own screens can come later. Nothing breaks without them.
 
 After it is live:
 
-1. Run `manage.py repair_club_members --dry-run`, then `manage.py repair_club_members`. For some minutes of the deploy the earlier release ran on the new database. It could delete an Account and leave its memberships, and let a player aged 13 to 17 show their home club. That player is in no member list meanwhile, because players that age are never in player search. A home club changed in those minutes is not repaired: the player keeps the earlier Club, can leave it, and joins the new one when they save their home club again.
-2. Merge openpickleball/frontend#986 right away, which publishes the Privacy Policy and the Terms. Then run the "Agreement versions" workflow on `main`.
+1. Run `manage.py repair_club_members --dry-run`, then `manage.py repair_club_members`. For some minutes of the deploy the earlier release ran on the new database. It could delete an Account and leave its memberships, and let a player aged 13 to 17 show their home club. Until this command runs, that player's profile shows the home club to other signed-in players, so run it first. The player is in no member list meanwhile, because players that age are never in player search. A home club changed in those minutes is not repaired: the player keeps the earlier Club, can leave it, and joins the new one when they save their home club again.
+2. Merge openpickleball/frontend#986 right away, which publishes the Privacy Policy and the Terms. Once openpb.org shows both new pages, run the "Agreement versions" workflow on `main`.
 3. Check one picture, one match prediction, and the next rating email run (23:20 UTC).
 4. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (README, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
 
