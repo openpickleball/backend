@@ -79,7 +79,10 @@ _VALUES: Final = """
     ),
     made AS (
         SELECT label, at,
-               CASE WHEN %(whole)s THEN round(value) ELSE value END AS value
+               -- Up as often as the part after the point says, so a count
+               -- that is usually below 1 is 1 now and then, not always 0.
+               CASE WHEN %(whole)s THEN floor(value + random()) ELSE value
+               END AS value
         FROM drawn
     )
 """
