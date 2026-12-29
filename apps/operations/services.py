@@ -32,6 +32,14 @@ SAMPLE_DAYS: Final = 30
 DAILY_SAMPLE_DAYS: Final = 397
 
 
+# How far back a finished step is still read (OD22): the counters in Valkey
+# are kept as long (OD18).
+FINISHED_FOR: Final = timedelta(hours=6)
+# A finished step is stored by the next run of the task, 3 minutes after it
+# ended, or 8 when that run is missed. After this it is a gap.
+STORED_WITHIN: Final = timedelta(minutes=10)
+
+
 class BadReading(ValueError):
     """A collector returned something its metrics do not allow."""
 
@@ -47,12 +55,18 @@ def take_samples(now: datetime | None = None) -> None:
     whose collector failed is tried again 5 minutes later. Each collector
     stands alone (OD17), except that the task's own time limit stops the
     whole run.
+
+    A collector of finished metrics is asked for each step that has ended
+    in the last hours and has no row, oldest first (OD22). An error stops
+    it there, and what it stored before stays.
     """
     now = timezone.now() if now is None else now
-    due = _due_collectors(now)
-    for collector in due:
+    due = [(collector, [now]) for collector in _due_collectors(now)]
+    due += _finished_steps(now)
+    for collector, times in due:
         try:
-            _take(collector, now)
+            for at in times:
+                _take(collector, at)
         except SoftTimeLimitExceeded:
             # An Exception subclass. Caught below, the run would go on into
             # the hard limit, which kills the worker process.
@@ -71,8 +85,8 @@ def _slot(cadence: Cadence, now: datetime) -> datetime:
 
 def _due_collectors(now: datetime) -> list[Collector]:
     """The collectors with no row yet, with at most one query per table."""
-    collectors = registry.collectors()
-    cadences = {metric.cadence for metric in registry.metrics()}
+    collectors = [one for one in registry.collectors() if not one.finished]
+    cadences = {one.metrics[0].cadence for one in collectors}
     sampled = {_slot(cadence, now) for cadence in cadences if not cadence.daily}
     daily = {_slot(cadence, now).date() for cadence in cadences if cadence.daily}
     taken: set[tuple[str, datetime | date]] = set()
@@ -96,6 +110,33 @@ def _due_collectors(now: datetime) -> list[Collector]:
         for collector in collectors
         if not any(map(is_taken, collector.metrics))
     ]
+
+
+def _finished_steps(now: datetime) -> list[tuple[Collector, list[datetime]]]:
+    """Each collector of finished metrics with its steps that have no row.
+    One query. A step that nothing was counted in is asked for again."""
+    collectors = [one for one in registry.collectors() if one.finished]
+    if not collectors:
+        return []
+    names = [metric.name for one in collectors for metric in one.metrics]
+    stored = set(
+        Sample.objects.filter(metric__in=names, at__gte=now - 2 * FINISHED_FOR)
+        .values_list("metric", "at")
+        .distinct()
+    )
+    found = []
+    for one in collectors:
+        step = one.metrics[0].cadence.value
+        last = registry.floor(now, step)
+        steps = [last - n * step for n in range(FINISHED_FOR // step, 0, -1)]
+        missing = [
+            at
+            for at in steps
+            if not any((metric.name, at) in stored for metric in one.metrics)
+        ]
+        if missing:
+            found.append((one, missing))
+    return found
 
 
 def _take(collector: Collector, now: datetime) -> None:
@@ -422,29 +463,41 @@ def _read_slots(
     now: datetime,
 ) -> _Slots:
     """The stored steps of ``metrics`` from ``start`` until ``end``."""
-    daily = step >= _ONE_DAY
-    params: dict[str, Any] = {
+    if step < _ONE_DAY:
+        return _sample_slots(metrics, step, start, end)
+    sampled = [metric.name for metric in metrics if not metric.cadence.daily]
+    today = registry.floor(now, _ONE_DAY)
+    # Only days since the last roll-up can lack their rows. A roll-up that
+    # commits after this question only makes some of them stored.
+    last = _last_rolled_up_day(today.date()) if sampled else None
+    return _slots(
+        _DAILY_SLOTS,
+        metrics,
+        step,
+        start=start.date(),
+        end=end.date(),
+        sampled=sampled,
+        totals=_total_names(),
+        sampled_from=start if last is None else max(start, _midnight(last)),
+        sampled_until=min(end, today),
+    )
+
+
+def _sample_slots(
+    metrics: list[Metric], step: timedelta, start: datetime, end: datetime
+) -> _Slots:
+    return _slots(_SAMPLE_SLOTS, metrics, step, start=start, end=end)
+
+
+def _slots(sql: str, metrics: list[Metric], step: timedelta, **params: Any) -> _Slots:
+    params |= {
         "step": step,
         "epoch": registry.EPOCH,
         "metrics": [metric.name for metric in metrics],
         "labels": sorted({label for metric in metrics for label in metric.labels}),
-        "start": start.date() if daily else start,
-        "end": end.date() if daily else end,
     }
-    if daily:
-        sampled = [metric.name for metric in metrics if not metric.cadence.daily]
-        today = registry.floor(now, _ONE_DAY)
-        # Only days since the last roll-up can lack their rows. A roll-up
-        # that commits after this question only makes some of them stored.
-        last = _last_rolled_up_day(today.date()) if sampled else None
-        params |= {
-            "sampled": sampled,
-            "totals": _total_names(),
-            "sampled_from": start if last is None else max(start, _midnight(last)),
-            "sampled_until": min(end, today),
-        }
     with connection.cursor() as cursor:
-        cursor.execute(_DAILY_SLOTS if daily else _SAMPLE_SLOTS, params)
+        cursor.execute(sql, params)
         return {
             (metric, label, at): _Slot(total, average, last, highest, samples)
             for metric, label, at, total, average, last, highest, samples in cursor
@@ -457,8 +510,18 @@ def _samples_due(metric: Metric, at: datetime, step: timedelta, now: datetime) -
     A step still being filled holds only those whose time has passed. The
     sample of ``now`` itself may not be taken yet, so it does not count.
     """
-    until = min(at + step, _slot(metric.cadence, now))
+    newest = _slot(metric.cadence, now)
+    if metric.finished:
+        # The step that ended last may not be stored yet.
+        newest -= metric.cadence.value
+    until = max(at, min(at + step, newest))
     return (until - at) / metric.cadence.value
+
+
+def _may_come(metric: Metric, at: datetime, step: timedelta, now: datetime) -> bool:
+    """Whether a step with nothing stored is not a gap yet."""
+    end = at + step
+    return now < end or (metric.finished and now < end + STORED_WITHIN)
 
 
 def _series(
@@ -469,12 +532,11 @@ def _series(
     slots: _Slots,
     now: datetime,
 ) -> Series:
-    current = registry.floor(now, step)
     points = []
     for at in times:
         slot = slots.get((metric.name, label, at))
         if slot is None:
-            if at != current:
+            if not _may_come(metric, at, step, now):
                 points.append(Point(at=at, value=None, incomplete=False))
             continue
         points.append(
@@ -486,6 +548,39 @@ def _series(
             )
         )
     return Series(metric=metric, label=label, step=step, points=tuple(points))
+
+
+def read_totals(
+    names: Iterable[str], time_range: TimeRange
+) -> dict[tuple[str, str], float]:
+    """What each series adds up to over ``time_range``, by metric and label.
+
+    From the stored rows only. A series with none is left out, so the
+    result is small for a ranking. The metrics share one cadence.
+    """
+    metrics = [registry.get_metric(name) for name in dict.fromkeys(names)]
+    now = timezone.now()
+    step = max(time_range.step, metrics[0].cadence.value)
+    end = registry.floor(now, step) + step
+    start = end - time_range.length
+    totals: dict[tuple[str, str], float] = {}
+    for (name, label, _), slot in _read_slots(metrics, step, start, end, now).items():
+        totals[name, label] = totals.get((name, label), 0) + (slot.total or 0)
+    return totals
+
+
+def read_days(name: str, days: int) -> dict[tuple[str, date], float]:
+    """What each label of a metric adds up to on each UTC day, today and the
+    ``days`` before it together. A day without a row is left out."""
+    metric = registry.get_metric(name)
+    now = timezone.now()
+    end = registry.floor(now, _ONE_DAY) + _ONE_DAY
+    # From the samples, which hold today too. The step is a day, and the
+    # times are those of UTC.
+    rows = _sample_slots([metric], _ONE_DAY, end - days * _ONE_DAY, end)
+    return {
+        (label, at.date()): slot.total or 0 for (_, label, at), slot in rows.items()
+    }
 
 
 def last_sample_at() -> datetime | None:

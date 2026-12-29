@@ -135,6 +135,9 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
         for metric in metrics:
             step = metric.cadence.value
             stop = registry.floor(now, step)
+            if metric.finished:
+                # Its current step is stored only when it has ended.
+                stop -= step
             if metric.cadence.daily:
                 start = registry.floor(first_day, step)
                 if start < first_day:
