@@ -846,7 +846,7 @@ KNOWN_USES: dict[str, int] = {
     # One read for partners, with it; the rest are the Club's admins'.
     "apps/partners/club_grants.py": 4,
     # The Events of a Club the caller may read, by grant.
-    "apps/events/club_api.py": 1,
+    "apps/events/club_events.py": 1,
     # The rule itself.
     "apps/clubs/visibility.py": 3,
     # The local partner sandbox's own data.

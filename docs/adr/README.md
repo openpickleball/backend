@@ -223,3 +223,4 @@ Add each record here when it merges.
 - [0174. A finished feature has no switch](0174-finished-features-have-no-switch.md) (issue #900; built)
 - [0175. A Club ranks its members](0175-a-club-ranks-its-members.md) (issue #886; built)
 - [0176. A Club lists its matches](0176-a-club-lists-its-matches.md) (issue #887; built)
+- [0177. A Club's match list has the matches of its Events](0177-a-clubs-match-list-has-its-events-matches.md) (issue #905; built)
