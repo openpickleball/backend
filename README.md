@@ -471,7 +471,7 @@ There is no staging environment. The production app and the sites app cost $45.1
 
 It holds only static sites, so it stays on the free tier (see [Monthly cost](#monthly-cost)). It must never hold a service, worker, job, or database. The partner docs build checks each release listed in their `site.toml` with cosign, so that build reaches github.com and Sigstore. The status page stays on GitHub Pages, outside DigitalOcean (#139).
 
-Each source is `git`, not `github`: the repositories are public, so App Platform needs no access to the organization, and a merge in any of its repositories never deploys the sites app. A site change goes live with a deploy of the sites app. Each deploy builds every repository at the head of `main`, so a `main` that fails its build fails the whole deploy. The sites app has no dependency on the production app, so the sites should keep loading while production is stopped. This has not been tested yet (#304).
+Each source is `github` with `deploy_on_push: true`, so App Platform needs access to these repositories on GitHub, and a push to `main` in any of them deploys the sites app. So a merge puts that site's change live at once, with no separate deploy. A `main` that fails its build fails the whole deploy. The sites app has no dependency on the production app, so the sites should keep loading while production is stopped. This has not been tested yet (#304).
 
 The public site's build copies `/.well-known/funding-manifest-urls` from the frontend repository's root into its output. Files outside `source_dir` are there during the build, not at run time. Each site answers a missing path with its own `404.html`.
 

@@ -57,17 +57,18 @@ ingress:
       component:
         name: partner
 
-# Every source is git, not github: the repositories are public, so App
-# Platform needs no access to the organization, and a git source never
-# deploys on push. A site change goes live with a deploy of this app.
+# Every source is github with deploy_on_push, so a merge to main in any of
+# these repositories puts that site live at once. A git source cannot
+# deploy on push. The production app's PWA keeps a git source.
 # Static sites cannot set response headers, so cache headers and framing
 # protection cannot be set here (README, "Sites app").
 static_sites:
   # The public site (openpickleball/frontend, site/).
   - name: site
-    git:
-      repo_clone_url: https://github.com/openpickleball/frontend.git
+    github:
+      repo: openpickleball/frontend
       branch: main
+      deploy_on_push: true
     source_dir: site
     environment_slug: node-js
     # The funding manifest list sits at the repository root, outside
@@ -79,9 +80,10 @@ static_sites:
   # The developer site (openpickleball/developers), built with uv and
   # Zensical. The Python buildpack installs from uv.lock.
   - name: developers
-    git:
-      repo_clone_url: https://github.com/openpickleball/developers.git
+    github:
+      repo: openpickleball/developers
       branch: main
+      deploy_on_push: true
     environment_slug: python
     build_command: zensical build --strict
     output_dir: site
@@ -91,9 +93,10 @@ static_sites:
   # release's OpenAPI document with cosign, so it needs outbound
   # access to github.com and Sigstore once a release is listed.
   - name: partner
-    git:
-      repo_clone_url: https://github.com/openpickleball/partner-docs.git
+    github:
+      repo: openpickleball/partner-docs
       branch: main
+      deploy_on_push: true
     environment_slug: python
     build_command: uv run --locked python -m builder
     output_dir: site
