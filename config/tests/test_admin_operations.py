@@ -379,27 +379,29 @@ def test_no_unrated_match_once_a_replay_considered_every_counted_match(
     assert "Oldest unrated match none" in ratings
 
 
-def test_provisional_ratings_are_counted_per_format(staff_client: Client) -> None:
+def test_provisional_ratings_are_counted_in_singles_and_doubles(
+    staff_client: Client,
+) -> None:
     for _ in range(2):
         make_state(PlayerFactory.create(), rating_format=RatingFormat.SINGLES)
     make_state(
         PlayerFactory.create(),
-        rating_format=RatingFormat.MIXED_DOUBLES,
+        rating_format=RatingFormat.DOUBLES,
         calculated_as_of=date(2026, 3, 31),
         live_updates_since_recalculation=1,
     )
-    make_state(
-        PlayerFactory.create(),
-        rating_format=RatingFormat.DOUBLES,
-        calculated_as_of=date(2026, 3, 31),
-        live_updates_since_recalculation=0,
-    )
+    for official in (RatingFormat.SINGLES, RatingFormat.DOUBLES):
+        make_state(
+            PlayerFactory.create(),
+            rating_format=official,
+            calculated_as_of=date(2026, 3, 31),
+            live_updates_since_recalculation=0,
+        )
 
     ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Singles 2" in ratings
-    assert "Mixed doubles 1" in ratings
-    assert "Doubles" not in ratings.replace("Mixed doubles", "")
+    assert "Doubles 1" in ratings
 
 
 # Replays

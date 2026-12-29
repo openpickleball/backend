@@ -45,7 +45,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 - **Tasks:** the last worker heartbeat, the tasks waiting in each queue, and whether a worker reads it. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear. The tile also warns when many tasks wait in one queue (`apps/operations/thresholds.py`). Whether a worker reads a queue is checked when the page is loaded, not on a refresh, and the page shows the time of the check.
 - **Data stores:** whether Valkey answers. If Postgres is down, the admin does not open at all.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
-- **Ratings:** the latest rating change, the oldest match not rated yet, provisional ratings per format, and the ten most recent replays, with their versions and durations.
+- **Ratings:** the latest rating change, the oldest match not rated yet, the provisional ratings in singles and in doubles, and the ten most recent replays, with their versions and durations.
 - **Matches:** disputed or held matches. Only for staff who may view matches.
 - **Activity:** open moderator questions, overdue ones (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)). Each only for staff who may open that list.
 
