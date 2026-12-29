@@ -88,6 +88,7 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         "ADMIN_URL",
         "PROFILE_PICTURES_ENABLED",
         "CLUB_PICTURES_ENABLED",
+        "CLUB_MEMBERS_ENABLED",
         "RATING_CHANGE_EMAILS_ENABLED",
         "MATCH_PREDICTIONS_ENABLED",
         "RATING_SIMULATIONS_ENABLED",

@@ -166,6 +166,7 @@ from apps.clubs.verification_requests import (
     shared_admin_codes,
     withdrawn_before,
 )
+from apps.players.memberships import hold_players_of
 from apps.players.models import Player
 from apps.players.picture_api import review_response
 from apps.players.pictures import PictureChanged, ReportClosed
@@ -360,6 +361,16 @@ class ClubAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Club]):
             super().save_model(request, obj, form, change)
         elif form.changed_data:
             obj.save(update_fields=form.changed_data)
+
+    def delete_model(self, request: HttpRequest, obj: Club) -> None:
+        with transaction.atomic():
+            hold_players_of([obj.pk])
+            super().delete_model(request, obj)
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Club]) -> None:
+        with transaction.atomic():
+            hold_players_of(queryset.values_list("pk", flat=True))
+            super().delete_queryset(request, queryset)
 
     def has_delete_permission(
         self, request: HttpRequest, obj: Club | None = None

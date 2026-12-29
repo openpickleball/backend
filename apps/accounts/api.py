@@ -69,7 +69,8 @@ def delete_current_account(request: HttpRequest) -> Status[None]:
     password) or `auth/2fa/reauthenticate` (a two-factor code); without a
     recent one you get 403 with code `reauthentication_required`. Your
     email address, name, birth year and month, gender division, city and
-    region, home club, estimated rating, privacy settings, sessions, two-factor methods,
+    region, clubs, estimated rating, privacy settings, sessions, two-factor
+    methods,
     organizer memberships, and club roles go. Matches you played stay in
     the ledger, with your player shown as "Deleted player" with no code, so
     other players' ratings do not change. Every session of the Account

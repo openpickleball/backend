@@ -34,6 +34,7 @@ class ConflictCode(StrEnum):
 
     CREATE_LIMIT = "create_limit"
     CLUB_TAKEN_DOWN = "club_taken_down"
+    CLUB_LIMIT = "club_limit"
     NAME_LOCKED = "name_locked"
     OPEN_INVITES_LIMIT = "open_invites_limit"
     ALREADY_MEMBER = "already_member"
@@ -80,10 +81,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.NAME_LOCKED: (
         "the name cannot change now (a verified Organizer, or a Club that "
-        "an Event, a match, or a player names, or whose name OPEN moderators "
-        "set)."
+        "an Event or a match names, or whose name OPEN moderators set)."
     ),
     ConflictCode.CLUB_TAKEN_DOWN: "OPEN moderators took this Club down.",
+    ConflictCode.CLUB_LIMIT: "you are already in as many Clubs as a player may be in.",
     ConflictCode.OPEN_INVITES_LIMIT: "there are too many open invites.",
     ConflictCode.ALREADY_MEMBER: "you are already a member of this Organizer.",
     ConflictCode.ALREADY_ADMIN: "you are already an admin of this Club.",

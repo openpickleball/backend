@@ -596,6 +596,82 @@
         "title": "ClubInviteSentOut",
         "type": "object"
       },
+      "ClubMemberOut": {
+        "description": "A member of a Club, as every signed-in Account sees one (#884).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "display_name"
+        ],
+        "title": "ClubMemberOut",
+        "type": "object"
+      },
+      "ClubMembersOut": {
+        "description": "One page of a Club's members, and how many the list has in all.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClubMemberOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "ClubMembersOut",
+        "type": "object"
+      },
+      "ClubMembersQuery": {
+        "description": "The search text, and which page of members to return.",
+        "properties": {
+          "limit": {
+            "default": 20,
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only members with a word in their display name that starts with this, 3 to 64 characters after leading and trailing spaces are removed, matched as in player search.",
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Q"
+          }
+        },
+        "title": "ClubMembersQuery",
+        "type": "object"
+      },
       "ClubOrganizerGrantIn": {
         "additionalProperties": false,
         "description": "The Organizer to allow, by its OPEN Code, in any case, with or\nwithout hyphens. An unknown or malformed code gets the same 404 as an\nunknown Club.",
@@ -676,6 +752,72 @@
           "picture"
         ],
         "title": "ClubOut",
+        "type": "object"
+      },
+      "ClubPageOut": {
+        "description": "A Club's page: its public profile, how many members its list has, and\nwhether the viewer is one (#884).",
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "club": {
+            "title": "Club",
+            "type": "string"
+          },
+          "is_member": {
+            "description": "Whether you, the signed-in player, are in this club, whatever your privacy settings.",
+            "title": "Is Member",
+            "type": "boolean"
+          },
+          "member_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many players the club's member list has, the same for every viewer. Null while Club members are off on this server: then there is no member list, and nobody can join.",
+            "title": "Member Count"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClubPictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The club's picture; null when it has none or Club pictures are off."
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "taken_down": {
+            "description": "Whether OPEN moderators took the club down. Only its own admins ever see true: for anyone else a taken-down club is not found.",
+            "title": "Taken Down",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "club",
+          "name",
+          "city",
+          "region",
+          "taken_down",
+          "picture",
+          "member_count",
+          "is_member"
+        ],
+        "title": "ClubPageOut",
         "type": "object"
       },
       "ClubPictureOut": {
@@ -1204,6 +1346,13 @@
             "title": "Audit Events",
             "type": "array"
           },
+          "club_memberships": {
+            "items": {
+              "$ref": "#/components/schemas/ExportClubMembershipOut"
+            },
+            "title": "Club Memberships",
+            "type": "array"
+          },
           "club_picture_reports": {
             "items": {
               "$ref": "#/components/schemas/ExportClubPictureReportOut"
@@ -1453,6 +1602,7 @@
           "ratings",
           "rating_history",
           "organizer_memberships",
+          "club_memberships",
           "club_roles",
           "organizer_reports",
           "club_reports",
@@ -2264,6 +2414,33 @@
           "actor"
         ],
         "title": "ExportAuditEventOut",
+        "type": "object"
+      },
+      "ExportClubMembershipOut": {
+        "description": "One Club the player is in (#884), a Club that OPEN moderators took down\nincluded.",
+        "properties": {
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "joined_at": {
+            "description": "When the player joined. For a home club chosen before OPEN had Club memberships, when OPEN added them.",
+            "format": "date-time",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "club",
+          "name",
+          "joined_at"
+        ],
+        "title": "ExportClubMembershipOut",
         "type": "object"
       },
       "ExportClubPictureReportOut": {
@@ -6725,6 +6902,54 @@
         "title": "MonthRecapQuery",
         "type": "object"
       },
+      "MyClubOut": {
+        "description": "One of the player's own Clubs (#884), for the player alone.",
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "home_club": {
+            "description": "Whether it is the player's home club.",
+            "title": "Home Club",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClubPictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Club's picture; null when it has none or pictures are off."
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "club",
+          "name",
+          "city",
+          "region",
+          "picture",
+          "home_club"
+        ],
+        "title": "MyClubOut",
+        "type": "object"
+      },
       "MyDecision": {
         "description": "The viewer's own latest decision on a match.",
         "enum": [
@@ -7268,7 +7493,7 @@
             "type": "string"
           },
           "name_format_locked": {
-            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, and privacy.picture_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
+            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, privacy.picture_visibility, and privacy.club_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
             "title": "Name Format Locked",
             "type": "boolean"
           },
@@ -10656,7 +10881,7 @@
         "type": "object"
       },
       "PlayerProfileOut": {
-        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, when the player has none, and while OPEN moderators have the Club\ntaken down (#888), alike (issue #157).\n``gender_division``, ``age``, and ``age_group`` are null when their\nsettings hide them from the viewer, and when the birth year and month\nor the gender division were removed, alike; ``age`` and ``age_group``\nare null too before 18, for every viewer.",
+        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``club_visibility`` hides it from the\nviewer, when the player has none, and while OPEN moderators have the Club\ntaken down (#888), alike (issue #157).\n``gender_division``, ``age``, and ``age_group`` are null when their\nsettings hide them from the viewer, and when the birth year and month\nor the gender division were removed, alike; ``age`` and ``age_group``\nare null too before 18, for every viewer.",
         "properties": {
           "age": {
             "anyOf": [
@@ -11469,6 +11694,17 @@
             ],
             "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city, and no search by region or city finds them, their own included."
           },
+          "club_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
+          },
           "gender_division_visibility": {
             "anyOf": [
               {
@@ -11489,7 +11725,8 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's home club. It covers the home club only: the player's match history still names each match's Club."
+            "deprecated": true,
+            "description": "Deprecated: the earlier name of club_visibility, with the same value always. Use club_visibility. A request that sends both with different values is refused with a 422."
           },
           "name_format": {
             "anyOf": [
@@ -11564,13 +11801,18 @@
             "$ref": "#/components/schemas/Visibility",
             "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city, and no search by region or city finds them, their own included."
           },
+          "club_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
+          },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
             "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their division (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's home club. It covers the home club only: the player's match history still names each match's Club."
+            "deprecated": true,
+            "description": "Deprecated: the earlier name of club_visibility, with the same value always. Use club_visibility. A request that sends both with different values is refused with a 422."
           },
           "name_format": {
             "$ref": "#/components/schemas/NameFormat",
@@ -11595,6 +11837,7 @@
         "required": [
           "city_region_visibility",
           "stats_visibility",
+          "club_visibility",
           "home_club_visibility",
           "gender_division_visibility",
           "age_group_visibility",
@@ -14624,7 +14867,7 @@
   "paths": {
     "/api/v1/accounts/me": {
       "delete": {
-        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, home club, estimated rating, privacy settings, sessions, two-factor methods,\norganizer memberships, and club roles go. Matches you played stay in\nthe ledger, with your player shown as \"Deleted player\" with no code, so\nother players' ratings do not change. Every session of the Account\nends, this one included. The same email address can sign up again\nafterwards. A staff or superuser Account gets 409. An Account that\nmust use two-factor authentication sets up a method first (403\n`mfa_required`).",
+        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, clubs, estimated rating, privacy settings, sessions, two-factor\nmethods,\norganizer memberships, and club roles go. Matches you played stay in\nthe ledger, with your player shown as \"Deleted player\" with no code, so\nother players' ratings do not change. Every session of the Account\nends, this one included. The same email address can sign up again\nafterwards. A staff or superuser Account gets 409. An Account that\nmust use two-factor authentication sets up a method first (403\n`mfa_required`).",
         "operationId": "delete_current_account",
         "parameters": [],
         "responses": {
@@ -14936,7 +15179,7 @@
     },
     "/api/v1/clubs": {
       "get": {
-        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, region,\nand picture, and whether OPEN moderators took it down (`taken_down`).\nOrdered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
+        "description": "The Clubs you are an admin of.\n\nEach with its public profile: its OPEN Code, name, city, region,\nand picture, and whether OPEN moderators took it down (`taken_down`).\nOrdered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
         "operationId": "list_my_clubs",
         "parameters": [],
         "responses": {
@@ -15234,7 +15477,7 @@
     },
     "/api/v1/clubs/{code}": {
       "get": {
-        "description": "A Club's public profile: its OPEN Code, name, city, region, and\npicture.\n\nFor any signed-in Account. An unknown code gets 404, and so does a\nClub OPEN moderators took down, except for its own admins, who read it\nwith `taken_down` true.",
+        "description": "A Club's public profile: its OPEN Code, name, city, region, and\npicture, how many members its list has, and whether you are one.\n\nFor any signed-in Account. An unknown code gets 404, and so does a\nClub OPEN moderators took down, except for its own admins, who read it\nwith `taken_down` true.",
         "operationId": "get_club",
         "parameters": [
           {
@@ -15262,7 +15505,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ClubOut"
+                  "$ref": "#/components/schemas/ClubPageOut"
                 }
               }
             },
@@ -15424,7 +15667,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names, or whose name OPEN moderators set). Code `club_taken_down`: OPEN moderators took this Club down.",
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event or a match names, or whose name OPEN moderators set). Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
               "name_locked",
               "club_taken_down"
@@ -16344,6 +16587,384 @@
           }
         ],
         "summary": "Invite Club Admin",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/members": {
+      "get": {
+        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. 403 while Club members are off on this server.\nLimited per Account to 30 requests a minute and 300 a day, with or without\n`q`; past that the answer is 429 with a Retry-After header.",
+        "operationId": "list_club_members",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only members with a word in their display name that starts with this, 3 to 64 characters after leading and trailing spaces are removed, matched as in player search.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only members with a word in their display name that starts with this, 3 to 64 characters after leading and trailing spaces are removed, matched as in player search.",
+              "maxLength": 64,
+              "minLength": 3,
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubMembersOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Club Members",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/membership": {
+      "delete": {
+        "description": "Leave a Club.\n\nAlways 204 for a well-formed OPEN Code, whether or not you were in the\nClub, so a repeat is safe. Leaving your home club clears it too. Works\nfor a Club that OPEN moderators took down, and while Club members are\noff. 404 only for a malformed code.",
+        "operationId": "leave_club",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Leave Club",
+        "tags": [
+          "clubs"
+        ]
+      },
+      "put": {
+        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer. 403 while Club members are off on this server.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`.",
+        "operationId": "join_club",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyClubOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `club_limit`: you are already in as many Clubs as a player may be in.",
+            "x-error-codes": [
+              "club_limit"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Join Club",
         "tags": [
           "clubs"
         ]
@@ -19292,6 +19913,80 @@
         "summary": "Get Linked Player",
         "tags": [
           "log in with open"
+        ]
+      }
+    },
+    "/api/v1/me/clubs": {
+      "get": {
+        "description": "The Clubs you are in, your home club first, then by name.\n\nOnly for you. Empty with no player. The Clubs you manage are in\n`list_my_clubs`. Works while Club members are off.",
+        "operationId": "list_my_memberships",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyClubOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List My Memberships",
+        "tags": [
+          "clubs"
         ]
       }
     },
@@ -26168,7 +26863,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names, or whose name OPEN moderators set).",
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event or a match names, or whose name OPEN moderators set).",
             "x-error-codes": [
               "name_locked"
             ]
@@ -34084,7 +34779,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their pictures, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their pictures and members, joining and leaving one, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

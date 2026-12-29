@@ -299,7 +299,7 @@ def test_privacy_change_records_changed_levels(player: Player, owner: "_User") -
         actor=owner,
         changes={
             "stats_visibility": Visibility.PRIVATE,
-            "home_club_visibility": Visibility.PRIVATE,
+            "club_visibility": Visibility.PRIVATE,
             "city_region_visibility": Visibility.SIGNED_IN,
         },
     )
@@ -310,11 +310,11 @@ def test_privacy_change_records_changed_levels(player: Player, owner: "_User") -
     assert event.target_content_type == ContentType.objects.get_for_model(Player)
     assert event.target_object_id == str(player.pk)
     assert event.before == {
-        "home_club_visibility": "signed_in",
+        "club_visibility": "signed_in",
         "stats_visibility": "signed_in",
     }
     assert event.after == {
-        "home_club_visibility": "private",
+        "club_visibility": "private",
         "stats_visibility": "private",
     }
     assert event.reason == ""
@@ -337,7 +337,7 @@ def test_invalid_privacy_level_saves_nothing(player: Player, owner: "_User") -> 
         update_privacy(
             player=player,
             actor=owner,
-            changes={"stats_visibility": "private", "home_club_visibility": "zqxj"},
+            changes={"stats_visibility": "private", "club_visibility": "zqxj"},
         )
 
     assert "zqxj" not in str(caught.value)

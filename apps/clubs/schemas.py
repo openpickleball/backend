@@ -608,6 +608,25 @@ class ClubOut(Schema):
     )
 
 
+class ClubPageOut(ClubOut):
+    """A Club's page: its public profile, how many members its list has, and
+    whether the viewer is one (#884)."""
+
+    member_count: int | None = Field(
+        description=(
+            "How many players the club's member list has, the same for every "
+            "viewer. Null while Club members are off on this server: then "
+            "there is no member list, and nobody can join."
+        )
+    )
+    is_member: bool = Field(
+        description=(
+            "Whether you, the signed-in player, are in this club, whatever "
+            "your privacy settings."
+        )
+    )
+
+
 class ClubCreateIn(Schema):
     """A new Club. ``name`` is 1 to 200 characters after trimming;
     ``city`` and ``region`` are optional, at most 100 characters each.

@@ -30,6 +30,12 @@ from apps.clubs.models import Club
 from apps.clubs.visibility import hold_shown_club
 from apps.players.age import is_minor
 from apps.players.estimate import REMOVE_ONLY_MESSAGE
+from apps.players.memberships import (
+    ClubLimitReached,
+    club_members_enabled,
+    ensure_member,
+    remove_member,
+)
 from apps.players.models import (
     DEPRECATED_PRIVACY_SETTINGS,
     NAME_REQUIRED_MESSAGES,
@@ -44,6 +50,8 @@ from apps.players.models import (
     normalize_input,
 )
 from apps.players.names import display_name_for
+from apps.players.ownership import NotOwnPlayer as NotOwnPlayer
+from apps.players.ownership import lock_own_player, refuse_unless_owner
 from apps.ratings.cache import invalidate_on_commit, player_scope
 
 if TYPE_CHECKING:
@@ -67,10 +75,6 @@ PROFILE_FIELDS: tuple[str, ...] = (
 )
 # Fixed text, never the submitted value (CLAUDE.md, API).
 UNKNOWN_CLUB_MESSAGE = "Choose an existing club."
-
-
-class NotOwnPlayer(PermissionError):
-    """The actor is not the Player's own active Account."""
 
 
 INACTIVE_ACCOUNT_MESSAGE = "This account cannot have a player."
@@ -184,7 +188,7 @@ def create_player(
     deploy; nothing reads them since ADR 0123, and a later change may drop
     them. Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
-    none. ``estimated_rating`` is the player's own optional estimate
+    none. One given makes the Player a member of that Club (#884). ``estimated_rating`` is the player's own optional estimate
     (issue #862), never used in a rating, and ``estimated_rating_given_at``
     when they gave it: now when left out, and nothing without an estimate.
     Records no Audit Event: creating a Player changes no privacy
@@ -225,6 +229,8 @@ def create_player(
         )
         player.full_clean()
         player.save()
+        if home_club is not None:
+            ensure_member(player, home_club)
         written = (*PlayerPrivacy.SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
         if is_minor(player.birth_year, player.birth_month):
             private = dict.fromkeys(written, Visibility.PRIVATE)
@@ -239,7 +245,6 @@ def create_player(
     return player
 
 
-_NOT_OWN_PLAYER = "Only the player can change their own Player."
 # Fixed text, never the submitted value (CLAUDE.md, API).
 FULL_NAME_FROM_18_MESSAGE = "Your full last name can be shown only from age 18."
 SEARCH_FROM_18_MESSAGE = "You can be found in player search only from age 18."
@@ -253,6 +258,7 @@ GENDER_DIVISION_FROM_18_MESSAGE = (
 PICTURE_FROM_18_MESSAGE = (
     "Your profile picture can be shown to other players only from age 18."
 )
+CLUBS_FROM_18_MESSAGE = "Your clubs can be shown to other players only from age 18."
 # The settings a player aged 13 to 17 cannot widen to ``SIGNED_IN``
 # (issue #323), each with its fixed refusal. ``ranking_visibility`` is the
 # main ranking switch, so its lock keeps every player aged 13 to 17 out of
@@ -268,41 +274,9 @@ _WIDEN_FROM_18_MESSAGES = {
     "gender_division_visibility": GENDER_DIVISION_FROM_18_MESSAGE,
     # A player aged 13 to 17 cannot upload a picture either (ADR 0107).
     "picture_visibility": PICTURE_FROM_18_MESSAGE,
+    # A member list says who plays where, which one profile does not (#884).
+    "club_visibility": CLUBS_FROM_18_MESSAGE,
 }
-
-
-def _refuse_unless_owner(player: Player, actor: "_User | AnonymousUser | None") -> None:
-    """A first check on the instances passed in, before any query."""
-    if (
-        actor is None
-        or not actor.is_authenticated
-        or not actor.is_active
-        or actor.pk != player.account_id
-    ):
-        raise NotOwnPlayer(_NOT_OWN_PLAYER)
-
-
-def _lock_own_player(player: Player, actor: "_User | AnonymousUser | None") -> Player:
-    """Lock and return the stored Player, if ``actor`` is its active Account.
-
-    Call inside the transaction. The check uses the stored rows, so an
-    instance changed in memory or loaded before a deactivation cannot pass.
-    """
-    # The home club comes with it, unlocked (``of``), so reading it costs
-    # no query of its own.
-    locked = (
-        Player.objects.select_for_update(of=("self",))
-        .select_related("home_club")
-        .get(pk=player.pk)
-    )
-    if actor is None or actor.pk != locked.account_id:
-        raise NotOwnPlayer(_NOT_OWN_PLAYER)
-    owner_active = (
-        get_user_model().objects.filter(pk=locked.account_id, is_active=True).exists()
-    )
-    if not owner_active:
-        raise NotOwnPlayer(_NOT_OWN_PLAYER)
-    return locked
 
 
 def _refuse_unknown(keys: Iterable[object], allowed: tuple[str, ...]) -> None:
@@ -353,6 +327,39 @@ def _is_unchanged(name: str, value: object, stored: object) -> bool:
     return normalize_input(name, value) == normalize_input(name, stored)
 
 
+def _join_home_club(locked: Player, club: object) -> bool:
+    """Make the player a member of the home club they sent; True when their
+    memberships changed (#884, ADR 0173).
+
+    Call with the Club held and the Player locked, before the new home club
+    is set. None removes only the home club. While ``CLUB_MEMBERS_ENABLED``
+    is off, the membership of the home club it replaces ends too: the player
+    cannot see or manage their Clubs in the app then, so earlier home clubs
+    would pile up, fill the limit, and list the player there the day the
+    switch is turned on.
+    """
+    changed = False
+    earlier = locked.home_club_id
+    if (
+        not club_members_enabled()
+        and earlier is not None
+        and not (isinstance(club, Club) and club.pk == earlier)
+    ):
+        changed = remove_member(locked, earlier)
+    if isinstance(club, Club):
+        try:
+            changed = ensure_member(locked, club) or changed
+        except ClubLimitReached as error:
+            if club.pk == earlier:
+                # Resent unchanged, with its membership missing (the release
+                # before #884 set it). It must not block the other changes.
+                return changed
+            raise ValidationError(
+                {"home_club": [ValidationError(str(error), code="club_limit")]}
+            ) from None
+    return changed
+
+
 def update_profile(
     *,
     player: Player,
@@ -375,8 +382,12 @@ def update_profile(
     (issue #58), each at any age. ``estimated_rating`` takes only None,
     which removes the player's own estimate with its time (issue #862).
     The audit records ``home_club`` by name only, like every profile field.
+    A Club sent as home club is joined too (#884, ``_join_home_club``), one
+    already stored included when its membership is missing and there is room.
+    A new one past the limit is a ``ValidationError`` with code
+    ``club_limit``.
     """
-    _refuse_unless_owner(player, actor)
+    refuse_unless_owner(player, actor)
     _refuse_unknown(changes, PROFILE_FIELDS)
     _refuse_set_once(changes)
     _refuse_new_estimate(changes)
@@ -387,7 +398,8 @@ def update_profile(
             # Before the Player lock: a Club delete takes the Club, then
             # the Players it clears, so this order never cycles with it.
             _hold_club(club)
-        locked = _lock_own_player(player, actor)
+        locked = lock_own_player(player, actor)
+        clubs_changed = "home_club" in changes and _join_home_club(locked, club)
         old = {name: getattr(locked, name) for name in PROFILE_FIELDS}
         # A submitted value equal to the stored one (as is, or both
         # normalized) is unchanged: not validated, saved, or listed. So a
@@ -413,6 +425,9 @@ def update_profile(
             if "estimated_rating" in saved:
                 saved.add("estimated_rating_given_at")
             locked.save(update_fields=saved)
+        if clubs_changed:
+            changed = sorted([*changed, "clubs"])
+        if changed:
             # Names only: these are identifying fields (ADR 0009).
             record_event(
                 action=AuditAction.PLAYER_PROFILE_CHANGE,
@@ -487,8 +502,8 @@ def update_privacy(
     change to ``name_format`` follows ``_refuse_name_format``, and one to
     any setting in ``_WIDEN_FROM_18_MESSAGES`` (``search_visibility``,
     ``city_region_visibility``, ``ranking_visibility``,
-    ``gender_division_visibility``, and ``picture_visibility``, issue #323,
-    ADR 0097, ADR 0107) follows ``_refuse_widening_before_18``, all checked
+    ``gender_division_visibility``, ``picture_visibility``, and
+    ``club_visibility``, issue #323, ADR 0097, ADR 0107, ADR 0173) follows ``_refuse_widening_before_18``, all checked
     before anything is written. A
     ``name_format`` change rebuilds the display name from the stored first
     and last name in the same transaction (issue #354, ADR 0062). The
@@ -496,10 +511,10 @@ def update_privacy(
     player (#39), and records the old and new levels of the changed
     settings, ``name_format`` included, never a name.
     """
-    _refuse_unless_owner(player, actor)
+    refuse_unless_owner(player, actor)
     _refuse_unknown(changes, PlayerPrivacy.FIELDS)
     with transaction.atomic():
-        locked = _lock_own_player(player, actor)
+        locked = lock_own_player(player, actor)
         privacy = PlayerPrivacy.objects.select_for_update().get(player=locked)
         old = snapshot(privacy, PlayerPrivacy.FIELDS)
         if "name_format" in changes:

@@ -105,6 +105,11 @@ def club() -> Club:
     return made
 
 
+@pytest.fixture
+def club_members_on(settings: Any) -> None:
+    settings.CLUB_MEMBERS_ENABLED = True
+
+
 def _take_down(club: Club) -> None:
     Club.objects.filter(pk=club.pk).update(taken_down_at=timezone.now())
 
@@ -141,7 +146,7 @@ def _organizer_admin(organizer: Organizer) -> User:
 
 def _home_player(club: Club) -> Player:
     player: Player = PlayerFactory.create(account=UserFactory.create(), home_club=club)
-    player.privacy.home_club_visibility = "signed_in"
+    player.privacy.club_visibility = "signed_in"
     player.privacy.save()
     return player
 
@@ -454,6 +459,30 @@ def _report_picture_service(club: Club) -> Check:
     return check
 
 
+def _member_list(club: Club) -> Check:
+    _home_player(club)
+    account = UserFactory.create()
+    path = f"{BASE}/{club.public_code}/members"
+    return lambda: _send(account, "get", path).status_code == 200
+
+
+def _own_clubs(club: Club) -> Check:
+    player = _home_player(club)
+    return lambda: _send(player.account, "get", "/api/v1/me/clubs").json() != []
+
+
+def _join(club: Club) -> Check:
+    path = f"{BASE}/{club.public_code}/membership"
+
+    def check() -> bool:
+        # A new player each time, so a repeat never decides the answer.
+        response = _send(PlayerFactory.create().account, "put", path)
+        assert response.status_code in {200, 404}, response.content
+        return bool(response.status_code == 200)
+
+    return check
+
+
 READS = {
     "get_club": _get_club,
     "list_club_events": _list_club_events,
@@ -479,10 +508,13 @@ READS = {
     "picture route": _picture_route,
     "picture report through the API": _report_picture_api,
     "picture report under the lock": _report_picture_service,
+    "member list": _member_list,
+    "own clubs": _own_clubs,
+    "joining": _join,
 }
 
 
-@pytest.mark.usefixtures("club_pictures_on")
+@pytest.mark.usefixtures("club_pictures_on", "club_members_on")
 @pytest.mark.parametrize("read", READS.values(), ids=READS.keys())
 def test_a_take_down_hides_the_club_and_a_put_back_shows_it_again(
     read: Callable[[Club], Check], club: Club
@@ -558,6 +590,9 @@ def test_an_admin_sees_that_the_club_is_taken_down(club: Club) -> None:
         "region": club.region,
         "taken_down": True,
         "picture": None,
+        # Club members are off in tests.
+        "member_count": None,
+        "is_member": False,
     }
     (listed,) = _send(admin, "get", BASE).json()
     assert listed["club"] == club.public_code
@@ -803,6 +838,9 @@ KNOWN_USES: dict[str, int] = {
     "apps/clubs/club_picture_reports.py": 1,
     # The sweep must keep a taken-down Club's picture.
     "apps/players/pictures.py": 1,
+    # The player's own Clubs, with ``shown_club_q``, and the locks a Club's
+    # delete and ``prepare_club_members`` take.
+    "apps/players/memberships.py": 3,
     # The row a notice of a moved grant is about.
     "apps/clubs/models.py": 1,
     "apps/partners/models.py": 1,

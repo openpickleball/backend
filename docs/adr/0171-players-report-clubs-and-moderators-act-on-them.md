@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-28
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club that is taken down keeps its picture, which its admins still see and can remove; a take down leaves the reports of the picture open)
+- Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: what a take down does to memberships is decided, as recommended here; members and home players do not stop a rename)
 
 This is the decision record for issue #888. It amends [ADR 0055](0055-club-self-service.md) (staff no longer handle duplicate and impostor Clubs alone), [ADR 0029](0029-moderator-review-in-the-admin.md) (the `Moderator` group also acts on Clubs), [ADR 0030](0030-api-throttling.md) (reporting a Club has a day limit of its own), [ADR 0048](0048-account-deletion.md) (deletion removes the Account's Club Reports), [ADR 0051](0051-player-data-export.md) (the export lists them), [ADR 0057](0057-organizer-and-club-admin-security.md) (two more security notices), and [ADR 0147](0147-club-events-list.md) (the Events of a Club that is taken down).
 
@@ -56,12 +57,12 @@ The rule is in one place, `apps/clubs/visibility.py`. Every read of a Club goes 
 - They still get the Club from `GET /clubs` and `GET /clubs/{code}`, with `taken_down` true. That tells them only what the email did, and without it the app would show a Club that nobody else can open and not say why.
 - They can read its admins and grants, and remove them. They cannot change the Club, invite an admin, or add a grant: 409 `club_taken_down`.
 
-### Members, for #884
+### Members
 
-Memberships do not exist yet. This is a recommendation, open until #884 is built:
+Decided with #884 ([ADR 0173](0173-players-join-clubs.md)), as this record first recommended:
 
 - Nobody can join a Club that is taken down.
-- Its memberships are kept, but do not count toward a player's 10 and are left out of the player's own list.
+- Its memberships are kept, but do not count toward a player's 10 and are left out of the player's own list, with nothing said.
 - A player can still leave it by its OPEN Code.
 - Putting it back restores its memberships, even when that takes a player past 10. They cannot join another Club until they are under the limit.
 

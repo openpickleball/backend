@@ -208,6 +208,20 @@ class ExportSubmissionBatchOut(Schema):
     results_file: ExportResultsFileOut | None
 
 
+class ExportClubMembershipOut(Schema):
+    """One Club the player is in (#884), a Club that OPEN moderators took down
+    included."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    name: str
+    joined_at: datetime = Field(
+        description=(
+            "When the player joined. For a home club chosen before OPEN had "
+            "Club memberships, when OPEN added them."
+        )
+    )
+
+
 class ExportClubRoleOut(Schema):
     """One of the Account's Club Roles."""
 
@@ -543,6 +557,7 @@ class DataExportOut(Schema):
     ratings: dict[RatingFormat, ExportRatingOut]
     rating_history: list[ExportRatingHistoryItemOut]
     organizer_memberships: list[OrganizerMembershipOut]
+    club_memberships: list[ExportClubMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
     club_reports: list[ExportClubReportOut]

@@ -5,10 +5,11 @@
   verified (403 otherwise) creates a Club and is its only admin; 409
   past the per-Account limit. No MFA is needed.
 - ``GET /clubs`` (``list_my_clubs``): the Clubs the signed-in Account
-  is an admin of, each as ``get_club`` returns it, ordered by OPEN
+  is an admin of, each with its public profile, ordered by OPEN
   Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
-  Club's public profile (OPEN Code, name, city, region, and picture). A
+  Club's public profile (OPEN Code, name, city, region, and picture), its
+  member count, and whether they are a member (#884, ADR 0173). A
   Club a moderator took down (#888, ``apps.clubs.visibility``) is a 404
   but for its own admins. They can still remove its admins, grants, and
   picture; their other changes to it are a 409.
@@ -82,6 +83,7 @@ from apps.clubs.schemas import (
     ClubOrganizerGrantIn,
     ClubOrganizerGrantOut,
     ClubOut,
+    ClubPageOut,
     ClubPictureReportIn,
     ClubPictureReportOut,
     ClubReportIn,
@@ -92,6 +94,11 @@ from apps.clubs.schemas import (
 from apps.clubs.self_service import AddressNotVerified, NotFound
 from apps.clubs.visibility import clubs_readable_by, shown_clubs
 from apps.matches.api import request_account
+from apps.players.memberships import (
+    club_members_enabled,
+    is_member,
+    visible_members,
+)
 from apps.players.picture_api import (
     WEBP_RESPONSE,
     PictureSize,
@@ -233,7 +240,7 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
 def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
     """The Clubs you are an admin of.
 
-    Each with what `get_club` returns: its OPEN Code, name, city, region,
+    Each with its public profile: its OPEN Code, name, city, region,
     and picture, and whether OPEN moderators took it down (`taken_down`).
     Ordered by OPEN Code. Empty when you are an admin of none.
     No other admin is listed. No MFA is needed to read the list; every
@@ -284,18 +291,26 @@ def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> Clu
 
 @club_router.get(
     "/{code}",
-    response={200: ClubOut, 404: ErrorResponse},
+    response={200: ClubPageOut, 404: ErrorResponse},
     operation_id="get_club",
 )
-def get_club(request: HttpRequest, code: ClubCode) -> ClubOut:
+def get_club(request: HttpRequest, code: ClubCode) -> ClubPageOut:
     """A Club's public profile: its OPEN Code, name, city, region, and
-    picture.
+    picture, how many members its list has, and whether you are one.
 
     For any signed-in Account. An unknown code gets 404, and so does a
     Club OPEN moderators took down, except for its own admins, who read it
     with `taken_down` true.
     """
-    return _out(get_by_public_code(clubs_readable_by(request_account(request)), code))
+    account = request_account(request)
+    club = get_by_public_code(clubs_readable_by(account), code)
+    return ClubPageOut(
+        **dict(_out(club)),
+        member_count=(
+            visible_members(club.pk).count() if club_members_enabled() else None
+        ),
+        is_member=is_member(account, club.pk),
+    )
 
 
 @club_router.patch(

@@ -10,7 +10,8 @@ Organizer member, which keeps only its own ``OrganizerInviteThrottle``
 ``ClubInviteThrottle`` (#230), and reporting a Club, which keeps only its
 own ``ClubReportThrottle`` (#888), and uploading and reporting a Club's
 picture, which keep only ``ClubPictureThrottle`` and
-``ClubPictureReportThrottle`` (#885). Every partner operation (one with a
+``ClubPictureReportThrottle`` (#885), and a Club's member list, which keeps
+only ``ClubMembersThrottle`` (#884). Every partner operation (one with a
 ``PartnerAuth``) has only the per-application ``partner_throttle``
 (#119). The public operations (the rating status,
 #140) need no sign-in and have only a client IP throttle. The health
@@ -48,6 +49,7 @@ from apps.partners.auth import PartnerAuth
 from apps.partners.linking_api import browser_auth
 from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
+from apps.players.club_api import ClubMembersThrottle
 from apps.ratings.api import RankingThrottle, RatingSimulationThrottle
 from config.api import OpenNinjaAPI, api
 from config.auth import account_auth, account_auth_unheld
@@ -86,6 +88,7 @@ OWN_THROTTLE_OPERATIONS = {
     "report_player_picture",
     "upload_club_picture",
     "report_club_picture",
+    "list_club_members",
 }
 # Signed in by the browser session only (Log in with OPEN consent, #75):
 # the app client's session token must not answer a link request.
@@ -272,9 +275,10 @@ def test_club_report_has_only_its_own_throttle() -> None:
     [
         ("upload_club_picture", ClubPictureThrottle),
         ("report_club_picture", ClubPictureReportThrottle),
+        ("list_club_members", ClubMembersThrottle),
     ],
 )
-def test_a_club_picture_operation_has_only_its_own_throttle(
+def test_a_club_operation_has_only_its_own_throttle(
     operation_id: str, throttle: type
 ) -> None:
     operation = _by_id()[operation_id]

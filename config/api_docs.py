@@ -199,8 +199,9 @@ API_TAGS: list[dict[str, str]] = [
     {
         "name": "clubs",
         "description": _app_only(
-            "Clubs, their pictures, their admins and invites, the Organizers and "
-            "partner applications they grant, and reports of a Club or its picture."
+            "Clubs, their pictures and members, joining and leaving one, their "
+            "admins and invites, the Organizers and partner applications they "
+            "grant, and reports of a Club or its picture."
         ),
     },
     {

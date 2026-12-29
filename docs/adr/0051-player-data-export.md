@@ -25,6 +25,7 @@
 - Amended by: [ADR 0150](0150-no-external-ratings.md), note for issue #862 (`profile` gains `estimated_rating` and `estimated_rating_given_at`, and `signup_hold` gains `estimated_rating`; `format_version` does not change)
 - Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: a `club_reports` section lists the Club Reports the Account filed, and `home_club` stays in the export while its Club is taken down; `format_version` does not change)
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a `club_picture_reports` section lists the Club Picture Reports the Account filed; `format_version` does not change)
+- Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a `club_memberships` section lists the player's Clubs, and `privacy` has `club_visibility` beside `home_club_visibility`; `format_version` does not change)
 
 ## Context
 

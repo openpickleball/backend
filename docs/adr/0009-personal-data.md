@@ -25,6 +25,7 @@
 - Amended by: [ADR 0157](0157-evaluation-export.md) (#789: the maintainer keeps private files of counted matches, with OPEN Codes and real dates, to evaluate the ratings; built, and the Privacy Policy describes it since version 29; no export may run yet, see its runbook)
 - Amended by: [ADR 0150](0150-no-external-ratings.md), note for issue #862 (a player may give their own estimated rating at signup, stored with the time given; it is not an identifying field)
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club's picture is treated as identifying personal data: it can show people. It belongs to the Club, so it stays when its uploader's Account is deleted)
+- Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: which Clubs a player is in is identifying personal data, and a Club's member list shows it to signed-in Accounts while the player's settings allow it, which a player aged 13 to 17 cannot do before 18)
 
 ## Context
 

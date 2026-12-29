@@ -158,7 +158,7 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 PRIVACY_SETTINGS = (
     "city_region_visibility",
     "stats_visibility",
-    "home_club_visibility",
+    "club_visibility",
     "gender_division_visibility",
     "age_group_visibility",
     "search_visibility",
@@ -288,8 +288,8 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     # The Club the player says they play at (issue #157). Only the player
     # sets or changes it (``update_profile``); others only remove it:
     # Account deletion and the under-13 removal clear it, and deleting the
-    # Club sets it to NULL. ``home_club_visibility`` decides who else sees
-    # it.
+    # Club sets it to NULL. ``club_visibility`` decides who else sees it. A
+    # home club is one of the player's Clubs (``ClubMembership``, #884).
     home_club = models.ForeignKey(
         "clubs.Club",
         null=True,
@@ -631,8 +631,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     ``SETTINGS`` and ``FIELDS``. The rating card has none either: it shows
     only on an app the player linked (ADR 0149). ``search_visibility`` (#323)
     decides whether the player appears in player search; it,
-    ``city_region_visibility``, ``ranking_visibility``, and
-    ``gender_division_visibility`` cannot be widened while the player is
+    ``city_region_visibility``, ``ranking_visibility``,
+    ``gender_division_visibility``, ``picture_visibility``, and
+    ``club_visibility`` cannot be widened while the player is
     13 to 17 (``update_privacy``). The two
     ranking settings (#322, ADR 0077, ADR 0103) are read only by
     ``apps.ratings.rankings.ranking_candidates``, except that
@@ -685,10 +686,19 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
-    home_club_visibility = models.CharField(
+    # Who sees the player's Clubs (#884, ADR 0173): their home club on their
+    # profile, and the player in each Club's member list. It replaces
+    # ``home_club_visibility`` and keeps its column, so every stored choice
+    # stays and the previous release works on the same value; a later
+    # release may rename the column. A player aged 13 to 17 cannot widen it
+    # (``update_privacy()``), and nothing changes it at 18. Its model default
+    # is private, so a row made outside ``create_player()`` fails closed;
+    # ``create_player()`` sets it for an adult.
+    club_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
-        default=Visibility.SIGNED_IN,
+        default=Visibility.PRIVATE,
+        db_column="home_club_visibility",
         error_messages=_CHOICE_MESSAGES,
     )
     # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``, and read
@@ -858,6 +868,45 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         if viewer is not None and viewer.pk == self.player.account_id:
             return True
         return bool(getattr(self, setting) == Visibility.SIGNED_IN)
+
+
+class ClubMembership(_LinkMessagesModel, models.Model):
+    """A player's own word that they belong to a Club (#884, ADR 0173).
+
+    Create and delete it only through ``apps.players.memberships``. It is
+    self-declared: nobody approves it, it gives no right over a match, and it
+    is not a Club Role (``clubs.ClubRole``), which says who manages the
+    Club. Who else may see it is only in that module too. No admin shows whose it is: the Club's
+    delete page counts memberships and lists each by its number only.
+    """
+
+    player = models.ForeignKey(
+        Player,
+        on_delete=models.CASCADE,
+        related_name="club_memberships",
+        error_messages={"invalid": "Choose an existing player."},
+    )
+    club = models.ForeignKey(
+        "clubs.Club",
+        on_delete=models.CASCADE,
+        related_name="memberships",
+        error_messages={"invalid": "Choose an existing club."},
+    )
+    # For a home club chosen before memberships existed, when the migration
+    # ran: OPEN does not know when the player chose it.
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["club", "player"],
+                name="players_clubmembership_unique_pair",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: which Club a player joined is identifying.
+        return f"Club membership {self.pk}"
 
 
 class SignupHold(_LinkMessagesModel, models.Model):

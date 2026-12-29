@@ -42,6 +42,8 @@ MAY_NAME_IT = {
     "apps/players/api.py",
     "apps/players/estimate.py",
     "apps/players/migrations/0033_estimated_rating.py",
+    # Only as the migration it depends on.
+    "apps/players/migrations/0034_club_memberships.py",
     "apps/players/models.py",
     "apps/players/schemas.py",
     "apps/players/services.py",
