@@ -9,7 +9,7 @@ This answers the decision issue #74 asks for, and records the owner's decisions 
 
 This amends [ADR 0064](0064-organizer-and-application-vetting.md) (the sandbox check gate is deferred until the sandbox is hosted), [ADR 0010](0010-partner-application-model.md) (what `is_sandbox` means in production), [ADR 0067](0067-partner-bearer-authentication.md) (it left the token endpoint's sandbox rules to #74), and [ADR 0012](0012-match-submission-permissions.md) (match permissions now check sandbox status, see Implementation).
 
-Amended in place on 2026-12-29, by the owner's decision on #711: production's database is not recreated ([ADR 0152](0152-pilot-reset-recreates-the-database.md), withdrawn). This record said that it would be, to remove made-up matches from #62. Production held 0 matches on 2026-12-29. The argument that rests on the append-only Ledger is unchanged.
+Amended in place on 2026-12-29, by the owner's decision on #711: production's database is not recreated ([ADR 0152](0152-pilot-reset-recreates-the-database.md), superseded). This record said that it would be, to remove made-up matches from #62. Production held 0 matches on 2026-12-29. The argument that rests on the append-only Ledger is unchanged.
 
 ## Context
 

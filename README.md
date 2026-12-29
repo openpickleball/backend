@@ -455,13 +455,13 @@ Prices from DigitalOcean's pricing pages, checked 2026-11-27 (the off-platform b
 | Valkey | 1 GiB | $15.00 |
 | Total (production app) | | $45.15 |
 | sites app (`open-sites`, billed apart) | static sites only, on the free tier | $0.00 |
-| off-platform backup (in the backup account, billed apart): deferred until real player data exists | nothing is created until then | $0.00 |
+| off-platform backup (in the backup account, billed apart): starts before the pilot opens, or when the first real player signs up if that comes first | nothing is created until then | $0.00 |
 | off-platform backup, once on: Droplet | Basic `s-1vcpu-512mb-10gb` (512 MiB, 1 vCPU, 10 GiB disk, 500 GiB transfer) | $4.00 |
 | off-platform backup, once on: Spaces | subscription, 250 GiB of storage included | $5.00 |
 
 The sites app is billed apart from the production app. It costs $0.00 while it stays within the free tier: up to 3 apps with only static sites per team, each with 1 GiB of outbound transfer a month, and $0.02 per GiB past it.
 
-There is no staging environment. The production app and the sites app cost $45.15 a month while the sites app stays free, and the off-platform backup (ADR 0089) adds nothing until real player data exists, then $9.00 a month in the backup account: about $54 a month for all hosting once it is on ($45.15 plus $9.00). Each $5 container includes 50 GiB of outbound transfer, pooled across the app, and more costs $0.02 per GiB. Running beat inside the worker (`celery worker -B`) would save $5 a month, but decision Q16 in #1 keeps beat a separate process.
+There is no staging environment. The production app and the sites app cost $45.15 a month while the sites app stays free, and the off-platform backup (ADR 0089) adds nothing until it starts (before the pilot opens, or when the first real player signs up if that comes first), then $9.00 a month in the backup account: about $54 a month for all hosting once it is on ($45.15 plus $9.00). Each $5 container includes 50 GiB of outbound transfer, pooled across the app, and more costs $0.02 per GiB. Running beat inside the worker (`celery worker -B`) would save $5 a month, but decision Q16 in #1 keeps beat a separate process.
 
 #### Sites app
 

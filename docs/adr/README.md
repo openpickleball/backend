@@ -198,7 +198,7 @@ Add each record here when it merges.
 - [0149. The rating card shows only on apps the player linked](0149-rating-card-only-on-linked-apps.md) (issue #717)
 - [0150. OPEN takes no external ratings](0150-no-external-ratings.md) (issue #746)
 - [0151. Social login: the shared setup](0151-social-login-shared-setup.md) (issue #176)
-- [0152. The pilot reset recreates the database on the same cluster](0152-pilot-reset-recreates-the-database.md) (issue #711, withdrawn on 2026-12-28)
+- [0152. The pilot reset recreates the database on the same cluster](0152-pilot-reset-recreates-the-database.md) (issue #711, superseded on 2026-12-28)
 - [0153. Rules for community stats](0153-rules-for-community-stats.md) (issue #720; the match charts by month, weekday, and format, #722, the rating spread, #723, the ratings by age and by division, #733, and the live predictions and the upset rate, #735, are built)
 - [0154. An organizer voids a whole results upload](0154-organizers-void-a-results-upload.md) (issue #761)
 - [0155. Previewing a results file without recording it](0155-previewing-a-results-file.md) (issue #760)
