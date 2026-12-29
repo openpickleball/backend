@@ -1,6 +1,6 @@
 """Where a player stands in their age group and division (#738, ADR 0168).
 
-A standing is one of three words, such as "top 25%", for the player's stored
+A standing is one of three words, such as "top 25%", for the player's own
 rating next to two numbers of the last monthly release: the median and the
 top of the middle half of the player's own group, in the ratings by age and
 in the ratings by division.
@@ -15,8 +15,9 @@ groups (CS22). A way around this is a security bug (hard rule 8).
 ``percentile_population()`` decides whether the player counts now. The
 player's own settings are read only to give the reason when they do not.
 
-Nothing here is rating math (hard rule 2): the stored rating is only compared,
-and never rounded. Nothing is stored, cached, or logged.
+Nothing here is rating math (hard rule 2): the rating is only compared, and
+never rounded. It is the shown one (``apps.ratings.shown``, ADR 0170), because
+the chart holds shown ratings too. Nothing is stored, cached, or logged.
 """
 
 import re
@@ -36,6 +37,7 @@ from apps.players.age import ADULT_AGE, age_on, is_adult
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.ratings.models import RatingState
 from apps.ratings.percentiles import percentile_population
+from apps.ratings.shown import shown_rating
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -47,7 +49,7 @@ if TYPE_CHECKING:
 # this version does not know, from a newer version's release, is too small.
 GROUP_STANDING_MINIMUM: Final = 50
 _LARGE_ENOUGH: Final = frozenset(SizeRange) - {SizeRange.FROM_20}
-# A published number can be this much lower than the stored rating behind it.
+# A published number can be this much lower than the rating behind it.
 MARGIN: Final = Decimal("0.05")
 
 # The annotation's name on the player's RatingState: whether it counts now.
@@ -184,7 +186,9 @@ def _in_chart(
     if chart["version"] != version or not counted:
         return _no(NoStanding.UNAVAILABLE)
     return GroupStanding(
-        standing=_compared(state.rating, groups[name]),
+        standing=_compared(
+            shown_rating(state.rating, state.params_version), groups[name]
+        ),
         group=name,
         released_on=released_on,
     )

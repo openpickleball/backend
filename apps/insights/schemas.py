@@ -712,7 +712,7 @@ def _highlight_match_out(match: RatedMatch) -> HighlightMatchOut:
             ParticipantOut(code=player.code, display_name=player.display_name)
             for player in match.opponents
         ],
-        opponent_rating=match.opposing_team.rating,
+        opponent_rating=match.opposing_team.shown_rating,
         opponent_reliability=match.opposing_team.reliability,
         provisional=stored.provisional,
     )
@@ -830,7 +830,7 @@ def _match_map_item_out(match: RatedMatch) -> MatchMapItemOut:
         code=stored.code,
         played_on=stored.played_on,
         result=MatchResult(stored.result.value),
-        opponent_rating=match.opposing_team.rating,
+        opponent_rating=match.opposing_team.shown_rating,
         opponent_reliability=match.opposing_team.reliability,
         provisional=stored.provisional,
     )
