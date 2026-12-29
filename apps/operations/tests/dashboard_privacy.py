@@ -46,6 +46,7 @@ from django.utils.text import slugify
 
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import (
+    Club,
     OrganizerReport,
     OrganizerReportReason,
     OrganizerRereview,
@@ -71,7 +72,7 @@ from apps.operations.tests.reviewed_dashboard import ReviewedMetric
 from apps.partners.models import ApplicationReview
 from apps.partners.tests.factories import approved_application
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
-from apps.players.models import GenderDivision, Player
+from apps.players.models import ClubMembership, GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, normalize
 from apps.public_ids.models import IssuedCode
@@ -138,6 +139,7 @@ def make_marked_records() -> None:
     club = ClubFactory.create(
         name=f"{MARK} club", city=f"{MARK} city", region=f"{MARK} region"
     )
+    Club.objects.filter(pk=club.pk).update(picture_key=MARK, picture_version=MARK)
     organizer = OrganizerFactory.create(name=f"{MARK} organizer")
     event = EventFactory.create(
         name=f"{MARK} event",
@@ -152,6 +154,7 @@ def make_marked_records() -> None:
     Player.objects.filter(pk=player.pk).update(
         home_club=club, picture_key=MARK, picture_version=MARK
     )
+    ClubMembership.objects.create(player=player, club=club)
     account = player.account
     assert account is not None
     EmailAddress.objects.create(user=account, email=account.email, verified=True)
@@ -258,8 +261,11 @@ IDENTIFYING_FIELDS: Final = (
     "players.Player.city",
     "players.Player.region",
     "players.Player.home_club",
+    "players.ClubMembership.player",
+    "players.ClubMembership.club",
     "players.Player.picture_key",
     "clubs.Organizer.name",
+    "clubs.Club.picture_key",
     "platform_links.PlatformPlayerLink.platform_player_id",
     "socialaccount.SocialAccount.uid",
 )
