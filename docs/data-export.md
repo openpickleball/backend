@@ -33,7 +33,7 @@ One JSON object. Times are ISO 8601 in UTC. Dates are `YYYY-MM-DD`. Records go b
 | `submitted_matches` | Each match the Account submitted: `match` (code), `submitted_at`. |
 | `submission_batches` | Each upload or bulk request the Account submitted: `created_at`, `event` and `club` (codes or null), `matches` (codes), `expected_size`, and `results_file` (`code`, `status`, `error_code`, `location`, `game_target`, `win_by`, `score_cap`, `created_at`, `processed_at`, or null). Never the file's contents or report. |
 | `ratings` | The player's current ratings keyed by rating format, as the rating lookup shows them to the player (`RatingOut`, without the lookup's percentile, which is derived from other players' ratings, ADR 0109), each with its reliability, `reliability_level` (ADR 0110), `reliability_path` (the engine's estimate of what would raise the reliability, in every format; null for a rating stored before OPEN kept it, until the rating is next updated, ADR 0163), `established` (while it is false, the level is `new` or `building`), `matches_played`, `last_played` (in every format), `demonstration: true`, and `official` (true for `singles` and `doubles`, the official OPEN ratings; false for `mixed_doubles`, `doubles_men`, and `doubles_women`, which are category stats, ADR 0103), plus the stored detail: `rd`, `calculated_as_of`, `live_updates_since_recalculation`, `config_version`, `params_version` (null when the config is not a published parameter set), `parameter_fingerprint`, `engine_version`. Empty when there are none. |
-| `rating_history` | Each change to the player's ratings, oldest first (`RatingHistoryItemOut`, as the player's own rating history shows it), each with its reliability, `reliability_level`, `established`, `demonstration: true`, `official` (as for `ratings`), `match` (the causing match's code, or null), and `delta`, plus the same stored detail. |
+| `rating_history` | Each change to the player's ratings, oldest first (`RatingHistoryItemOut`, as the player's own rating history shows it), each with its reliability, `reliability_level`, `established`, `demonstration: true`, `official` (as for `ratings`), `match` (the causing match's code, or null), and `delta` (the change, or null), plus the same stored detail. |
 | `organizer_memberships` | Each Organizer the Account is a member of: `organizer` (code), `name`, `verified`, `verification_requested` (#229), `role`, `in_trial`, `trial` (the trial's progress while the Organizer is in its trial: `confirmed_matches`, `matches_required`, `earliest_end`, else null; #371), and `listed` (whether an admin listed it on the public listing on openpb.org, #539). |
 | `club_memberships` | Each Club the player is in (#884, ADR 0173), by OPEN Code: `club` (code), `name`, `joined_at` (for a home club chosen before Clubs had members, when OPEN added the membership). It includes a Club that is not available because an OPEN moderator took its page down, which `GET /api/v1/me/clubs` leaves out. |
 | `club_roles` | Each Club Role: `club` (code), `name`, `role`. |
@@ -52,6 +52,14 @@ One JSON object. Times are ISO 8601 in UTC. Dates are `YYYY-MM-DD`. Records go b
 | `push_subscriptions` | Each device that turned on push notifications (ADR 0075), oldest first: `service_host` (the host of the browser's push service), `created_at`, `last_used_at` (when the app last registered it). Never the endpoint or its keys. |
 | `audit_events` | The Audit Events about the Account's own records or made by the Account, oldest first (below). |
 
+### Ratings below 2.5
+
+Every rating in the file is the one OPEN shows, never below 2.0 ([ADR 0170](adr/0170-shown-ratings-never-below-2.md)). This covers `ratings`, `rating_history`, and the rating changes in `audit_events`.
+
+A rating calculated with parameter set `v2` or later can be lower than 2.5 in OPEN's database. The file then holds the shown rating, which is not the exact number OPEN stores. The engine's formula for it is public, and it gives the exact number back: see [The shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating). `params_version` says which parameter set a rating is from. `rd` is always as stored.
+
+For the same ratings, `delta` is the difference between the ratings before and after as OPEN shows them, at two decimals. For a `v1` rating it is the engine's own change.
+
 ### Audit events
 
 Each entry has:
@@ -61,7 +69,7 @@ Each entry has:
 - `target_type`, the target's model as `app.model`, such as `players.player`.
 - `target_code`, the target's OPEN Code, or null when it has none (the Account, the privacy settings, a rating, an agreement row) or no longer exists.
 - `actor`: `you` (the Account), `staff` (a staff Account), `other` (another Account or a Partner Application), or `system` (no actor, such as a rating replay).
-- `before` and `after`: the recorded values, only when the target is the Account, its Player, its privacy settings, one of its ratings, or one of its agreement rows. Row ids are removed. Null otherwise.
+- `before` and `after`: the recorded values (a rating as OPEN sends it), only when the target is the Account, its Player, its privacy settings, one of its ratings, or one of its agreement rows. Row ids are removed. Null otherwise.
 
 A rating a replay removed keeps its events: each rating change event names the player's OPEN Code. Events recorded before that was added name no player, so a rating removed before then has no events here; its removal still shows in `rating_history`.
 

@@ -1,8 +1,8 @@
 # 0170. No rating shown below 2.0: the backend keeps the real rating and sends a shown one
 
-- Status: Accepted (approved by the maintainer on 2026-12-29; nothing is built yet)
+- Status: Accepted (approved by the maintainer on 2026-12-29; built in issue #863)
 - Date: 2026-12-27
-- Will amend, when it is built: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) and [ADR 0031](0031-rating-lookup-and-history.md) (a rating is stored as the engine gives it, but sent as its shown rating), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), [ADR 0156](0156-rating-change-on-a-players-match-list.md), [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md), and [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (a change is the difference of two shown ratings, not the engine's `delta`), [ADR 0051](0051-player-data-export.md), [ADR 0079](0079-peak-ratings.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0135](0135-webhook-events-outbox.md), [ADR 0145](0145-rating-change-emails.md), [ADR 0153](0153-rules-for-community-stats.md), and [ADR 0168](0168-where-a-player-stands-in-their-group.md) (each uses shown ratings), and [ADR 0074](0074-player-rankings.md) and [ADR 0146](0146-match-prediction.md) (order and chances rest on the real ratings, and the ratings beside them are shown)
+- Amends: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) and [ADR 0031](0031-rating-lookup-and-history.md) (a rating is stored as the engine gives it, but sent as its shown rating), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), [ADR 0156](0156-rating-change-on-a-players-match-list.md), [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md), and [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (a change is the difference of two shown ratings, not the engine's `delta`), [ADR 0051](0051-player-data-export.md), [ADR 0079](0079-peak-ratings.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0135](0135-webhook-events-outbox.md), [ADR 0145](0145-rating-change-emails.md), [ADR 0153](0153-rules-for-community-stats.md), and [ADR 0168](0168-where-a-player-stands-in-their-group.md) (each uses shown ratings), and [ADR 0074](0074-player-rankings.md) and [ADR 0146](0146-match-prediction.md) (order and chances rest on the real ratings, and the ratings beside them are shown)
 
 This is the decision record for issue #863. The maintainer chose the rule on 2026-12-26, and this record does not reopen it. It adds where the rule applies, what happens to stored ratings, and what the engine must provide.
 
@@ -11,7 +11,7 @@ This is the decision record for issue #863. The maintainer chose the rule on 202
 - **The engine provides the function, and the backend applies it when it sends a rating.** An app shows what it gets.
 - **Stored ratings do not change.** The database keeps the engine's real rating. No column is added, and no stored row is rewritten.
 - **It starts with parameter set `v2`.** A rating calculated under `v1` is sent as it is today.
-- **It needs an engine release that has `shown_rating`.** Engine 1.2.0, released on 2026-12-29, is the first. The backend still pins 1.1.0.
+- **It needs an engine release that has `shown_rating`.** Engine 1.2.0, released on 2026-12-29, is the first, and the backend pins it.
 - **Issue #881 (load `v2`) needs all of #863 built, not only this record.**
 
 ## What the maintainer decided
@@ -147,9 +147,8 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Behavior | Returns a rating of 2.5 or more unchanged, and a lower one compressed. Never below 2.0, and never puts a lower rating above a higher one. No rounding |
 | Errors | `EvaluationError` for anything that is not a finite `int` or `float`. The database already refuses a rating that is not finite |
 | Where it is | Merged in openpickleball/engine#250 and released in engine 1.2.0 on 2026-12-29, together with `v2` |
-| What is missing | The pin. The backend still installs 1.1.0, which has neither `shown_rating` nor `v2` |
 
-No other engine change is needed. This record sets no date for the upgrade. The pin moves by `docs/engine.md`, "Upgrading the engine", which needs a recompute even while `v1` stays loaded.
+No other engine change is needed. The pin moved to 1.2.0 with this build. After its deploy, a recompute is needed by `docs/engine.md`, even while `v1` stays loaded.
 
 A later engine release that changes what `shown_rating` returns would move shown numbers with no replay. Treat that as a new decision with its own record.
 

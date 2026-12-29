@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-25
 - Amends: [ADR 0031](0031-rating-lookup-and-history.md) (one more read of a player's ratings), [ADR 0086](0086-partner-rating-reads.md) (the partner batch can carry peaks), [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (`view_as` on one more read), [ADR 0110](0110-reliability-levels.md) (a peak has no level), and [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) (one more reader of the match updates)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: each rating sent is the shown one, never below 2.0)
 
 This answers issue #174. An earlier text of this record, from 2026-11-29, was never merged. It read peaks from the rating history.
 

@@ -14,6 +14,7 @@
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no rating carries `imported_reliability`)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each rating in the lookup carries `reliability_path`, null to another Account on a category stat)
 - Amended by: [ADR 0079](0079-peak-ratings.md) (#174: a player's peak ratings, shown to every signed-in Account that sees the current ratings)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a rating is stored as the engine gives it, but sent as its shown rating, never below 2.0)
 
 ## Context
 

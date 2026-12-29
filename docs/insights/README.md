@@ -36,7 +36,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The group standing compares your stored rating with a community chart, and has a `reason` in place of the states below. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The group standing compares your stored rating with a community chart, and has a `reason` in place of the states below. Every rating and average here is a shown rating, never below 2.0 ([ADR 0170](../adr/0170-shown-ratings-never-below-2.md)). The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -152,13 +152,13 @@ An opponent whose Account is inactive or deleted is hidden: no name and no code 
 
 ### Highlights
 
-`get_my_highlights` takes a `format` and covers all your counted matches in it, with no dates. It shows what the engine stored for each match (`ratings.MatchUpdate`, [ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)). The backend works out no chance and no rating. It only takes 1 minus a chance for the other team, the plain mean of two partners' ratings, which is what the engine itself compares, the difference between two teams, and the share of matches won.
+`get_my_highlights` takes a `format` and covers all your counted matches in it, with no dates. It shows what the engine stored for each match (`ratings.MatchUpdate`, [ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)). The backend works out no chance and no rating. It only takes 1 minus a chance for the other team, the plain mean of two partners' ratings, the difference between two teams, and the share of matches won.
 
 - **Upsets.** A match won by a team with under a 40 percent chance. `won` holds those your team won, and `lost` those it lost. Exactly 40 percent is not an upset, and neither is a match with the result `neither`. The newest 10 each way are listed. The counts hold them all.
-- **Best wins.** Your 5 wins against the teams with the highest rating just before the match. For equal ratings, the newest comes first. The list is empty until you have 3 wins.
-- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. All five are always in the answer.
+- **Best wins.** Your 5 wins against the teams with the highest `opponent_rating`. For equal ratings, the newest comes first. The list is empty until you have 3 wins.
+- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. It uses the stored ratings, whose mean is what the engine compares, not the shown ones. Below 2.5 shown ratings are closer together, so a match can be in a group with a wider gap than the numbers you see. All five are always in the answer.
 - **`win_chance`** is your own team's, from 0 to 1. The engine gives none for a few matches. Such a match is not looked at for upsets, and `matches_left_out` inside `upsets` counts it. The other two parts still use it.
-- **`opponent_rating`** always comes with `opponent_reliability`. The reliability is from just after the match, because the one before it is not stored.
+- **`opponent_rating`** is the other team's shown rating just before the match, in doubles the plain mean of its two players'. It always comes with `opponent_reliability`. The reliability is from just after the match, because the one before it is not stored.
 - **Values can change.** Every replay rates every match again. A value from a live update is marked `provisional` until the next replay, and so is a rating gap group that holds one.
 - **Before the first replay**, only matches a live update has rated have stored values. The others are only counted, in `matches_left_out`.
 - **Doubles** uses the overall doubles values for every doubles match. The answer never says which kind of doubles it was, because that would tell a player's gender division.
@@ -182,9 +182,9 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 ### Match map
 
-`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating the engine stored for the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean, in doubles, of the two opponents' ratings, and of their reliabilities.
+`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating from just before the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean, in doubles, of the two opponents' ratings, and of their reliabilities.
 
-- **`opponent_rating`** is the other team's, just before the match. In doubles it is the plain mean of its two players'.
+- **`opponent_rating`** is the other team's shown rating, just before the match. In doubles it is the plain mean of its two players'.
 - **`opponent_reliability`** always comes with it. It is from just after the match, because the one before it is not stored.
 - **Your own ratings are not in it.** Those around a left-out match would give back directly what it changed. In singles they can still be worked out from `opponent_rating` and `get_player_performance`, so this is less data shown, not a full protection. A chart takes its line from `list_player_rating_history`. Its rows are dated by when they were recorded (`recorded_at`), not by the date played.
 - **What is listed.** The newest 200 matches with stored ratings, in the order of play, oldest first. There are no pages, because the chart is one picture and `list_my_matches` has every match. The list is empty until you have 5.
@@ -196,7 +196,7 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 ### Group standing
 
-`get_my_group_standing` takes a `rating_format`, `singles` or `doubles`. It compares your current rating with your group in the last monthly charts `ratings_by_age` and `ratings_by_division`, each on its own. [ADR 0168](../adr/0168-where-a-player-stands-in-their-group.md) has the rule and the reasons for it.
+`get_my_group_standing` takes a `rating_format`, `singles` or `doubles`. It compares your current shown rating with your group in the last monthly charts `ratings_by_age` and `ratings_by_division`, each on its own. [ADR 0168](../adr/0168-where-a-player-stands-in-their-group.md) has the rule and the reasons for it.
 
 | `standing` | When |
 | --- | --- |
@@ -268,7 +268,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 - **Who is counted.** A chart about players counts only those a percentile counts: they show in rankings, and their rating is established and not provisional. A chart by age, division, or state also needs the player to show that detail. No chart about players counts anyone under 18. A chart about matches counts every counted match and says nothing about who played.
 - **Opting out.** A player who leaves rankings is gone from every chart about players at the next release. One who hides their age, division, or place is gone from the chart by that detail. Match charts still count their matches.
 - **Minimums.** A chart shows only when it has enough players or matches, and a group only when it is large enough.
-- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. A rating statistic is a stored rating of the group, picked by its position and never averaged, then rounded to 0.1.
+- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. A rating statistic is the shown rating of one player in the group, picked by its position and never averaged, then rounded to 0.1.
 - **Merging.** A rating or age band that is too small joins its neighbor.
 - **A second hidden group.** Other groups of players that are too small are hidden. Then the smallest group that would have shown is hidden too, so the first cannot be found by subtraction. The division chart has only two groups, so it shows both or neither.
 - **At least three groups.** A chart about players with fewer is withheld. The division chart is the exception.
@@ -381,9 +381,10 @@ The lists above name the main tests and the places we know no test checks. Run t
 
 ## How the engine works
 
-The backend shows what the engine stored and never works out a rating. These pages are for the engine version OPEN pins, 1.1.0:
+The backend shows what the engine gives and never works out a rating. These pages are for the engine version OPEN pins, 1.2.0:
 
 - [What a rating means](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#what-a-rating-means)
+- [The shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating)
 - [Reliability](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#reliability)
 - [Win probability](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#win-probability)
 - [Evaluation and calibration](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#evaluation-and-calibration)

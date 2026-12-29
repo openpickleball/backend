@@ -14,7 +14,7 @@ decision Q4's git pin in issue #1). Never install it from a git tag or from
 TestPyPI. `pyproject.toml` names the version:
 
 ```toml
-"openpickleball-engine==1.1.0",
+"openpickleball-engine==1.2.0",
 ```
 
 Since version 1.1.0, a player with only self-reported matches stays below 60
@@ -82,13 +82,32 @@ plain data. It does no rating math.
   changes this fails it.
 - `simulate_change()` answers a score simulation (#736, ADR 0160). It loads the
   engine snapshot into a new engine, records the made-up match there, and
-  returns one player's change. Nothing is saved. If a test in
+  returns one player's change, with that player's rating before and after it.
+  Nothing is saved. If a test in
   `test_rating_simulation_engine.py` fails after an upgrade, read ADR 0160
   again.
 
+- `shown_rating()` calls the engine's function of the same name, which gives
+  the rating to send for a stored one (#863, ADR 0170). Only
+  `apps/ratings/shown.py` calls it.
+
+## Shown ratings
+
+Parameter set `v2` can give a rating below 2.0. OPEN stores it as it is and
+sends the engine's shown rating instead, which is never below 2.0. The engine
+explains it under
+["The shown rating"](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating).
+
+- `apps/ratings/shown.py` gives every rating and every change that OPEN sends.
+- The parameter set stored with each rating decides. A `v1` rating is sent as
+  it is stored. So nothing that OPEN sends changes while `v1` is loaded.
+- A later engine release that changes what `shown_rating` returns would move
+  the numbers people see with no replay. That needs a decision and a record of
+  its own (ADR 0170).
+
 ## New players and their opponents
 
-A new player's rating is uncertain. This is what engine 1.1.0 does with a
+A new player's rating is uncertain. This is what engine 1.2.0 does with a
 match between a new player and an established one (issue #51):
 
 - **The result counts the same.** It counts as much as one against an
@@ -112,11 +131,11 @@ other meaning here: a rating from a live update between replays (the API's
 and the API tells apps not to show it to players (ADR 0167).
 
 In the engine's code, the step is in
-[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_engine.py#L1401)
+[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.2.0/src/open_engine/_engine.py#L1401)
 and the uncertainty it reads is in
-[`player_k`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_math.py#L172).
+[`player_k`](https://github.com/openpickleball/engine/blob/v1.2.0/src/open_engine/_math.py#L214).
 The model document says the same under
-["K"](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#k).
+["K"](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#k).
 [openpickleball/engine#14](https://github.com/openpickleball/engine/issues/14)
 is where this came from: before it, a new opponent made an established player
 move more.
@@ -138,7 +157,7 @@ version, deploy, then run the recompute (`recompute_ratings`, below).
 ## The engine version
 
 `apps.ratings.engine_adapter.engine_version()` returns the installed engine's
-version, such as `1.1.0`:
+version, such as `1.2.0`:
 
 ```bash
 uv run python manage.py shell -c "from apps.ratings.engine_adapter import engine_version; print(engine_version())"

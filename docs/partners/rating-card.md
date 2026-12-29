@@ -122,6 +122,7 @@ Use a width of at least 320 with these heights. A taller frame also works: the c
 
 - The player's OPEN Code. Never a name.
 - The doubles rating, or "No Doubles rating yet". The singles rating too, when the player has one.
+- Each rating with two decimals, never below 2.00.
 - How reliable each rating is: New, Building, or Reliable.
 - When the ratings were last updated: one date, the latest, on the `compact` card, and a date for each rating on the `full` card.
 - "Pilot rating": these ratings may change as OPEN refines the system. No OPEN rating is live yet, so do not present them as official.

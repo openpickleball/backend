@@ -28,6 +28,8 @@ A match counts for a peak only when it left the player with a **reliability** of
 
 Each peak comes with the reliability it had then. Always show it next to the rating.
 
+OPEN never shows a rating below 2.0. In the newer rating scale it plans to use (parameter set `v2`), ratings below 2.5 are squeezed together to stay above 2.0. Players keep their order, so the highest rating is still the highest one shown.
+
 ## What to watch for
 
 - **New matches take up to about a week.** Peaks come from a full recalculation of every match, which normally runs about once a week. After a recent win, the current rating can be higher than the peak. That is why you look at both.

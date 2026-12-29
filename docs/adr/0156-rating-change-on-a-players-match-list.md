@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#702: the player reading their own list gets the change from the match's current engine update, so a replay can move it; everyone else, the preview included, still gets what this record says)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a change on a rating from parameter set `v2` on is the difference of two shown ratings, not the engine's `delta`)
 
 This answers issue #787. It amends [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (which rating changes another Account can tie to a match), [ADR 0101](0101-rating-change-on-my-matches.md) and [ADR 0106](0106-rating-change-on-a-single-match.md) (which match responses carry `rating_change`). It also adds a way to learn what [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md), [ADR 0080](0080-profile-age-group-and-gender-division.md), and [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) keep out of the API's answers: a doubles match's category.
 

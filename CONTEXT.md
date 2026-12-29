@@ -258,7 +258,11 @@ _Avoid_: history table, log.
 ## Ratings
 
 **Rating**:
-A number on the 2.0 to 8.0 scale for one Player in one Rating Format. Engine: `RatingState.rating`, `PlayerSummary.rating`. Backend: `ratings.RatingState`, one row per Player and Rating Format.
+A number for one Player in one Rating Format, as the engine gives it, up to 8.0. The lowest is 2.0 under parameter set `v1` and 0.0 under `v2`. OPEN stores it and calculates with it, and sends the Shown Rating made from it. Engine: `RatingState.rating`, `PlayerSummary.rating`. Backend: `ratings.RatingState`, one row per Player and Rating Format.
+
+**Shown Rating**:
+The number OPEN sends for a Rating: never below 2.0. From 2.5 up it is the Rating itself. Below 2.5 it is compressed, so players keep their order. A Rating calculated under parameter set `v1` is sent as it is. OPEN never stores it as a Rating or gives it to the engine. A Shown Change is the Shown Rating after minus the one before, each at two decimals (ADR 0170). Engine: `shown_rating`. Backend: `apps/ratings/shown.py`.
+_Avoid_: display rating, adjusted rating, real rating (say Rating for the stored one).
 
 **Rating Format**:
 The kind of play a rating covers: `singles`, `doubles`, `mixed_doubles`, `doubles_men`, `doubles_women`. Only `singles` and `doubles` are Official Ratings; the other three are category formats, whose values are Category Stats. A Match in a category format also updates the overall `doubles` Official Rating. The engine computes every format (ADR 0103). Engine: `RatingFormat`.
@@ -340,7 +344,7 @@ The provenance stored with every Replay: as-of date, config version, config fing
 A rating change applied when a Match arrives, between Replays. Live Updates are provisional and labeled with how many have occurred since the last Replay. Engine: `RatingEngine.record`, `RatingState.live_updates_since_replay`, `PlayerSummary.live_updates_since_recalculation`. Backend: `live_updates_since_recalculation` and the `provisional` property on `ratings.RatingState`; the `apps.ratings.tasks.update_ratings_for_match` task applies one when a Match is confirmed (ADR 0027). A Match played before a player's last match is late: it is not applied live and waits for a Replay.
 
 **Match Update**:
-What the engine reported for one Match in one Rating Format: the share of the points it expected team A to win, the share it rated team A on, team A's chance to win, and each Player's Rating before and after. A category doubles Match usually has two, its own and overall doubles. OPEN keeps them for the current Ledger only: every Replay replaces them all, and a Live Update adds those of its Match, provisional until the next Replay. They are worked out from the Ledger and are not part of it. A signed-in player sees their own results against what their Rating predicted, in singles or doubles and with each named doubles partner, their Upsets, their best wins, their results by Rating Gap, their Match Map, and how each of their own Matches changed their Rating and why from them. Other players see that change only as the Live Update stored it in the Rating History (ADR 0166). Engine: `MatchUpdate`, `replay_with_updates`. Peak Ratings come from them too, and so do the live predictions and the upset rate in Community Stats, which name nobody. Backend: `ratings.MatchUpdate`, `apps.ratings.own_matches`, `apps.ratings.match_changes`, `apps.ratings.explanations`, `apps.ratings.peaks` (ADR 0162).
+What the engine reported for one Match in one Rating Format: the share of the points it expected team A to win, the share it rated team A on, team A's chance to win, and each Player's Rating before and after. A category doubles Match usually has two, its own and overall doubles. OPEN keeps them for the current Ledger only: every Replay replaces them all, and a Live Update adds those of its Match, provisional until the next Replay. They are worked out from the Ledger and are not part of it. A signed-in player sees their own results against what their Rating predicted, in singles or doubles and with each named doubles partner, their Upsets, their best wins, their results by Rating Gap, their Match Map, and how each of their own Matches changed their Rating and why from them. Other players see only the change from the Live Update, from the Rating History (ADR 0166). Engine: `MatchUpdate`, `replay_with_updates`. Peak Ratings come from them too, and so do the live predictions and the upset rate in Community Stats, which name nobody. Backend: `ratings.MatchUpdate`, `apps.ratings.own_matches`, `apps.ratings.match_changes`, `apps.ratings.explanations`, `apps.ratings.peaks` (ADR 0162).
 _Avoid_: rating change (one Player's `delta`), Rating History (what OPEN showed over time).
 
 **Engine Snapshot**:
@@ -364,7 +368,7 @@ A Player's highest Rating in one Rating Format right after a counted Match that 
 _Avoid_: best rating, calling a window peak a lifetime high.
 
 **Player Stats**:
-A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean current Rating of their partners and opponents. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). A Player's partner records (matches, wins, and losses with each doubles partner) and head-to-head record against one opponent (overall, singles, and overall doubles) are part of their stats too, never split by doubles category, and shown to others only when the stats Privacy Setting shows them (for a head-to-head, both players' settings, ADR 0097). The two players of a head-to-head always see it, whatever either one's settings, while the other's Account is active (ADR 0078). Here a partner is a doubles teammate, not a Partner. Backend: `apps.ratings.stats.player_stats`, `apps.ratings.records`.
+A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean Shown Rating of their partners and opponents now. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). A Player's partner records (matches, wins, and losses with each doubles partner) and head-to-head record against one opponent (overall, singles, and overall doubles) are part of their stats too, never split by doubles category, and shown to others only when the stats Privacy Setting shows them (for a head-to-head, both players' settings, ADR 0097). The two players of a head-to-head always see it, whatever either one's settings, while the other's Account is active (ADR 0078). Here a partner is a doubles teammate, not a Partner. Backend: `apps.ratings.stats.player_stats`, `apps.ratings.records`.
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Personal Insights**:
@@ -396,11 +400,11 @@ A counted Match won by the team that had under a 40 percent chance to win, by th
 _Avoid_: surprise, lucky win (the engine says how likely it was, not why it happened).
 
 **Rating Gap**:
-The other team's Rating minus the player's own team's, both just before a counted Match, from its Match Update. A doubles team's Rating is the plain mean of its two players'. It sorts a signed-in player's own Matches into five fixed groups, from much lower to much higher (#731). Backend: `apps/insights/highlights.py`.
+The other team's Rating minus the player's own team's, both just before a counted Match, from its Match Update. It uses the stored Ratings, not the Shown Ratings. A doubles team's Rating is the plain mean of its two players'. It sorts a signed-in player's own Matches into five fixed groups, from much lower to much higher (#731). Backend: `apps/insights/highlights.py`.
 _Avoid_: win chance (the engine gives that, and it is not worked out from the gap).
 
 **Match Map**:
-A signed-in player's newest counted Matches in singles or doubles, at most 200, each with its date, its result, and the other team's Rating just before the Match, from its Match Update. A doubles team's Rating is the plain mean of its two players'. It does not hold the player's own Ratings, lists nothing under 5 Matches, and never names anyone else (#786). Backend: `apps/insights/match_map.py`.
+A signed-in player's newest counted Matches in singles or doubles, at most 200, each with its date, its result, and the other team's Shown Rating just before the Match, from its Match Update. For a doubles team it is the plain mean of its two players'. It does not hold the player's own Ratings, lists nothing under 5 Matches, and never names anyone else (#786). Backend: `apps/insights/match_map.py`.
 _Avoid_: location map (it shows no place), Rating History (how the player's own Rating changed).
 
 **Frozen**:

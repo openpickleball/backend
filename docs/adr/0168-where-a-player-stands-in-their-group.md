@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-27
 - Amends: [ADR 0153](0153-rules-for-community-stats.md) (CS24: the backend may compare the player's own rating with a published chart, for that player only), and [ADR 0077](0077-leaving-rankings.md) and [ADR 0109](0109-rating-percentiles.md) (one more read of `ranking_visibility`, the player's own, only to say why they have no standing)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: each rating sent is the shown one, never below 2.0)
 
 This answers issue #738. The maintainer accepted it on 2026-12-27. It is built: `GET /api/v1/me/insights/group-standing`, `get_my_group_standing`, from `apps/insights/group_standing.py`.
 
