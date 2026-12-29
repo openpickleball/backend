@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: the Events of a Club that is taken down are a 404 for everyone but its own admins)
+- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a list of the Club's matches, "not built" below, is built, with its own rule for who is shown)
 - Date: 2026-12-19
 
 This answers issue #260.

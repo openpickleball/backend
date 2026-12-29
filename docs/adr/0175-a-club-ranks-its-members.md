@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-29
+- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: the limits that the ranking and the member list share count the Club's match list too)
 
 This is the decision record for issue #886. It amends [ADR 0009](0009-personal-data.md) (a Club's ranking also shows who is in the Club), [ADR 0018](0018-player-search-by-display-name.md) (leaving search also leaves the rankings of the player's Clubs), [ADR 0030](0030-api-throttling.md) (two operations share one throttle), [ADR 0074](0074-player-rankings.md) (a second ranking operation), [ADR 0077](0077-leaving-rankings.md) (what leaving rankings covers, and its decision 5), and [ADR 0173](0173-players-join-clubs.md) (a Club shows more than who its members are).
 

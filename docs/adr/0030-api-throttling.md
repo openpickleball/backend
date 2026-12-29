@@ -16,6 +16,7 @@
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: uploading and reporting a Club's picture have their own day throttles, `API_CLUB_PICTURE_THROTTLE_PER_DAY` and `API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY`, in place of the Account throttle)
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's member list has its own throttle, with player search's fixed limits, in place of the Account throttle)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: a Club's member list and its ranking share one throttle, `ClubMembersThrottle`, in place of the Account throttle)
+- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a Club's match list shares `ClubMembersThrottle` too, so three operations count together)
 
 ## Context
 
