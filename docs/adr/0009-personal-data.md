@@ -27,7 +27,7 @@
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club's picture is treated as identifying personal data: it can show people. It belongs to the Club, so it stays when its uploader's Account is deleted)
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: which Clubs a player is in is identifying personal data, and a Club's member list shows it to signed-in Accounts while the player's settings allow it, which a player aged 13 to 17 cannot do before 18)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: a Club's ranking shows signed-in Accounts the members with an established rating, so also that they are in the Club, while the player's ranking, Club, and search settings all allow it)
-- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a Club's match list shows signed-in Accounts who played there and when, only for matches in which every player shows their Clubs and is 18 or older; the birth year and month are read to check that)
+- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a Club's match list shows signed-in Accounts who played in the matches that name the Club, and when, only for matches in which every player shows their Clubs and is 18 or older; the birth year and month are read to check that)
 
 ## Context
 

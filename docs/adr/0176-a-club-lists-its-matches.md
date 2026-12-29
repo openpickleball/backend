@@ -21,7 +21,7 @@ ADR 0173 has the setting it needs: `club_visibility`, with which a player shows 
 
 A match is listed only when it names the Club, it counts, and every player in it may be shown.
 
-- **It names the Club itself** (`Match.club`), as issue #887 asks. This is the Club that every match response shows. A match of an Event at the Club that does not name the Club itself is not listed. Today only an app's submission can name a Club, and a correction keeps the one it had. So matches from a CSV results file, matches an Organizer adds by hand, and an app's matches sent without `club` are not in the list, even when their Event is at the Club.
+- **It names the Club itself** (`Match.club`), as issue #887 asks. This is the Club that every other match response shows. A match of an Event at the Club that does not name the Club itself is not listed. Today only an app's submission can name a Club, and a correction keeps the one it had. So matches from a CSV results file, matches an Organizer adds by hand, and an app's matches sent without `club` are not in the list, even when their Event is at the Club.
 - **It counts.** It is confirmed, and not on hold as a possible repeat. A match that was corrected is voided, so only its correction shows.
 - **Every player shows their Clubs.** Each one has an active Account and `club_visibility` at signed-in players (`shows_clubs_q()`). One player who does not takes the whole match out, on either team. A deleted player hides their matches too.
 - **Every player is known to be 18 or older today.** A player whose birth year or month is missing is not known to be an adult, so they take the match out too.
@@ -44,7 +44,7 @@ The rule is in one function, `club_matches()` in `apps/matches/club_matches.py`.
 The match's OPEN Code, format, date, scoring, teams (each player's OPEN Code and display name), games, and the Event's name.
 
 - **The Event by name only.** The Organizer is not shown, by name or by OPEN Code, for the reason in ADR 0147: for an Organizer that is one person, the code points to that person. The Event's own code is left out too, since nothing here opens it.
-- **An Event the Club no longer lists can still be named.** `list_club_events` leaves out an Event whose Organizer lost its verification, the Club's grant, or its last member (ADR 0147). Its matches stay here, with its name. This is accepted. A recorded match keeps naming its Event everywhere (ADR 0053, ADR 0147), every signed-in player sees the same name on a player's match list, and an Event's name is not classed as an identifying field. The cost is that such a name may hold a person's name, also of somebody whose Account is deleted, and that a Club that removed its grant does not take the Event's name off its matches.
+- **An Event that is not in the Club's list of Events can still be named.** `list_club_events` leaves out an Event whose Organizer lost its verification, the Club's grant, or its last member (ADR 0147). Its matches stay here, with its name. An app can also send a match that names this Club under an Event at another Club, which this Club's Events never listed. Both are accepted. A recorded match keeps naming its Event everywhere (ADR 0053, ADR 0147), every signed-in player sees the same name on a player's match list, and an Event's name is not classed as an identifying field. The cost is that such a name may hold a person's name, also of somebody whose Account is deleted, and that a Club that removed its grant does not take the Event's name off its matches.
 - **Nothing else.** Not who sent the match or which app did, when it was recorded, its place name, a rating change, or anything about the viewer. So the answer is the same for everyone, a player in the match and a Club admin included.
 - **Nothing says that a match was left out.** `count` counts only the listed matches, pages are full, and offsets run over the listed matches. A Club with nothing to show gets an empty page.
 - An unknown Club gets 404. So does one that OPEN moderators took down, except for its own admins.
@@ -62,7 +62,7 @@ Each of these is accepted. The project owner accepted the first on 2026-12-28.
 - **Somebody in a match hides their Clubs.** A player's own match list (ADR 0097) shows confirmed matches with the Club's name. One that is missing here has a player who hides their Clubs. In singles, for a viewer who knows that one of the two shows theirs, that is the opponent. A match can also be missing because a player is under 18, or because it is on hold as a possible repeat (a player's own list shows held matches to others). Nothing says which.
 - **A player left player search.** A player who is in the matches here, whose profile shows this Club as home club, and who is not in the member list, has left search. ADR 0173 accepts this for the profile and the member list.
 - **Changes over time.** Reading the list or its `count` again and again shows that a match came or went.
-- **After a rollback to v0.3.0, a player may be under 18.** Until `repair_club_members` runs, a player whose profile shows their home club, but whose matches there are missing here, may be aged 13 to 17.
+- **After a rollback to v0.3.0, a player may be under 18.** Until `repair_club_members` runs, a player whose profile shows their home club, but whose matches that name the Club are missing here, may be aged 13 to 17.
 
 ## Consequences
 
