@@ -30,6 +30,7 @@ from urllib.parse import urljoin, urlsplit
 
 import pytest
 from allauth.account.models import EmailAddress
+from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
 from django.apps import apps
@@ -122,6 +123,8 @@ from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, normalize
 from apps.public_ids.models import IssuedCode
 from apps.ratings.models import (
+    EngineSnapshot,
+    LiveUpdateRefusal,
     RatingNotice,
     RatingPercentile,
     RatingReplayRequest,
@@ -186,8 +189,10 @@ def _player(number: int, division: str, **values: Any) -> Player:
 def make_marked_records() -> None:
     """A record of each kind that holds personal data or text someone typed.
 
-    Left out: sessions, OAuth tokens, and allauth's keys and tokens, which
-    hold secrets and row ids only; password hashes and signing secrets; and
+    Left out: OAuth tokens and allauth's keys and tokens, which hold secrets
+    and row ids only; TOTP and recovery code rows, which are encrypted
+    secrets; password hashes and signing secrets; stored sessions, which are
+    encoded, so a search of the text would not see a mark in one; and
     ``SocialAccount.extra_data``, which OPEN always stores empty.
     """
     start_row_ids_high()
@@ -235,6 +240,7 @@ def make_marked_records() -> None:
         purpose=f"{MARK} purpose",
         security_contact_email=f"{MARK}.security@example.com",
         redirect_uris=f"https://{MARK}.example.com/callback",
+        post_logout_redirect_uris=f"https://{MARK}.example.com/signed-out",
         allowed_origins=f"https://{MARK}.example.com",
         card_origins=f"https://{MARK}.example.com",
     )
@@ -344,6 +350,11 @@ def _make_account_records(
         region=f"{MARK} region",
         password_marker=MARK,
     )
+    Authenticator.objects.create(
+        user=account,
+        type=Authenticator.Type.WEBAUTHN,
+        data={"name": f"{MARK} passkey", "credential": {}},
+    )
     PictureReport.objects.create(
         player=player,
         reporter=account,
@@ -436,6 +447,10 @@ def _make_match_records(
         match=disputed, player=player, decision=ConfirmationDecision.DISPUTE
     )
     VoidDispute.objects.create(match=disputed, player=player)
+    # The disputed match, which waits for no rating, so no count changes.
+    LiveUpdateRefusal.objects.create(
+        snapshot=EngineSnapshot.objects.get(), match=disputed
+    )
     Notification.objects.create(
         account=account, kind=NotificationKind.MATCH_HELD, match=held
     )
@@ -532,6 +547,7 @@ OTHER_FIELDS: Final = (
     "matches.ResultsFile.report",
     "matches.SubmissionBatch.submitted_by_user",
     "matches.VoidDispute.player",
+    "mfa.Authenticator.data",
     "notifications.Notification.account",
     "notifications.PushSubscription.auth",
     "notifications.PushSubscription.endpoint",
@@ -545,6 +561,7 @@ OTHER_FIELDS: Final = (
     "partners.PartnerApplication.card_origins",
     "partners.PartnerApplication.client_id",
     "partners.PartnerApplication.name",
+    "partners.PartnerApplication.post_logout_redirect_uris",
     "partners.PartnerApplication.purpose",
     "partners.PartnerApplication.redirect_uris",
     "partners.PartnerApplication.security_contact_email",
@@ -559,6 +576,7 @@ OTHER_FIELDS: Final = (
     "players.SignupHold.last_name",
     "players.SignupHold.region",
     "ratings.EngineSnapshot.snapshot",
+    "ratings.LiveUpdateRefusal.match",
     "ratings.MatchUpdate.players",
     "ratings.RatingHistory.player",
     "ratings.RatingNotice.player",
