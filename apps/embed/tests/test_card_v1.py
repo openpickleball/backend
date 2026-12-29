@@ -6,17 +6,15 @@ on shows nothing.
 """
 
 import pytest
-from django.test import Client, override_settings
+from django.test import Client
 
 from apps.embed.tests.cards import shown_player
 
 
-@pytest.mark.parametrize("on", [True, False])
 @pytest.mark.parametrize("code", ["P-AAAA-AAAA", "zzz", "P-%00%3Cb%3E"])
-def test_every_code_gets_the_neutral_card_with_no_query(code: str, *, on: bool) -> None:
+def test_every_code_gets_the_neutral_card_with_no_query(code: str) -> None:
     # No ``django_db`` mark: a query would fail the test.
-    with override_settings(RATING_CARDS_ENABLED=on):
-        response = Client().get(f"/embed/v1/players/{code}/card?theme=dark")
+    response = Client().get(f"/embed/v1/players/{code}/card?theme=dark")
 
     assert response.status_code == 200
     assert b"Rating not available" in response.content

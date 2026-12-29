@@ -9,7 +9,6 @@ Made-up data only.
 from typing import Any
 
 import pytest
-from django.test import override_settings
 
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -23,7 +22,6 @@ def _fields(response: Any) -> list[tuple[str, str]]:
     return [(error["field"], error["code"]) for error in errors]
 
 
-@override_settings(MATCH_PREDICTIONS_ENABLED=True)
 def test_a_repeat_within_opponents_is_reported_on_opponents() -> None:
     me = PlayerFactory.create()
     rival = generate(CodeType.PLAYER)
@@ -39,7 +37,6 @@ def test_a_repeat_within_opponents_is_reported_on_opponents() -> None:
     assert _fields(response) == [("query.opponents", "duplicate_player")]
 
 
-@override_settings(MATCH_PREDICTIONS_ENABLED=True)
 @pytest.mark.parametrize("both_sides", [False, True], ids=["in-team", "both-sides"])
 def test_a_repeat_touching_team_is_reported_on_team(both_sides: bool) -> None:
     me = PlayerFactory.create()

@@ -140,17 +140,14 @@ A match prediction (``get_match_prediction``, on ``me_router``, mounted at
 /api/v1/me/, #261, ADR 0146) gives the signed-in player's team its chance
 to win a singles or doubles match, from the stored ratings through the
 engine (``apps.ratings.predictions``). Sign-in only, the Account throttle,
-no partner path, and ``Cache-Control: no-store``. While
-``MATCH_PREDICTIONS_ENABLED`` is off, every request gets the same 404
-before auth, input, or any query. A malformed code gets the 404 first,
-then a request wrong in itself its 422, then a player who is unknown or
-not shown to the caller the same 404, before any rating is read.
+no partner path, and ``Cache-Control: no-store``. A malformed code gets
+the 404 first, then a request wrong in itself its 422, then a player who is
+unknown or not shown to the caller the same 404, before any rating is read.
 
 A score simulation (``get_rating_simulation``, on ``me_router``, #736, ADR
 0160) gives the signed-in player's own rating change for one finished score,
 from the engine's saved state (``apps.ratings.simulations``). It follows the
-prediction's order of answers, with its own switch
-(``RATING_SIMULATIONS_ENABLED``), and its own per-Account throttle
+prediction's order of answers, with its own per-Account throttle
 (``RatingSimulationThrottle``, from settings) in place of the Account
 throttle, since each one loads the engine's whole saved state.
 
@@ -160,9 +157,7 @@ and ``Cache-Control: no-store``. It returns times, an age, and versions
 only (``apps.ratings.freshness``, ADR 0069).
 """
 
-from collections.abc import Callable
-from functools import wraps
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated
 
 from django.conf import settings
 from django.db.models import (
@@ -176,14 +171,13 @@ from django.db.models import (
     When,
 )
 from django.db.models.expressions import Combinable
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase
+from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.cache import add_never_cache_headers
 from django.views.decorators.cache import never_cache
 from ninja import Query, Router
 from ninja.decorators import decorate_view
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
-from ninja.operation import Operation
 from ninja.pagination import paginate
 from ninja.params.functions import Query as QueryParam
 
@@ -909,35 +903,12 @@ def status_ratings(request: HttpRequest) -> RatingStatusOut:
 # 0160), mounted at /api/v1/me/.
 
 
-def _only_when_enabled(
-    setting: str,
-) -> Callable[[Callable[..., HttpResponseBase]], Callable[..., HttpResponseBase]]:
-    """Answer every request with the unknown-code 404 while the setting named
-    ``setting`` is off, before auth, input, a throttle, or a query.
-
-    Wraps the operation's ``run``, so it runs before ninja's own checks.
-    """
-
-    def wrap(run: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
-        operation = cast(Operation, run.__self__)  # type: ignore[attr-defined]
-
-        @wraps(run)
-        def checked(request: HttpRequest, **kwargs: Any) -> HttpResponseBase:
-            if not getattr(settings, setting):
-                return operation.api.on_exception(request, Http404())
-            return run(request, **kwargs)
-
-        return checked
-
-    return wrap
-
-
 @me_router.get(
     "/match-prediction",
     response={200: MatchPredictionOut, 404: ErrorResponse, 503: ErrorResponse},
     operation_id="get_match_prediction",
 )
-@decorate_view(_only_when_enabled("MATCH_PREDICTIONS_ENABLED"), never_cache)
+@decorate_view(never_cache)
 def get_match_prediction(
     request: HttpRequest, query: Query[MatchPredictionQuery]
 ) -> MatchPredictionOut:
@@ -983,7 +954,7 @@ def get_match_prediction(
     operation_id="get_rating_simulation",
     throttle=RatingSimulationThrottle("rating-simulation"),
 )
-@decorate_view(_only_when_enabled("RATING_SIMULATIONS_ENABLED"), never_cache)
+@decorate_view(never_cache)
 def get_rating_simulation(
     request: HttpRequest, query: Query[RatingSimulationQuery]
 ) -> RatingSimulationOut:

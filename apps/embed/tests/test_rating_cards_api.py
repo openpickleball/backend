@@ -195,17 +195,6 @@ def test_a_signed_in_account_cannot_use_it(user_client: Client) -> None:
     assert response.status_code == 401
 
 
-@override_settings(RATING_CARDS_ENABLED=False)
-def test_it_answers_while_cards_are_off() -> None:
-    player = shown_player()
-
-    [card] = _post(_token(card_app()), {"players": [player.public_code]}).json()[
-        "cards"
-    ]
-
-    assert b"Rating not available" in Client().get(card["url"]).content
-
-
 @override_settings(API_PARTNER_THROTTLE_PER_MINUTE=1)
 def test_it_spends_the_applications_budget() -> None:
     raw = _token(card_app())

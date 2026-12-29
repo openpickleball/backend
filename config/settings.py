@@ -2989,22 +2989,6 @@ EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80,
 # production only once the published Privacy Policy lists this email.
 RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", DEBUG)
 
-# Match predictions (#261, ADR 0146). Unset means on with DEBUG on (#840)
-# and off otherwise. While off the operation answers every request with the
-# same 404. Turn it on in production only once a published Privacy Policy describes predictions.
-MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", DEBUG)
-
-# Score simulations (#736, ADR 0160). Unset means on with DEBUG on and off
-# otherwise. While off the operation answers every request with the same 404.
-# Turn it on in production only after match predictions are on and once a
-# published Privacy Policy describes simulations.
-RATING_SIMULATIONS_ENABLED = _flag("RATING_SIMULATIONS_ENABLED", DEBUG)
-
-# Ratings on the rating card (#717, ADR 0149). Off unless set, in every
-# environment, and while off every card says "Rating not available". Turn it
-# on only once a published Privacy Policy describes the card.
-RATING_CARDS_ENABLED = _flag("RATING_CARDS_ENABLED", False)
-
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

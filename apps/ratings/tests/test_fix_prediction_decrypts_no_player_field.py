@@ -10,7 +10,6 @@ Made-up data only.
 from typing import Any
 
 import pytest
-from django.test import override_settings
 
 from apps.encryption.keys import decrypt_text
 from apps.matches.models import RatingFormat
@@ -39,7 +38,6 @@ def decrypted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-@override_settings(MATCH_PREDICTIONS_ENABLED=True)
 @pytest.mark.parametrize("hidden", [False, True], ids=["shown", "hidden"])
 def test_no_encrypted_field_is_decrypted(decrypted: list[str], hidden: bool) -> None:
     me, rival = PlayerFactory.create(), PlayerFactory.create()
