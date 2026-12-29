@@ -22,7 +22,8 @@ SECRET = "robin.quillfeather"
 REAL_CONNECT = counters._connect
 COUNT = [("HINCRBY", "made-up", "started", 1)]
 # The limit, and what a busy machine may add to it.
-AT_MOST = counters.WAIT_SECONDS + 0.2
+WAIT = counters.WAIT_SECONDS
+AT_MOST = WAIT + 0.2
 
 
 def _took(work: Callable[[], object]) -> float:
@@ -36,6 +37,10 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 # What it writes
+
+
+def test_od18_the_limit_is_a_quarter_second() -> None:
+    assert WAIT == 0.25
 
 
 def test_a_window_is_five_minutes_and_named_by_its_start() -> None:
@@ -110,6 +115,7 @@ def test_od18_a_failure_is_logged_by_class_and_stops_counting_for_30_seconds(
 
     assert counters.write(COUNT, helper=helper) is None
     counter_store.error = None
+    _wait_for_the_helpers()
     now[0] += 29.9
     assert counters.write(COUNT, helper=helper) is None
     assert counter_store.calls == 1
@@ -119,6 +125,16 @@ def test_od18_a_failure_is_logged_by_class_and_stops_counting_for_30_seconds(
     [message] = _warnings(caplog)
     assert "ConnectionError" in message
     assert SECRET not in caplog.text
+
+
+def _helpers() -> set[threading.Thread]:
+    return {t for t in threading.enumerate() if t.name == counters.HELPER}
+
+
+def _wait_for_the_helpers() -> None:
+    """The made-up clock moves on at once, but a thread needs time to end."""
+    for thread in _helpers():
+        thread.join(5)
 
 
 def _refuse(connection: socket.socket) -> None:
@@ -148,6 +164,7 @@ def valkey(
 ) -> Iterator[Callable[[Callable[[socket.socket], None]], None]]:
     """A server on this machine that treats each connection in one way."""
     monkeypatch.setattr(counters, "_connect", REAL_CONNECT)
+    monkeypatch.setattr(counters, "WAIT_SECONDS", WAIT)
     servers: list[socket.socket] = []
 
     def serve(treat: Callable[[socket.socket], None]) -> None:
@@ -222,18 +239,19 @@ def test_a_helper_that_is_stuck_gets_no_second_one(
 ) -> None:
     """Without this, a Valkey that never ends its answer would add one
     thread each 30 seconds."""
+    # An earlier test may have left one that waits for its server.
+    others = _helpers()
     now = [1000.0]
     monkeypatch.setattr(counters, "_clock", lambda: now[0])
     valkey(_drip)
     counters.write(COUNT)
-    before = threading.active_count()
+    stuck = _helpers() - others
+    assert len(stuck) == 1
 
     now[0] += 31
     counters.write(COUNT)
 
-    names = [t.name for t in threading.enumerate() if t.name == counters.HELPER]
-    assert len(names) == 1
-    assert threading.active_count() <= before + 1
+    assert _helpers() - others == stuck
 
 
 def test_a_late_answer_does_not_become_the_answer_of_the_next_write(
@@ -249,11 +267,11 @@ def test_a_late_answer_does_not_become_the_answer_of_the_next_write(
         return run(command)
 
     monkeypatch.setattr(counter_store, "run", slow)
+    monkeypatch.setattr(counters, "WAIT_SECONDS", WAIT)
     assert counters.write([("HGET", "made-up", "first")]) is None
     go.set()
-    for thread in threading.enumerate():
-        if thread.name == counters.HELPER:
-            thread.join(2)
+    monkeypatch.setattr(counters, "WAIT_SECONDS", 5.0)
+    _wait_for_the_helpers()
     now[0] += 31
 
     assert counters.write(COUNT) == [1]

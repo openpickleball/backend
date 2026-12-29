@@ -178,6 +178,8 @@ def counter_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[CounterStore]:
     No test reaches a developer's Valkey, and each starts with no counts.
     """
     store = CounterStore()
+    # A busy computer may need longer than the real limit to run a thread.
+    monkeypatch.setattr(counters, "WAIT_SECONDS", 5.0)
     monkeypatch.setattr(counters, "_connect", lambda seconds: store)
     counters.forget()
     yield store
