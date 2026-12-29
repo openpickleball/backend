@@ -76,6 +76,9 @@ class Metric:
     labels: tuple[str, ...] = ("",)
     # Stores no zeros, so a missing row is not a gap (OD21).
     ranking: bool = False
+    # The number of a step is complete only when the step ends, as a count
+    # is. It is stored after that, at the time of its step (OD22).
+    finished: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,7 @@ class Reading:
     label: str = ""
 
 
+# Gets the time of the run, or the start of the step for finished metrics.
 type Read = Callable[[datetime], Iterable[Reading]]
 
 
@@ -101,6 +105,10 @@ class Collector:
     metrics: tuple[Metric, ...]
     read: Read
     database: bool
+
+    @property
+    def finished(self) -> bool:
+        return self.metrics[0].finished
 
 
 class UnknownSeries(ValueError):
@@ -132,6 +140,8 @@ def _check_metric(metric: Metric) -> None:
         _PERMISSION_PATTERN, metric.seen_by
     ):
         raise ValueError(f"{metric.name} must say who may see it.")
+    if metric.finished and metric.cadence.daily:
+        raise ValueError(f"{metric.name} is daily, so it cannot be finished.")
 
 
 def collector(*metrics: Metric, database: bool = True) -> Callable[[Read], Read]:
@@ -146,6 +156,9 @@ def collector(*metrics: Metric, database: bool = True) -> Callable[[Read], Read]
         raise ValueError(f"A metric is registered twice: {', '.join(names)}")
     if len({metric.cadence for metric in metrics}) > 1:
         raise ValueError(f"One collector has one cadence: {', '.join(names)}")
+
+    if len({metric.finished for metric in metrics}) > 1:
+        raise ValueError(f"Not all are finished metrics: {', '.join(names)}")
 
     def register(read: Read) -> Read:
         _collectors.append(Collector(metrics=metrics, read=read, database=database))

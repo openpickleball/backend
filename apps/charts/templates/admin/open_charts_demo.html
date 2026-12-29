@@ -28,6 +28,7 @@ Content Security Policy).
 {% for chart in demo.rankings %}{% ranking_chart chart %}{% endfor %}
 <h2>Heatmaps and timelines</h2>
 {% for chart in demo.heatmaps %}{% heatmap chart %}{% endfor %}
+{% for chart in demo.category_heatmaps %}{% category_heatmap chart %}{% endfor %}
 {% for chart in demo.timelines %}{% timeline chart %}{% endfor %}
 <h2>Panels that change with each refresh</h2>
 <div id="charts-demo-changing">

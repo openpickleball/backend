@@ -45,6 +45,7 @@ def test_the_page_shows_every_component(page: str, staff_client: Client) -> None
         "charts/status_tile.html",
         "charts/meter.html",
         "charts/heatmap.html",
+        "charts/category_heatmap.html",
         "charts/timeline.html",
     }
     html = response.content.decode()

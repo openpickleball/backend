@@ -4,6 +4,8 @@ Every limit of a tile, a status line, or a chart line is here, or comes
 from a function that already holds it: emails, webhook events, and ratings
 are judged by ``email_status()``, ``webhook_status()``, and
 ``rating_freshness()``, so the dashboard and the public status page agree.
+Scheduled tasks are judged by ``config.scheduled_jobs``, so the dashboard and
+the alert agree.
 
 The first panel for hosting (#810) or the data stores (#809) puts its 80%
 limits here. Keep them equal to the alerts in ``.do/production.yaml``.

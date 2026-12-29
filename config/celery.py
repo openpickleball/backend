@@ -23,6 +23,10 @@ Late or failing scheduled jobs (#142, ADR 0169): the ``task_success`` and
 ``task_failure`` receivers record the runs beat sent, and beat sends
 ``config.check_scheduled_jobs`` every 15 minutes. config/scheduled_jobs.py
 does the work of both.
+
+Counting tasks (#807, ADR 0165): the last group of receivers tells
+config/task_counters.py what the worker runs, for the Tasks tab of the
+staff Operations pages. Each does nothing outside a worker.
 """
 
 import os
@@ -31,11 +35,17 @@ from typing import Any
 
 from celery import Celery
 from celery.signals import (
+    heartbeat_sent,
     setup_logging,
     task_failure,
     task_postrun,
     task_prerun,
+    task_retry,
     task_success,
+    worker_init,
+    worker_process_init,
+    worker_ready,
+    worker_shutdown,
 )
 from django.core.cache import cache
 
@@ -114,6 +124,85 @@ def record_scheduled_failure(sender: Any = None, **kwargs: Any) -> None:
     name = scheduled_jobs.beat_entry_name(sender.request)
     if name is not None:
         scheduled_jobs.record_failure(name)
+
+
+# What the worker counts (config/task_counters.py). A child process runs the
+# tasks, and the main process sends the heartbeats.
+@worker_init.connect
+def count_from_the_main_process(**kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.main_started()
+
+
+@worker_ready.connect
+def count_with_this_many_children(sender: Any = None, **kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.main_ready(sender.controller.concurrency)
+
+
+@heartbeat_sent.connect
+def count_busy_children(**kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.main_tick()
+
+
+@worker_shutdown.connect
+def stop_counting(**kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.main_stopped()
+
+
+@worker_process_init.connect
+def count_from_a_child(**kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.child_started()
+
+
+@task_prerun.connect
+def count_start(task: Any = None, **kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.run_started(task)
+
+
+@task_success.connect
+def count_success(sender: Any = None, **kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.run_outcome(sender.request, "succeeded")
+
+
+@task_failure.connect
+def count_failure(
+    sender: Any = None,
+    task_id: str | None = None,
+    exception: BaseException | None = None,
+    **kwargs: Any,
+) -> None:
+    """In a child, a run that failed. In the main process, one that was lost."""
+    from config import task_counters
+
+    task_counters.run_outcome(sender.request, "failed")
+    task_counters.run_lost(sender, task_id, exception)
+
+
+@task_retry.connect
+def count_retry(sender: Any = None, **kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.run_outcome(sender.request, "retried")
+
+
+@task_postrun.connect
+def count_end(task: Any = None, state: str | None = None, **kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.run_ended(task, state)
 
 
 # Named explicitly: queued messages carry the name, so a rename or move

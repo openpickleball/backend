@@ -21,6 +21,7 @@ from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.db import connection
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
@@ -52,6 +53,7 @@ from apps.operations.tests.dashboard_privacy import (
     page_url,
     recorded_cache,
     run_collectors,
+    run_marked_tasks,
     start_row_ids_high,
 )
 from apps.operations.tests.registering import make_metric, register
@@ -62,7 +64,7 @@ from apps.operations.tests.reviewed_dashboard import (
 )
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
-from config import operations
+from config import counters, operations, task_counters
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -203,6 +205,40 @@ def test_od26_each_role_sees_only_its_tabs_and_parts(client: Client, role: str) 
     client.force_login(account)
 
     _assert_none(check_access(client, account, TABS))
+
+
+# The task counters (#807)
+
+
+def _counted(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> list[str]:
+    caplog.clear()
+    with recorded_cache(monkeypatch) as cached:
+        run_marked_tasks(timezone.now())
+    assert any("failed:" in text for text in cached)
+    assert any("unfinished:" in text for text in cached)
+    return check_written(cached, caplog.records)
+
+
+def test_od3_the_task_counters_hold_no_personal_data(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _assert_none(_counted(monkeypatch, caplog))
+
+
+def test_a_counter_that_holds_the_error_of_a_task_is_found(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def leak(task: Any, state: str | None) -> None:
+        counters.write([("HINCRBY", "made-up", f"failed:{task.request.args}", 1)])
+
+    monkeypatch.setattr(task_counters, "run_ended", leak)
+
+    assert any(
+        problem.startswith("the cache holds marked text")
+        for problem in _counted(monkeypatch, caplog)
+    )
 
 
 # A collector that breaks a rule

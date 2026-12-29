@@ -11,18 +11,21 @@ function behind the public status page.
 """
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, Final
 
 from django.urls import reverse
 from django.utils.timesince import timesince
 
-from apps.charts.components import Status, Threshold
+from apps.charts.components import ChartKind, Status, Threshold
 from apps.emails.status import email_status
+from apps.operations import task_health
 from apps.operations.collectors import (
     EMAILS_WAITING,
     OLDEST_EMAIL_AGE,
     QUEUE_LENGTH,
+    TASKS_ENDED,
+    WORKER_BUSY,
     WORKER_HEARTBEAT_AGE,
 )
 from apps.operations.dashboard import (
@@ -36,7 +39,9 @@ from apps.operations.dashboard import (
     Unavailable,
     Value,
     View,
+    ago,
     kept_check,
+    time_text,
 )
 from apps.operations.registry import ALL_STAFF
 from apps.operations.thresholds import (
@@ -49,6 +54,7 @@ from apps.ratings.freshness import RatingFreshness, rating_freshness
 from apps.webhooks.status import webhook_status
 from config import operations
 from config.operations import WorkerHeartbeat
+from config.scheduled_jobs import JobState
 
 # The permission behind each count (OD26): the one that guards the admin
 # list its records are in.
@@ -59,16 +65,6 @@ VIEW_APP_REVIEWS: Final = "partners.view_applicationreview"
 
 
 # Text
-
-
-def _ago(at: datetime, view: View) -> str:
-    return f"{timesince(at, view.now)} ago"
-
-
-def _time_text(at: datetime | None, view: View, *, none: str) -> str:
-    if at is None:
-        return none
-    return f"{at:%Y-%m-%d %H:%M} UTC ({_ago(at, view)})"
 
 
 def _known[T](read: Callable[[], T]) -> T | Unavailable:
@@ -95,7 +91,7 @@ def _heartbeat_text(view: View) -> str:
     beat = view.heartbeat
     if beat is None:
         return "none yet"
-    return _time_text(beat.at, view, none="") + (" late" if beat.late else "")
+    return time_text(beat.at, view, none="") + (" late" if beat.late else "")
 
 
 def _queues(view: View) -> dict[str, Any]:
@@ -103,9 +99,7 @@ def _queues(view: View) -> dict[str, Any]:
     sizes = view.check(
         "broker_queue_sizes", operations.broker_queue_sizes, database=False
     )
-    workers = kept_check(
-        view, "consuming_queues", operations._consuming_queues, database=False
-    )
+    workers = task_health.worker_queues(view)
     return {
         "rows": [
             {
@@ -119,12 +113,12 @@ def _queues(view: View) -> dict[str, Any]:
     }
 
 
-def _worker_text(name: str, workers: Kept[frozenset[str]]) -> str:
+def _worker_text(name: str, workers: Kept[tuple[tuple[str, ...], ...]]) -> str:
     if not workers.ok:
         return "unavailable"
     if workers.value is None:
         return "not checked"
-    return "yes" if name in workers.value else "no worker"
+    return "yes" if any(name in queues for queues in workers.value) else "no worker"
 
 
 def _waiting_now(view: View) -> dict[str, float]:
@@ -140,24 +134,46 @@ def _judge_tasks(view: View) -> Finding:
     """The most serious thing that is known, even when a read failed."""
     beat = _known(lambda: view.heartbeat)
     waiting = _known(lambda: _waiting_now(view))
+    jobs = _known(lambda: task_health.job_statuses(view))
+    known_jobs = [] if isinstance(jobs, Unavailable) else jobs
     sizes = {} if isinstance(waiting, Unavailable) else waiting
     if isinstance(beat, WorkerHeartbeat) and beat.late:
         return Finding(
             Status.PROBLEM,
-            f"The last worker heartbeat was {_ago(beat.at, view)}.",
+            f"The last worker heartbeat was {ago(beat.at, view)}.",
             Runbook.COMMON_CAUSES,
         )
     if long := [name for name, value in sizes.items() if value >= QUEUE_PROBLEM]:
         return _long_queues(Status.PROBLEM, long, sizes)
+    if overdue := [job.name for job in known_jobs if job.overdue]:
+        return Finding(
+            Status.PROBLEM,
+            f"Late or failing scheduled tasks: {_some(overdue)}.",
+            Runbook.SCHEDULED_JOB,
+        )
     if beat is None:
         return Finding(
             Status.WARNING, "No worker heartbeat yet.", Runbook.OPERATIONS_PAGE
         )
     if long := [name for name, value in sizes.items() if value >= QUEUE_WARNING]:
         return _long_queues(Status.WARNING, long, sizes)
-    if isinstance(beat, Unavailable) or isinstance(waiting, Unavailable):
+    # Not late yet: the next run may succeed.
+    if failed := [job.name for job in known_jobs if job.state is JobState.FAILING]:
+        return Finding(
+            Status.WARNING,
+            f"The last run failed: {_some(failed)}.",
+            Runbook.SCHEDULED_JOB,
+        )
+    if isinstance(beat, Unavailable) or Unavailable in (type(waiting), type(jobs)):
         raise Unavailable
-    return Finding(Status.OK, f"The last worker heartbeat was {_ago(beat.at, view)}.")
+    return Finding(Status.OK, f"The last worker heartbeat was {ago(beat.at, view)}.")
+
+
+def _some(names: list[str], shown: int = 3) -> str:
+    """The first names, and how many more there are."""
+    text = ", ".join(names[:shown])
+    more = len(names) - shown
+    return f"{text}, and {more} more" if more > 0 else text
 
 
 def _long_queues(
@@ -226,7 +242,7 @@ def _judge_delivery(view: View) -> Finding:
 
 def _latest_change_text(view: View) -> str:
     at = view.need("latest_rating_change", operations._latest_rating_change)
-    return _time_text(at, view, none="No ratings yet")
+    return time_text(at, view, none="No ratings yet")
 
 
 def _oldest_unrated_text(view: View) -> str:
@@ -236,7 +252,7 @@ def _oldest_unrated_text(view: View) -> str:
         raise Unavailable
     if kept.checked_at is None:
         return "Load the page again to check"
-    text = _time_text(kept.value, view, none="none")
+    text = time_text(kept.value, view, none="none")
     return f"{text}, checked {kept.checked_at:%H:%M} UTC"
 
 
@@ -326,7 +342,37 @@ TABS: Final = (
         judge=_judge_tasks,
         facts=(Fact("Last worker heartbeat", ALL_STAFF, _heartbeat_text),),
         sections=(
+            Section(
+                "Scheduled tasks",
+                ALL_STAFF,
+                "admin/operations/scheduled_tasks.html",
+                task_health.scheduled_tasks,
+            ),
+            Section(
+                "Workers",
+                ALL_STAFF,
+                "admin/operations/workers.html",
+                task_health.workers,
+            ),
             Section("Queues", ALL_STAFF, "admin/operations/queues.html", _queues),
+            Section(
+                "Running now",
+                ALL_STAFF,
+                "admin/operations/running_now.html",
+                task_health.running_now,
+            ),
+            Section(
+                "Task runs",
+                ALL_STAFF,
+                "admin/operations/task_runs.html",
+                task_health.task_runs,
+            ),
+            Section(
+                "Failures by task and day",
+                ALL_STAFF,
+                "admin/operations/task_failures.html",
+                task_health.failures_by_day,
+            ),
         ),
         charts=(
             HistoryChart(
@@ -335,6 +381,29 @@ TABS: Final = (
                 QUEUE_LENGTH.name,
                 "Tasks",
                 on_overview=True,
+            ),
+            HistoryChart(
+                "tasks-ended",
+                "Task runs by how they ended",
+                TASKS_ENDED.name,
+                "Runs",
+                kind=ChartKind.STACKED_BARS,
+            ),
+            HistoryChart(
+                "worker-busy",
+                "How busy the worker is",
+                WORKER_BUSY.name,
+                "Time in use",
+                series_label="Worker",
+            ),
+            # Also on the Delivery tab, which has its own page.
+            HistoryChart(
+                "tasks-oldest-email-age",
+                "Age of the oldest waiting email",
+                OLDEST_EMAIL_AGE.name,
+                "Age",
+                series_label="Oldest email",
+                threshold=lambda: Threshold(email_delay().total_seconds(), "Late"),
             ),
             HistoryChart(
                 "worker-heartbeat-age",
@@ -372,7 +441,7 @@ TABS: Final = (
             Fact(
                 "Oldest email",
                 ALL_STAFF,
-                lambda view: _time_text(_outbox(view).oldest, view, none="none"),
+                lambda view: time_text(_outbox(view).oldest, view, none="none"),
             ),
             Fact(
                 "Emails", ALL_STAFF, lambda view: _on_time_text(_emails_on_time(view))

@@ -10,6 +10,7 @@ from typing import Any
 from django import template
 
 from apps.charts.components import (
+    CategoryHeatmap,
     Heatmap,
     Meter,
     NumberTile,
@@ -53,6 +54,11 @@ def meter(chart: Meter) -> dict[str, Any]:
 
 @register.inclusion_tag("charts/heatmap.html")
 def heatmap(chart: Heatmap) -> dict[str, Any]:
+    return {"chart": chart}
+
+
+@register.inclusion_tag("charts/category_heatmap.html")
+def category_heatmap(chart: CategoryHeatmap) -> dict[str, Any]:
     return {"chart": chart}
 
 

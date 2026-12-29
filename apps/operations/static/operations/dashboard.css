@@ -134,7 +134,17 @@ ul.operations-links {
   overflow-x: auto;
 }
 
+/* The dot of a status stays beside its words. */
+.operations-wide .chart-word {
+  white-space: nowrap;
+}
+
 @media (max-width: 480px) {
+  /* Wider than its box, which scrolls, so each row keeps few lines. */
+  .operations-wide {
+    min-width: 44rem;
+  }
+
   #operations-panel > .module td,
   #operations-panel > .module th {
     padding: 0.5rem;

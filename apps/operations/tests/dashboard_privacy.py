@@ -9,8 +9,8 @@ What the checks do not cover:
 
 - A judge that counts guarded records without asking ``view.may_see``. Its
   sentence is a plain number. ``test_tabs.py`` tests the judges.
-- Counters that OPEN writes to Valkey on a connection of its own (OD18). The
-  issue that adds them has to add them to ``recorded_cache``.
+- What the counters of the web would hold (#808). ``run_marked_tasks`` fills
+  those of the worker (#807), and ``recorded_cache`` sees both.
 """
 
 import hashlib
@@ -21,7 +21,7 @@ import pickletools
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -33,6 +33,7 @@ from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
+from celery.exceptions import WorkerLostError
 from django.apps import apps
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth import get_user_model
@@ -139,9 +140,17 @@ from apps.webhooks.tests.factories import (
     WebhookEndpointFactory,
     WebhookEventFactory,
 )
-from config import operations
-from config.celery import HEARTBEAT_CACHE_KEY
+from config import operations, task_counters
+from config.celery import HEARTBEAT_CACHE_KEY, ping
 from config.logging import JsonFormatter
+from config.tests.counted_tasks import (
+    child_process,
+    made_up_counted_task,
+    main_process,
+    report_lost,
+)
+from config.tests.counted_tasks import run as run_task
+from config.tests.counter_store import CounterStore
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -703,7 +712,8 @@ def _text(value: object) -> str:
 
 @contextmanager
 def recorded_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """The key and the content of each cache write made inside.
+    """The key and the content of each cache write made inside, and each
+    write of the counters (OD18), which have a connection of their own.
 
     Every cache of the tests is a ``LocMemCache``, and ``set`` and ``add``
     both end in ``_set``. Its value is pickled, so the texts and numbers in
@@ -717,8 +727,15 @@ def recorded_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
         written.append(" ".join([key, *parts]))
         store(self, key, value, *args)
 
+    count = CounterStore.run
+
+    def record_count(self: CounterStore, command: tuple[Any, ...]) -> Any:
+        written.append(" ".join(_text(part) for part in command))
+        return count(self, command)
+
     with monkeypatch.context() as patch:
         patch.setattr(LocMemCache, "_set", record)
+        patch.setattr(CounterStore, "run", record_count)
         yield written
 
 
@@ -753,9 +770,67 @@ def check_written(
     ]
 
 
+def run_marked_tasks(at: datetime) -> None:
+    """Tasks with marked arguments, errors, results, and ids, through the
+    real receivers, on a worker with a marked host name.
+
+    The counters then hold a run with each end: one that failed with a
+    marked error, one that lost its process, one of a worker that is gone,
+    and one that goes on. The made-up task is not one of OPEN's, so it
+    counts as ``other``.
+    """
+    # Celery's own log lines repeat the arguments. They are not a part of
+    # the dashboard, and config/logging.py scrubs them.
+    with _quiet("celery.app.trace"), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(made_up_counted_task, "apply_async", lambda *a, **k: None)
+        gone_since = at.timestamp() - 2 * task_counters.GONE_AFTER
+        patch.setattr(task_counters, "_time", lambda: gone_since)
+        with child_process():
+            _run_and_die()
+        patch.setattr(task_counters, "_time", at.timestamp)
+        with child_process():
+            with main_process():
+                # It finds the run of the first worker.
+                task_counters.main_tick()
+            run_task("", task=ping, entry="worker-heartbeat")
+            for outcome in ("ok", MARK, "retry"):
+                run_task(outcome, entry="worker-heartbeat")
+            _run_and_die()
+            with main_process():
+                report_lost(WorkerLostError(MARK))
+            run_task(MARK)
+            with main_process():
+                task_counters.main_stopped()
+        with child_process():
+            _run_and_die()
+            task_counters.main_started()
+            task_counters.main_ready(1)
+            task_counters.main_tick()
+
+
+def _run_and_die() -> None:
+    """The process ends during the run, so its entry stays."""
+    with pytest.raises(SystemExit):
+        run_task("exit")
+
+
+@contextmanager
+def _quiet(name: str) -> Iterator[None]:
+    logger = logging.getLogger(name)
+    logger.disabled = True
+    try:
+        yield
+    finally:
+        logger.disabled = False
+
+
 def run_collectors() -> None:
     """Every collector, twice, and the daily roll-up between the days."""
     now = timezone.now()
+    # In the last whole hour before each run, so its numbers are complete.
+    run_marked_tasks(now - timedelta(days=1, hours=1))
+    run_marked_tasks(now - timedelta(hours=1))
+    run_marked_tasks(now)
     services.take_samples(now - timedelta(days=1))
     services.take_samples(now)
     services.roll_up(now)
@@ -1048,4 +1123,6 @@ def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         operations, "broker_queue_sizes", lambda: dict.fromkeys(names, 2)
     )
-    monkeypatch.setattr(operations, "_consuming_queues", lambda: frozenset(names))
+    # As a worker answers: its name holds the host, and must not get further.
+    replies = [{f"celery@{MARK}-host": [{"name": name} for name in names]}]
+    monkeypatch.setattr(operations, "_worker_replies", lambda: replies)

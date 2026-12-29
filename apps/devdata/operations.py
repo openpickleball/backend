@@ -79,7 +79,10 @@ _VALUES: Final = """
     ),
     made AS (
         SELECT label, at,
-               CASE WHEN %(whole)s THEN round(value) ELSE value END AS value
+               -- Up as often as the part after the point says, so a count
+               -- that is usually below 1 is 1 now and then, not always 0.
+               CASE WHEN %(whole)s THEN floor(value + random()) ELSE value
+               END AS value
         FROM drawn
     )
 """
@@ -135,6 +138,9 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
         for metric in metrics:
             step = metric.cadence.value
             stop = registry.floor(now, step)
+            if metric.finished:
+                # Its current step is stored only when it has ended.
+                stop -= step
             if metric.cadence.daily:
                 start = registry.floor(first_day, step)
                 if start < first_day:

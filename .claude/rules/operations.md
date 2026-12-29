@@ -2,6 +2,8 @@
 paths:
   - "apps/operations/**"
   - "config/operations.py"
+  - "config/counters.py"
+  - "config/task_counters.py"
   - "apps/devdata/operations.py"
   - "docs/operations-dashboard.md"
 ---
@@ -22,11 +24,21 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Write the tables only through `apps/operations/services.py` (and the seed). `save()` and `bulk_create()` refuse a series outside the registry, and check constraints refuse text that is not shaped like a name. `QuerySet.update` and raw SQL skip the first check.
 - `take_samples` lets `SoftTimeLimitExceeded` through: it is an `Exception`, and catching it would run into the hard limit, which kills the worker process. Keep that `except` first.
 - `roll_up` rolls days up oldest first and deletes only after every day succeeded. Never delete samples anywhere else, except in the development seed, which replaces the history.
-- `read_series` is the only read for charts. It combines in the database, runs one query for each step length (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
+- `read_series` is the only read for history charts. `read_totals` (sums over a range) and `read_days` (sums for each UTC day) serve the sections of the Tasks tab, and both leave out what has no row. `read_series` combines in the database, runs one query for each step length (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
 - The series limits (200 every 5 minutes, 1,000 every hour, 1,400 in the daily rows, OD14) are tested. Raising one needs a new size estimate in the pull request.
 - Beat: `take-operations-samples` runs at minute 3 of every 5 with `expire_seconds` 120, and `roll-up-operations-samples` runs daily at 00:27 UTC. Neither has a Sentry cron monitor (OD20): only `worker-heartbeat` has one, and `config/scheduled_jobs.py` reports a late or failing entry (ADR 0169). Keep other entries off the sampling minutes; a test checks it.
 - `queue_length` for `webhooks` often reads 1 with nothing stuck: `send-due-webhook-events` runs each minute, so its message can still wait while the sampler reads. Never set a threshold there at 1.
 - `config/operations.py` holds the live checks behind the Operations pages (ADR 0066), each under its own time limit. Collectors reuse its public functions.
+
+### Counters (#807, OD18, OD22, OD23)
+
+- `config/counters.py` is the only way to write a counter. `write()` never raises. A process that runs tasks waits at most 0.25 seconds in all, through a helper thread. The worker's main process passes `helper=False`, because it forks: there 0.25 seconds is the limit of each step on the socket, not of the whole write. A failure, or a write over 0.1 seconds (`SLOW_SECONDS`), stops counting in that process for 30 seconds. Only a failure closes the connection. `completes=True` ignores the pause: only for the rest of a write that worked, and only in the main process. Do not use the cache for a counter: its timeouts are 5 seconds.
+- `config/task_counters.py` counts the worker's tasks, from the receivers in `config/celery.py`. The child process counts runs. The main process sends the marks (`ticks`), measures how busy the worker is, and counts lost runs. A receiver must never raise or change a task.
+- A stored key, field, or value holds a name from code, a number, a time, or a random worker token. Never an argument, a result, a task id, an error's text, or a host. The privacy test sees every write.
+- A run that was killed or stopped at its hard limit is `unfinished`, not `failed`. The main process counts it from Celery's `task_failure`, only for the one signal that has the run's request (a hard limit sends two). A worker that is gone cannot, so another one counts its runs, once its own writes have worked for 3 minutes (`working_since`): after an outage of Valkey the others need that time to say that they live. Never count a run because its entry in `RUNNING` is old: its end may only not have been written. Never remove an entry of a worker that lives, except from its own child or as it stops.
+- `TASK_NAMES` are the metrics' labels. A task that beat does not send goes in `OTHER_TASKS`, and every name goes in `reviewed_dashboard.py`. Tests check both.
+- A metric over counters has `finished=True`: the collector gets the start of a step that has ended, and may be asked again for one that had nothing. Return nothing when nothing was counted: no window with any field, or no `ticks` for a number that divides by it. The sampler asks only for steps that the counters still hold whole (`first_known_step()`).
+- Tests get an in-memory store (`counter_store` in the root `conftest.py`). `config/tests/counted_tasks.py` runs a task through the real signals.
 
 ### The dashboard (#806)
 
@@ -34,9 +46,10 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 
 - `tabs.py` lists the tabs, and the overview is built from them. A tab has parts: facts, sections, and history charts. Each part names who may see it, a chart through its metric, and `may_see` alone decides. A tab has no permission of its own: with no visible part it is left out, and its address answers 403.
 - A judge gives a tab's status, which the overview shows too. It calls `view.may_see()` before it uses a count that is not for all staff. It returns a problem that one read proves even when another read failed. Every result but OK names a heading of `docs/runbook.md` (`Runbook`) that helps with it.
-- Limits live in `thresholds.py`, or in the function behind the public status page. Never write one in a judge or a template.
+- Limits live in `thresholds.py`, or in the function behind the public status page. The late limit of a scheduled task comes from `config/scheduled_jobs.py`. Never write one in a judge or a template.
 - Read through `view.need()` or `view.check()`, so a check runs once for a page and a failure shows "unavailable" in its own part only. The overview never inspects the workers.
 - `test_dashboard_privacy.py` (#818) runs every collector and opens every tab with marked personal data, and looks for it in samples, cache, logs, and pages (OD3). A new metric, and a new fact or section for all staff, needs an entry with a reason in `apps/operations/tests/reviewed_dashboard.py`. A new kind of record needs a marked one in `make_marked_records()`. When it fails, fix the panel: never loosen a check, and never add an entry only to make it pass.
+- `task_health.py` builds the sections of the Tasks tab. It reads the counters once for each page, and nothing at all when `view.cache_answers` is False. Whether an entry is late comes only from `config.scheduled_jobs.judge()`.
 - A slow check goes through `kept_check()`, which runs it on a page load and never on a refresh. What it keeps in the cache follows OD3.
 - A timed refresh sends `X-Operations-Refresh: true`. It never moves the session's "last seen" time (OD27), and gets 403 without a valid admin session. Never answer one with a redirect: the browser follows it, and the next page moves "last seen".
 - `hx-boost` goes on the tab, range, and tile links only. No inline script or style, no `hx-on`, no `js:` value, and no trigger filter. The Content Security Policy does not change.

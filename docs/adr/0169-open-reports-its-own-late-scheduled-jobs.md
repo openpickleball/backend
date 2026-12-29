@@ -40,5 +40,5 @@ The status page alert (#544, ADR 0112) already shows another way. A task on the 
 ## Alternatives considered
 
 - **Pay for a monitor for each entry.** About 30 monitors, for a cost that grows with each new job.
-- **A table of runs.** It would keep a history, which nothing needs yet. #807 can read the same times from `config/scheduled_jobs.py`.
+- **A table of runs.** It would keep a history, which nothing needed then. The staff Operations page (#807) uses the same rules and times from `config/scheduled_jobs.py`, and shows a failed run before it is overdue.
 - **Report each failed run.** Sentry already gets the task's own error. That says nothing about a job that never ran.

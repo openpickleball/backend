@@ -65,12 +65,12 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         calls.append("sizes")
         return dict.fromkeys(QUEUES, 0)
 
-    def consuming() -> frozenset[str]:
+    def workers() -> tuple[tuple[str, ...], ...]:
         calls.append("inspection")
-        return frozenset(QUEUES)
+        return (tuple(QUEUES),)
 
     monkeypatch.setattr(operations, "broker_queue_sizes", sizes)
-    monkeypatch.setattr(operations, "_consuming_queues", consuming)
+    monkeypatch.setattr(operations, "_worker_queues", workers)
     return calls
 
 
@@ -316,7 +316,7 @@ def test_with_valkey_down_the_pages_load_and_say_so(
 ) -> None:
     for name in ("get", "set"):
         monkeypatch.setattr(cache, name, _down)
-    for name in ("broker_queue_sizes", "_consuming_queues"):
+    for name in ("broker_queue_sizes", "_worker_queues"):
         monkeypatch.setattr(operations, name, _down)
 
     with caplog.at_level(logging.WARNING):

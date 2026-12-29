@@ -100,10 +100,13 @@ def test_every_registered_series_has_data_gaps_and_spikes_in_every_range(
         found = _all_series()
         assert len(found) == 4 * sum(len(m.labels) for m in registry.metrics())
 
+    shown = {(time_range, s.metric.name) for time_range, s in found if s.has_data}
+    assert len(shown) == 4 * len({series.metric.name for _, series in found})
     for time_range, series in found:
         metric = series.metric
         case = (time_range, metric.name, series.label)
-        assert series.has_data, case
+        # A rare thing, such as a failure, happens to some labels only.
+        assert series.has_data or metric.typical < 1, case
         # A ranking has gaps by nature and stores no zeros.
         if metric.ranking or time_range not in SHOWN[metric.cadence]:
             continue

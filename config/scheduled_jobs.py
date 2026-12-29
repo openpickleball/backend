@@ -14,6 +14,11 @@ with nothing to add here. Two parts share a few keys in the cache:
   event. Its fingerprint holds the job and its last success, so the events
   of one stoppage join one issue, as in ``config/status_page_alert.py``.
 
+The staff Operations page shows each entry by the same rules (#807):
+``job_statuses`` reads what is stored and changes nothing. While the check
+does not run, because beat is stopped, the page still shows entries as
+late. No alert can say it then.
+
 The check runs on the worker, so it cannot report a stopped worker or a
 stopped beat. The ``worker-heartbeat`` cron monitor in Sentry does that.
 After such a pause, each job gets its whole grace time again.
@@ -25,7 +30,10 @@ logged in a task, and Sentry tags the event with it.
 """
 
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from importlib import import_module
 from typing import Any, Final
 
 import sentry_sdk
@@ -137,6 +145,18 @@ def next_due(schedule: Any, after: datetime) -> datetime:
     return due
 
 
+def hard_limit(task_name: str) -> float:
+    """The seconds after which Celery stops a run of the task."""
+    tasks = current_app.tasks
+    if task_name not in tasks:
+        # A worker loads every task. A web process loads only those it
+        # sends, and the Operations page asks about all. Celery's own loader
+        # would also set up Django and its logging again.
+        import_module(task_name.rpartition(".")[0])
+    limit: float = tasks[task_name].time_limit or settings.CELERY_TASK_TIME_LIMIT
+    return limit
+
+
 def grace(entry: dict[str, Any]) -> timedelta:
     """How long after its due time a run of the entry may still succeed.
 
@@ -144,10 +164,83 @@ def grace(entry: dict[str, Any]) -> timedelta:
     stopped at its hard time limit, so no run ends later than both
     together.
     """
-    task = current_app.tasks[entry["task"]]
-    limit = task.time_limit or settings.CELERY_TASK_TIME_LIMIT
+    limit = hard_limit(entry["task"])
     longest = timedelta(seconds=entry["options"]["expire_seconds"] + limit)
     return max(LATE_AFTER, longest)
+
+
+class JobState(StrEnum):
+    OK = "ok"
+    LATE = "late"
+    FAILING = "failing"
+    NEVER_RAN = "never ran"
+
+
+@dataclass(frozen=True, slots=True)
+class JobStatus:
+    """How one entry does. The alert reports it when it is ``overdue``."""
+
+    name: str
+    state: JobState
+    overdue: bool
+    # As stored under ``since_key``, or None when nothing is known.
+    since: datetime | None
+    succeeded: bool
+    failures: int
+
+
+def judge(
+    name: str,
+    entry: dict[str, Any],
+    stored: tuple[datetime, bool] | None,
+    failures: int,
+    resumed: datetime | None,
+    now: datetime,
+) -> JobStatus:
+    """The one set of rules for the alert and the page (ADR 0169).
+
+    A job with a failed run is "failing" at once, though the alert waits
+    until it is overdue: its next run may succeed.
+    """
+    since, succeeded = (None, False) if stored is None else stored
+    overdue = False
+    if since is not None:
+        due = next_due(entry["schedule"], since + CLOCK_SKEW)
+        if resumed is not None:
+            due = max(due, resumed)
+        overdue = now > due + grace(entry)
+    if failures > 0:
+        state = JobState.FAILING
+    elif overdue:
+        state = JobState.LATE
+    else:
+        state = JobState.OK if succeeded else JobState.NEVER_RAN
+    return JobStatus(name, state, overdue, since, succeeded, failures)
+
+
+def job_statuses(now: datetime) -> list[JobStatus]:
+    """Every entry, in the order of the schedule, for the Operations page.
+
+    One read of the cache, and no write. Raises when the cache fails.
+    """
+    schedule = settings.CELERY_BEAT_SCHEDULE
+    found = cache.get_many(
+        [
+            RESUMED_CACHE_KEY,
+            *(key(name) for name in schedule for key in (since_key, failures_key)),
+        ]
+    )
+    return [
+        judge(
+            name,
+            entry,
+            found.get(since_key(name)),
+            found.get(failures_key(name), 0),
+            found.get(RESUMED_CACHE_KEY),
+            now,
+        )
+        for name, entry in schedule.items()
+    ]
 
 
 def _resumed(now: datetime) -> datetime | None:
@@ -173,14 +266,12 @@ def _check_entry(
     # Renewed, so that a job broken for longer than that stays one stoppage.
     cache.touch(since_key(name), STATE_SECONDS)
     cache.touch(failures_key(name), STATE_SECONDS)
-    since, succeeded = state
-    due = next_due(entry["schedule"], since + CLOCK_SKEW)
-    if resumed is not None:
-        due = max(due, resumed)
-    if now <= due + grace(entry):
+    # The failures only choose the words, so they are read when it is late.
+    if not judge(name, entry, state, 0, resumed, now).overdue:
         return
     # Read before the mark is set: an error here must not lose the alert.
     failures = cache.get(failures_key(name), 0)
+    since, succeeded = state
     if cache.add(alerted_key(name, since), True, REMIND_SECONDS):
         _alert(name, since, succeeded, failures)
 
