@@ -771,35 +771,47 @@ def check_written(
 
 
 def run_marked_tasks(at: datetime) -> None:
-    """Tasks with marked arguments and errors, through the real receivers.
+    """Tasks with marked arguments, errors, results, and ids, through the
+    real receivers, on a worker with a marked host name.
 
     The counters then hold a run with each end: one that failed with a
-    marked error, one that never finished, and one that goes on. The
-    made-up task is not one of OPEN's, so it counts as ``other``.
+    marked error, one that lost its process, one of a worker that is gone,
+    and one that goes on. The made-up task is not one of OPEN's, so it
+    counts as ``other``.
     """
     # Celery's own log lines repeat the arguments. They are not a part of
     # the dashboard, and config/logging.py scrubs them.
-    with (
-        child_process(),
-        _quiet("celery.app.trace"),
-        pytest.MonkeyPatch.context() as patch,
-    ):
-        patch.setattr(task_counters, "_time", at.timestamp)
+    with _quiet("celery.app.trace"), pytest.MonkeyPatch.context() as patch:
         patch.setattr(made_up_counted_task, "apply_async", lambda *a, **k: None)
-        run_task("", task=ping, entry="worker-heartbeat")
-        for outcome in ("ok", MARK, "retry"):
-            run_task(outcome, entry="worker-heartbeat")
-        with pytest.raises(SystemExit):
-            run_task("exit")
-        patch.setattr(task_counters, "_time", lambda: at.timestamp() + 1)
-        with main_process():
-            report_lost(WorkerLostError(MARK))
-        run_task(MARK)
-        with pytest.raises(SystemExit):
-            run_task("exit")
-        task_counters.main_started()
-        task_counters.main_ready(1)
-        task_counters.main_tick()
+        gone_since = at.timestamp() - 2 * task_counters.GONE_AFTER
+        patch.setattr(task_counters, "_time", lambda: gone_since)
+        with child_process():
+            _run_and_die()
+        patch.setattr(task_counters, "_time", at.timestamp)
+        with child_process():
+            with main_process():
+                # It finds the run of the first worker.
+                task_counters.main_tick()
+            run_task("", task=ping, entry="worker-heartbeat")
+            for outcome in ("ok", MARK, "retry"):
+                run_task(outcome, entry="worker-heartbeat")
+            _run_and_die()
+            with main_process():
+                report_lost(WorkerLostError(MARK))
+            run_task(MARK)
+            with main_process():
+                task_counters.main_stopped()
+        with child_process():
+            _run_and_die()
+            task_counters.main_started()
+            task_counters.main_ready(1)
+            task_counters.main_tick()
+
+
+def _run_and_die() -> None:
+    """The process ends during the run, so its entry stays."""
+    with pytest.raises(SystemExit):
+        run_task("exit")
 
 
 @contextmanager

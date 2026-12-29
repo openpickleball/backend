@@ -15,7 +15,11 @@ from celery.exceptions import Ignore, Reject
 from config import celery_app, task_counters
 
 NAME = "config.tests.made_up_counted_task"
-TASK_ID = "made-up-task-id"
+# None of these may reach the counters. Each holds the text that the privacy
+# test of the Operations dashboard looks for.
+TASK_ID = "zqmark-task-id"
+HOST = "celery@zqmark-host"
+RESULT = "zqmark result"
 
 
 @shared_task(bind=True, name=NAME, time_limit=300, max_retries=5)
@@ -23,7 +27,7 @@ def made_up_counted_task(self: "Task[..., Any]", outcome: str = "ok") -> str:
     """Ends as ``outcome`` says. Its error repeats the argument."""
     match outcome:
         case "ok":
-            return outcome
+            return RESULT
         case "retry":
             raise self.retry(countdown=60)
         case "ignore":
@@ -47,7 +51,7 @@ def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
     request: dict[str, Any] = {
         "id": TASK_ID,
         "delivery_info": {"routing_key": "default"},
-        "hostname": "celery@made-up-host",
+        "hostname": HOST,
         "is_eager": False,
     }
     if entry:

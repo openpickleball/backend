@@ -19,7 +19,9 @@ from django.conf import settings as django_settings
 
 from config import celery_app, counters, task_counters
 from config.tests.counted_tasks import (  # noqa: F401 - child is a fixture
+    HOST,
     NAME,
+    RESULT,
     TASK_ID,
     child,
     child_process,
@@ -191,7 +193,7 @@ def test_od3_no_argument_error_id_or_host_is_stored_or_logged(
     logger.disabled = False
 
     written = "\n".join(counter_store.written)
-    for text in (SECRET, "made-up-task-id", "made-up-host"):
+    for text in (SECRET, TASK_ID, HOST, RESULT):
         assert text not in written
         assert text not in caplog.text
     allowed = re.compile(
