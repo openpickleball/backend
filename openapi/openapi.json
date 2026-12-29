@@ -7506,10 +7506,10 @@
                 "type": "null"
               }
             ],
-            "description": "The player's own profile picture; null when they have none or pictures are off."
+            "description": "The player's own profile picture; null when they have none."
           },
           "picture_upload_allowed": {
-            "description": "Whether the player may upload a profile picture now (POST /api/v1/me/player/picture): false while pictures are off, while the player is 13 to 17 or their birth year and month are not known, and after a moderator blocked uploads. Judged at the time of the request, so the app never works out an age.",
+            "description": "Whether the player may upload a profile picture now (POST /api/v1/me/player/picture): false while the player is 13 to 17 or their birth year and month are not known, and after a moderator blocked uploads. Judged at the time of the request, so the app never works out an age.",
             "title": "Picture Upload Allowed",
             "type": "boolean"
           },
@@ -17340,7 +17340,7 @@
     },
     "/api/v1/clubs/{code}/picture": {
       "delete": {
-        "description": "Remove the Club's picture. For a Club admin with MFA.\n\n204 whether or not there was one. Works too while Club pictures are off\nand while OPEN moderators have the Club taken down. The stored picture is\ndeleted. Anyone else, and an unknown code, gets the same 404.",
+        "description": "Remove the Club's picture. For a Club admin with MFA.\n\n204 whether or not there was one. Works too while OPEN moderators have\nthe Club taken down. The stored picture is deleted. Anyone else, and an\nunknown code, gets the same 404.",
         "operationId": "delete_club_picture",
         "parameters": [
           {
@@ -17441,7 +17441,7 @@
         ]
       },
       "post": {
-        "description": "Set the Club's picture, replacing any. For a Club admin with MFA.\n\nUse the Club's logo or a photo of the place, not a photo of people:\nevery signed-in Account can see it. ``file`` is a JPEG, PNG, or WebP\npicture of one frame, at most 5 MiB and 25 megapixels; anything else\ngets 422, and a larger body 413. OPEN stores it as two square WebP sizes\nwith no metadata (no location or camera details), never the file as\nsent.\n\nAnyone else, and an unknown code, gets the same 404. 403 while Club\npictures are off. 409 `club_taken_down` while OPEN moderators have the\nClub taken down, and 409 `picture_upload_blocked` after they blocked its\nuploads. 503 when the picture storage fails; nothing is kept then.\nLimited per Account to a few uploads a day; past that the answer is 429\nwith a Retry-After header.",
+        "description": "Set the Club's picture, replacing any. For a Club admin with MFA.\n\nUse the Club's logo or a photo of the place, not a photo of people:\nevery signed-in Account can see it. ``file`` is a JPEG, PNG, or WebP\npicture of one frame, at most 5 MiB and 25 megapixels; anything else\ngets 422, and a larger body 413. OPEN stores it as two square WebP sizes\nwith no metadata (no location or camera details), never the file as\nsent.\n\nAnyone else, and an unknown code, gets the same 404. 409\n`club_taken_down` while OPEN moderators have the Club taken down, and 409\n`picture_upload_blocked` after they blocked its uploads. 503 when the\npicture storage fails; nothing is kept then. Limited per Account to a few\nuploads a day; past that the answer is 429 with a Retry-After header.",
         "operationId": "upload_club_picture",
         "parameters": [
           {
@@ -17606,7 +17606,7 @@
     },
     "/api/v1/clubs/{code}/picture/reports": {
       "post": {
-        "description": "Report a Club's picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown Club, one OPEN moderators took down (but\nfor its own admins), one with no picture, and an Account with no Player.\n409 while the Account's earlier report on this Club's picture is open.\n403 while Club pictures are off. Limited per Account to a few reports a\nday; past that the answer is 429 with a Retry-After header. The Club's\nadmins never learn that its picture was reported, or by whom.",
+        "description": "Report a Club's picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown Club, one OPEN moderators took down (but\nfor its own admins), one with no picture, and an Account with no Player.\n409 while the Account's earlier report on this Club's picture is open.\nLimited per Account to a few reports a day; past that the answer is 429\nwith a Retry-After header. The Club's admins never learn that its picture\nwas reported, or by whom.",
         "operationId": "report_club_picture",
         "parameters": [
           {
@@ -17668,7 +17668,7 @@
                 }
               }
             },
-            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
           },
           "404": {
             "content": {
@@ -17739,7 +17739,7 @@
     },
     "/api/v1/clubs/{code}/picture/{version}/{size}": {
       "get": {
-        "description": "One size of a Club's picture, as WebP.\n\nUse the addresses in a Club's ``picture``. For any signed-in Account that\ncan read the Club. The same 404 answers an unknown Club, one OPEN\nmoderators took down (but for its own admins), a version that is not the\ncurrent picture's (replaced or removed), and Club pictures being off. The\nanswer may be kept only by the viewer's own browser, which must check it\nagain each time: send its ETag back in ``If-None-Match`` to get 304. 503\nwhen the picture storage fails.",
+        "description": "One size of a Club's picture, as WebP.\n\nUse the addresses in a Club's ``picture``. For any signed-in Account that\ncan read the Club. The same 404 answers an unknown Club, one OPEN\nmoderators took down (but for its own admins), and a version that is not\nthe current picture's (replaced or removed). The answer may be kept only\nby the viewer's own browser, which must check it again each time: send its\nETag back in ``If-None-Match`` to get 304. 503 when the picture storage\nfails.",
         "operationId": "get_club_picture",
         "parameters": [
           {
@@ -24179,7 +24179,7 @@
     },
     "/api/v1/me/player/picture": {
       "delete": {
-        "description": "Remove the signed-in Account's own profile picture.\n\n204 whether or not there was one. Works while pictures are off too.\nThe stored picture is deleted. 404 when the Account has no Player.",
+        "description": "Remove the signed-in Account's own profile picture.\n\n204 whether or not there was one. The stored picture is deleted. 404\nwhen the Account has no Player.",
         "operationId": "delete_my_player_picture",
         "parameters": [],
         "responses": {
@@ -24250,7 +24250,7 @@
         ]
       },
       "post": {
-        "description": "Set the signed-in Account's own profile picture, replacing any.\n\n``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB\nand 25 megapixels; anything else gets 422, and a larger body 413.\nOPEN stores it as two square WebP sizes with no metadata (no location\nor camera details), never the file as sent. 403 while pictures are\noff, while the player is 13 to 17 or their birth year and month are\nnot known, and after a moderator blocked uploads\n(``picture_upload_allowed`` is false then). 404 when the Account has\nno Player. 503 when the picture storage fails; nothing is kept then.\nLimited per Account to a few uploads a day; past that the answer is\n429 with a Retry-After header.",
+        "description": "Set the signed-in Account's own profile picture, replacing any.\n\n``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB\nand 25 megapixels; anything else gets 422, and a larger body 413.\nOPEN stores it as two square WebP sizes with no metadata (no location\nor camera details), never the file as sent. 403 while the player\nis 13 to 17 or their birth year and month are not known, and after a\nmoderator blocked uploads (``picture_upload_allowed`` is false then).\n404 when the Account has no Player. 503 when the picture storage\nfails; nothing is kept then. Limited per Account to a few uploads a\nday; past that the answer is 429 with a Retry-After header.",
         "operationId": "upload_my_player_picture",
         "parameters": [],
         "requestBody": {
@@ -33085,7 +33085,7 @@
     },
     "/api/v1/players/{code}/picture/reports": {
       "post": {
-        "description": "Report a player's profile picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown player, one with no picture or one\nhidden from the Account, the Account's own picture, and an Account\nwith no Player. 409 while the Account's earlier report on this\nplayer's picture is open. 403 while pictures are off. Limited per\nAccount to a few reports a day; past that the answer is 429 with a\nRetry-After header. The player never learns who reported them.",
+        "description": "Report a player's profile picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown player, one with no picture or one\nhidden from the Account, the Account's own picture, and an Account\nwith no Player. 409 while the Account's earlier report on this\nplayer's picture is open. Limited per Account to a few reports a day;\npast that the answer is 429 with a Retry-After header. The player\nnever learns who reported them.",
         "operationId": "report_player_picture",
         "parameters": [
           {
@@ -33147,7 +33147,7 @@
                 }
               }
             },
-            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
           },
           "404": {
             "content": {
@@ -33218,7 +33218,7 @@
     },
     "/api/v1/players/{code}/picture/{version}/{size}": {
       "get": {
-        "description": "One size of a player's profile picture, as WebP.\n\nUse the URLs in a profile's ``picture``. The same 404 answers an\nunknown player, a version that is not the current picture's (replaced\nor removed), a picture the player's privacy settings hide from the\nviewer, an inactive player, and pictures being off. The answer may be\nkept only by the viewer's own browser, which must check it again each\ntime: send its ETag back in ``If-None-Match`` to get 304. 503 when\nthe picture storage fails.",
+        "description": "One size of a player's profile picture, as WebP.\n\nUse the URLs in a profile's ``picture``. The same 404 answers an\nunknown player, a version that is not the current picture's (replaced\nor removed), a picture the player's privacy settings hide from the\nviewer, and an inactive player. The answer may be kept only by the\nviewer's own browser, which must check it again each time: send its\nETag back in ``If-None-Match`` to get 304. 503 when the picture\nstorage fails.",
         "operationId": "get_player_picture",
         "parameters": [
           {

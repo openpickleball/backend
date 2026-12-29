@@ -1,8 +1,7 @@
 """Setting, removing, and moderating profile pictures (#169, ADR 0107).
 
-Only the player sets their own picture, from 18, while the setting is on
-and no moderator blocked uploads. The player and a moderator remove it
-whatever the setting. Every change records one Audit Event that names the
+Only the player sets their own picture, from 18, while no moderator blocked
+uploads. The player and a moderator remove it. Every change records one Audit Event that names the
 field ``picture`` and never the key, version, or URL, and the replaced or
 removed objects are deleted after commit. Made-up data only.
 """
@@ -17,7 +16,6 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -38,7 +36,6 @@ from apps.players.pictures import (
     NotAllowedToRemove,
     PictureChanged,
     PictureRefused,
-    PicturesDisabled,
     UploadNotAllowed,
     may_upload,
     moderator_remove_picture,
@@ -154,19 +151,6 @@ def test_replacing_leaves_open_reports_open(pictures_on: InMemoryStorage) -> Non
     assert not _events(AuditAction.PICTURE_REPORT_CLOSE)
 
 
-def test_nothing_is_stored_while_the_setting_is_off(
-    picture_storage: InMemoryStorage,
-) -> None:
-    player = PlayerFactory.create()
-
-    with pytest.raises(PicturesDisabled):
-        set_picture(player=player, actor=player.account, file=jpeg_upload())
-
-    assert stored_names(picture_storage) == set()
-    player.refresh_from_db()
-    assert player.picture_key == ""
-
-
 def test_a_player_aged_13_to_17_cannot_upload(pictures_on: InMemoryStorage) -> None:
     player = PlayerFactory.create(minor=True)
 
@@ -261,13 +245,10 @@ def test_a_failed_transaction_deletes_the_new_objects(
 
 def test_the_player_removes_the_picture(
     pictures_on: InMemoryStorage,
-    settings: Settings,
     django_capture_on_commit_callbacks: Any,
 ) -> None:
     player = _with_picture()
     report = _report(player)
-    # Removal works with the setting off, so no stored face is stranded.
-    settings.PROFILE_PICTURES_ENABLED = False
 
     with django_capture_on_commit_callbacks(execute=True):
         assert remove_picture(player=player, actor=player.account) is True
@@ -329,16 +310,6 @@ def test_an_inactive_players_picture_is_hidden(pictures_on: InMemoryStorage) -> 
     loaded = Player.objects.select_related("privacy", "account").get(pk=player.pk)
 
     assert not picture_shown_to(loaded, PlayerFactory.create().account)
-
-
-def test_nothing_is_shown_while_the_setting_is_off(
-    pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    player = _with_picture()
-    settings.PROFILE_PICTURES_ENABLED = False
-    loaded = Player.objects.select_related("privacy", "account").get(pk=player.pk)
-
-    assert not picture_shown_to(loaded, player.account)
 
 
 # A moderator's removal.

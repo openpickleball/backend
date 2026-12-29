@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 from django.core.files.base import File
 from django.core.files.storage import InMemoryStorage
-from pytest_django.fixtures import Settings
 
 from apps.players import pictures
 from apps.players.pictures import set_picture
@@ -28,9 +27,8 @@ class _FailsOnLarge(InMemoryStorage):
 
 @pytest.mark.django_db
 def test_a_failure_on_the_second_size_leaves_no_object(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings.PROFILE_PICTURES_ENABLED = True
     storage = _FailsOnLarge()
     monkeypatch.setattr(pictures, "picture_storage", lambda: storage)
     player = PlayerFactory.create()
@@ -45,9 +43,8 @@ def test_a_failure_on_the_second_size_leaves_no_object(
 
 @pytest.mark.django_db(transaction=True)
 def test_an_error_after_the_commit_keeps_the_named_objects(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings.PROFILE_PICTURES_ENABLED = True
     monkeypatch.setattr(pictures, "record_event", lambda **kwargs: None)
     storage = InMemoryStorage()
     monkeypatch.setattr(pictures, "picture_storage", lambda: storage)

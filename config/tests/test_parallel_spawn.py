@@ -87,9 +87,6 @@ def test_spawned_workers_keep_test_overrides(tmp_path: Path) -> None:
         "DATABASE_POOLED": "",
         # Nothing listens here. The cache must not be used.
         "REDIS_URL": "redis://127.0.0.1:1/0",
-        # Off: on, either needs a bucket with DEBUG off.
-        "PROFILE_PICTURES_ENABLED": "",
-        "CLUB_PICTURES_ENABLED": "",
         "CSRF_TRUSTED_ORIGINS": "",
         "CORS_ALLOWED_ORIGINS": "",
         # https, since DEBUG is off.

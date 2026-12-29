@@ -2806,47 +2806,43 @@ STORAGES = {
     },
 }
 
-# Player profile pictures (#169, ADR 0107). Unset means on with DEBUG on
-# (#840) and off otherwise: while off, no picture is shown and none can be uploaded or
-# reported, but every removal still works. The pictures live in their own
-# storage alias: a private S3 bucket (a DigitalOcean Space, no public
-# URL, no versioning) when PROFILE_PICTURES_BUCKET is set, local files
-# under var/profile-pictures otherwise (development). Tests use memory
-# storage (config/test_runner.py). A bucket needs its own endpoint and
-# keys, so boto3 never falls back to AWS variables or files on the host.
-# With DEBUG off and a setting on, a bucket is required. Errors name the
-# variable, never a value.
-PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
-# Club pictures (#885, ADR 0172) are kept in the same storage and turned on
-# apart, so profile pictures that are on do not turn them on.
-CLUB_PICTURES_ENABLED = _flag("CLUB_PICTURES_ENABLED", DEBUG)
 
-# Club members (#884, ADR 0173): joining a Club, its member list, and its
-# member count. Unset means on with DEBUG on and off otherwise. While off, a
-# player still sees and leaves their own Clubs, and a home club still makes
-# them a member, but nobody else is shown anything about it.
-CLUB_MEMBERS_ENABLED = _flag("CLUB_MEMBERS_ENABLED", DEBUG)
-
-
-def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]:
-    """The storage of every picture. ``enabled_by`` names a switch that is
-    on, or is empty."""
+# Player profile pictures (#169, ADR 0107) and Club pictures (#885, ADR 0172)
+# live in one storage alias of their own: a private S3 bucket (a
+# DigitalOcean Space, no public URL, no versioning) when
+# PROFILE_PICTURES_BUCKET is set. Without one, local files under
+# var/profile-pictures with DEBUG on (development), and with DEBUG off a
+# storage that refuses every call, so the app starts and never keeps a
+# picture on its own disk (ADR 0174). Tests use memory storage
+# (config/test_runner.py). A bucket needs its own endpoint and keys, so
+# boto3 never falls back to AWS variables or files on the host. Errors name
+# the variable, never a value.
+def _profile_pictures_storage(*, debug: bool) -> dict[str, Any]:
+    """The storage of every picture."""
     bucket = _raw("PROFILE_PICTURES_BUCKET").strip()
     if not bucket:
-        if enabled_by and not debug:
-            raise ImproperlyConfigured(
-                f"Set PROFILE_PICTURES_BUCKET when {enabled_by} is on "
-                "and DJANGO_DEBUG is off (see .env.example)."
-            )
-        if not debug:
-            # Pictures may have been on once: refuse every call, so the
-            # queued deletions stay until the bucket variables are back,
-            # instead of "succeeding" against an empty local folder.
-            return {"BACKEND": "apps.players.storage.UnavailableStorage"}
-        return {
-            "BACKEND": "django.core.files.storage.FileSystemStorage",
-            "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
+        if debug:
+            return {
+                "BACKEND": "django.core.files.storage.FileSystemStorage",
+                "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
+            }
+        others = {
+            "PROFILE_PICTURES_REGION": _raw("PROFILE_PICTURES_REGION"),
+            "PROFILE_PICTURES_ENDPOINT_URL": _raw("PROFILE_PICTURES_ENDPOINT_URL"),
+            "PROFILE_PICTURES_ACCESS_KEY_ID": _raw("PROFILE_PICTURES_ACCESS_KEY_ID"),
+            "PROFILE_PICTURES_SECRET_ACCESS_KEY": _raw(
+                "PROFILE_PICTURES_SECRET_ACCESS_KEY"
+            ),
         }
+        if named := [name for name, value in others.items() if value.strip()]:
+            # One lost variable would otherwise turn every picture off.
+            raise ImproperlyConfigured(
+                f"Set PROFILE_PICTURES_BUCKET when {', '.join(named)} is set "
+                "and DJANGO_DEBUG is off, or set none of them (see .env.example)."
+            )
+        # Refuse every call, so queued deletions wait for the bucket instead
+        # of "succeeding" against an empty local folder.
+        return {"BACKEND": "apps.players.storage.UnavailableStorage"}
     endpoint = _required("PROFILE_PICTURES_ENDPOINT_URL")
     if not _is_origin(endpoint) or (not debug and not endpoint.startswith("https://")):
         raise ImproperlyConfigured(
@@ -2871,12 +2867,13 @@ def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]
     }
 
 
-STORAGES["profile_pictures"] = _profile_pictures_storage(
-    debug=DEBUG,
-    enabled_by=(PROFILE_PICTURES_ENABLED and "PROFILE_PICTURES_ENABLED")
-    or (CLUB_PICTURES_ENABLED and "CLUB_PICTURES_ENABLED")
-    or "",
-)
+STORAGES["profile_pictures"] = _profile_pictures_storage(debug=DEBUG)
+
+# Club members (#884, ADR 0173): joining a Club, its member list, and its
+# member count. Unset means on with DEBUG on and off otherwise. While off, a
+# player still sees and leaves their own Clubs, and a home club still makes
+# them a member, but nobody else is shown anything about it.
+CLUB_MEMBERS_ENABLED = _flag("CLUB_MEMBERS_ENABLED", DEBUG)
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no

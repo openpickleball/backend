@@ -1,11 +1,10 @@
 """A Club's picture (#885, ADR 0172): a logo or a photo of the place.
 
 An admin of the Club with two-factor authentication sets it
-(``set_club_picture``), only while ``CLUB_PICTURES_ENABLED`` is on, the Club
-is shown, and no moderator blocked its uploads. An admin removes it
-(``remove_club_picture``), and a moderator removes it through an open report
-(``moderator_remove_club_picture``), whatever the switch and also while the
-Club is taken down. Everyone who can read the Club sees it.
+(``set_club_picture``), only while the Club is shown and no moderator blocked
+its uploads. An admin removes it (``remove_club_picture``), and a moderator
+removes it through an open report (``moderator_remove_club_picture``), also
+while the Club is taken down. Everyone who can read the Club sees it.
 
 A photo can show people, so the picture is treated as personal data: each
 change records one Audit Event with the field name ``picture``, never the
@@ -21,7 +20,6 @@ UPDATE``), then its report rows by id.
 
 from typing import IO, TYPE_CHECKING, Final
 
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -53,7 +51,6 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
 # Fixed texts, never a submitted value.
-PICTURES_DISABLED_MESSAGE: Final = "Club pictures are not available."
 PICTURE_UPLOAD_BLOCKED_MESSAGE: Final = (
     "OPEN moderators do not let this club upload a picture."
 )
@@ -61,22 +58,10 @@ _PICTURE = ["picture_key", "picture_version"]
 _CLOSED_FIELDS = ["closed_at"]
 
 
-class ClubPicturesDisabled(PermissionError):
-    """``CLUB_PICTURES_ENABLED`` is off. Fixed text."""
-
-    def __init__(self) -> None:
-        super().__init__(PICTURES_DISABLED_MESSAGE)
-
-
-def club_pictures_enabled() -> bool:
-    """Whether Club pictures are on (``CLUB_PICTURES_ENABLED``)."""
-    return bool(settings.CLUB_PICTURES_ENABLED)
-
-
 def picture_shown(club: Club) -> bool:
     """Whether ``club`` has a picture to show to an Account that may read
     the Club (``apps.clubs.visibility.clubs_readable_by``)."""
-    return club_pictures_enabled() and bool(club.picture_version)
+    return bool(club.picture_version)
 
 
 def picture_url(club: Club, size: int) -> str:
@@ -87,14 +72,12 @@ def picture_url(club: Club, size: int) -> str:
 def set_club_picture(club_id: int, *, actor: "_User", file: IO[bytes]) -> None:
     """Set the Club's picture from ``file``, replacing any.
 
-    ``ClubPicturesDisabled`` while the switch is off, ``NotFound`` for an
-    actor who is not an admin of the Club with MFA, ``Conflict`` while it is
-    taken down or its uploads are blocked, ``PictureRefused`` for a file that
-    is not an accepted picture, and ``PictureStorageError`` when the storage
-    fails. Open reports stay open, so a replace never dodges one.
+    ``NotFound`` for an actor who is not an admin of the Club with MFA,
+    ``Conflict`` while it is taken down or its uploads are blocked,
+    ``PictureRefused`` for a file that is not an accepted picture, and
+    ``PictureStorageError`` when the storage fails. Open reports stay open,
+    so a replace never dodges one.
     """
-    if not club_pictures_enabled():
-        raise ClubPicturesDisabled
     # Read once with no lock, so a refused caller never costs a decode, and
     # again under the locks.
     found = Club.objects.filter(pk=club_id).first()

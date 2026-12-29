@@ -1237,13 +1237,12 @@ def upload_my_player_picture(
     ``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB
     and 25 megapixels; anything else gets 422, and a larger body 413.
     OPEN stores it as two square WebP sizes with no metadata (no location
-    or camera details), never the file as sent. 403 while pictures are
-    off, while the player is 13 to 17 or their birth year and month are
-    not known, and after a moderator blocked uploads
-    (``picture_upload_allowed`` is false then). 404 when the Account has
-    no Player. 503 when the picture storage fails; nothing is kept then.
-    Limited per Account to a few uploads a day; past that the answer is
-    429 with a Retry-After header.
+    or camera details), never the file as sent. 403 while the player
+    is 13 to 17 or their birth year and month are not known, and after a
+    moderator blocked uploads (``picture_upload_allowed`` is false then).
+    404 when the Account has no Player. 503 when the picture storage
+    fails; nothing is kept then. Limited per Account to a few uploads a
+    day; past that the answer is 429 with a Retry-After header.
     """
     account = request_account(request)
     player = _own_player(account)
@@ -1253,7 +1252,7 @@ def upload_my_player_picture(
     try:
         with upload_errors():
             pictures.set_picture(player=player, actor=account, file=file)
-    except (pictures.PicturesDisabled, pictures.UploadNotAllowed) as error:
+    except pictures.UploadNotAllowed as error:
         raise HttpError(403, str(error)) from None
     except NotOwnPlayer:
         raise Http404 from None
@@ -1269,8 +1268,8 @@ def upload_my_player_picture(
 def delete_my_player_picture(request: HttpRequest) -> Status[None]:
     """Remove the signed-in Account's own profile picture.
 
-    204 whether or not there was one. Works while pictures are off too.
-    The stored picture is deleted. 404 when the Account has no Player.
+    204 whether or not there was one. The stored picture is deleted. 404
+    when the Account has no Player.
     """
     account = request_account(request)
     player = _own_player(account)
@@ -1295,10 +1294,10 @@ def get_player_picture(
     Use the URLs in a profile's ``picture``. The same 404 answers an
     unknown player, a version that is not the current picture's (replaced
     or removed), a picture the player's privacy settings hide from the
-    viewer, an inactive player, and pictures being off. The answer may be
-    kept only by the viewer's own browser, which must check it again each
-    time: send its ETag back in ``If-None-Match`` to get 304. 503 when
-    the picture storage fails.
+    viewer, and an inactive player. The answer may be kept only by the
+    viewer's own browser, which must check it again each time: send its
+    ETag back in ``If-None-Match`` to get 304. 503 when the picture
+    storage fails.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -1319,7 +1318,6 @@ def get_player_picture(
     "/{code}/picture/reports",
     response={
         201: PictureReportOut,
-        403: ErrorResponse,
         404: ErrorResponse,
         409: ErrorResponse,
     },
@@ -1336,9 +1334,9 @@ def report_player_picture(
     The same 404 answers an unknown player, one with no picture or one
     hidden from the Account, the Account's own picture, and an Account
     with no Player. 409 while the Account's earlier report on this
-    player's picture is open. 403 while pictures are off. Limited per
-    Account to a few reports a day; past that the answer is 429 with a
-    Retry-After header. The player never learns who reported them.
+    player's picture is open. Limited per Account to a few reports a day;
+    past that the answer is 429 with a Retry-After header. The player
+    never learns who reported them.
     """
     account = request_account(request)
     player = get_by_public_code(Player.objects.only("pk"), code)
@@ -1346,8 +1344,6 @@ def report_player_picture(
         report = report_picture(
             player.pk, actor=account, reason=PictureReportReason(payload.reason)
         )
-    except pictures.PicturesDisabled as error:
-        raise HttpError(403, str(error)) from None
     except ReportRefused:
         raise Http404 from None
     except ReportExists:

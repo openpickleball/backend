@@ -1,7 +1,7 @@
 """Setting and removing a Club's picture, and the sweep (#885, ADR 0172).
 
 Only an admin of the Club with two-factor authentication sets or removes
-it. A removal works whatever the switch and while the Club is taken down.
+it. A removal works while the Club is taken down.
 The sweep keeps every picture a Player or a Club names. Made-up data only.
 """
 
@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 from django.core.files.storage import InMemoryStorage
 from django.utils import timezone
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
@@ -20,7 +19,6 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs import club_pictures
 from apps.clubs.club_pictures import (
     PICTURE_UPLOAD_BLOCKED_MESSAGE,
-    ClubPicturesDisabled,
     picture_shown,
     picture_url,
     remove_club_picture,
@@ -253,18 +251,6 @@ def test_a_taken_down_or_blocked_club_takes_no_picture(
     assert not AuditEvent.objects.exists()
 
 
-@pytest.mark.usefixtures("_no_decoding")
-def test_no_picture_is_set_while_the_switch_is_off(
-    club_pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    settings.CLUB_PICTURES_ENABLED = False
-    settings.PROFILE_PICTURES_ENABLED = True
-    club = ClubFactory.create()
-
-    with pytest.raises(ClubPicturesDisabled):
-        set_club_picture(club.pk, actor=club_admin(club), file=jpeg_upload())
-
-
 def test_a_refused_file_stores_nothing(club_pictures_on: InMemoryStorage) -> None:
     club = club_with_picture()
     before = stored_names(club_pictures_on)
@@ -299,8 +285,8 @@ def test_a_failed_transaction_deletes_the_new_objects(
 # Showing
 
 
-def test_a_picture_is_shown_while_the_switch_is_on(
-    club_pictures_on: InMemoryStorage, settings: Settings
+def test_a_club_with_a_picture_shows_it(
+    club_pictures_on: InMemoryStorage,
 ) -> None:
     club = club_with_picture()
 
@@ -309,9 +295,6 @@ def test_a_picture_is_shown_while_the_switch_is_on(
     assert picture_url(club, 128) == (
         f"/api/v1/clubs/{club.public_code}/picture/{club.picture_version}/128"
     )
-    settings.CLUB_PICTURES_ENABLED = False
-    settings.PROFILE_PICTURES_ENABLED = True
-    assert picture_shown(club) is False
 
 
 # Removing
@@ -321,19 +304,15 @@ def test_a_picture_is_shown_while_the_switch_is_on(
     "values",
     [{}, {"taken_down_at": timezone.now()}, {"picture_upload_blocked": True}],
 )
-@pytest.mark.parametrize("enabled", [True, False])
 def test_an_admin_removes_the_picture(
     club_pictures_on: InMemoryStorage,
-    settings: Settings,
     django_capture_on_commit_callbacks: Any,
     values: dict[str, Any],
-    enabled: bool,
 ) -> None:
     club = club_with_picture()
     key, version = club.picture_key, club.picture_version
     actor = club_admin(club)
     Club.objects.filter(pk=club.pk).update(**values)
-    settings.CLUB_PICTURES_ENABLED = enabled
     report = ClubPictureReportFactory.create(club=club)
 
     with django_capture_on_commit_callbacks(execute=True):
@@ -375,12 +354,9 @@ def test_nobody_else_removes_the_picture(
 # The sweep
 
 
-@pytest.mark.parametrize("enabled", [True, False])
 def test_the_sweep_keeps_every_named_picture(
     club_pictures_on: InMemoryStorage,
-    settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
-    enabled: bool,
 ) -> None:
     kept = club_with_picture()
     taken_down = club_with_picture()
@@ -398,7 +374,6 @@ def test_the_sweep_keeps_every_named_picture(
     unnamed = "d" * 32
     for key in ("c" * 32, unnamed):
         pictures.save_objects(key, {128: b"made-up", 512: b"made-up"})
-    settings.CLUB_PICTURES_ENABLED = enabled
     everything = stored_names(club_pictures_on)
 
     # Everything is younger than a day: an upload may be under way.

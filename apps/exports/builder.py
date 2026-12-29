@@ -318,8 +318,8 @@ def _profile(player: Player | None) -> MyPlayerOut | None:
 
 
 def _profile_picture(player: Player | None) -> ExportProfilePictureOut | None:
-    """The player's stored 512 pixel picture, whatever the setting: it is
-    the player's own data (ADR 0051, ADR 0107)."""
+    """The player's stored 512 pixel picture, their own data (ADR 0051,
+    ADR 0107)."""
     if player is None or not player.picture_key:
         return None
     try:

@@ -9,8 +9,6 @@ storage that refuses every call with the fixed storage error keeps the
 rows for a retry once the bucket is back. Made-up values only.
 """
 
-import pytest
-
 from config.tests.test_settings import PRODUCTION_LIKE, _run
 
 PROBE = """
@@ -35,19 +33,8 @@ for name, call in (
 """
 
 
-@pytest.mark.parametrize("enabled", ["false", "true"])
-def test_every_call_is_refused_without_a_bucket(enabled: str) -> None:
+def test_every_call_is_refused_without_a_bucket() -> None:
     values = {**PRODUCTION_LIKE, "PROFILE_PICTURES_BUCKET": ""}
-    if enabled == "false":
-        values["PROFILE_PICTURES_ENABLED"] = "false"
-    else:
-        # On with DEBUG off still stops startup without a bucket.
-        values["PROFILE_PICTURES_ENABLED"] = "true"
-        result = _run(["-c", PROBE], values)
-        assert result.returncode != 0
-        assert "ImproperlyConfigured" in result.stderr
-        return
-
     result = _run(["-c", PROBE], values)
 
     assert result.returncode == 0, result.stderr
