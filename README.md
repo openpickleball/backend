@@ -31,10 +31,12 @@ cp .env.example .env
 uv sync
 docker compose up -d --wait
 uv run python manage.py migrate
-uv run pytest
+uv run pytest --no-cov apps/public_ids
 ```
 
 The `.env` copy gives every command the settings it needs, and its values point at the local services. Before you run the app, set `FIELD_ENCRYPTION_KEYS` in `.env` to a key of your own (see [Settings](#settings)); the tests generate their own. `uv sync` installs the dependencies from `uv.lock`. `docker compose up -d --wait` starts Postgres and Valkey and returns once both are healthy.
+
+The last command is a quick check that the setup works. It runs one small part of the tests and takes about 15 seconds on a quiet machine and about a minute on a busy one, including creating the test database. The full suite is long. Run it in parallel with `uv run pytest -n auto`, one worker per CPU, and plan for 20 to 30 minutes on a 24-core machine. Without `-n auto` it runs in one process, and we expect it to take much longer. See [Tests](#tests).
 
 To run the app, start the development server:
 
@@ -233,6 +235,8 @@ Migrations and tests need the Postgres that `DATABASE_URL` points to. When `DIRE
 ### Tests
 
 `uv run pytest` reports coverage and fails if it drops below the floor set in `pyproject.toml`. That floor counts all of `apps` and `config`, so when you run only some tests (one file, or `-k`), add `--no-cov`. Add `-n auto` to run the tests in parallel, one worker per CPU. Each worker creates its own test database. CI also splits the tests into six shards: add `--shard 1/6 --no-cov` to run only the first.
+
+These times are rough, measured on 2026-12-29, and they grow as tests are added. On a 24-core machine, the quick check in [Quick start](#quick-start) (139 tests) took 14 seconds when little else was running, and 46 and 65 seconds when the machine was busy with other tests. Five runs of the full suite with `-n auto` (24 workers, about 24,000 tests) took about 20 to 29 minutes, with other work running on the machine. In CI, over 12 successful runs, each of the six shard jobs took about 8 to 16 minutes, including setup, such as installing dependencies. They run at the same time, so all six were done 13 to 16 minutes after the first one started. The full suite in one process was not timed.
 
 ### Background tasks
 
