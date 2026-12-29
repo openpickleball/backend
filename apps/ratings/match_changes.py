@@ -7,13 +7,16 @@ the change it made to the listed player's rating (ADR 0156). ``get_match``
 shows the viewer's own with the reason for it (#500, #501), through
 ``apps.ratings.explanations``.
 
-The value is the engine's, never computed (hard rule 2). It is the one in
+The change sent is that of the two ratings as they are shown
+(``apps.ratings.shown``, #863, ADR 0170): the engine's ``delta`` for
+parameter set ``v1``, and None, so no change, when a later one can't be tied
+to two ratings. It is the one in
 ``singles`` for a singles match and in overall ``doubles`` for every doubles
 match, plain, mixed, men's, or women's (the owner's decision on PR #495),
 never in a category stat (ADR 0103). Where it comes from depends on who
 reads it (ADR 0166):
 
-- **The player** gets the newest calculation: their own ``delta`` in the
+- **The player** gets the newest calculation: their own change in the
   match's current ``MatchUpdate`` row. Every replay replaces the rows, so it
   can move, and a match only a replay rated has one.
 - **Anyone else**, the player's preview of their own list included, gets
@@ -43,6 +46,12 @@ from apps.matches.models import Match, MatchParticipant
 from apps.players.models import Player
 from apps.ratings.models import RatingChangeKind, RatingHistory
 from apps.ratings.peaks import own_value
+from apps.ratings.shown import (
+    shown_change,
+    shown_history_change,
+    update_params_version,
+    with_rating_before,
+)
 from apps.ratings.stats import others_with_hidden_ratings
 
 if TYPE_CHECKING:
@@ -51,7 +60,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class MatchRatingChange:
-    """The engine's change of one player's rating for one match.
+    """The change of one player's rating for one match, as it is sent.
 
     ``provisional`` is True until a replay has rated the match.
     """
@@ -89,16 +98,19 @@ def player_rating_changes(
         return {}
     # A partial unique constraint allows one live update row per player,
     # format, and Match, so each Match has at most one.
-    rows = RatingHistory.objects.filter(
-        player=player,
-        kind=RatingChangeKind.LIVE_UPDATE,
-        match__in=_counted(match_ids),
-        rating_format=F("match__format"),
-    ).exclude(Exists(others_with_hidden_ratings(player, viewer)))
+    rows = with_rating_before(
+        RatingHistory.objects.filter(
+            player=player,
+            kind=RatingChangeKind.LIVE_UPDATE,
+            match__in=_counted(match_ids),
+            rating_format=F("match__format"),
+        ).exclude(Exists(others_with_hidden_ratings(player, viewer)))
+    )
     return {
-        row.match_id: MatchRatingChange(delta=row.delta, provisional=row.provisional)
+        row.match_id: MatchRatingChange(delta=change, provisional=row.provisional)
         for row in rows
-        if row.match_id is not None and row.delta is not None
+        if row.match_id is not None
+        and (change := shown_history_change(row)) is not None
     }
 
 
@@ -121,12 +133,25 @@ def _own_rows(match_ids: Collection[int]) -> QuerySet[MatchParticipant]:
 
 
 def _by_match(rows: QuerySet[MatchParticipant]) -> dict[int, MatchRatingChange]:
-    """One player's ``rows`` by Match. Only their own delta leaves the
-    database, never another player's values."""
-    return {
-        match_id: MatchRatingChange(delta=delta, provisional=replay_id is None)
-        for match_id, delta, replay_id in rows.annotate(
-            own_delta=own_value("delta")
-        ).values_list("match_id", "own_delta", "match__rating_updates__replay")
-        if delta is not None
-    }
+    """One player's ``rows`` by Match. Only their own values leave the
+    database, never another player's."""
+    found: dict[int, MatchRatingChange] = {}
+    for match_id, before, after, delta, params_version, replay_id in rows.annotate(
+        own_before=own_value("rating_before"),
+        own_after=own_value("rating_after"),
+        own_delta=own_value("delta"),
+        params_version=update_params_version("match__rating_updates"),
+    ).values_list(
+        "match_id",
+        "own_before",
+        "own_after",
+        "own_delta",
+        "params_version",
+        "match__rating_updates__replay",
+    ):
+        change = shown_change(before, after, delta=delta, params_version=params_version)
+        if delta is not None and change is not None:
+            found[match_id] = MatchRatingChange(
+                delta=change, provisional=replay_id is None
+            )
+    return found

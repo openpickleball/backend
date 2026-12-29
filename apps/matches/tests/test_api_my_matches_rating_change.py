@@ -93,7 +93,15 @@ def live(
     rating_format: str | None = None,
     delta: float = 0.125,
 ) -> MatchUpdate:
-    """``rated()`` by a live update, with only ``player``'s change."""
+    """``rated()`` by a live update, with only ``player``'s change, and the
+    history row stored with it, which names the parameter set."""
+    make_history(
+        player,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+        rating_format=rating_format or match.format,
+        delta=delta,
+    )
     return rated(match, {player: delta}, rating_format=rating_format)
 
 
