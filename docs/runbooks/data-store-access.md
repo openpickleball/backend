@@ -6,7 +6,7 @@ Never paste a password, a connection string, or a query result that holds person
 
 ## 1. Trusted sources
 
-Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Once the off-platform backup is on (ADR 0089, deferred until real player data exists), Postgres also accepts the backup Droplet's public IPv4 address. Valkey does not.
+Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Once the off-platform backup is on (ADR 0089; it starts before the pilot opens, or when the first real player signs up if that comes first), Postgres also accepts the backup Droplet's public IPv4 address. Valkey does not.
 
 Set them:
 
@@ -76,7 +76,7 @@ Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` 
 
 The file is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (add that table to the file first).
 
-Then set up the backup user, once, before the backup job's first run (right after the database reset, #711, ADR 0089; [Off-platform backup setup](offsite-backup-setup.md), step 6):
+Then set up the backup user, once, before the backup job's first run (ADR 0089; [Off-platform backup setup](offsite-backup-setup.md), step 6):
 
 1. Create it: `doctl databases user create <pg-cluster-id> open_backup`. Keep its password only in `BACKUP_DATABASE_URL`, in the backup Droplet's root-only `/etc/open-backup/backup.env`.
 2. As `doadmin`, make it read-only by default and limit its connections: `ALTER ROLE open_backup SET default_transaction_read_only = on;` and `ALTER ROLE open_backup CONNECTION LIMIT 2;`. Whether `doadmin` may alter a user `doctl` created is unchecked; if it may not, ask DigitalOcean support, since the grants below still keep the user from writing.

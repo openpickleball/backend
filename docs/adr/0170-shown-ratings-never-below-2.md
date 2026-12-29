@@ -135,7 +135,7 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Emails waiting to be sent (`QueuedEmail`) | The finished text, with its numbers | Nothing | As written. It is sent or given up within 3 days |
 | Cached answers | Numbers as sent | Cleared for each changed rating, and gone after 5 minutes at most | The build raises the cache's `KEY_VERSION` |
 
-`v1` history next to `v2` history is a jump in scale, not a real change. #863 can't fix that, and it must not convert `v1` numbers. The database is recreated before the pilot opens (#711), after `v2` is live, so no pilot player will have a `v1` row. #881 keeps the rule that no `v1` rating is compared with a `v2` one, for a recap, an email, or a webhook that spans the switch.
+`v1` history next to `v2` history is a jump in scale, not a real change. #863 can't fix that, and it must not convert `v1` numbers. The history is append-only, so a `v1` row in production would stay for good: production's database is not recreated before the pilot opens (#711). So `v2` (#881) must be live before any match counts in production. Today there is no rating there: on 2026-12-29 the public rating status showed that none was ever calculated. Players can already sign up and record matches, so only this order keeps `v1` rows out. #881 keeps the rule that no `v1` rating is compared with a `v2` one, for a recap, an email, or a webhook that spans the switch.
 
 ## The engine change it needs
 
@@ -159,7 +159,7 @@ A later engine release that changes what `shown_rating` returns would move shown
 - **Some of it could not be taken back.** Webhooks, emails, and exports that hold a real rating below 2.0 leave OPEN.
 - **The community charts would stop** at the first ranked player below 2.0.
 
-The order is: the engine release, then the new pin and #863 with `v1` still loaded (no number changes), then `v2` and the recompute (#881), then the reset (#711).
+The order is: the engine release, then the new pin and #863 with `v1` still loaded (no number changes), then `v2` and the recompute (#881). All of it comes before the pilot opens, and before any match counts in production.
 
 ## Consequences
 
