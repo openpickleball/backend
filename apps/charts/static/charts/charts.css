@@ -279,6 +279,8 @@ html[data-theme="dark"] {
 }
 
 .chart-heat-date:not(:nth-child(5n + 1)) {
+  /* Else the last ones make the page wider. */
+  overflow: hidden;
   visibility: hidden;
 }
 
@@ -365,6 +367,7 @@ html[data-theme="dark"] {
   }
 
   .chart-heat-date:not(:nth-child(10n + 1)) {
+    overflow: hidden;
     visibility: hidden;
   }
 }
