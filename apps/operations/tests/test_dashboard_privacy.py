@@ -620,6 +620,16 @@ def test_a_stylesheet_that_loads_only_from_open_is_fine(stylesheet: Path) -> Non
     assert check_no_other_host(LINKED, POLICY) == []
 
 
+@pytest.mark.parametrize("content", ["0; https://example.com/", "60"])
+def test_any_meta_refresh_is_found(content: str) -> None:
+    """The dashboard's own refresh has to send its header (OD27)."""
+    html = f'<meta http-equiv="refresh" content="{content}">'
+
+    assert check_no_other_host(html, POLICY) == [
+        f"the page loads by a meta refresh: {content}"
+    ]
+
+
 def test_a_policy_without_a_default_is_found() -> None:
     policy = {"Content-Security-Policy": "script-src 'self'"}
 
