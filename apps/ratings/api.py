@@ -358,21 +358,23 @@ def get_player_ratings(
     only while the player's gender division setting shows them the division,
     since those formats name it; otherwise only singles and doubles. Each
     rating comes with its reliability: the OPEN standard requires any app
-    that shows an OPEN rating to show its reliability next to it. A rating
-    that is not established is shown as provisional. Confirmed self-reported
-    matches count, but less than matches from an organized event.
-    Reliability for a player with only self-reported matches stays below 60,
-    however many they play: 60 or more needs at least 3 matches from a
-    tournament, a league, or verified rec play in the same rating format. A
-    value stored before this rule started can show more. No OPEN rating is live
-    yet, so every rating carries ``demonstration: true`` and can change. Each
-    rating also gives how many matches it rests on, the date of the latest one,
-    and an estimate of what would raise its reliability: the player sees all
-    three, except in a preview with view_as; anyone else sees them only on the
-    singles and doubles ratings, and gets null on mixed, men's, and women's
-    doubles. An unknown or malformed code and a player whose Account is inactive
-    get the same 404. With ``view_as=signed_in``, the player sees their own
-    ratings as another signed-in player sees them.
+    that shows an OPEN rating to show its reliability next to it. While no OPEN
+    rating is live, label it "Pilot rating". Do not show players the word
+    "provisional": for a rating that is not established, the reliability level
+    already says so. Confirmed self-reported matches count, but less than
+    matches from an organized event. Reliability for a player with only
+    self-reported matches stays below 60, however many they play: 60 or more
+    needs at least 3 matches from a tournament, a league, or verified rec play
+    in the same rating format. A value stored before this rule started can show
+    more. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. Each rating also gives how many
+    matches it rests on, the date of the latest one, and an estimate of what
+    would raise its reliability: the player sees all three, except in a preview
+    with view_as; anyone else sees them only on the singles and doubles
+    ratings, and gets null on mixed, men's, and women's doubles. An unknown or
+    malformed code and a player whose Account is inactive get the same 404.
+    With ``view_as=signed_in``, the player sees their own ratings as another
+    signed-in player sees them.
 
     Singles and doubles also carry a percentile: the share of the other
     players in that rating's population rated lower, from 0 to 100: 100
@@ -524,20 +526,21 @@ def list_player_rating_history(
     official OPEN rating: each item's official says which.
 
     Each change comes with its reliability: the OPEN standard requires any
-    app that shows an OPEN rating to show its reliability next to it. A
-    rating that is not established is shown as provisional. Confirmed
-    self-reported matches count, but less than matches from an organized
-    event. Reliability for a player with only self-reported matches stays
-    below 60, however many they play: 60 or more needs at least 3 matches
-    from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. No OPEN
-    rating is live yet, so every rating carries ``demonstration: true`` and can
-    change. Every signed-in player sees it, players aged 13 to 17 included; a
-    player whose Account is inactive gets 404, as for an unknown code. Anyone
-    else gets the changes in mixed, men's, and women's doubles only while the
-    player's gender division setting shows them the division, since those
-    formats name it; otherwise only singles and doubles, and the count leaves
-    the others out.
+    app that shows an OPEN rating to show its reliability next to it. While no
+    OPEN rating is live, label it "Pilot rating". Do not show players the word
+    "provisional": for a rating that is not established, the reliability level
+    already says so. Confirmed self-reported matches count, but less than
+    matches from an organized event. Reliability for a player with only
+    self-reported matches stays below 60, however many they play: 60 or more
+    needs at least 3 matches from a tournament, a league, or verified rec play
+    in the same rating format. A value stored before this rule started can show
+    more. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. Every signed-in player sees it,
+    players aged 13 to 17 included; a player whose Account is inactive gets
+    404, as for an unknown code. Anyone else gets the changes in mixed, men's,
+    and women's doubles only while the player's gender division setting shows
+    them the division, since those formats name it; otherwise only singles and
+    doubles, and the count leaves the others out.
 
     A live update names the match behind it and the change it made. The
     player sees the match code, except in a preview with ``view_as``.
@@ -1116,17 +1119,18 @@ def lookup_partner_ratings(
     `platform_player_id`. A player OPEN does not share with partners is
     listed as not found, exactly like an unknown player, without saying why.
     Each rating comes with its reliability: the OPEN standard requires any
-    app that shows an OPEN rating to show its reliability next to it. A
-    rating that is not established is shown as provisional. Confirmed
-    self-reported matches count, but less than matches from an organized
-    event. Reliability for a player with only self-reported matches stays
-    below 60, however many they play: 60 or more needs at least 3 matches
-    from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. No OPEN
-    rating is live yet, so every rating carries ``demonstration: true`` and can
-    change. Only the singles and doubles ratings are shown, the two official
-    OPEN ratings: a mixed, men's, or women's doubles category stat would name
-    the player's gender division.
+    app that shows an OPEN rating to show its reliability next to it. While no
+    OPEN rating is live, label it "Pilot rating". Do not show players the word
+    "provisional": for a rating that is not established, the reliability level
+    already says so. Confirmed self-reported matches count, but less than
+    matches from an organized event. Reliability for a player with only
+    self-reported matches stays below 60, however many they play: 60 or more
+    needs at least 3 matches from a tournament, a league, or verified rec play
+    in the same rating format. A value stored before this rule started can show
+    more. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. Only the singles and doubles
+    ratings are shown, the two official OPEN ratings: a mixed, men's, or
+    women's doubles category stat would name the player's gender division.
 
     With `include_peaks`, each found player also has `peak_ratings`: their
     highest singles and doubles ratings, each with its own reliability. Only
@@ -1191,16 +1195,18 @@ def lookup_partner_ratings_by_body(
     with partners is listed as not found, exactly like an unknown player,
     without saying why. Each rating comes with its reliability: the OPEN
     standard requires any app that shows an OPEN rating to show its
-    reliability next to it. A rating that is not established is shown as
-    provisional. Confirmed self-reported matches count, but less than
-    matches from an organized event. Reliability for a player with only
-    self-reported matches stays below 60, however many they play: 60 or more
-    needs at least 3 matches from a tournament, a league, or verified rec
-    play in the same rating format. A value stored before this rule started
-    can show more. No OPEN rating is live yet, so every rating carries
-    ``demonstration: true`` and can change. Only the singles and doubles ratings
-    are shown, the two official OPEN ratings: a mixed, men's, or women's doubles
-    category stat would name the player's gender division.
+    reliability next to it. While no OPEN rating is live, label it "Pilot
+    rating". Do not show players the word "provisional": for a rating that is
+    not established, the reliability level already says so. Confirmed
+    self-reported matches count, but less than matches from an organized event.
+    Reliability for a player with only self-reported matches stays below 60,
+    however many they play: 60 or more needs at least 3 matches from a
+    tournament, a league, or verified rec play in the same rating format. A
+    value stored before this rule started can show more. No OPEN rating is live
+    yet, so every rating carries ``demonstration: true`` and can change. Only
+    the singles and doubles ratings are shown, the two official OPEN ratings: a
+    mixed, men's, or women's doubles category stat would name the player's
+    gender division.
 
     With `include_peaks`, each found player also has `peak_ratings`: their
     highest singles and doubles ratings, each with its own reliability. Only
@@ -1253,19 +1259,20 @@ def get_partner_player_ratings(
     """One player's current OPEN ratings, one per rating format they have.
 
     Each rating comes with its reliability: the OPEN standard requires any
-    app that shows an OPEN rating to show its reliability next to it. A
-    rating that is not established is shown as provisional. Confirmed
-    self-reported matches count, but less than matches from an organized
-    event. Reliability for a player with only self-reported matches stays
-    below 60, however many they play: 60 or more needs at least 3 matches
-    from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. No OPEN
-    rating is live yet, so every rating carries ``demonstration: true`` and can
-    change. Only the singles and doubles ratings are shown, the two official
-    OPEN ratings: a mixed, men's, or women's doubles category stat would name
-    the player's gender division. A player OPEN does not share with partners
-    gets the same 404 as an unknown or malformed code. A player aged 13 to 17 is
-    shown like an adult.
+    app that shows an OPEN rating to show its reliability next to it. While no
+    OPEN rating is live, label it "Pilot rating". Do not show players the word
+    "provisional": for a rating that is not established, the reliability level
+    already says so. Confirmed self-reported matches count, but less than
+    matches from an organized event. Reliability for a player with only
+    self-reported matches stays below 60, however many they play: 60 or more
+    needs at least 3 matches from a tournament, a league, or verified rec play
+    in the same rating format. A value stored before this rule started can show
+    more. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. Only the singles and doubles
+    ratings are shown, the two official OPEN ratings: a mixed, men's, or
+    women's doubles category stat would name the player's gender division. A
+    player OPEN does not share with partners gets the same 404 as an unknown or
+    malformed code. A player aged 13 to 17 is shown like an adult.
     """
     player = _partner_player(code)
     if not ratings_shared_with_partners(player):
@@ -1299,17 +1306,19 @@ def list_partner_player_rating_history(
     first.
 
     Each change comes with its reliability: the OPEN standard requires any
-    app that shows an OPEN rating to show its reliability next to it. A
-    rating that is not established is shown as provisional. Confirmed
-    self-reported matches count, but less than matches from an organized
-    event. Reliability for a player with only self-reported matches stays
-    below 60, however many they play: 60 or more needs at least 3 matches
-    from a tournament, a league, or verified rec play in the same rating
-    format. A value stored before this rule started can show more. No OPEN
-    rating is live yet, so every rating carries ``demonstration: true`` and can
-    change. No item names a match; a live update shows the change it made in
-    `delta`. A player OPEN does not share with partners gets the same 404 as an
-    unknown or malformed code. A player aged 13 to 17 is shown like an adult.
+    app that shows an OPEN rating to show its reliability next to it. While no
+    OPEN rating is live, label it "Pilot rating". Do not show players the word
+    "provisional": for a rating that is not established, the reliability level
+    already says so. Confirmed self-reported matches count, but less than
+    matches from an organized event. Reliability for a player with only
+    self-reported matches stays below 60, however many they play: 60 or more
+    needs at least 3 matches from a tournament, a league, or verified rec play
+    in the same rating format. A value stored before this rule started can show
+    more. No OPEN rating is live yet, so every rating carries
+    ``demonstration: true`` and can change. No item names a match; a live
+    update shows the change it made in `delta`. A player OPEN does not share
+    with partners gets the same 404 as an unknown or malformed code. A player
+    aged 13 to 17 is shown like an adult.
     """
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):

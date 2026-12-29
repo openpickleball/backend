@@ -2,8 +2,9 @@
 
 A rating is always returned with its reliability: the OPEN standard
 requires any app that shows an OPEN rating to show its reliability next
-to it, and with ``established``: a rating that is not established is
-shown as provisional. Confirmed self-reported matches count, at a lower
+to it, and with ``established``. The descriptions tell apps to show players
+the reliability or its level and the label "Pilot rating", never the word
+"provisional" (ADR 0167). Confirmed self-reported matches count, at a lower
 weight than matches from an organized event, and never make a rating
 established on their own (openpickleball/.github#14 as amended, issue
 #418). A player with only self-reported matches stays below 60
@@ -53,7 +54,7 @@ their current ratings and rating history are shown to it, ADR 0097).
 
 ``MatchRatingChangeOut`` is the change one match made to a player's rating
 (issue #465, ADR 0101): a stored delta in singles or overall doubles and
-its provisional label, labeled ``demonstration: true``. The player gets it
+its ``provisional`` field, labeled ``demonstration: true``. The player gets it
 from the match's current ``MatchUpdate`` row, and anyone else from the live
 update in the player's rating history (issue #702, ADR 0166).
 The player is the viewer on their own matches, and the listed player on a
@@ -154,16 +155,19 @@ from apps.ratings.year_ratings import YearRating
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
 
-# How much each kind of match counts, and the provisional label, for every
-# rating's description (openpickleball/.github#14 as amended, issue #418).
+# How much each kind of match counts, and what to show players, for every
+# rating's description (openpickleball/.github#14 as amended, issue #418,
+# ADR 0167).
 _MATCHES_COUNT = (
     "Confirmed self-reported matches count toward the rating and its "
     "reliability, but less than matches from an organized event: a "
     "tournament, a league, or verified rec play."
 )
-_NOT_ESTABLISHED = (
-    "Show a rating that is not established labeled as provisional, next to "
-    "its reliability."
+_WHAT_TO_SHOW = (
+    "Show players the rating with its reliability or reliability_level and, "
+    'while no OPEN rating is live, the label "Pilot rating". While '
+    "established is false, the level is new or building, which already says "
+    'so: add no other label, and do not show players the word "provisional".'
 )
 # The engine's rule since 1.1.0 (ADR 0161). A test checks the 60 and the 3
 # against the loaded config.
@@ -185,7 +189,7 @@ _RELIABILITY = (
     + " "
     + _SELF_REPORTED_CAP
     + " "
-    + _NOT_ESTABLISHED
+    + _WHAT_TO_SHOW
 )
 # A plain label for the stored reliability (issue #488, ADR 0110).
 _RELIABILITY_LEVEL = (
@@ -201,8 +205,10 @@ _RELIABILITY_LEVEL = (
 _PROVISIONAL = (
     "True when the rating holds live updates not yet confirmed by a replay of "
     "the ledger, or was never replayed. A provisional rating can change at "
-    "the next replay. This is apart from established: a rating that is not "
-    "established is shown as provisional too."
+    "the next replay. This is apart from established, and it is a field for "
+    'your code: do not show players the word "provisional". While no OPEN '
+    'rating is live, the label "Pilot rating" already says that the rating '
+    "can change."
 )
 _ESTABLISHED = (
     "True once the engine labels the rating established: its reliability "
@@ -210,7 +216,7 @@ _ESTABLISHED = (
     "from a tournament, a league, or verified rec play in this rating "
     "format. Confirmed self-reported matches count toward "
     "the rating, at a lower weight, but never make it established on their "
-    "own. " + _NOT_ESTABLISHED
+    "own. " + _WHAT_TO_SHOW
 )
 _SPEC_VERSION = "The OPEN rating spec version the rating follows."
 _DEMONSTRATION = (
