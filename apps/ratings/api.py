@@ -296,8 +296,10 @@ class RankingThrottle(FixedWindowThrottle):
 
     The rates come from ``API_RANKING_THROTTLE_PER_MINUTE`` and
     ``API_RANKING_THROTTLE_PER_DAY``, read on each request. Counted by the
-    Account's primary key, never its email, like every API throttle. The
-    ranking operation passes it itself, so it replaces the router's
+    Account's primary key, never its email, like every API throttle. Only
+    ``list_rankings`` uses it: a Club's ranking counts in
+    ``club_members_throttle`` with the member list (ADR 0175). The
+    operation passes it itself, so it replaces the router's
     Account throttle: rankings never spend the Account's budget for other
     operations, and the Account throttle never lets a scraper past these
     tighter limits.

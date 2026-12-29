@@ -30,7 +30,8 @@ reading a Club, reporting one to OPEN Moderators (#888), its profile, admins, in
 and Club Organizer Grants, the Club's application grants
 (`apps.partners.club_api.club_router`, #556), the Club's Events
 (`apps.events.club_api.club_events_router`, #260), and joining a Club and
-its member list (`apps.players.club_api.club_router`, #884). The
+its member list (`apps.players.club_api.club_router`, #884), and the
+Club's ranking of its members (`apps.ratings.club_api.club_router`, #886). The
 public rating status (`apps.ratings.api.status_router`, #140) is at
 /api/v1/status/ratings, and the public email and webhook status
 (`config.status.status_router`, #605) at /api/v1/status/email and
@@ -167,7 +168,8 @@ share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer or a Club only its `OrganizerReportThrottle` or
 `ClubReportThrottle`, and so do the picture uploads and reports, and a
-Club's member list only its `ClubMembersThrottle`. A public
+Club's member list and its ranking only the one `ClubMembersThrottle` they
+share. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
@@ -234,6 +236,7 @@ from apps.ratings.api import partner_router as ratings_partner_router
 from apps.ratings.api import rankings_router
 from apps.ratings.api import router as ratings_router
 from apps.ratings.api import status_router as ratings_status_router
+from apps.ratings.club_api import club_router as ratings_club_router
 from apps.webhooks.api import partner_router as webhooks_partner_router
 from config.api_docs import (
     API_CONTACT,
@@ -857,6 +860,7 @@ api.add_router("clubs", club_router)
 api.add_router("clubs", partners_club_router)
 api.add_router("clubs", club_events_router)
 api.add_router("clubs", players_club_router)
+api.add_router("clubs", ratings_club_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
 api.add_router("rating-cards", rating_cards_router)

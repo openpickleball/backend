@@ -26,6 +26,7 @@
 - Amended by: [ADR 0150](0150-no-external-ratings.md), note for issue #862 (a player may give their own estimated rating at signup, stored with the time given; it is not an identifying field)
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club's picture is treated as identifying personal data: it can show people. It belongs to the Club, so it stays when its uploader's Account is deleted)
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: which Clubs a player is in is identifying personal data, and a Club's member list shows it to signed-in Accounts while the player's settings allow it, which a player aged 13 to 17 cannot do before 18)
+- Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: a Club's ranking shows signed-in Accounts the members with an established rating, so also that they are in the Club, while the player's ranking, Club, and search settings all allow it)
 
 ## Context
 

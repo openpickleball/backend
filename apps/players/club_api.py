@@ -8,8 +8,9 @@ ADR 0173), through ``apps.players.memberships``.
   well-formed code, so a repeat is safe and the answer tells nothing.
 - ``GET /me/clubs`` (``list_my_memberships``): the player's own Clubs.
 - ``GET /clubs/{code}/members`` (``list_club_members``): a Club's visible
-  members, for any signed-in Account, with a search by name and a throttle of
-  its own.
+  members, for any signed-in Account, with a search by name. It shares
+  ``club_members_throttle`` with the Club's ranking (``list_club_rankings``,
+  ``apps.ratings.club_api``, #886).
 
 The answers never say that a member was left out. ``get_club``
 (``apps.clubs.club_api``) has the member count, from the same rule.
@@ -61,11 +62,11 @@ me_router = Router(tags=["clubs"], auth=account_auth, throttle=account_throttle)
 
 
 class ClubMembersThrottle(FixedWindowThrottle):
-    """Per-Account limits on Club member lists: player search's fixed minute
+    """Per-Account limits on who is in a Club: player search's fixed minute
     and day limits (ADR 0018), in counters of their own.
 
-    The list and its search share them, since paging through the list without
-    a search gives the same names. Counted by the Account's primary key.
+    The member list, its search, and the Club's ranking share them, since
+    each gives the same names. Counted by the Account's primary key.
     """
 
     def bucket(self, request: HttpRequest) -> str | None:
@@ -76,6 +77,10 @@ class ClubMembersThrottle(FixedWindowThrottle):
             ("minute", SEARCH_MINUTE_LIMIT, MINUTE),
             ("day", SEARCH_DAY_LIMIT, DAY),
         )
+
+
+# One instance for both operations, so asking the two in turn gains nothing.
+club_members_throttle = ClubMembersThrottle("club_members")
 
 
 class ClubMembersQuery(Schema):
@@ -136,7 +141,8 @@ def join_club(request: HttpRequest, code: ClubCode) -> MyClubOut:
 
     Other players see you in the Club's member list only while your
     `privacy.club_visibility` and `privacy.search_visibility` are both
-    `signed_in`.
+    `signed_in`. While `privacy.ranking_visibility` is `signed_in` too, they
+    also see you in the Club's ranking once you have an established rating.
     """
     account = request_account(request)
     club = get_by_public_code(shown_clubs(), code)
@@ -203,7 +209,7 @@ def list_my_memberships(request: HttpRequest) -> list[MyClubOut]:
         429: ErrorResponse,
     },
     operation_id="list_club_members",
-    throttle=ClubMembersThrottle("club_members"),
+    throttle=club_members_throttle,
 )
 def list_club_members(
     request: HttpRequest, code: ClubCode, query: Query[ClubMembersQuery]
@@ -219,8 +225,9 @@ def list_club_members(
 
     An unknown code gets 404, and so does a Club OPEN moderators took down,
     except for its own admins. Limited per Account to 30 requests a minute and
-    300 a day, with or without `q`; past that the answer is 429 with a
-    Retry-After header.
+    300 a day, with or without `q`, counted together with requests for a
+    Club's ranking (`GET /api/v1/clubs/{code}/rankings`); past that the answer
+    is 429 with a Retry-After header.
     """
     readable = clubs_readable_by(request_account(request))
     club = get_by_public_code(readable.only("pk"), code)
