@@ -219,6 +219,8 @@ If the key is lost, new exports get new `S-` codes, and only the check by submit
 
 **Decided: A** (2026-12-24).
 
+**Note, 2026-12-29:** the reset that option A names is withdrawn (#711), and Accounts stay. So the order of the steps no longer rules this out. The refusal still holds: the export does not run while a player or a submitter in it has not accepted the version (`MIN_PRIVACY_VERSION`).
+
 METHOD.md wants every counted match. ADR 0144 leaves these players' matches out of the volunteers' copies.
 
 - **A. Order the steps so that it cannot happen, and have the export refuse to run if it does.** Recommended. OPEN will erase everything once before the pilot opens (#711). If the backend already asks for the new version by then, every later Account accepts it at signup. This needs no gap in the data.
@@ -470,5 +472,5 @@ In this order, except that the pilot notice can be corrected now. The questions 
 2. Done on 2026-12-26: METHOD.md and `open-eval` changed where an answer needs it, and to allow the real game rules (openpickleball/evaluation#31).
 3. The Privacy Policy and the pilot notice are published, and the backend asks for that policy version. Version 29 of the policy, published on 2026-12-24, is the first with the new section.
 4. Done ahead of steps 2 and 3: the export is built, with tests on made-up data ([runbook](../runbooks/evaluation-export.md)). `MIN_PRIVACY_VERSION` (`apps/ratings/evaluation_export.py`) is 29, so it refuses to run when a player or a submitter in the export has not accepted version 29 or a later one. It does not check every step.
-5. OPEN is reset (#711) and the pilot opens. Nothing from before the reset is ever exported.
+5. The pilot opens. (Changed on 2026-12-29: this step also had a reset of OPEN, which is withdrawn, #711.)
 6. The first Monday export runs, and cycle 1 can lock.

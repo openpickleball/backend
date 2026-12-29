@@ -98,9 +98,7 @@ Who may reach the Postgres and Valkey clusters, TLS, the three database users (`
 
 ### Backups and restore
 
-Managed backups (seven days, point-in-time recovery) and the daily encrypted off-platform copy on a Droplet in the separate backup account (ADR 0089, deferred until real player data exists), how to restore either into a new cluster, the checks a restore must pass (`manage.py check_restore`), and the drill are in [Restore](runbooks/restore.md). Never restore over the live database.
-
-The one-time reset of production's database just before the pilot opens (#711, ADR 0152) is in [Pilot reset](runbooks/pilot-reset.md).
+Managed backups (seven days, point-in-time recovery) and the daily encrypted off-platform copy on a Droplet in the separate backup account (ADR 0089; not on yet, it starts before the pilot opens, or when the first real player signs up if that comes first), how to restore either into a new cluster, the checks a restore must pass (`manage.py check_restore`), and the drill are in [Restore](runbooks/restore.md). Never restore over the live database.
 
 When the backup's cron monitor (in Sentry, or the check-in service the owner chose) alerts, the off-platform backup failed or did not run. Open SSH to the backup Droplet from your address only (its cloud firewall has no inbound rule otherwise), and read `journalctl -u open-backup.service`: the job's lines name the step that failed, never a value. `systemctl list-timers open-backup.timer` shows whether the timer is on. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the Droplet's address, a settings file the wrapper refuses (missing, or readable by group or others), a missing `open-backup:current` image, a leftover `open-backup` container that holds the name (`docker ps -a --filter name=open-backup`; remove it with `docker rm -f open-backup`; the service also removes one before each run), `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
 

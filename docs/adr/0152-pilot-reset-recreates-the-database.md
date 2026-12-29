@@ -1,9 +1,11 @@
 # 0152. The pilot reset recreates the database on the same cluster
 
-- Status: Proposed
+- Status: Withdrawn on 2026-12-28 (#711)
 - Date: 2026-12-21
 
-This answers issue #711. The steps are in [Pilot reset](../runbooks/pilot-reset.md).
+This answered issue #711. **It was never carried out.** On 2026-12-28 the owner decided to skip the reset: "I don't think it is necessary. There are no users or matches logged." On 2026-12-29 the owner read the Matches page of the production admin: 0 matches, of any status. So the statement below that production holds made-up matches from #62 was wrong. Accounts stay, and matches recorded now are permanent, as the pilot notice says (`PILOT.md` in openpickleball/.github).
+
+The rest of this record is kept as history. Its runbook, with the steps, was deleted on 2026-12-29 and stays in git history.
 
 ## Context
 

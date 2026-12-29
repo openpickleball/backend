@@ -1,6 +1,6 @@
 # Off-platform backup setup
 
-How to turn on the off-platform backup, from nothing to a daily encrypted copy and a first restore drill (issue #67, ADR 0089). Start right after #711 recreates production's database, before the pilot opens. From the reset on, every record is real, so the copy starts with it.
+How to turn on the off-platform backup, from nothing to a daily encrypted copy and a first restore drill (issue #67, ADR 0089). Start before the pilot opens, or as soon as the first real player signs up if that comes first.
 
 Do the steps in order. Each ends with a "Check:" line: do not go on until it passes. None of these steps has been run against a real account yet, so a step that does not match what DigitalOcean or Sentry shows is a finding: note it on #67 and fix this runbook.
 
@@ -75,7 +75,7 @@ Check: `systemctl list-timers open-backup.timer` shows the next run at 03:17 UTC
 
 ## 6. The backup user on production's Postgres
 
-In production's team, on the recreated cluster, follow [Data store access](data-store-access.md), section 3, "Then set up the backup user":
+In production's team, on production's Postgres cluster, follow [Data store access](data-store-access.md), section 3, "Then set up the backup user":
 
 1. Create `open_backup` with `doctl`. Keep its password only for step 8.
 2. As `doadmin`, set its role settings: `default_transaction_read_only` on and a connection limit of 2.

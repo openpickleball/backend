@@ -8,6 +8,8 @@
 
 This answers issue #803, the first step of epic #802.
 
+Amended in place on 2026-12-29, by the owner's decision on #711: the pilot reset is withdrawn ([ADR 0152](0152-pilot-reset-recreates-the-database.md)), so the history is kept, not erased.
+
 The dashboard measures services, never people. It needs no change to the Privacy Policy or the Terms, no new service, and no added hosting cost.
 
 ## What the owner chose
@@ -223,7 +225,7 @@ Two places need care while OPEN has few players:
 - An hourly, daily, or weekly metric whose collector fails is tried again 5 minutes later, until it stores a row. A metric over counters is tried only while its step began in the last 6 hours.
 - The issues for some panels ask for more than these rules allow. #808 shows all staff only server errors, p50, and p95 for the sign-in area (OD32). #809 shows rows waiting for cleanup as one total (OD32). #811 splits emails by group daily, and only for staff who may view Accounts (OD32). #812 reads unrated matches hourly (OD19). #814 loses four Audit Event actions (OD7). #815 shows totals of Accounts and Players by week, not by day (OD8). #820 shows less for the breached-password check (OD32).
 - Charts have holes after a long replay. A second worker would close them and costs $5 a month. It is not needed for this.
-- The pilot reset (#711, ADR 0152) erases the history. That is accepted.
+- The history from before the pilot opens is kept: the pilot reset that would have erased it is withdrawn (#711, ADR 0152).
 - The dashboard is down when OPEN is down. The status page, App Platform alerts, and Sentry stay the first alarm.
 - Every new metric costs a line in the registry, a permission, and a reviewed entry in #818's list. That is on purpose.
 
