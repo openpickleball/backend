@@ -33,7 +33,9 @@ from allauth.account.models import EmailAddress
 from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
 from django.apps import apps
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
 from django.core.cache.backends.locmem import LocMemCache
@@ -45,8 +47,11 @@ from django.utils.html import escape
 from django.utils.text import slugify
 
 from apps.accounts.tests.factories import UserFactory
+from apps.audit.models import AuditAction
+from apps.audit.services import record_event
 from apps.clubs.models import (
     Club,
+    Organizer,
     OrganizerReport,
     OrganizerReportReason,
     OrganizerRereview,
@@ -55,28 +60,73 @@ from apps.clubs.models import (
 )
 from apps.clubs.tests.factories import (
     ClubFactory,
+    ClubInviteFactory,
+    ClubPictureReportFactory,
+    ClubReportFactory,
+    ClubRoleFactory,
     OrganizerFactory,
+    OrganizerInviteFactory,
+    OrganizerMemberFactory,
     verification_request,
 )
 from apps.emails.models import QueuedEmail
 from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.exports.models import DataExport
-from apps.matches.models import MatchFormat, MatchStatus, RatingFormat, Team
+from apps.matches.models import (
+    BulkVoidRun,
+    BulkVoidScope,
+    ConfirmationDecision,
+    FlagReason,
+    Match,
+    MatchConfirmation,
+    MatchFlag,
+    MatchFormat,
+    MatchStatus,
+    MatchVouch,
+    NoticeDigestEntry,
+    NoticeKind,
+    RatingFormat,
+    ResultsFile,
+    SubmissionBatch,
+    Team,
+    VoidDispute,
+)
+from apps.notifications.models import Notification, NotificationKind, PushSubscription
 from apps.operations import registry, services
 from apps.operations.dashboard import Fact, Section, Tab
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import ALL_STAFF, SUPERUSERS
 from apps.operations.services import TimeRange
 from apps.operations.tests.reviewed_dashboard import ReviewedMetric
-from apps.partners.models import ApplicationReview
+from apps.partners.models import (
+    ApplicationReview,
+    ClubApplicationGrant,
+    LinkConsent,
+    LinkRequest,
+    OrganizerApplicationGrant,
+    PartnerApplication,
+)
 from apps.partners.tests.factories import approved_application
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
-from apps.players.models import ClubMembership, GenderDivision, Player
+from apps.players.models import (
+    ClubMembership,
+    GenderDivision,
+    PictureDeletion,
+    PictureReport,
+    PictureReportReason,
+    Player,
+    SignupHold,
+)
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, normalize
 from apps.public_ids.models import IssuedCode
-from apps.ratings.models import RatingReplayRequest, ReplayReason
+from apps.ratings.models import (
+    RatingNotice,
+    RatingPercentile,
+    RatingReplayRequest,
+    ReplayReason,
+)
 from apps.ratings.services import replay_ratings
 from apps.ratings.tests.builders import PLAYED_ON, saved_match
 from apps.ratings.tests.factories import make_state
@@ -134,7 +184,12 @@ def _player(number: int, division: str, **values: Any) -> Player:
 
 
 def make_marked_records() -> None:
-    """Records of each kind the dashboard counts or could name."""
+    """A record of each kind that holds personal data or text someone typed.
+
+    Left out: sessions, OAuth tokens, and allauth's keys and tokens, which
+    hold secrets and row ids only; password hashes and signing secrets; and
+    ``SocialAccount.extra_data``, which OPEN always stores empty.
+    """
     start_row_ids_high()
     club = ClubFactory.create(
         name=f"{MARK} club", city=f"{MARK} city", region=f"{MARK} region"
@@ -158,13 +213,18 @@ def make_marked_records() -> None:
     account = player.account
     assert account is not None
     EmailAddress.objects.create(user=account, email=account.email, verified=True)
-    SocialAccount.objects.create(user=account, provider="google", uid=f"{MARK}-uid")
+    SocialAccount.objects.create(
+        user=account,
+        provider="google",
+        uid=f"{MARK}-uid",
+    )
     for number, address in enumerate(IP_ADDRESSES):
         UserSession.objects.create(
             user=account,
             ip=address,
             session_key=f"{MARK}{number}",
             user_agent=f"{MARK} browser",
+            data={"device": MARK},
         )
     DataExport.objects.create(account=account, content=f"{MARK} export")
 
@@ -174,6 +234,9 @@ def make_marked_records() -> None:
         user=account,
         purpose=f"{MARK} purpose",
         security_contact_email=f"{MARK}.security@example.com",
+        redirect_uris=f"https://{MARK}.example.com/callback",
+        allowed_origins=f"https://{MARK}.example.com",
+        card_origins=f"https://{MARK}.example.com",
     )
     PlatformPlayerLink.objects.create(
         application=application,
@@ -184,13 +247,16 @@ def make_marked_records() -> None:
         confirmed_at=timezone.now(),
     )
 
-    # Rated matches of each rating format, then one that waits for a rating
-    # and one that is disputed.
+    # Rated matches of each rating format, then one that waits for a rating,
+    # one that a flag holds, and one that is disputed.
     for number, teams in enumerate((men, women, [men[0], women[0], men[1], women[1]])):
         saved_match(
             players={Team.A: teams[:2], Team.B: teams[2:]},
             event=event,
             external_id=f"{MARK}-doubles-{number}",
+            location=f"{MARK} location",
+            event_label=f"{MARK} event label",
+            bracket_label=f"{MARK} bracket",
             submitted_by_user=None,
             submitted_by_application=application,
         )
@@ -201,6 +267,9 @@ def make_marked_records() -> None:
     )
     replay_ratings()
     saved_match(match_format=MatchFormat.SINGLES, players=singles, event=event)
+    held, _ = saved_match(
+        match_format=MatchFormat.SINGLES, players=singles, event=event
+    )
     disputed, _ = saved_match(
         match_format=MatchFormat.SINGLES,
         players=singles,
@@ -212,7 +281,14 @@ def make_marked_records() -> None:
         make_state(newcomer, rating_format=rating_format)
 
     request = verification_request(
-        organizer, clubs=[club], website=f"https://{MARK}.example.com", note=MARK
+        organizer,
+        clubs=[club],
+        statement=f"{MARK} statement",
+        website=f"https://{MARK}.example.com",
+        event_links=[f"https://{MARK}.example.com/event"],
+        platform_name=f"{MARK} platform",
+        note=f"{MARK} note",
+        listing_results=[{"redirect_host": f"{MARK}.example.com"}],
     )
     question = OrganizerVerificationQuestion.objects.create(
         request=request, note=f"{MARK} question"
@@ -245,8 +321,142 @@ def make_marked_records() -> None:
         to=account.email,
         subject=f"{MARK} subject",
         body=f"{MARK} body",
+        html=f"<p>{MARK}</p>",
     )
     cache.set(HEARTBEAT_CACHE_KEY, timezone.now())
+    _make_account_records(player, account, application)
+    _make_club_records(club, organizer, account, application)
+    _make_match_records(held, disputed, player, account)
+
+
+def _make_account_records(
+    player: Player, account: "_User", application: PartnerApplication
+) -> None:
+    now = timezone.now()
+    SignupHold.objects.create(
+        account=UserFactory.create(email=f"{MARK}.signup@example.com"),
+        first_name=f"{MARK}first",
+        last_name=f"{MARK}last",
+        birth_year=BIRTH_YEAR,
+        birth_month=5,
+        gender_division=GenderDivision.WOMENS,
+        city=f"{MARK} city",
+        region=f"{MARK} region",
+        password_marker=MARK,
+    )
+    PictureReport.objects.create(
+        player=player,
+        reporter=account,
+        reason=PictureReportReason.OTHER,
+        picture_version=MARK,
+    )
+    PictureDeletion.objects.create(key=MARK)
+    PushSubscription.objects.create(
+        account=account,
+        endpoint=f"https://{MARK}.example.com/push",
+        endpoint_hash=MARK,
+        p256dh=f"{MARK}-key",
+        auth=f"{MARK}-auth",
+    )
+    RatingPercentile.objects.create(
+        player=player, rating_format=RatingFormat.SINGLES, percentile=50
+    )
+    RatingNotice.objects.create(player=player, waiting_since=now)
+    LinkConsent.objects.create(
+        account=account,
+        application=application,
+        scope="ratings:read",
+        first_granted_at=now,
+        granted_at=now,
+    )
+    LinkRequest.objects.create(
+        handle_hash=MARK,
+        account=account,
+        application=application,
+        redirect_uri=f"https://{MARK}.example.com/callback",
+        scope="ratings:read",
+        state=f"{MARK}-state",
+        code_challenge=MARK,
+        expires_at=now + timedelta(minutes=10),
+    )
+    WebhookEventFactory.create(
+        endpoint=WebhookEndpointFactory.create(application=application),
+        event_type=WebhookEventType.RATING_UPDATED,
+        player=player,
+        match=None,
+    )
+    LogEntry.objects.create(
+        user=account,
+        content_type=ContentType.objects.get_for_model(Player),
+        object_id=str(player.pk),
+        object_repr=f"{MARK} player",
+        action_flag=CHANGE,
+        change_message=f"{MARK} message",
+    )
+    record_event(
+        action=AuditAction.ADMIN_CHANGE,
+        target=player,
+        actor=account,
+        before={"note": MARK},
+        after={"note": MARK},
+        reason=f"{MARK} reason",
+    )
+
+
+def _make_club_records(
+    club: Club,
+    organizer: Organizer,
+    account: "_User",
+    application: PartnerApplication,
+) -> None:
+    ClubRoleFactory.create(club=club, account=account)
+    OrganizerMemberFactory.create(organizer=organizer, account=account)
+    ClubInviteFactory.create(
+        club=club, invited_by=account, email=f"{MARK}.club@example.com"
+    )
+    OrganizerInviteFactory.create(
+        organizer=organizer, invited_by=account, email=f"{MARK}.invite@example.com"
+    )
+    ClubReportFactory.create(club=club, reporter=account)
+    ClubPictureReportFactory.create(club=club, reporter=account)
+    ClubApplicationGrant.objects.create(club=club, application=application)
+    OrganizerApplicationGrant.objects.create(
+        organizer=organizer, application=application
+    )
+
+
+def _make_match_records(
+    held: Match, disputed: Match, player: Player, account: "_User"
+) -> None:
+    flag = MatchFlag.objects.create(
+        match=held, reason=FlagReason.POSSIBLE_DUPLICATE, duplicate_of=disputed
+    )
+    MatchVouch.objects.create(flag=flag, match=held, account=account)
+    MatchConfirmation.objects.create(
+        match=disputed, player=player, decision=ConfirmationDecision.DISPUTE
+    )
+    VoidDispute.objects.create(match=disputed, player=player)
+    Notification.objects.create(
+        account=account, kind=NotificationKind.MATCH_HELD, match=held
+    )
+    NoticeDigestEntry.objects.create(
+        account=account, kind=NoticeKind.MATCH_RECORDED, match=held, team=Team.A
+    )
+    batch = SubmissionBatch.objects.create(
+        submitted_by_user=account, event=disputed.event
+    )
+    ResultsFile.objects.create(
+        submission_batch=batch,
+        location=f"{MARK} location",
+        content=f"name\n{MARK}\n".encode(),
+        report=[{"row": 1, "match": str(disputed.public_code)}],
+    )
+    BulkVoidRun.objects.create(
+        scope=BulkVoidScope.ORGANIZER,
+        submission_batch=batch,
+        requested_by=account,
+        reason=f"{MARK} reason",
+    )
 
 
 # CLAUDE.md, "Personal data": each identifying field, but the birth month,
@@ -271,23 +481,95 @@ IDENTIFYING_FIELDS: Final = (
 )
 # What else the dashboard must never name (OD3).
 OTHER_FIELDS: Final = (
+    "account.EmailAddress.email",
+    "accounts.AgreementAcceptance.account",
     "accounts.User.id",
+    "admin.LogEntry.change_message",
+    "admin.LogEntry.object_repr",
+    "audit.AuditEvent.after",
+    "audit.AuditEvent.before",
+    "audit.AuditEvent.reason",
+    "audit.AuditEvent.target_object_id",
+    "clubs.Club.city",
     "clubs.Club.name",
     "clubs.Club.public_code",
+    "clubs.Club.region",
+    "clubs.ClubInvite.email",
+    "clubs.ClubOrganizerGrant.organizer",
+    "clubs.ClubPictureReport.reporter",
+    "clubs.ClubReport.reporter",
+    "clubs.ClubRole.account",
+    "clubs.OrganizerInvite.email",
+    "clubs.OrganizerMember.account",
+    "clubs.OrganizerReport.reporter",
     "clubs.OrganizerVerificationQuestion.note",
-    "emails.QueuedEmail.to",
+    "clubs.OrganizerVerificationRequest.event_links",
+    "clubs.OrganizerVerificationRequest.listing_results",
+    "clubs.OrganizerVerificationRequest.note",
+    "clubs.OrganizerVerificationRequest.platform_name",
+    "clubs.OrganizerVerificationRequest.statement",
+    "clubs.OrganizerVerificationRequest.website",
+    "emails.QueuedEmail.body",
+    "emails.QueuedEmail.html",
     "emails.QueuedEmail.subject",
+    "emails.QueuedEmail.to",
     "events.Event.name",
     "events.Event.public_code",
+    "exports.DataExport.content",
+    "matches.BulkVoidRun.reason",
+    "matches.Match.bracket_label",
+    "matches.Match.event_label",
     "matches.Match.external_id",
+    "matches.Match.location",
     "matches.Match.public_code",
+    "matches.MatchConfirmation.player",
+    "matches.MatchFlag.match",
+    "matches.MatchParticipant.player",
+    "matches.MatchVouch.account",
+    "matches.NoticeDigestEntry.account",
+    "matches.ResultsFile.content",
+    "matches.ResultsFile.location",
+    "matches.ResultsFile.report",
+    "matches.SubmissionBatch.submitted_by_user",
+    "matches.VoidDispute.player",
+    "notifications.Notification.account",
+    "notifications.PushSubscription.auth",
+    "notifications.PushSubscription.endpoint",
+    "notifications.PushSubscription.p256dh",
+    "partners.ClubApplicationGrant.club",
+    "partners.LinkConsent.account",
+    "partners.LinkRequest.redirect_uri",
+    "partners.LinkRequest.state",
+    "partners.OrganizerApplicationGrant.organizer",
+    "partners.PartnerApplication.allowed_origins",
+    "partners.PartnerApplication.card_origins",
     "partners.PartnerApplication.client_id",
     "partners.PartnerApplication.name",
+    "partners.PartnerApplication.purpose",
+    "partners.PartnerApplication.redirect_uris",
+    "partners.PartnerApplication.security_contact_email",
+    "players.PictureDeletion.key",
+    "players.PictureReport.reporter",
     "players.Player.public_code",
+    "players.PlayerPrivacy.player",
+    "players.SignupHold.birth_year",
+    "players.SignupHold.city",
+    "players.SignupHold.first_name",
+    "players.SignupHold.gender_division",
+    "players.SignupHold.last_name",
+    "players.SignupHold.region",
+    "ratings.EngineSnapshot.snapshot",
+    "ratings.MatchUpdate.players",
+    "ratings.RatingHistory.player",
+    "ratings.RatingNotice.player",
+    "ratings.RatingPercentile.player",
+    "ratings.RatingState.player",
+    "usersessions.UserSession.data",
     "usersessions.UserSession.ip",
     "usersessions.UserSession.user_agent",
     "webhooks.WebhookEndpoint.url",
     "webhooks.WebhookEvent.payload",
+    "webhooks.WebhookEvent.player",
 )
 
 
