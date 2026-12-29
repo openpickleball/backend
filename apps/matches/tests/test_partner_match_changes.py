@@ -318,6 +318,52 @@ def test_a_voided_match_gets_409(scene: Scene) -> None:
     assert len(_audits(match, AuditAction.MATCH_VOID)) == 1
 
 
+def _refused_external_id(response: "Response") -> str:
+    """The code a repeated external ID names, after checking the refusal."""
+    assert response.status_code == 409, response.content
+    data = response.json()
+    assert data["code"] == "duplicate_match"
+    [item] = data["errors"]
+    assert item["field"] == "external_id"
+    assert item["code"] == "duplicate_external_id"
+    code: str = item["existing_code"]
+    return code
+
+
+def test_a_voided_match_keeps_its_external_id(scene: Scene) -> None:
+    """What docs/partners/match-payload.md tells partners to expect (#906)."""
+    raw = scene.token()
+    body = scene.payload()
+    first = scene.post(body, raw)
+    assert first.status_code == 201, first.content
+    voided_code = first.json()["code"]
+    assert _delete(voided_code, raw).status_code == 204
+
+    # The ID stays used, and the refusal names the voided match.
+    assert _refused_external_id(scene.post(body, raw)) == voided_code
+    assert Match.objects.count() == 1
+    read = Client().get(_url(voided_code), headers=_headers(raw))
+    assert read.json()["status"] == "voided"
+
+    # The void cannot be undone by a correction.
+    patched = _patch(voided_code, _correction(scene), raw)
+    assert patched.status_code == 409
+    assert patched.json()["code"] == "conflict"
+
+    # The same result under a new ID is a new match that counts.
+    again = scene.payload(external_id=f"{body['external_id']}-again")
+    second = scene.post(again, raw)
+    assert second.status_code == 201, second.content
+    assert second.json()["code"] != voided_code
+    assert second.json()["status"] == "confirmed"
+    assert second.json()["held"] is False
+
+    # A correction that is not voided is named before the match it replaced.
+    corrected = _patch(second.json()["code"], _correction(scene), raw)
+    assert corrected.status_code == 200, corrected.content
+    assert _refused_external_id(scene.post(again, raw)) == corrected.json()["code"]
+
+
 def test_a_reason_on_a_match_that_is_not_disputed_gets_422(scene: Scene) -> None:
     match = _submit(scene)
     raw = scene.token()
