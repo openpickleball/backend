@@ -211,7 +211,7 @@ def _webhooks_on_time(view: View) -> bool:
     return view.need("webhook_status", webhook_status) == "ok"
 
 
-def _ontime_text(on_time: bool) -> str:
+def _on_time_text(on_time: bool) -> str:
     return "On time" if on_time else "Delayed"
 
 
@@ -443,11 +443,13 @@ TABS: Final = (
                 ALL_STAFF,
                 lambda view: time_text(_outbox(view).oldest, view, none="none"),
             ),
-            Fact("Emails", ALL_STAFF, lambda view: _ontime_text(_emails_on_time(view))),
+            Fact(
+                "Emails", ALL_STAFF, lambda view: _on_time_text(_emails_on_time(view))
+            ),
             Fact(
                 "Webhook events",
                 ALL_STAFF,
-                lambda view: _ontime_text(_webhooks_on_time(view)),
+                lambda view: _on_time_text(_webhooks_on_time(view)),
             ),
         ),
         charts=(
