@@ -55,6 +55,7 @@ from apps.ratings.models import (
     RatingState,
 )
 from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
+from apps.ratings.shown import shown_rating
 
 logger = logging.getLogger(__name__)
 
@@ -364,7 +365,8 @@ def _change(
     player_id: int, rating_format: str, since: int, state: RatingState
 ) -> str | None:
     """The rating before history row ``since`` and the rating now, as text;
-    None when the two look the same."""
+    None when the two look the same. Both are shown ratings (ADR 0170), each
+    by its own row's set."""
     before = (
         RatingHistory.objects.filter(
             player_id=player_id, rating_format=rating_format, pk__lt=since
@@ -372,11 +374,11 @@ def _change(
         .order_by("-pk")
         .first()
     )
-    now = two_decimals(state.rating)
+    now = two_decimals(shown_rating(state.rating, state.params_version))
     if before is None:
         return f"First rating: {now}"
     if before.kind == RatingChangeKind.REMOVED:
         # A replay took the rating away and it is back: not a first one.
         return f"Now {now}"
-    was = two_decimals(before.rating)
+    was = two_decimals(shown_rating(before.rating, before.params_version))
     return None if was == now else f"{was} to {now}"

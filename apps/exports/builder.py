@@ -141,7 +141,7 @@ from apps.ratings.schemas import (
     rating_history_item_out,
     rating_out,
 )
-from apps.ratings.shown import with_rating_before
+from apps.ratings.shown import shown_rating, with_rating_before
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -994,8 +994,8 @@ def _audit_events(account: "_User", player: Player | None) -> list[ExportAuditEv
                 target_type=f"{content_type.app_label}.{content_type.model}",
                 target_code=codes.get((content_type.pk, event.target_object_id)),
                 actor=_actor(event, account, staff),
-                before=_without_row_ids(event.before) if is_own else None,
-                after=_without_row_ids(event.after) if is_own else None,
+                before=_audit_values(event, event.before) if is_own else None,
+                after=_audit_values(event, event.after) if is_own else None,
             )
         )
     return out
@@ -1035,6 +1035,19 @@ def _is_row_id_key(key: str) -> bool:
         or key.lower() in {"id", "ids", "pk", "pks"}
         or key.endswith(("_id", "_ids"))
     )
+
+
+def _audit_values(event: AuditEvent, values: Any) -> JsonValue:
+    """An own event's ``before`` or ``after``, with no row id.
+
+    A rating change is recorded with the real rating, for staff. The player
+    gets the shown one, by the parameter set recorded with it (ADR 0170).
+    """
+    if event.action == AuditAction.RATING_CHANGE and values and "rating" in values:
+        values = values | {
+            "rating": shown_rating(values["rating"], values.get("params_version"))
+        }
+    return _without_row_ids(values)
 
 
 def _without_row_ids(value: Any) -> JsonValue:

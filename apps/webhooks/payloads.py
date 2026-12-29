@@ -9,11 +9,12 @@ removed ``imported_reliability`` (#746, ADR 0150). A Webhook
 Test Event (#88, ADR 0138) also has ``test``, always true. No other event
 has it.
 
-A body holds OPEN Codes, the stored rating values, and the partner's own
+A body holds OPEN Codes, rating values, and the partner's own
 ``external_id``, never a name, a platform player ID, a score, a reason, or
 who acted. A rating is never without its reliability, the old one
-included, and its values are the stored ones, never computed (hard rule
-2), through ``rating_out``, so an event and the rating reads agree.
+included. Both ratings are the shown ones, each by its own stored set
+(``apps.ratings.shown``, #863, ADR 0170), and the other values the stored
+ones, never computed (hard rule 2), so an event and the rating reads agree.
 """
 
 import json
@@ -28,14 +29,14 @@ from apps.matches.models import OFFICIAL_RATING_FORMATS, Match
 from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.reliability import ReliabilityLevel
 from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
+from apps.ratings.shown import shown_rating
 from apps.webhooks.models import WebhookEventType
 
 PAYLOAD_VERSION: Final = 2
 
-# The stored values a rating event shows. ``reliability_level`` follows
-# from two of them.
-_SHOWN_VALUES: Final = (
-    "rating",
+# The stored values a rating event shows beside the rating.
+# ``reliability_level`` follows from two of them.
+_VALUES_AS_STORED: Final = (
     "reliability",
     "provisional",
     "established",
@@ -85,6 +86,13 @@ class MatchUpdatedData(MatchData):
     correction_status: str | None
 
 
+def _values_sent(state: RatingState) -> tuple[object, ...]:
+    return (
+        shown_rating(state.rating, state.params_version),
+        *(getattr(state, name) for name in _VALUES_AS_STORED),
+    )
+
+
 def rating_shown_changed(
     previous: RatingState | None, state: RatingState | None
 ) -> bool:
@@ -93,9 +101,7 @@ def rating_shown_changed(
     rating, and most of those change nothing an application sees."""
     if previous is None or state is None:
         return previous is not state
-    return any(
-        getattr(previous, name) != getattr(state, name) for name in _SHOWN_VALUES
-    )
+    return _values_sent(previous) != _values_sent(state)
 
 
 def rating_updated_data(
@@ -112,7 +118,11 @@ def rating_updated_data(
     return RatingUpdatedData(
         player=history.player.public_code,
         rating_format=history.rating_format,
-        old_rating=None if previous is None else previous.rating,
+        old_rating=(
+            None
+            if previous is None
+            else shown_rating(previous.rating, previous.params_version)
+        ),
         old_reliability=None if previous is None else previous.reliability,
         rating=None if shown is None else shown.rating,
         reliability=None if shown is None else shown.reliability,
