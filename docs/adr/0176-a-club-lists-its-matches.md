@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-29
+- Amended by: [ADR 0177](0177-a-clubs-match-list-has-its-events-matches.md) (#905: a match that names no Club is listed too, while the Club's list of Events shows its Event)
 
 This is the decision record for issue #887. It amends [ADR 0009](0009-personal-data.md) (a new view of who plays where and when, and a new use of the birth year and month), [ADR 0030](0030-api-throttling.md) (three operations share one throttle), [ADR 0053](0053-match-shows-event-organizer-and-club.md) (one list of matches shows the Event by name only, and no Organizer or Club), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (one list of matches does follow a privacy setting), [ADR 0147](0147-club-events-list.md) (a list of a Club's matches is built after all), [ADR 0173](0173-players-join-clubs.md) (what `club_visibility` covers), and [ADR 0175](0175-a-club-ranks-its-members.md) (the shared limits count this list too).
 
