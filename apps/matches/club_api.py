@@ -1,8 +1,9 @@
-"""A Club's matches, on ``club_router`` (#887, ADR 0176), mounted at
-/api/v1/clubs beside ``apps.clubs.club_api``'s router.
+"""A Club's matches, on ``club_router`` (#887, ADR 0176; #905, ADR 0177),
+mounted at /api/v1/clubs beside ``apps.clubs.club_api``'s router.
 
 - ``GET /clubs/{code}/matches`` (``list_club_matches``): the matches that
-  name a Club and whose every player shows their Clubs and is 18 or older,
+  name a Club, and those that name none and have an Event the Club's list of
+  Events shows, whose every player shows their Clubs and is 18 or older,
   newest first, for any signed-in Account.
 
 ``apps.matches.club_matches`` decides which matches. The answer is the same
@@ -179,12 +180,18 @@ def list_club_matches(request: HttpRequest, code: ClubCode) -> QuerySet[Match]:
 
     For any signed-in Account, with the same answer for everyone, a Club
     admin and the match's own players included. It lists the confirmed
-    matches that name the Club and in which every player shows their Clubs
+    matches that name the Club, and those that name no Club and were played
+    in an event at this one. An event counts only while the Club's list of
+    events (`GET /api/v1/clubs/{code}/events`) shows it: when the event
+    leaves that list, its matches that do not name the Club leave this one.
+    A match that names another Club is in that Club's list only, even when
+    its event is at this Club.
+
+    In every match listed, each player shows their Clubs
     (`privacy.club_visibility` is `signed_in`), has an active Account, and is
     18 or older today. One player who does not takes the whole match out. A
     match on hold as a possible repeat is left out too, and of a corrected
-    match only the correction is listed. A match that names only an event at
-    the Club, and not the Club itself, is not listed.
+    match only the correction is listed.
 
     The players need not be members of the Club, and
     `privacy.search_visibility` does not matter here. `count` counts only the

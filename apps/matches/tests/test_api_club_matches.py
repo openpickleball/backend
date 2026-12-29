@@ -1,8 +1,9 @@
 """A Club's matches at /api/v1/clubs/{code}/matches (#887, ADR 0176).
 
-It lists the matches that name one Club, newest first, and only those where
-every player shows their Clubs and is known to be 18 or older. Nothing in an
-answer says that a match was left out. Made-up data only.
+It lists the matches that name one Club, and those that name none and have an
+Event the Club's list of Events shows (#905, ADR 0177), newest first, and only
+those where every player shows their Clubs and is known to be 18 or older.
+Nothing in an answer says that a match was left out. Made-up data only.
 """
 
 import json
@@ -22,7 +23,8 @@ from django.utils import timezone
 from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
-from apps.clubs.models import Club
+from apps.clubs.models import Club, ClubOrganizerGrant, OrganizerMember
+from apps.clubs.services import unverify_organizer
 from apps.clubs.tests.factories import (
     ClubFactory,
     ClubOrganizerGrantFactory,
@@ -30,7 +32,9 @@ from apps.clubs.tests.factories import (
     OrganizerMemberFactory,
     taken_down_club,
     verified_organizer,
+    verify,
 )
+from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches import club_matches
 from apps.matches.models import (
@@ -44,9 +48,15 @@ from apps.matches.models import (
     MatchStatus,
     Team,
 )
-from apps.matches.services import PLAYERS_PER_TEAM
+from apps.matches.results_files import process_results_file
+from apps.matches.services import PLAYERS_PER_TEAM, record_match
 from apps.matches.tests.factories import MatchFactory, raw_update
+from apps.matches.tests.results_file_builders import row, upload
 from apps.matches.workflow import edit_match
+from apps.partners.tests.factories import (
+    OrganizerApplicationGrantFactory,
+    approved_application,
+)
 from apps.players import club_api
 from apps.players.age import is_adult
 from apps.players.api import SEARCH_MAX_LIMIT
@@ -125,6 +135,33 @@ def played(
     return match
 
 
+def shown_event(club: Club, **values: Any) -> Event:
+    """An Event the Club's list of Events shows: its Organizer is verified,
+    has the Club's grant, and has a member."""
+    organizer = verified_organizer()
+    ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
+    OrganizerMemberFactory.create(organizer=organizer)
+    made: Event = EventFactory.create(club=club, organizer=organizer, **values)
+    return made
+
+
+def played_at_event(
+    club: Club, players: Sequence[Player] | None = None, **values: Any
+) -> Match:
+    """A match that names no Club, of a new Event the Club's list shows."""
+    return played(None, players, event=shown_event(club), **values)
+
+
+Play = Callable[..., Match]
+
+
+@pytest.fixture(params=[played, played_at_event], ids=["names_the_club", "at_an_event"])
+def play(request: pytest.FixtureRequest) -> Play:
+    """Records a match for a Club's list, one way and then the other."""
+    chosen: Play = request.param
+    return chosen
+
+
 def path(club: Club | str) -> str:
     code = club if isinstance(club, str) else club.public_code
     return f"{CLUBS}/{code}/matches"
@@ -132,6 +169,10 @@ def path(club: Club | str) -> str:
 
 def get(client: Client, club: Club | str, **params: Any) -> Any:
     return client.get(path(club), params)
+
+
+def events(client: Client, club: Club) -> Any:
+    return client.get(f"{CLUBS}/{club.public_code}/events")
 
 
 def members(client: Client, club: Club) -> Any:
@@ -221,9 +262,12 @@ def test_the_whole_answer(viewer: Client, club: Club) -> None:
     }
 
 
-def test_nothing_of_the_event_but_its_name_is_shown(viewer: Client, club: Club) -> None:
-    event = EventFactory.create(club=club, organizer=verified_organizer())
-    played(club, event=event)
+@pytest.mark.parametrize("names_the_club", [True, False])
+def test_nothing_of_the_event_but_its_name_is_shown(
+    viewer: Client, club: Club, names_the_club: bool
+) -> None:
+    event = shown_event(club)
+    played(club if names_the_club else None, event=event)
 
     body = get(viewer, club).content.decode()
 
@@ -236,9 +280,9 @@ def test_nothing_of_the_event_but_its_name_is_shown(viewer: Client, club: Club) 
         assert secret not in body
 
 
-def test_everyone_gets_the_same_bytes(viewer: Client, club: Club) -> None:
+def test_everyone_gets_the_same_bytes(viewer: Client, club: Club, play: Play) -> None:
     lineup = adults(4)
-    played(club, lineup)
+    play(club, lineup)
     admin = UserFactory.create()
     ClubRoleFactory.create(club=club, account=admin)
 
@@ -259,8 +303,8 @@ def test_the_newest_date_is_first_then_the_newest_recorded(
 ) -> None:
     lineup = adults(2)
     middle = played(club, lineup, played_on=date(2026, 5, 10))
-    later_recorded = played(club, lineup, played_on=date(2026, 5, 10))
-    oldest = played(club, lineup, played_on=date(2026, 5, 9))
+    later_recorded = played_at_event(club, lineup, played_on=date(2026, 5, 10))
+    oldest = played_at_event(club, lineup, played_on=date(2026, 5, 9))
     newest = played(club, lineup, played_on=date(2026, 5, 11))
     raw_update(middle, created_at=timezone.now() - timedelta(hours=1))
 
@@ -270,8 +314,12 @@ def test_the_newest_date_is_first_then_the_newest_recorded(
 
 
 def test_pages_never_overlap(viewer: Client, club: Club) -> None:
+    """Over both kinds of match, in one order."""
     lineup = adults(2)
-    matches = [played(club, lineup) for _ in range(5)]
+    matches = [
+        kind(club, lineup)
+        for kind in (played, played_at_event, played_at_event, played, played_at_event)
+    ]
     # The primary key settles an equal date and time.
     for match in matches:
         raw_update(match, created_at=datetime(2026, 5, 2, tzinfo=UTC))
@@ -337,9 +385,9 @@ def test_the_deepest_offset_is_an_empty_page(viewer: Client, club: Club) -> None
     "status", [MatchStatus.PENDING, MatchStatus.DISPUTED, MatchStatus.VOIDED]
 )
 def test_only_a_confirmed_match_is_listed(
-    viewer: Client, club: Club, status: MatchStatus
+    viewer: Client, club: Club, play: Play, status: MatchStatus
 ) -> None:
-    played(club, status=status)
+    play(club, status=status)
 
     assert get(viewer, club).json() == EMPTY
 
@@ -357,23 +405,160 @@ def test_a_match_that_does_not_name_the_club_is_not_listed(
     assert get(viewer, club).json() == EMPTY
 
 
-def test_a_match_that_names_only_an_event_at_the_club_is_not_listed(
+def _from_a_results_file(event: Event, member: User, lineup: list[Player]) -> None:
+    one, two = lineup
+    file = upload(member, event, [row(one, two, 5)])
+    process_results_file(file.pk)
+
+
+def _by_hand(event: Event, member: User, lineup: list[Player]) -> None:
+    record_match(
+        format=MatchFormat.SINGLES,
+        team_a=lineup[:1],
+        team_b=lineup[1:],
+        games=((11, 5),),
+        played_on=NEWEST,
+        event=event,
+        submitted_by_user=member,
+    )
+
+
+def _from_an_app(event: Event, member: User, lineup: list[Player]) -> None:
+    app = approved_application()
+    OrganizerApplicationGrantFactory.create(organizer=event.organizer, application=app)
+    record_match(
+        format=MatchFormat.SINGLES,
+        team_a=lineup[:1],
+        team_b=lineup[1:],
+        games=((11, 5),),
+        played_on=NEWEST,
+        event=event,
+        submitted_by_application=app,
+        external_id="made-up-1",
+    )
+
+
+@pytest.mark.parametrize("record", [_from_a_results_file, _by_hand, _from_an_app])
+def test_a_recorded_match_of_an_event_at_the_club_is_listed(
+    viewer: Client,
+    club: Club,
+    record: Callable[[Event, User, list[Player]], None],
+) -> None:
+    """Each way to record a match whose Event has the Club and which names
+    none itself."""
+    event = shown_event(club, name="Made-up Spring League")
+    member = OrganizerMember.objects.get(organizer=event.organizer).account
+
+    record(event, member, adults(2))
+
+    match = Match.objects.get()
+    assert (match.club_id, match.status) == (None, MatchStatus.CONFIRMED)
+    response = get(viewer, club)
+    assert codes(response) == [match.public_code]
+    assert response.json()["count"] == 1
+    assert response.json()["items"][0]["event_name"] == "Made-up Spring League"
+
+
+def _unverify(event: Event) -> Callable[[], object]:
+    organizer = event.organizer
+    verifier = organizer.verified_by
+    assert verifier is not None
+    unverify_organizer(organizer, actor=verifier)
+    return lambda: verify(organizer)
+
+
+def _remove_the_grant(event: Event) -> Callable[[], object]:
+    ClubOrganizerGrant.objects.filter(
+        club=event.club, organizer=event.organizer
+    ).delete()
+    return lambda: ClubOrganizerGrantFactory.create(
+        club=event.club, organizer=event.organizer
+    )
+
+
+def _remove_the_last_member(event: Event) -> Callable[[], object]:
+    OrganizerMember.objects.filter(organizer=event.organizer).delete()
+    return lambda: OrganizerMemberFactory.create(organizer=event.organizer)
+
+
+@pytest.mark.parametrize(
+    "stop_showing", [_unverify, _remove_the_grant, _remove_the_last_member]
+)
+def test_an_events_matches_leave_and_return_with_the_event(
+    viewer: Client,
+    club: Club,
+    stop_showing: Callable[[Event], Callable[[], object]],
+) -> None:
+    event = shown_event(club)
+    names_the_club = played(club, event=event)
+    names_no_club = played(None, event=event, played_on=NEWEST)
+    both = [names_no_club.public_code, names_the_club.public_code]
+    assert codes(events(viewer, club)) == [event.public_code]
+    assert codes(get(viewer, club)) == both
+
+    show_again = stop_showing(event)
+
+    assert codes(events(viewer, club)) == []
+    # A match that names the Club itself stays, whatever its Event.
+    response = get(viewer, club)
+    assert codes(response) == [names_the_club.public_code]
+    assert response.json()["count"] == 1
+
+    show_again()
+
+    assert codes(events(viewer, club)) == [event.public_code]
+    assert codes(get(viewer, club)) == both
+
+
+def test_a_match_of_an_event_elsewhere_is_not_listed(
     viewer: Client, club: Club
 ) -> None:
-    """As a results file records it: the Event has the Club, the match none."""
-    event = EventFactory.create(club=club)
-    played(None, event=event)
-    assert get(viewer, club).json() == EMPTY
+    """An Event of the same Organizer, at another Club or at none."""
+    here = shown_event(club)
+    elsewhere = ClubFactory.create()
+    ClubOrganizerGrantFactory.create(club=elsewhere, organizer=here.organizer)
+    played(None, event=EventFactory.create(club=elsewhere, organizer=here.organizer))
+    played(None, event=EventFactory.create(organizer=here.organizer))
+    listed = played(None, event=here)
 
-    names_the_club = played(club, event=event)
-    assert codes(get(viewer, club)) == [names_the_club.public_code]
+    assert codes(get(viewer, club)) == [listed.public_code]
+
+
+def test_a_match_that_names_another_club_is_in_that_clubs_list_only(
+    viewer: Client, club: Club
+) -> None:
+    named = ClubFactory.create()
+    event = shown_event(club)
+    names_another = played(named, event=event)
+    names_none = played(None, event=event)
+
+    assert codes(get(viewer, named)) == [names_another.public_code]
+    response = get(viewer, club)
+    assert codes(response) == [names_none.public_code]
+    assert response.json()["count"] == 1
+
+    # Nor does it move to the Event's Club when its own is taken down.
+    Club.objects.filter(pk=named.pk).update(taken_down_at=timezone.now())
+    assert get(viewer, named).status_code == 404
+    assert get(viewer, club).content == response.content
+
+
+def test_a_match_that_names_the_club_and_its_event_is_listed_once(
+    viewer: Client, club: Club
+) -> None:
+    match = played(club, event=shown_event(club))
+
+    response = get(viewer, club)
+
+    assert codes(response) == [match.public_code]
+    assert response.json()["count"] == 1
 
 
 def test_a_held_match_is_left_out_until_its_flag_is_resolved(
-    viewer: Client, club: Club
+    viewer: Client, club: Club, play: Play
 ) -> None:
     lineup = adults(2)
-    first, second = played(club, lineup), played(club, lineup, played_on=NEWEST)
+    first, second = play(club, lineup), play(club, lineup, played_on=NEWEST)
     flag = MatchFlag.objects.create(
         match=second, reason=FlagReason.POSSIBLE_DUPLICATE, duplicate_of=first
     )
@@ -386,15 +571,21 @@ def test_a_held_match_is_left_out_until_its_flag_is_resolved(
     assert codes(get(viewer, club)) == [second.public_code, first.public_code]
 
 
+@pytest.mark.parametrize("names_the_club", [True, False])
 def test_a_corrected_match_is_listed_once_as_its_correction(
-    viewer: Client, club: Club
+    viewer: Client, club: Club, names_the_club: bool
 ) -> None:
     event = EventFactory.create(club=club, organizer=verified_organizer())
     ClubOrganizerGrantFactory.create(club=club, organizer=event.organizer)
     organizer = UserFactory.create()
     OrganizerMemberFactory.create(organizer=event.organizer, account=organizer)
     lineup = adults(2)
-    wrong = played(club, lineup, event=event, submitted_by_user=organizer)
+    wrong = played(
+        club if names_the_club else None,
+        lineup,
+        event=event,
+        submitted_by_user=organizer,
+    )
 
     correction = edit_match(
         wrong,
@@ -414,12 +605,12 @@ def test_a_corrected_match_is_listed_once_as_its_correction(
 
 
 def test_neither_player_search_nor_membership_matters(
-    viewer: Client, club: Club
+    viewer: Client, club: Club, play: Play
 ) -> None:
     lineup = adults(2)
     for player in lineup:
         change_own_settings(player, search_visibility="private")
-    match = played(club, lineup)
+    match = play(club, lineup)
 
     assert members(viewer, club).json()["count"] == 0
     assert codes(get(viewer, club)) == [match.public_code]
@@ -494,14 +685,14 @@ def answers(client: Client, club: Club) -> list[bytes]:
 
 @pytest.mark.parametrize("case", HIDDEN.values(), ids=HIDDEN.keys())
 def test_a_hidden_player_leaves_no_trace(
-    viewer: Client, club: Club, case: Hidden
+    viewer: Client, club: Club, play: Play, case: Hidden
 ) -> None:
     """The Club answers as it did before the match was ever played there."""
-    shown = [played(club, played_on=day) for day in (date(2026, 5, 2), OLDER)]
+    shown = [play(club, played_on=day) for day in (date(2026, 5, 2), OLDER)]
     without_the_match = answers(viewer, club)
     [other], player = adults(1), PlayerFactory.create(**case.made)
     # Newest, so a gap in a page or an offset would show.
-    played(club, [other, player], played_on=NEWEST)
+    play(club, [other, player], played_on=NEWEST)
     case.hide(player)
     admin = UserFactory.create()
     ClubRoleFactory.create(club=club, account=admin)
@@ -519,28 +710,32 @@ def test_a_hidden_player_leaves_no_trace(
     "name", ["club_private", "minor_showing_clubs", "no_birth_date", "no_privacy_row"]
 )
 def test_one_hidden_player_of_four_is_enough(
-    viewer: Client, club: Club, name: str, seat: int
+    viewer: Client, club: Club, play: Play, name: str, seat: int
 ) -> None:
     lineup = adults(4)
     lineup[seat] = PlayerFactory.create(**HIDDEN[name].made)
-    played(club, lineup)
+    play(club, lineup)
     HIDDEN[name].hide(lineup[seat])
 
     assert get(viewer, club).json() == EMPTY
 
 
-def test_a_match_nothing_hides_is_listed(viewer: Client, club: Club) -> None:
+def test_a_match_nothing_hides_is_listed(
+    viewer: Client, club: Club, play: Play
+) -> None:
     """The control for the two tests above: the same matches, not hidden."""
-    singles = played(club, played_on=NEWEST)
-    doubles = played(club, adults(4))
+    singles = play(club, played_on=NEWEST)
+    doubles = play(club, adults(4))
 
     assert codes(get(viewer, club)) == [singles.public_code, doubles.public_code]
 
 
-def test_a_club_with_nothing_to_show_says_nothing(viewer: Client, club: Club) -> None:
+def test_a_club_with_nothing_to_show_says_nothing(
+    viewer: Client, club: Club, play: Play
+) -> None:
     for case in HIDDEN.values():
         lineup = [PlayerFactory.create(**case.made), *adults(1)]
-        played(club, lineup)
+        play(club, lineup)
         case.hide(lineup[0])
 
     empty = get(viewer, ClubFactory.create())
@@ -600,9 +795,11 @@ def test_the_eighteenth_birthday_counts_from_the_age_limit_date(
 # The next request
 
 
-def test_a_setting_counts_from_the_next_request(viewer: Client, club: Club) -> None:
+def test_a_setting_counts_from_the_next_request(
+    viewer: Client, club: Club, play: Play
+) -> None:
     lineup = adults(2)
-    match = played(club, lineup)
+    match = play(club, lineup)
     assert codes(get(viewer, club)) == [match.public_code]
 
     change_own_settings(lineup[1], club_visibility="private")
@@ -615,9 +812,9 @@ def test_a_setting_counts_from_the_next_request(viewer: Client, club: Club) -> N
 # Which Clubs
 
 
-def test_a_club_that_is_not_shown_is_one_404(viewer: Client) -> None:
+def test_a_club_that_is_not_shown_is_one_404(viewer: Client, play: Play) -> None:
     down = taken_down_club()
-    played(down)
+    play(down)
 
     found = [
         get(viewer, code)
@@ -628,10 +825,12 @@ def test_a_club_that_is_not_shown_is_one_404(viewer: Client) -> None:
     assert len({answer.content for answer in found}) == 1
 
 
-def test_a_taken_down_clubs_matches_are_for_its_own_admins(viewer: Client) -> None:
+def test_a_taken_down_clubs_matches_are_for_its_own_admins(
+    viewer: Client, play: Play
+) -> None:
     down = taken_down_club()
     lineup = adults(2)
-    match = played(down, lineup)
+    match = play(down, lineup)
     admin = UserFactory.create()
     ClubRoleFactory.create(club=down, account=admin)
 
@@ -651,28 +850,44 @@ def queries(client: Client, club: Club) -> list[str]:
     return [query["sql"] for query in captured.captured_queries]
 
 
-def test_the_queries_do_not_grow_with_the_matches_or_players(
-    viewer: Client, club: Club
+def test_the_queries_do_not_grow_with_the_matches_players_or_events(
+    viewer: Client, club: Club, play: Play
 ) -> None:
-    organizer = verified_organizer()
     lineup = adults(4)
-    played(club, lineup, event=EventFactory.create(club=club, organizer=organizer))
+    play(club, lineup)
     queries(viewer, club)
     one = queries(viewer, club)
     for _ in range(4):
-        played(club, lineup, event=EventFactory.create(club=club, organizer=organizer))
+        play(club, lineup)
     few_players = queries(viewer, club)
     for _ in range(4):
-        played(club, adults(4), played_on=NEWEST)
+        play(club, adults(4), played_on=NEWEST)
     many_players = queries(viewer, club)
 
     assert len(one) == len(few_players) == len(many_players)
+    assert get(viewer, club).json()["count"] == 9
+
+
+def test_the_costly_query_runs_once_and_names_the_events_by_id(
+    viewer: Client, club: Club
+) -> None:
+    """The rule for Events is a query of its own: inside the costly one it
+    made Postgres compile that query first, which took seconds."""
+    played(club)
+    match = played_at_event(club)
+
+    [costly] = [sql for sql in queries(viewer, club) if "matches_matchflag" in sql]
+
+    assert f'"event_id" IN ({match.event_id})' in costly
+    assert "events_event" not in costly
+    assert "clubs_cluborganizergrant" not in costly
 
 
 def test_only_the_age_is_read_from_the_encrypted_columns(
     viewer: Client, club: Club
 ) -> None:
-    played(club, adults(4), event=EventFactory.create(club=club))
+    played(club, adults(4), event=shown_event(club))
+    played_at_event(club, adults(4))
 
     found = queries(viewer, club)
 
@@ -682,7 +897,14 @@ def test_only_the_age_is_read_from_the_encrypted_columns(
         if re.search(r'"(first_name|last_name|gender_division)"', sql)
     ]
     assert len([sql for sql in found if re.search(r'"birth_(year|month)"', sql)]) == 1
-    assert not [sql for sql in found if "clubs_organizer" in sql]
+    # The rule for Events asks whether the Organizer is verified, and nothing
+    # of the Organizer is read into the answer.
+    assert not [sql for sql in found if '"clubs_organizer"' in sql.split(" FROM ")[0]]
+    assert not [
+        sql
+        for sql in found
+        if re.search(r'"clubs_organizer"\."(name|public_code)"', sql)
+    ]
     # No Account's address is needed: every player shown is active.
     signed_in_reads = [sql for sql in found if '"matches_match' in sql]
     assert not [sql for sql in signed_in_reads if '"email"' in sql]

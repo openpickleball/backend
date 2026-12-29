@@ -688,8 +688,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     )
     # Who sees the player's Clubs (#884, ADR 0173): their home club on their
     # profile, and the player in each Club's member list and ranking (#886,
-    # ADR 0175). It also keeps a match out of its Club's match list, whether
-    # or not the player is a member (#887, ADR 0176). It replaces
+    # ADR 0175). It also keeps a match out of a Club's match list, whether
+    # the match names the Club (#887, ADR 0176) or only its Event does (#905,
+    # ADR 0177), and whether or not the player is a member. It replaces
     # ``home_club_visibility`` and keeps its column, so every stored choice
     # stays and the previous release works on the same value; a later
     # release may rename the column. A player aged 13 to 17 cannot widen it

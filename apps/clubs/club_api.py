@@ -720,8 +720,11 @@ def remove_club_organizer_grant(
     MFA.
 
     Events and matches already recorded keep the Club; a new Event or
-    match naming it is refused from then on. An Organizer the Club does
-    not allow gets the same 404 as an unknown code.
+    match naming it is refused from then on. The Organizer's Events leave
+    the Club's list of events (`list_club_events`), and with them their
+    matches that do not name the Club themselves leave its list of matches
+    (`list_club_matches`). Allow the Organizer again and both are back. An
+    Organizer the Club does not allow gets the same 404 as an unknown code.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
