@@ -367,6 +367,28 @@ def test_a_voided_match_keeps_its_external_id(scene: Scene) -> None:
     assert _refused_external_id(scene.post(again, raw)) == corrected.json()["code"]
 
 
+def test_a_disputed_match_voided_and_sent_again_counts_at_once(scene: Scene) -> None:
+    """Why docs/partners/match-payload.md says not to do this (#906)."""
+    raw = scene.token()
+    body = scene.payload()
+    first = scene.post(body, raw)
+    assert first.status_code == 201, first.content
+    assert first.json()["status"] == "confirmed"
+    code = first.json()["code"]
+    match = Match.objects.get(public_code=code)
+    dispute_match(match, actor=scene.players[0].account)
+    assert _delete(code, raw, body={"reason": REASON}).status_code == 204
+    assert _status(match) == MatchStatus.VOIDED
+
+    again = scene.payload(external_id=f"{body['external_id']}-again")
+    second = scene.post(again, raw)
+
+    assert second.status_code == 201, second.content
+    assert second.json()["code"] != code
+    assert second.json()["status"] == "confirmed"
+    assert second.json()["held"] is False
+
+
 def test_a_reason_on_a_match_that_is_not_disputed_gets_422(scene: Scene) -> None:
     match = _submit(scene)
     raw = scene.token()

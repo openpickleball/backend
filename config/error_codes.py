@@ -241,9 +241,10 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "voided match keeps its `external_id`. Read the match that "
         "`existing_code` names and check its `status`. If it is not voided, do "
         "not send it again: a retry with a new `external_id` counts the match "
-        "twice. If you voided it by mistake, send it again once with a new "
-        "`external_id`, and use that ID for every retry. If you did not void "
-        "it, do not send it again. A different match always needs its own "
+        "twice. If you voided it by mistake or to move it to another Event, and "
+        "no player was disputing it then, a person can decide to send it again "
+        "once with a new `external_id`. Use that ID for every retry. Otherwise "
+        "do not send it again. A different match always needs its own "
         "`external_id`.",
     ),
     ErrorCode(
