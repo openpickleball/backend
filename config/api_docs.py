@@ -156,7 +156,8 @@ API_TAGS: list[dict[str, str]] = [
             "calendar year, one month, or one event, the milestones they reached, their record "
             "against the opponents they met most, their upsets, best wins, and "
             "results by rating gap, their matches by the other team's rating at "
-            "the time, how the engine's predictions turned out in the published "
+            "the time, where their rating stands in their age group and in their "
+            "division, how the engine's predictions turned out in the published "
             "evaluation and in OPEN's own matches, weekly charts of how ratings are spread "
             "and of the matches played across OPEN, and monthly charts of "
             "the ratings by age and by division."
@@ -198,8 +199,8 @@ API_TAGS: list[dict[str, str]] = [
     {
         "name": "clubs",
         "description": _app_only(
-            "Clubs, their admins and invites, and the Organizers and partner "
-            "applications they grant."
+            "Clubs, their pictures, their admins and invites, the Organizers and "
+            "partner applications they grant, and reports of a Club or its picture."
         ),
     },
     {

@@ -19,8 +19,9 @@ class EventCreateIn(Schema):
     member of.
 
     ``organizer`` and ``club`` are OPEN Codes, in any case, with or
-    without hyphens. The Club, when named, must have granted the
-    Organizer a Club Organizer Grant (ADR 0021). ``end_date`` cannot be
+    without hyphens. The Club, when named, must have granted the Organizer a
+    Club Organizer Grant (ADR 0021) and be available now: a Club whose page an
+    OPEN moderator took down is refused. ``end_date`` cannot be
     more than 30 days ago, by the UTC date.
     """
 

@@ -15,6 +15,9 @@ moderator read, shown on that request's page. It must be the open
 request's, and it is needed once the Organizer withdrew one. The list
 shows whether each Organizer is in its trial, and its page the trial
 fields and progress (counts and a date only) and the accepted level.
+The list also shows whether each is closed (#889), and the page of a
+closed one is view-only: nobody renames it, gives it a member, or reopens
+it, staff included.
 
 Organizer Reports (#271) are read-only here. A moderator closes open
 ones with the close action, which needs a typed reason and calls
@@ -25,6 +28,18 @@ Player's OPEN Code. The Organizer change page shows a read-only
 "Moderator review" section from ``organizer_review`` to Accounts with
 both ``clubs.verify_organizer`` and ``clubs.view_organizerreport`` that
 are not members of that Organizer.
+
+Clubs, Club Reports, and Club Picture Reports (#888, ADR 0171, #885, ADR
+0172). A moderator renames, takes down, and puts back Clubs with actions
+that need a typed reason (``apps.clubs.club_moderation``), and closes both
+kinds of report with one (``apps.clubs.club_reports.close_club_report``,
+``apps.clubs.club_picture_reports.close_club_picture_report``). Through an
+open Club Picture Report they see the Club's current picture and remove it,
+with or without a block of further uploads
+(``apps.clubs.club_pictures.moderator_remove_club_picture``). None of it
+works on a Club the viewer is an admin of, and no page tells them that it
+was reported. No page shows, and no lookup finds, a picture's key or
+version.
 
 Organizer Verification Requests (#229) are read-only here, for Accounts
 with ``clubs.view_organizerverificationrequest`` (the Moderator group),
@@ -69,10 +84,18 @@ from typing import Any
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected as django_delete_selected
+from django.contrib.admin.utils import unquote
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
-from django.urls import reverse
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseNotAllowed,
+    HttpResponseRedirect,
+)
+from django.urls import URLPattern, path, reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 
@@ -83,11 +106,24 @@ from apps.audit.admin_actions import (
     reason_problem,
 )
 from apps.audit.admin_audit import audited_by_service
+from apps.clubs.club_moderation import (
+    NotAllowedToModerate,
+    put_back_club,
+    rename_club,
+    take_down_club,
+)
+from apps.clubs.club_picture_reports import close_club_picture_report
+from apps.clubs.club_pictures import moderator_remove_club_picture
+from apps.clubs.club_reports import close_club_report
 from apps.clubs.models import (
+    CLUB_MODERATION_FIELDS,
+    MODERATE_CLUB_PERMISSION,
     REPORT_VIEW_PERMISSION,
     VERIFY_PERMISSION,
     Club,
     ClubOrganizerGrant,
+    ClubPictureReport,
+    ClubReport,
     ClubRole,
     EvidenceLevel,
     Organizer,
@@ -131,6 +167,8 @@ from apps.clubs.verification_requests import (
     withdrawn_before,
 )
 from apps.players.models import Player
+from apps.players.picture_api import review_response
+from apps.players.pictures import PictureChanged, ReportClosed
 
 BLANK_REASON = "Give a reason to verify or unverify organizers."
 TRIAL_DAYS_PROBLEM = (
@@ -221,12 +259,36 @@ def _request_number(request: HttpRequest) -> tuple[int | None, bool]:
     return int(value), True
 
 
+BLANK_CLUB_REASON = "Give a reason to change clubs."
+ONE_CLUB_TO_RENAME = "Select one club to rename."
 BLANK_CLOSE_REASON = "Give a reason to close reports."
 BLANK_REQUEST_CLOSE_REASON = "Give a reason to close verification requests."
 BLANK_QUESTION = "Write the question to ask in the reason box."
 BLANK_CLEAR_REASON = "Give a reason to clear re-reviews."
 BLANK_HOLD_REASON = "Give a reason to end new member holds."
 REVIEW_FIELD = "moderator_review"
+
+
+class ClubReasonActionForm(ReasonActionForm):
+    """The reason for an action on a Club or its reports (#888). It goes
+    into an Audit Event, which never holds a Club's name."""
+
+    reason = forms.CharField(
+        required=False,
+        label="Reason (without the club's name):",
+        widget=forms.TextInput(attrs={"size": 40}),
+    )
+
+
+class ClubActionForm(ClubReasonActionForm):
+    """The reason, plus the new name for a rename (#888). Checked by the
+    actions, as in ``OrganizerActionForm``."""
+
+    new_name = forms.CharField(
+        required=False,
+        label="New name (to rename):",
+        widget=forms.TextInput(attrs={"size": 30}),
+    )
 
 
 class OrganizerMemberInline(admin.TabularInline[OrganizerMember, Organizer]):
@@ -246,10 +308,149 @@ class ClubRoleInline(admin.TabularInline[ClubRole, Club]):
 
 @admin.register(Club)
 class ClubAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Club]):
-    list_display = ("public_code", "name", "city", "region")
-    readonly_fields = ("public_code",)
+    """Clubs. A moderator only views one, and renames, takes down, and puts
+    back Clubs with the actions (#888, ADR 0171), through
+    ``apps.clubs.club_moderation``. The name of an existing Club changes
+    only there, so no form save writes an old name back.
+
+    Nothing here tells an Account that is an admin of a Club that somebody
+    reported it: it gets no delete page for that Club, since a report blocks
+    a delete and Django's page would say so.
+    """
+
+    list_display = ("public_code", "name", "city", "region", "is_taken_down")
     search_fields = ("public_code", "name")
     inlines = (ClubRoleInline,)
+    actions = (
+        "rename_selected",
+        "take_down_selected",
+        "put_back_selected",
+        "delete_selected",
+    )
+    action_form = ClubActionForm
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: Club | None = None
+    ) -> tuple[str, ...]:
+        fields = (
+            "public_code",
+            *CLUB_MODERATION_FIELDS,
+            "has_picture",
+            "picture_upload_blocked",
+        )
+        return fields if obj is None else ("name", *fields)
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        """Refuse every lookup on the picture (Django answers 400): one such
+        as ``picture_key__startswith`` would find out the stored key."""
+        if lookup.startswith("picture_"):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
+    def save_model(
+        self,
+        request: HttpRequest,
+        obj: Club,
+        form: forms.ModelForm[Club],
+        change: bool,
+    ) -> None:
+        """Write only what the form changed, so a value somebody else
+        changed after the form loaded the Club stays."""
+        if not change:
+            super().save_model(request, obj, form, change)
+        elif form.changed_data:
+            obj.save(update_fields=form.changed_data)
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: Club | None = None
+    ) -> bool:
+        if obj is not None and _is_club_admin(request, obj.pk):
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def get_deleted_objects(
+        self, objs: Sequence[Club] | QuerySet[Club], request: HttpRequest
+    ) -> tuple[list[Any], dict[str, int], set[str], list[Any]]:
+        """Refuse a selection with a Club the viewer is an admin of, with
+        the same answer whether or not it has a report."""
+        if any(_is_club_admin(request, club.pk) for club in objs):
+            return [], {}, {str(self.opts.verbose_name)}, []
+        to_delete, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+        return to_delete, model_count, perms_needed, list(protected)
+
+    def has_moderate_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["moderate"]`` only
+        when this is True."""
+        return request.user.has_perm(MODERATE_CLUB_PERMISSION)
+
+    @admin.display(boolean=True, description="Has a picture")
+    def has_picture(self, club: Club) -> bool:
+        # Never the picture, its key, or its address: a moderator sees a
+        # reported picture only in its report (#885).
+        return bool(club.picture_key)
+
+    @admin.display(boolean=True, description="Taken down")
+    def is_taken_down(self, club: Club) -> bool:
+        return club.taken_down_at is not None
+
+    @audited_by_service
+    @admin.action(permissions=["moderate"], description="Rename the selected club")
+    def rename_selected(self, request: HttpRequest, queryset: QuerySet[Club]) -> None:
+        if queryset.count() != 1:
+            self.message_user(request, ONE_CLUB_TO_RENAME, level=messages.WARNING)
+            return
+        name = request.POST.get("new_name", "")
+        for club in self._apply(request, queryset, partial(rename_club, name=name)):
+            # Never the name: a message may outlive this page.
+            self.message_user(request, f"{club.public_code} was renamed.")
+
+    @audited_by_service
+    @admin.action(permissions=["moderate"], description="Take down selected clubs")
+    def take_down_selected(
+        self, request: HttpRequest, queryset: QuerySet[Club]
+    ) -> None:
+        if changed := self._apply(request, queryset, take_down_club):
+            self.message_user(request, f"{len(changed)} club(s) taken down.")
+
+    @audited_by_service
+    @admin.action(permissions=["moderate"], description="Put back selected clubs")
+    def put_back_selected(self, request: HttpRequest, queryset: QuerySet[Club]) -> None:
+        if changed := self._apply(request, queryset, put_back_club):
+            self.message_user(request, f"{len(changed)} club(s) put back.")
+
+    def _apply(
+        self,
+        request: HttpRequest,
+        queryset: QuerySet[Club],
+        change: Callable[..., bool],
+    ) -> list[Club]:
+        """Run ``change`` on each Club, warn about each it did not change by
+        OPEN Code and fixed text, and return the changed ones."""
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_CLUB_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return []
+        changed = []
+        for club in queryset.order_by("pk"):
+            try:
+                if change(club.pk, actor=request.user, reason=reason):
+                    changed.append(club)
+                    continue
+                refused = "was not changed: there is nothing to change."
+            except NotAllowedToModerate:
+                refused = "was not changed: you may not change it."
+            except ValidationError as error:
+                # Only a rename. The model's messages never hold the value.
+                refused = f"was not renamed: {' '.join(error.messages)}"
+            except Club.DoesNotExist:
+                refused = "was not changed: it no longer exists."
+            self.message_user(
+                request, f"{club.public_code} {refused}", level=messages.WARNING
+            )
+        return changed
 
 
 @admin.register(ClubOrganizerGrant)
@@ -272,7 +473,7 @@ class ClubOrganizerGrantAdmin(
 
 @admin.register(Organizer)
 class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
-    list_display = ("public_code", "name", "is_verified", "in_trial")
+    list_display = ("public_code", "name", "is_verified", "in_trial", "is_closed")
     readonly_fields = (
         "public_code",
         "verified_at",
@@ -284,6 +485,8 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         # The public listing consent (#539): only an admin member's opt-in
         # and Account deletion change it.
         "listed",
+        # Only an admin member's close sets it (#889).
+        "closed_at",
     )
     search_fields = ("public_code", "name")
     inlines = (OrganizerMemberInline,)
@@ -294,6 +497,37 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         "delete_selected",
     )
     action_form = OrganizerActionForm
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: Organizer | None = None
+    ) -> bool:
+        """Never on a closed Organizer (#889): Django then shows its page
+        view-only, its members included, and refuses a post."""
+        if obj is not None and obj.is_closed:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def save_model(
+        self,
+        request: HttpRequest,
+        obj: Organizer,
+        form: forms.ModelForm[Organizer],
+        change: bool,
+    ) -> None:
+        """Refuse a change of an Organizer that was closed after the form
+        loaded it (#889). The lock is kept until the save commits, so a
+        close at the same moment runs before this check or after the save."""
+        if change:
+            # Not a filter on closed_at: an open row would not be locked.
+            stored = (
+                Organizer.objects.select_for_update()
+                .filter(pk=obj.pk)
+                .values_list("closed_at", flat=True)
+                .first()
+            )
+            if stored is not None:
+                raise PermissionDenied
+        super().save_model(request, obj, form, change)
 
     def _shows_review(self, request: HttpRequest, obj: Organizer | None) -> bool:
         # Never to a member of the Organizer: its open reports would tell
@@ -507,6 +741,10 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
     @admin.display(boolean=True, description="In trial")
     def in_trial(self, organizer: Organizer) -> bool:
         return organizer.in_trial
+
+    @admin.display(boolean=True, description="Closed")
+    def is_closed(self, organizer: Organizer) -> bool:
+        return organizer.is_closed
 
     @admin.display(description="Trial progress")
     def trial_progress_display(self, organizer: Organizer) -> str:
@@ -793,6 +1031,10 @@ def _is_member(request: HttpRequest, organizer_id: int) -> bool:
     ).exists()
 
 
+def _is_club_admin(request: HttpRequest, club_id: int) -> bool:
+    return ClubRole.objects.filter(account_id=request.user.pk, club_id=club_id).exists()
+
+
 class OpenReportFilter(admin.SimpleListFilter):
     """Open (not closed) or closed reports."""
 
@@ -802,9 +1044,7 @@ class OpenReportFilter(admin.SimpleListFilter):
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
         return [("yes", "Open"), ("no", "Closed")]
 
-    def queryset(
-        self, request: HttpRequest, queryset: QuerySet[OrganizerReport]
-    ) -> QuerySet[OrganizerReport]:
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
         if self.value() == "yes":
             return queryset.filter(closed_at__isnull=True)
         if self.value() == "no":
@@ -941,6 +1181,271 @@ class OrganizerReportAdmin(admin.ModelAdmin[OrganizerReport]):
                 )
         if count:
             self.message_user(request, f"{count} report(s) closed.")
+
+
+class _ClubReportAdmin[Report: ClubReport | ClubPictureReport](
+    admin.ModelAdmin[Report]
+):
+    """What the admins of the two kinds of report on a Club share (#888,
+    #885). Read-only, like ``OrganizerReportAdmin``.
+
+    Reports on a Club the viewer is an admin of are left out everywhere.
+    Only Accounts with ``clubs.moderate_club`` see the reporter, as their
+    Player's OPEN Code. No lookup on the reporter is allowed.
+    """
+
+    list_display = ("club_code", "reason", "created_at", "is_open")
+    list_filter = (OpenReportFilter, "reason")
+    list_select_related = ("club",)
+    search_fields = ("club__public_code",)
+    ordering = ("-created_at", "-pk")
+    actions: Sequence[str] = ("close_selected",)
+    action_form = ClubReasonActionForm
+
+    def close_report(self, request: HttpRequest, report: Report, reason: str) -> bool:
+        """Close one report through its service."""
+        raise NotImplementedError
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Report]:
+        """Every report except those on a Club the viewer is an admin of."""
+        own = ClubRole.objects.filter(account_id=request.user.pk).values("club_id")
+        return super().get_queryset(request).exclude(club_id__in=own)
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        """Refuse every lookup on the reporter, and on the version of a
+        reported picture (Django answers 400)."""
+        if lookup.startswith(("reporter", "picture_")):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: Report | None = None
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: Report | None = None
+    ) -> bool:
+        return False
+
+    def has_moderate_permission(self, request: HttpRequest) -> bool:
+        """For actions marked ``permissions=["moderate"]``."""
+        return request.user.has_perm(MODERATE_CLUB_PERMISSION)
+
+    def get_fields(
+        self, request: HttpRequest, obj: Report | None = None
+    ) -> tuple[str, ...]:
+        fields: tuple[str, ...] = ("club_code", "reason", "created_at", "closed_at")
+        if self.has_moderate_permission(request):
+            fields += ("reporter_player",)
+        if request.user.has_perm("clubs.view_club"):
+            fields += ("club_page",)
+        return fields
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: Report | None = None
+    ) -> tuple[str, ...]:
+        return self.get_fields(request, obj)
+
+    @admin.display(description="Club", ordering="club__public_code")
+    def club_code(self, report: Report) -> str:
+        return report.club.public_code
+
+    @admin.display(description="Club page")
+    def club_page(self, report: Report) -> SafeString:
+        return format_html(
+            '<a href="{}">Open the club</a>',
+            reverse(
+                "admin:clubs_club_change",
+                args=[report.club_id],
+                current_app=self.admin_site.name,
+            ),
+        )
+
+    @admin.display(boolean=True, description="Open")
+    def is_open(self, report: Report) -> bool:
+        return report.is_open
+
+    @admin.display(description="Reporter's player")
+    def reporter_player(self, report: Report) -> str:
+        """The reporter's Player's OPEN Code, never the Account's email."""
+        code = (
+            Player.objects.filter(account_id=report.reporter_id)
+            .values_list("public_code", flat=True)
+            .first()
+        )
+        return code or "-"
+
+    @audited_by_service
+    @admin.action(permissions=["moderate"], description="Close selected reports")
+    def close_selected(self, request: HttpRequest, queryset: QuerySet[Report]) -> None:
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_CLOSE_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return
+        count = 0
+        for report in queryset.select_related("club").order_by("pk"):
+            label = f"Report on {report.club.public_code}"
+            try:
+                if self.close_report(request, report, reason):
+                    count += 1
+                continue
+            except NotAllowedToModerate:
+                refused = "you may not close it."
+            except self.model.DoesNotExist:
+                # Removed with its Account after the action loaded it.
+                refused = "it no longer exists."
+            self.message_user(
+                request, f"{label} was not closed: {refused}", level=messages.WARNING
+            )
+        if count:
+            self.message_user(request, f"{count} report(s) closed.")
+
+
+@admin.register(ClubReport)
+class ClubReportAdmin(_ClubReportAdmin[ClubReport]):
+    """Reports of Clubs to moderators (#888, ADR 0171)."""
+
+    def close_report(
+        self, request: HttpRequest, report: ClubReport, reason: str
+    ) -> bool:
+        return close_club_report(report, actor=request.user, reason=reason)
+
+
+@admin.register(ClubPictureReport)
+class ClubPictureReportAdmin(_ClubReportAdmin[ClubPictureReport]):
+    """Reports of Clubs' pictures to moderators (#885, ADR 0172).
+
+    With ``clubs.moderate_club``, a moderator sees the Club's current picture
+    while the report is open, whatever version it named, so a replace never
+    hides one from review. The actions remove it, remove it and block further
+    uploads, or close the report without a removal.
+    """
+
+    actions = ("remove_selected", "remove_and_block_selected", "close_selected")
+
+    def close_report(
+        self, request: HttpRequest, report: ClubPictureReport, reason: str
+    ) -> bool:
+        return close_club_picture_report(report, actor=request.user, reason=reason)
+
+    def get_fields(
+        self, request: HttpRequest, obj: ClubPictureReport | None = None
+    ) -> tuple[str, ...]:
+        fields = super().get_fields(request, obj)
+        if self.has_moderate_permission(request):
+            fields += ("reported_picture",)
+        return fields
+
+    @admin.display(description="Reported picture")
+    def reported_picture(self, report: ClubPictureReport) -> str:
+        if not _shows_picture(report):
+            return "Not shown: the report is closed or there is no picture."
+        return format_html(
+            '<img src="{}" width="256" height="256" alt="Reported picture">',
+            reverse(
+                "admin:clubs_clubpicturereport_picture",
+                args=[report.pk],
+                current_app=self.admin_site.name,
+            ),
+        )
+
+    def get_urls(self) -> list[URLPattern]:
+        picture = path(
+            "<path:object_id>/picture/",
+            self.admin_site.admin_view(self.picture_view),
+            name="clubs_clubpicturereport_picture",
+        )
+        return [picture, *super().get_urls()]
+
+    def picture_view(self, request: HttpRequest, object_id: str) -> HttpResponse:
+        """The current picture of the Club an open report is on."""
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        if not self.has_moderate_permission(request):
+            raise PermissionDenied
+        report = self.get_object(request, unquote(object_id))
+        if report is None or not _shows_picture(report):
+            raise Http404
+        return review_response(report.club.picture_key)
+
+    @audited_by_service
+    @admin.action(permissions=["moderate"], description="Remove the reported pictures")
+    def remove_selected(
+        self, request: HttpRequest, queryset: QuerySet[ClubPictureReport]
+    ) -> None:
+        self._remove(request, queryset, block=False)
+
+    @audited_by_service
+    @admin.action(
+        permissions=["moderate"],
+        description="Remove the reported pictures and block further uploads",
+    )
+    def remove_and_block_selected(
+        self, request: HttpRequest, queryset: QuerySet[ClubPictureReport]
+    ) -> None:
+        self._remove(request, queryset, block=True)
+
+    def _remove(
+        self,
+        request: HttpRequest,
+        queryset: QuerySet[ClubPictureReport],
+        *,
+        block: bool,
+    ) -> None:
+        closed = queryset.filter(closed_at__isnull=False).count()
+        if closed:
+            self.message_user(
+                request,
+                f"{closed} closed report(s) skipped: a closed report removes nothing.",
+                level=messages.WARNING,
+            )
+        removed: set[int] = set()
+        blocked_only: set[int] = set()
+        open_reports = queryset.filter(closed_at__isnull=True)
+        for report in open_reports.select_related("club").order_by("pk"):
+            if report.club_id in removed | blocked_only:
+                # The first report on the Club closed this one too.
+                continue
+            try:
+                done = moderator_remove_club_picture(
+                    report=report, moderator=request.user, block_uploads=block
+                )
+                (removed if done else blocked_only).add(report.club_id)
+                continue
+            except NotAllowedToModerate:
+                refused = "you may not remove it."
+            except ReportClosed:
+                refused = "the report was closed meanwhile."
+            except ClubPictureReport.DoesNotExist:
+                refused = "the report no longer exists."
+            except PictureChanged:
+                refused = (
+                    "the club has no picture now. Remove and block, or close the "
+                    "report."
+                )
+            self.message_user(
+                request,
+                f"Report on {report.club.public_code}: the picture was not "
+                f"removed: {refused}",
+                level=messages.WARNING,
+            )
+        if removed:
+            self.message_user(request, f"{len(removed)} picture(s) removed.")
+        if blocked_only:
+            self.message_user(
+                request,
+                f"{len(blocked_only)} club(s) with no picture now: uploads blocked "
+                "and reports closed.",
+            )
+
+
+def _shows_picture(report: ClubPictureReport) -> bool:
+    return report.is_open and bool(report.club.picture_key)
 
 
 class OpenRequestFilter(admin.SimpleListFilter):

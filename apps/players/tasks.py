@@ -1,6 +1,6 @@
 """The players app's tasks, all on the default queue: the daily sweep of
 old signup holds (issue #476, ADR 0094) and the deletion of removed
-profile pictures (#169, ADR 0107)."""
+player and Club pictures (#169, ADR 0107, #885, ADR 0172)."""
 
 from celery import shared_task
 
@@ -48,7 +48,8 @@ def delete_removed_pictures() -> int:
     time_limit=300,
 )
 def sweep_profile_pictures() -> int:
-    """Retry queued deletions, then delete objects no Player names.
+    """Retry queued deletions, then delete objects that no Player
+    and no Club names.
 
     Beat runs it daily. Takes no arguments and returns the count of
     queued deletions it finished plus unnamed pictures it deleted. A

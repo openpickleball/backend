@@ -56,7 +56,14 @@ from oauth2_provider.models import AbstractApplication
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
-from apps.clubs.models import Club, Organizer, _LinkMessagesModel
+from apps.clubs.models import (
+    CLOSED_ORGANIZER_MESSAGE,
+    Club,
+    Organizer,
+    _LinkMessagesModel,
+    names_closed_organizer,
+    refuse_closed_organizer,
+)
 from apps.partners.scopes import ScopeSet
 
 # Written only through update_fields, by the approval service (#29).
@@ -672,8 +679,11 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         since registration already needs an admin member and the verifier
         cannot be a member. On ``organizer`` for the owning Organizer, and
         on ``user`` for an Organizer that granted the application (an
-        owner changed in the admin before review)."""
+        owner changed in the admin before review). Refuse a closed
+        Organizer as the owner too (#889)."""
         super().clean()
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
         if self.user_id is None:
             return
         if self.organizer_id is not None:
@@ -737,8 +747,16 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         writes the value it just loaded under ``select_for_update``, so it
         changes approval only when ``defaults`` sets it. Only the approval
         service (``apps.partners.approval``) may.
+
+        A new application, or one moved to another Organizer, holds that
+        Organizer and is refused when it is closed (#889), and raises
+        ``ValueError`` when it no longer exists.
         """
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            # Read a one-pass iterator once, and hand Django the same values.
+            update_fields = tuple(update_fields)
+            kwargs["update_fields"] = update_fields
         if self._state.adding and (
             kwargs.get("force_update") or update_fields is not None
         ):
@@ -781,7 +799,9 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                 and field.name not in NOT_IN_FULL_SAVE
                 and not (keep_secret and field.name == "client_secret")
             ]
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            refuse_closed_organizer(self, kwargs.get("update_fields"))
+            super().save(*args, **kwargs)
 
 
 class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
@@ -829,21 +849,26 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
         return f"{self.organizer.public_code} {self.application.client_id}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save, refusing an application the Organizer's verifier owns.
+        """Save, refusing an application the Organizer's verifier owns, and
+        any grant by a closed Organizer (#889).
 
         The Organizer row is locked first, as ``OrganizerMember.save()``
-        and the verify services lock it, so a verify and this save run in
-        turn and the rule holds either way (#231, ADR 0118).
+        and the verify services lock it, so a verify or a close and this
+        save run in turn and the rules hold either way (#231, ADR 0118).
         """
         with transaction.atomic():
             if self._verifier_owns_application(lock=True):
                 raise ValidationError({"application": VERIFIER_APPLICATION_MESSAGE})
+            if names_closed_organizer(self):
+                raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
             super().save(*args, **kwargs)
 
     def clean(self) -> None:
         super().clean()
         if self._verifier_owns_application(lock=False):
             raise ValidationError({"application": VERIFIER_APPLICATION_MESSAGE})
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
 
     def _verifier_owns_application(self, *, lock: bool) -> bool:
         """True when the application's owner Account is the Organizer's

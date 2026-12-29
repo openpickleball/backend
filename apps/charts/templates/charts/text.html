@@ -1,0 +1,15 @@
+<ul class="chart-summary" id="{{ chart.id }}--summary">{% for line in chart.summary %}<li>{{ line }}</li>{% endfor %}</ul>
+<details class="chart-table" id="{{ chart.id }}--table">
+<summary>Show as table<span class="visually-hidden">: {{ chart.title }}</span></summary>
+<div class="chart-scroll" role="region" aria-label="Table: {{ chart.title }}" tabindex="0">
+<table>
+<caption class="visually-hidden">{{ chart.title }}</caption>
+<thead>
+<tr>{% for header in chart.headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr>
+</thead>
+<tbody>
+{% for row in chart.rows %}<tr><th scope="row">{{ row.head }}</th>{% for cell in row.cells %}<td>{{ cell }}</td>{% endfor %}</tr>
+{% endfor %}</tbody>
+</table>
+</div>
+</details>

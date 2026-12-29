@@ -1,0 +1,320 @@
+/*
+ * The Operations charts and tiles (#805). The colors follow the admin's
+ * theme with the same three selectors as Django's dark_mode.css, and
+ * charts.js reads them from here. test_stylesheet.py checks their
+ * contrast. docs/charts.md says how the palette was chosen.
+ */
+
+:root,
+html[data-theme="light"] {
+  --chart-surface: #ffffff;
+  --chart-text: #333333;
+  --chart-text-quiet: #666666;
+  --chart-edge: #8a8a8a;
+  --chart-grid: #e7e7e7;
+  --chart-series-1: #257de0;
+  --chart-series-2: #c2560c;
+  --chart-series-3: #00806a;
+  --chart-series-4: #8a6100;
+  --chart-series-5: #c2407a;
+  --chart-series-6: #4b7a00;
+  --chart-heat-1: #4590e2;
+  --chart-heat-2: #2370cd;
+  --chart-heat-3: #0f4a96;
+  --chart-heat-4: #082654;
+  --chart-status-ok: #008a17;
+  --chart-status-warning: #a86400;
+  --chart-status-problem: #c5282a;
+  --chart-status-unavailable: #666666;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart-surface: #121212;
+    --chart-text: #eeeeee;
+    --chart-text-quiet: #b0b0b0;
+    --chart-edge: #808080;
+    --chart-grid: #303030;
+    --chart-series-1: #338ced;
+    --chart-series-2: #e76624;
+    --chart-series-3: #00a888;
+    --chart-series-4: #d28e05;
+    --chart-series-5: #e24d8b;
+    --chart-series-6: #0aac23;
+    --chart-heat-1: #2370cd;
+    --chart-heat-2: #519ced;
+    --chart-heat-3: #9dc8f7;
+    --chart-heat-4: #e6f1fe;
+    --chart-status-ok: #0aac23;
+    --chart-status-warning: #fbb315;
+    --chart-status-problem: #eb6263;
+    --chart-status-unavailable: #b0b0b0;
+  }
+}
+
+html[data-theme="dark"] {
+  --chart-surface: #121212;
+  --chart-text: #eeeeee;
+  --chart-text-quiet: #b0b0b0;
+  --chart-edge: #808080;
+  --chart-grid: #303030;
+  --chart-series-1: #338ced;
+  --chart-series-2: #e76624;
+  --chart-series-3: #00a888;
+  --chart-series-4: #d28e05;
+  --chart-series-5: #e24d8b;
+  --chart-series-6: #0aac23;
+  --chart-heat-1: #2370cd;
+  --chart-heat-2: #519ced;
+  --chart-heat-3: #9dc8f7;
+  --chart-heat-4: #e6f1fe;
+  --chart-status-ok: #0aac23;
+  --chart-status-warning: #fbb315;
+  --chart-status-problem: #eb6263;
+  --chart-status-unavailable: #b0b0b0;
+}
+
+/* Tiles sit side by side in a .chart-tiles box, and wrap. */
+.chart-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.chart {
+  box-sizing: border-box;
+  min-width: 0;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--chart-grid);
+  border-radius: 4px;
+  background: var(--chart-surface);
+  color: var(--chart-text);
+  overflow-wrap: anywhere;
+}
+
+.chart-tiles > .chart {
+  margin-bottom: 0;
+}
+
+.chart .chart-title {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  background: none;
+  color: var(--chart-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.chart p {
+  margin: 0.25rem 0;
+  padding: 0;
+}
+
+.chart .chart-note,
+.chart .chart-message {
+  color: var(--chart-text-quiet);
+}
+
+/* The height is here, because the canvas fills its box. */
+.chart-plot {
+  position: relative;
+  width: 100%;
+  height: 16rem;
+}
+
+.chart-plot[hidden] {
+  display: none;
+}
+
+.chart-tile .chart-plot {
+  height: 4.5rem;
+}
+
+/* A chart that could not be drawn needs no room for one. */
+.chart .chart-plot:has(> .chart-message) {
+  height: auto;
+}
+
+.chart .chart-number {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Status: the word says it, and the color beside it repeats it. */
+.chart-is-ok { --chart-status: var(--chart-status-ok); }
+.chart-is-warning { --chart-status: var(--chart-status-warning); }
+.chart-is-problem { --chart-status: var(--chart-status-problem); }
+.chart-is-unavailable { --chart-status: var(--chart-status-unavailable); }
+
+.chart-status {
+  border-left: 4px solid var(--chart-status);
+}
+
+.chart .chart-word {
+  font-weight: 600;
+}
+
+.chart-word::before {
+  content: "";
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--chart-status);
+}
+
+.chart-meter {
+  display: block;
+  margin: 0.5rem 0;
+  border: 1px solid var(--chart-edge);
+  box-sizing: border-box;
+}
+
+.chart-meter-track { fill: none; }
+.chart-meter-bar { fill: var(--chart-status); }
+
+/* The text of a chart. */
+.chart ul.chart-summary {
+  margin: 0.5rem 0;
+  padding: 0;
+  color: var(--chart-text-quiet);
+}
+
+.chart-summary li {
+  margin: 0 0 0.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-table > summary {
+  width: fit-content;
+  padding: 0.25rem 0;
+  cursor: pointer;
+}
+
+.chart-table > summary:focus-visible,
+.chart-scroll:focus-visible {
+  outline: 2px solid var(--chart-text);
+  outline-offset: 2px;
+}
+
+.chart-scroll {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.chart-scroll table {
+  margin: 0;
+  overflow-wrap: normal;
+}
+
+.chart-scroll thead th {
+  position: sticky;
+  top: 0;
+}
+
+.chart-scroll td,
+.chart-scroll tbody th {
+  color: var(--chart-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Heatmap: 24 equal columns that shrink with the page. */
+.chart-heat-row {
+  display: grid;
+  grid-template-columns: 5.5rem repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 2px;
+  align-items: center;
+}
+
+.chart-heat-day,
+.chart-heat-hour {
+  color: var(--chart-text-quiet);
+  font-size: 0.6875rem;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* Every third hour is named, so the names fit at 375 px. */
+.chart-heat-hour:not(:nth-child(3n + 2)) {
+  visibility: hidden;
+}
+
+.chart-heat-cell {
+  display: block;
+  box-sizing: border-box;
+  height: 1.125rem;
+  border: 1px solid var(--chart-edge);
+}
+
+.chart-heat-is-1 { background: var(--chart-heat-1); border-color: var(--chart-heat-1); }
+.chart-heat-is-2 { background: var(--chart-heat-2); border-color: var(--chart-heat-2); }
+.chart-heat-is-3 { background: var(--chart-heat-3); border-color: var(--chart-heat-3); }
+.chart-heat-is-4 { background: var(--chart-heat-4); border-color: var(--chart-heat-4); }
+.chart-heat-is-outside { border-color: transparent; }
+
+.chart-heat-is-gap {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--chart-edge) 0 1px,
+    transparent 1px 4px
+  );
+}
+
+.chart ul.chart-heat-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+.chart-heat-key li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  list-style: none;
+  color: var(--chart-text-quiet);
+}
+
+.chart-heat-key .chart-heat-cell {
+  width: 1.125rem;
+}
+
+.chart ol.chart-events {
+  margin: 0;
+  padding: 0;
+}
+
+.chart-events li {
+  margin: 0;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--chart-grid);
+  list-style: none;
+}
+
+.chart-events time {
+  color: var(--chart-text-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .chart {
+    padding: 0.75rem 0.5rem;
+  }
+
+  .chart-heat-row {
+    grid-template-columns: 4.25rem repeat(24, minmax(0, 1fr));
+    gap: 1px;
+  }
+
+  .chart-heat-hour:not(:nth-child(6n + 2)) {
+    visibility: hidden;
+  }
+}

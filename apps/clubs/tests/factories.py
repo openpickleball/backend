@@ -20,10 +20,15 @@ from apps.accounts.mfa import has_mfa
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.clubs.invites import hash_invite_key, new_invite_key
 from apps.clubs.models import (
+    REMOVED_ORGANIZER_NAME,
     CheckState,
     Club,
     ClubInvite,
     ClubOrganizerGrant,
+    ClubPictureReport,
+    ClubPictureReportReason,
+    ClubReport,
+    ClubReportReason,
     ClubRole,
     ClubRoleKind,
     EvidenceLevel,
@@ -55,6 +60,41 @@ class ClubFactory(DjangoModelFactory[Club]):
     region = LazyFunction(lambda: _faker.state()[:100])  # type: ignore[no-untyped-call]
 
 
+def taken_down_club(**kwargs: Any) -> Club:
+    """A Club taken down by a raw write (#888), with no Audit Event or
+    notice. For tests of what a taken-down Club hides and refuses;
+    ``club_moderation.take_down_club`` takes one down."""
+    club: Club = ClubFactory.create(**kwargs)
+    club.taken_down_at = timezone.now()
+    club.save(update_fields=["taken_down_at"])
+    return club
+
+
+class ClubReportFactory(DjangoModelFactory[ClubReport]):
+    """An open Club Report, with no Audit Event (``report_club`` records
+    one). The reporter has no Player unless the test gives one."""
+
+    class Meta:
+        model = ClubReport
+
+    club = SubFactory(ClubFactory)  # type: ignore[no-untyped-call]
+    reporter = SubFactory(UserFactory)  # type: ignore[no-untyped-call]
+    reason = ClubReportReason.OTHER
+
+
+class ClubPictureReportFactory(DjangoModelFactory[ClubPictureReport]):
+    """An open Club Picture Report (#885), with no Audit Event
+    (``report_club_picture`` records one)."""
+
+    class Meta:
+        model = ClubPictureReport
+
+    club = SubFactory(ClubFactory)  # type: ignore[no-untyped-call]
+    reporter = SubFactory(UserFactory)  # type: ignore[no-untyped-call]
+    reason = ClubPictureReportReason.OTHER
+    picture_version = "0" * 32
+
+
 class OrganizerFactory(DjangoModelFactory[Organizer]):
     """A saved, unverified Organizer. Verify it through the services."""
 
@@ -62,6 +102,18 @@ class OrganizerFactory(DjangoModelFactory[Organizer]):
         model = Organizer
 
     name = LazyFunction(_company_name)  # type: ignore[no-untyped-call]
+
+
+def closed_organizer() -> Organizer:
+    """An Organizer closed by a raw write (#889): the closed state and the
+    placeholder name, with no Audit Event. For tests of what a closed
+    Organizer refuses; ``self_service.close_organizer`` closes one."""
+    organizer: Organizer = OrganizerFactory.create()
+    Organizer.objects.filter(pk=organizer.pk).update(
+        name=REMOVED_ORGANIZER_NAME, closed_at=timezone.now()
+    )
+    organizer.refresh_from_db()
+    return organizer
 
 
 def verify_login_address(account: Any) -> Any:

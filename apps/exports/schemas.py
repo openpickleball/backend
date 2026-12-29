@@ -18,7 +18,13 @@ from typing import Final, Literal
 from ninja import Field, Schema
 from pydantic import JsonValue
 
-from apps.clubs.models import ClubRoleKind, OrganizerReportReason, SubmissionMethod
+from apps.clubs.models import (
+    ClubPictureReportReason,
+    ClubReportReason,
+    ClubRoleKind,
+    OrganizerReportReason,
+    SubmissionMethod,
+)
 from apps.clubs.schemas import OrganizerMembershipOut
 from apps.matches.models import (
     ConfirmationDecision,
@@ -219,6 +225,24 @@ class ExportOrganizerReportOut(Schema):
     closed_at: datetime | None
 
 
+class ExportClubReportOut(Schema):
+    """A Club Report the Account filed (#888)."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    reason: ClubReportReason
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class ExportClubPictureReportOut(Schema):
+    """A Club Picture Report the Account filed (#885)."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    reason: ClubPictureReportReason
+    created_at: datetime
+    closed_at: datetime | None
+
+
 class ExportProfilePictureOut(Schema):
     """The player's own profile picture (#169, ADR 0107): its 512 pixel
     square, as stored, base64 encoded."""
@@ -246,7 +270,8 @@ class VerificationRequestStatus(StrEnum):
 
 class ExportVerificationRequestOut(Schema):
     """A verification request the Account submitted (#372, ADR 0054 as
-    amended): the form as sent and whether it is open. Never the old
+    amended): the form as sent and whether it is open. Its text is empty
+    once the Organizer is closed (#889). Never the old
     statement, the close reason, who closed it, the automated check
     results, or the evidence level a moderator accepted."""
 
@@ -520,6 +545,8 @@ class DataExportOut(Schema):
     organizer_memberships: list[OrganizerMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
+    club_reports: list[ExportClubReportOut]
+    club_picture_reports: list[ExportClubPictureReportOut]
     picture_reports: list[ExportPictureReportOut]
     organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]

@@ -64,13 +64,15 @@ def _admin_of(club: Club, account: User | None = None) -> User:
     return account
 
 
-def _club_out(club: Club) -> dict[str, str]:
+def _club_out(club: Club) -> dict[str, Any]:
     club.refresh_from_db()
     return {
         "club": club.public_code,
         "name": club.name,
         "city": club.city,
         "region": club.region,
+        "taken_down": False,
+        "picture": None,
     }
 
 
@@ -130,7 +132,14 @@ def test_another_accounts_club_is_never_listed_and_no_admin_is_named() -> None:
 
     assert response.status_code == 200
     assert response.json() == [_club_out(shared)]
-    assert set(response.json()[0]) == {"club", "name", "city", "region"}
+    assert set(response.json()[0]) == {
+        "club",
+        "name",
+        "city",
+        "region",
+        "taken_down",
+        "picture",
+    }
     text = response.content.decode()
     assert other.email not in text
     assert account.email not in text

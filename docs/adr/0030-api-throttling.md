@@ -12,6 +12,8 @@
 - Amended by: [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md) (score simulations have their own minute and day throttle, `RatingSimulationThrottle`, in place of the Account throttle)
 - Date: 2026-11-24
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: the public rating card, outside the API, has its own per-IP limits)
+- Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: reporting a Club has its own day throttle, `API_CLUB_REPORT_THROTTLE_PER_DAY`, in place of the Account throttle)
+- Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: uploading and reporting a Club's picture have their own day throttles, `API_CLUB_PICTURE_THROTTLE_PER_DAY` and `API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY`, in place of the Account throttle)
 
 ## Context
 

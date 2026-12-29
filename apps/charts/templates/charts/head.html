@@ -1,0 +1,6 @@
+{% load static %}{% comment %}
+Include this in the extrahead block of a page that shows charts, and on no
+other page. Both scripts wait for the page, and run in this order.
+{% endcomment %}<link rel="stylesheet" href="{% static "charts/charts.css" %}">
+<script src="{% static "charts/vendor/chartjs/chart-4.6.4.umd.min.js" %}" defer></script>
+<script src="{% static "charts/charts.js" %}" type="module"></script>

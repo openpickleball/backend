@@ -14,6 +14,16 @@ email, so a takeover of one admin's Account is seen by the rest:
   A change of nothing but a New Member Hold sends none, and
   ``record_cascaded_removals`` sends none (the parent row is going).
 - An Organizer verified or unverified (``apps.clubs.services``).
+- An Organizer closed by one of its admins (#889,
+  ``apps.clubs.self_service.close_organizer``): one notice, in place of
+  one for each membership and application grant the close removes, to the
+  Accounts that were its other admins.
+- A Club renamed or taken down by a moderator
+  (``apps.clubs.club_moderation``, #888), to all its active admins. It
+  never says that anyone reported the Club, and gives OPEN's contact
+  address.
+- A Club's picture removed by a moderator, with or without a block of
+  further uploads (``apps.clubs.club_pictures``, #885), as above.
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
@@ -49,6 +59,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 
+from apps.accounts.email_change import security_contact
 from apps.clubs.emails import SECURITY_NOTICE, render_security_notice
 from apps.clubs.models import ClubRole, ClubRoleKind, MemberRole, OrganizerMember
 from apps.emails.services import queue_email
@@ -76,6 +87,11 @@ class NoticeKind(StrEnum):
     APPLICATION_REGISTERED = "application_registered"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
+    ORGANIZER_CLOSED = "organizer_closed"
+    CLUB_RENAMED = "club_renamed"
+    CLUB_TAKEN_DOWN = "club_taken_down"
+    CLUB_PICTURE_REMOVED = "club_picture_removed"
+    CLUB_PICTURE_BLOCKED = "club_picture_blocked"
     MFA_REMOVED = "mfa_removed"
 
 
@@ -123,6 +139,33 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "Organizer {code} is no longer verified. Its members can no longer "
         "record counted matches for it."
     ),
+    NoticeKind.ORGANIZER_CLOSED: (
+        "Organizer {code} was closed by one of its admins. It has no members "
+        "now, and it cannot be opened again."
+    ),
+    # None of these four says why, or that anyone reported the Club or its
+    # picture (#888, #885).
+    NoticeKind.CLUB_RENAMED: (
+        "An OPEN moderator changed the name of club {code}. Its admins can no "
+        "longer change the name."
+    ),
+    NoticeKind.CLUB_TAKEN_DOWN: (
+        "An OPEN moderator took the page of club {code} down. Other players "
+        "can no longer open it or choose the club, and no new event or match "
+        "can name it, even from an organizer or app the club already allowed. "
+        "Its admins can still open it, but they cannot change its details, "
+        "upload a picture, or add an admin. Matches already recorded stay as "
+        "they are and still name the club."
+    ),
+    NoticeKind.CLUB_PICTURE_REMOVED: (
+        # Not that they can upload another: the Club may be taken down, or
+        # Club pictures off.
+        "An OPEN moderator removed the picture of club {code}."
+    ),
+    NoticeKind.CLUB_PICTURE_BLOCKED: (
+        "An OPEN moderator removed the picture of club {code}. Its admins can "
+        "no longer upload a picture."
+    ),
     NoticeKind.MFA_REMOVED: (
         "A member of {scope} {code} removed their last two-factor method. "
         "They cannot act for the {scope} until they set one up again."
@@ -136,6 +179,26 @@ _FOLLOW_UP: Final = (
     "If you did not expect this change, sign in to OPEN and check who can act "
     "for the {scope}, and change your password if you think someone else used "
     "your account."
+)
+# After a close nobody can act for the Organizer, so there is nothing to
+# check there (#889).
+_CLOSED_FOLLOW_UP: Final = (
+    "If you did not expect this change, ask the organizer's other admins, and "
+    "change your password if you think someone else used your account. You can "
+    "create a new organizer in OPEN."
+)
+# What a moderator did to a Club, the Club's admins cannot undo (#888).
+_MODERATED_FOLLOW_UP: Final = (
+    "If you think this is a mistake, write to OPEN at {contact} and name the "
+    "club's OPEN Code."
+)
+_MODERATED: Final = frozenset(
+    {
+        NoticeKind.CLUB_RENAMED,
+        NoticeKind.CLUB_TAKEN_DOWN,
+        NoticeKind.CLUB_PICTURE_REMOVED,
+        NoticeKind.CLUB_PICTURE_BLOCKED,
+    }
 )
 _ROLE_LABELS: Final[dict[str, str]] = {
     MemberRole.ADMIN: "admin",
@@ -151,7 +214,8 @@ class SecurityNotice:
     Code. ``exclude`` holds the Account ids that get no copy: the actor
     and the Account the change is about. ``told`` holds the Account ids
     that get a copy though they are no longer admins: a removed or demoted
-    admin, never the actor (``subject_told``). Plain values only, read
+    admin (``subject_told``), or the other admins of an Organizer that was
+    closed, never the actor. Plain values only, read
     when the change was made, since the rows may be gone at commit.
     """
 
@@ -181,6 +245,10 @@ class SecurityNotice:
         return text
 
     def follow_up(self) -> str:
+        if self.kind == NoticeKind.ORGANIZER_CLOSED:
+            return _CLOSED_FOLLOW_UP
+        if self.kind in _MODERATED:
+            return _MODERATED_FOLLOW_UP.format(contact=security_contact())
         return _FOLLOW_UP.format(scope=self.scope)
 
 

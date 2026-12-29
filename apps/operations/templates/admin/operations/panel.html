@@ -1,0 +1,36 @@
+{% load charts %}<div id="operations-panel" data-operations-panel data-url="{{ page.url }}">
+<nav class="operations-tabs" aria-label="Operations" hx-boost="true" hx-target="#operations-panel" hx-swap="outerHTML" hx-sync="#operations-panel:replace">
+<ul>
+{% for link in page.tabs %}<li><a id="{{ link.id }}" href="{{ link.href }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.title }}</a></li>
+{% endfor %}</ul>
+</nav>
+<h2>{{ page.title }}</h2>
+{% if page.finding %}<p class="operations-status chart-is-{{ page.finding.status.value }}" id="operations-status"><span class="chart-word">{{ page.finding.status.word }}</span> {{ page.finding.reason }}{% if page.runbook_href %} <a href="{{ page.runbook_href }}" target="_blank" rel="noopener noreferrer">What to do</a>{% endif %}</p>
+{% endif %}{% if page.note %}<p id="operations-note">{{ page.note }}</p>
+{% endif %}<p class="operations-times" id="operations-times">Page made: {{ page.now|date:"Y-m-d H:i:s" }} UTC. Last sample: {% if not page.last_sample.ok %}unavailable{% elif page.last_sample.value %}{{ page.last_sample.value|date:"Y-m-d H:i" }} UTC{% else %}none yet{% endif %}.</p>
+{% if page.samples_are_late %}<p class="operations-warning" id="operations-warning">{% if page.last_sample.value %}The last sample is over {{ page.samples_late_minutes }} minutes old. The charts and the queue lengths they show may be out of date.{% else %}No sample is stored yet, so the charts are empty.{% endif %}{% if page.samples_runbook_href %} <a href="{{ page.samples_runbook_href }}" target="_blank" rel="noopener noreferrer">What to do</a>{% endif %}</p>
+{% endif %}{% if page.ranges %}<nav class="operations-ranges" aria-label="Time range" hx-boost="true" hx-target="#operations-panel" hx-swap="outerHTML" hx-sync="#operations-panel:replace">
+<ul>
+{% for link in page.ranges %}<li><a id="{{ link.id }}" href="{{ link.href }}"{% if link.current %} aria-current="true"{% endif %}>{{ link.title }}</a></li>
+{% endfor %}</ul>
+</nav>
+{% endif %}{% if page.tiles %}<div class="chart-tiles" id="operations-tiles" hx-boost="true" hx-target="#operations-panel" hx-swap="outerHTML" hx-sync="#operations-panel:replace">
+{% for tile in page.tiles %}{% status_tile tile %}
+{% endfor %}</div>
+{% endif %}{% if page.facts %}<div class="module" id="ops-facts">
+<h3>{{ page.facts_title }}</h3>
+<table>
+<tbody>
+{% for row in page.facts %}<tr><th scope="row">{{ row.title }}</th><td>{{ row.value.text }}{% if row.value.href %} <a href="{{ row.value.href }}">{{ row.value.link }}</a>{% endif %}</td></tr>
+{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}{% for section in page.sections %}<div class="module" id="ops-{{ section.id }}">
+<h3>{{ section.title }}</h3>
+{% if section.available %}{% include section.template with section=section.context only %}{% else %}<p>unavailable</p>{% endif %}
+</div>
+{% endfor %}{% for chart in page.charts %}{% time_chart chart %}
+{% endfor %}{% if page.links %}<ul class="operations-links" id="operations-links">
+{% for link in page.links %}<li><a href="{{ link.href }}" target="_blank" rel="noopener noreferrer">{{ link.title }}</a></li>
+{% endfor %}</ul>
+{% endif %}</div>

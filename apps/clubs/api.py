@@ -28,13 +28,13 @@ through ``apps.clubs.self_service``:
   Organizer and is its only admin; 409 past the per-Account limit.
 - The operations with an Organizer code in the path, except the Club
   grant list below, act for an admin member: rename, invites, the member
-  list, a member's role and removal, and the verification request. An
-  Account without MFA gets 403 ``mfa_required`` before any database
+  list, a member's role and removal, the verification request, the public
+  listing, and the close (#889). An Account without MFA gets 403 ``mfa_required`` before any database
   lookup, the same for every well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
-  and removal, and the verification request (made, updated, or withdrawn)
-  need a recent two-factor step (``require_step_up``, #232, ADR 0057):
-  an older one gets 403 ``reauthentication_required``, still before any
+  and removal, the verification request (made, updated, or withdrawn),
+  and the close need a recent two-factor step (``require_step_up``, #232,
+  ADR 0057): an older one gets 403 ``reauthentication_required``, still before any
   lookup. A non-member, a match manager, and an unknown or malformed code
   (or member Player code) all get the same 404.
 - ``POST /organizer/invites/accept`` (``accept_organizer_invite``): the
@@ -61,7 +61,8 @@ states, never the per-link results or anything only a moderator sees;
 ``POST .../verification-request/checks``
 (``check_organizer_verification_request``) queues the checks again. It
 keeps the router's Account throttle and counts
-``OrganizerVerificationCheckThrottle``, per Organizer per hour, itself
+``OrganizerVerificationCheckThrottle``, per Organizer per hour, then
+``AccountVerificationCheckThrottle``, per Account per hour (#889), itself
 after the admin check, so a refused caller spends nothing. An Organizer
 with no open request is the same 404 as a non-member. The answer also
 holds a moderator's open question (#394), its note and dates.
@@ -69,19 +70,25 @@ holds a moderator's open question (#394), its note and dates.
 ``PATCH /organizer/organizers/{code}/verification-request``
 (``update_organizer_verification_request``, #394) answers a moderator's
 question by sending the whole form again: MFA, then the step-up, then an
-unknown Club's 422, then the admin check (one 404), then
-``OrganizerVerificationCheckThrottle`` (shared with the checks
-operation), and 409 when no question is open. A new website or new event
-links reset the check states, and the checks run again after commit.
+unknown Club's 422, then the admin check (one 404), then the two check
+throttles (shared with the checks operation), and 409 when no question is
+open. A new website or new event links reset the check states, and the checks run again after commit.
 
 ``DELETE /organizer/organizers/{code}/verification-request``
 (``withdraw_organizer_verification_request``, #687) closes the open
 request for any admin member, by the same order (MFA, the step-up, then
 the lookup), and 404 when none is open. Since a new request can follow at
 once, ``request_organizer_verification`` counts
-``OrganizerVerificationRequestThrottle``, per Organizer per day, itself,
+``OrganizerVerificationRequestThrottle``, per Organizer per day, then
+``AccountVerificationRequestThrottle``, per Account per day (#889), itself,
 after the unknown Club's 422, the admin check, and the 409s, so a request
 refused there spends nothing.
+
+``POST /organizer/organizers/{code}/close`` (``close_organizer``, #889)
+closes an Organizer that is not in use, for good, by the same order (MFA,
+the step-up, then the lookup). It answers 409 with a code for each reason
+it cannot be closed: ``already_verified``, ``request_open``,
+``organizer_has_events``, or ``organizer_owns_application``.
 
 The public listing on openpb.org (#539, ADR 0124):
 ``PUT /organizer/organizers/{code}/listing`` (``set_organizer_listing``)
@@ -114,7 +121,6 @@ from apps.accounts.mfa import has_mfa
 from apps.clubs import self_service
 from apps.clubs.models import (
     CheckState,
-    Club,
     MemberRole,
     Organizer,
     OrganizerMember,
@@ -152,6 +158,7 @@ from apps.clubs.verification_checks import (
     queue_checks,
 )
 from apps.clubs.verification_questions import answer_by
+from apps.clubs.visibility import shown_clubs
 from apps.clubs.website_host import stored_website_host
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
@@ -688,8 +695,10 @@ def request_organizer_verification(
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
     names. 409 when the Organizer is already verified or already has an
-    open request. Limited per Organizer to a few requests a day, shared by
-    its admins; past that the answer is 429 with a Retry-After header.
+    open request. Limited to a few requests a day per Organizer, shared by
+    its admins, and to a larger number a day per Account over all its
+    Organizers, closed ones included; past either the answer is 429 with a
+    Retry-After header.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
@@ -699,7 +708,9 @@ def request_organizer_verification(
     account = _mfa_admin(request)
     require_step_up(request)
     # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
-    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+    if shown_clubs().filter(public_code__in=payload.clubs).count() != len(
+        payload.clubs
+    ):
         _unknown_club()
     organizer_id = _organizer_id(code)
     try:
@@ -711,10 +722,11 @@ def request_organizer_verification(
     # Counted only now, so a request refused above spends nothing. One that
     # loses a race after this (a request sent at the same moment, a Club
     # deleted since) has counted.
-    throttle = OrganizerVerificationRequestThrottle(organizer_id)
-    if not throttle.allow_request(request):
-        wait = throttle.wait()
-        raise Throttled(wait=None if wait is None else math.ceil(wait))
+    _count(
+        request,
+        OrganizerVerificationRequestThrottle(organizer_id),
+        AccountVerificationRequestThrottle(),
+    )
     form = self_service.VerificationRequestForm(
         website=payload.website or "",
         event_links=tuple(payload.event_links),
@@ -753,6 +765,15 @@ def request_organizer_verification(
     )
 
 
+def _count(request: HttpRequest, *throttles: FixedWindowThrottle) -> None:
+    """Count ``request`` in each throttle in order, and raise the 429 at
+    the first that refuses it: a later one is then not counted."""
+    for throttle in throttles:
+        if not throttle.allow_request(request):
+            wait = throttle.wait()
+            raise Throttled(wait=None if wait is None else math.ceil(wait))
+
+
 class OrganizerVerificationRequestThrottle(FixedWindowThrottle):
     """New verification requests per Organizer per day (#687), from
     ``API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY``.
@@ -762,7 +783,8 @@ class OrganizerVerificationRequestThrottle(FixedWindowThrottle):
     ``request_organizer_verification`` keeps the router's Account throttle
     and counts this one itself, after ``check_can_request``. An admin can
     withdraw a request and send another, so this bounds how often
-    moderators get a new one.
+    moderators get a new one. ``AccountVerificationRequestThrottle`` is
+    counted right after it.
     """
 
     def __init__(self, organizer_id: int) -> None:
@@ -782,6 +804,34 @@ class OrganizerVerificationRequestThrottle(FixedWindowThrottle):
         )
 
 
+class AccountVerificationRequestThrottle(FixedWindowThrottle):
+    """New verification requests per Account per day, over every Organizer
+    it asks for (#889).
+
+    A close frees a place under ``ORGANIZER_CREATE_LIMIT_PER_ACCOUNT``, so
+    without this an Account that creates, asks, and closes in a loop gets
+    a new per-Organizer budget each time. The limit is the per-Organizer
+    one times that create limit. Its own scope: an Account's row id can
+    equal an Organizer's.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("account_verification_request")
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (
+            (
+                "day",
+                settings.API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY
+                * settings.ORGANIZER_CREATE_LIMIT_PER_ACCOUNT,
+                DAY,
+            ),
+        )
+
+
 class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
     """Evidence check runs per Organizer per hour (#373), from
     ``API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR``.
@@ -792,6 +842,7 @@ class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
     never spends its budget. One instance per request, so the Organizer
     kept on it is never shared. Counted by the Organizer's row id, which
     never leaves the cache key. The rate is read on each request.
+    ``AccountVerificationCheckThrottle`` is counted right after it.
     """
 
     def __init__(self, organizer_id: int) -> None:
@@ -806,6 +857,29 @@ class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
             (
                 "hour",
                 settings.API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR,
+                HOUR,
+            ),
+        )
+
+
+class AccountVerificationCheckThrottle(FixedWindowThrottle):
+    """Evidence check runs per Account per hour, over every Organizer it
+    asks for (#889): the per-Organizer limit times
+    ``ORGANIZER_CREATE_LIMIT_PER_ACCOUNT``, for the same reasons as
+    ``AccountVerificationRequestThrottle``."""
+
+    def __init__(self) -> None:
+        super().__init__("account_verification_check")
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (
+            (
+                "hour",
+                settings.API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR
+                * settings.ORGANIZER_CREATE_LIMIT_PER_ACCOUNT,
                 HOUR,
             ),
         )
@@ -838,13 +912,13 @@ def _form_out(
     ``accepted_evidence_level``, the requesting Account, or a row id."""
     method = verification.submission_method
     stored = _strings(verification.club_codes)
-    # Only Clubs that exist now, in the stored order, so the form sent
-    # back unchanged passes the unknown Club check (#470). The stored
+    # Only Clubs that exist and are shown (#888) now, in the stored order, so the form
+    # sent back unchanged passes the unknown Club check (#470). The stored
     # codes stay for moderators.
     existing = set(
-        Club.objects.filter(public_code__in=stored).values_list(
-            "public_code", flat=True
-        )
+        shown_clubs()
+        .filter(public_code__in=stored)
+        .values_list("public_code", flat=True)
     )
     return OrganizerVerificationFormOut(
         website=verification.website,
@@ -949,18 +1023,20 @@ def check_organizer_verification_request(
 
     The checks run in the background: read the results later with
     `get_organizer_verification_request`. They only inform OPEN
-    moderators and never verify, refuse, or close the request. Limited
-    per Organizer to a few runs an hour, shared by its admins; past that
-    the answer is 429 with a Retry-After header. 404 when no request is
-    open.
+    moderators and never verify, refuse, or close the request. Limited to
+    a few runs an hour per Organizer, shared by its admins, and to a
+    larger number an hour per Account over all its Organizers, closed ones
+    included; past either the answer is 429 with a Retry-After header. 404
+    when no request is open.
     """
     account = _mfa_admin(request)
     verification = _open_request(account, code)
     # Counted only now, after the admin check.
-    throttle = OrganizerVerificationCheckThrottle(verification.organizer_id)
-    if not throttle.allow_request(request):
-        wait = throttle.wait()
-        raise Throttled(wait=None if wait is None else math.ceil(wait))
+    _count(
+        request,
+        OrganizerVerificationCheckThrottle(verification.organizer_id),
+        AccountVerificationCheckThrottle(),
+    )
     transaction.on_commit(partial(queue_checks, verification.pk))
     return Status(202, _checks_out(code, verification))
 
@@ -990,9 +1066,9 @@ def update_organizer_verification_request(
     with your changes. Allowed only while a moderator's question is open
     (409 otherwise); any accepted update answers it. Changing the website
     or the event listings resets the automated check states, and the
-    checks run again in the background. Limited per Organizer together
-    with `check_organizer_verification_request`; past that the answer is
-    429 with a Retry-After header. A named Club that does not exist gets
+    checks run again in the background. Limited per Organizer and per
+    Account, each together with `check_organizer_verification_request`;
+    past either the answer is 429 with a Retry-After header. A named Club that does not exist gets
     422 on ``clubs``. Nothing is verified automatically. 404 when no
     request is open.
 
@@ -1003,15 +1079,18 @@ def update_organizer_verification_request(
     account = _mfa_admin(request)
     require_step_up(request)
     # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
-    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+    if shown_clubs().filter(public_code__in=payload.clubs).count() != len(
+        payload.clubs
+    ):
         _unknown_club()
     verification = _open_request(account, code)
     # Counted only now, after the admin check, so a refused caller spends
     # nothing; shared with the checks operation.
-    throttle = OrganizerVerificationCheckThrottle(verification.organizer_id)
-    if not throttle.allow_request(request):
-        wait = throttle.wait()
-        raise Throttled(wait=None if wait is None else math.ceil(wait))
+    _count(
+        request,
+        OrganizerVerificationCheckThrottle(verification.organizer_id),
+        AccountVerificationCheckThrottle(),
+    )
     form = self_service.VerificationRequestForm(
         website=payload.website or "",
         event_links=tuple(payload.event_links),
@@ -1081,6 +1160,46 @@ def withdraw_organizer_verification_request(
     return Status(204, None)
 
 
+@organizer_router.post(
+    "/organizers/{code}/close",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
+    operation_id="close_organizer",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED,
+        ConflictCode.REQUEST_OPEN,
+        ConflictCode.ORGANIZER_HAS_EVENTS,
+        ConflictCode.ORGANIZER_OWNS_APPLICATION,
+    ),
+)
+def close_organizer(request: HttpRequest, code: OrganizerCode) -> Status[None]:
+    """Close an Organizer that is not in use, for good. For any admin
+    member with MFA.
+
+    It must not be verified, have an open verification request (withdraw
+    it first), have an Event, or own a partner application. Its name and
+    the text of its past verification requests are erased, and every
+    member, invite, and grant is removed, so it leaves
+    `list_my_organizers` for every member and no longer counts toward the
+    number an Account may create. Its other admins are told by email.
+    Nobody can open it again: create a new Organizer instead.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again
+    (`auth/2fa/reauthenticate` with a code, or
+    `auth/webauthn/reauthenticate` with a passkey), then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.close_organizer(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    return Status(204, None)
+
+
 def _unknown_club() -> NoReturn:
     """The 422 for a named Club that does not exist: fixed text on
     ``body.clubs``, never the code."""
@@ -1107,7 +1226,9 @@ def list_organizer_club_grants(
     matches. For a member with MFA, admin or match manager.
 
     Each with its OPEN Code, name, city, region, and when it allowed the
-    Organizer, ordered by Club code. A Club decides this; the Organizer
+    Organizer, ordered by Club code. A Club that is not available now, because
+    an OPEN moderator took its page down, is left out until its page is back;
+    its grant is kept. A Club decides this; the Organizer
     cannot add or remove one. Without MFA the answer is 403. Anyone else, a
     member on a New Member Hold included, gets the same 404 as an unknown
     code.

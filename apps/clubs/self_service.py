@@ -21,8 +21,9 @@ Organizer made here stays unverified until a moderator verifies it.
   ``update_verification_request`` (to answer a Moderator Question, #394),
   ``withdraw_verification_request`` (to close the open request, #687),
   ``open_verification_request`` (to read the open request's form, domain
-  token, and check states, #373, #470), and ``set_listing`` (the public
-  listing on openpb.org, #539).
+  token, and check states, #373, #470), ``set_listing`` (the public
+  listing on openpb.org, #539), and ``close_organizer`` (to close an
+  Organizer that is not in use, for good, #889).
   Turning the listing on also needs a verified Organizer and an admin
   aged 18 or older; any admin member turns it off.
 - ``list_club_grants`` (the Clubs that granted it, #230) is for a member,
@@ -39,10 +40,12 @@ Organizer made here stays unverified until a moderator verifies it.
   member has no Organizer or admin authority. Demoting or removing an admin deletes the invites it
   sent there in the same transaction. Every refusal is ``NotFound``.
 
-On these paths an Organizer always keeps one active admin with MFA
+On these paths an open Organizer always keeps one active admin with MFA
 (``Conflict`` otherwise, #232), and removing TOTP refuses to leave one
-without (``apps.accounts.mfa_views``). Account deletion and the staff admin can still leave an
-Organizer without an admin; staff repair it. A verified Organizer is not
+without (``apps.accounts.mfa_views``). A close (#889) removes every
+member, for good. Account deletion and the staff admin can still leave an
+open Organizer without an admin; staff repair that one, never a closed
+one. A verified Organizer is not
 renamed here (``Conflict``). Once an Organizer is verified, an admin's
 invite gives the new member trusted-submitter authority (ADR 0021) once
 its New Member Hold ends and while the member has MFA, with no moderator
@@ -71,7 +74,12 @@ their rows (ADR 0048), and ``verify_organizer`` takes the Organizer
 before its requests. ``update_verification_request`` (#394) takes the
 same order as ``request_verification``, then the open request row, then
 its open question row, each ``FOR UPDATE``. ``withdraw_verification_request``
-(#687) takes the Account, the Organizer, then the open request row. A
+(#687) takes the Account, the Organizer, then the open request row.
+``close_organizer`` (#889) takes the Account, the Organizer, then its
+invites, Club grants, application grants, and members, the last three in
+id order, and never a Club, an Event, or a Partner Application. So no path
+may wait for an Organizer while it holds one of those rows
+(``apps.clubs.models.refuse_closed_organizer``). A
 Re-review row is inserted only under the Organizer lock
 (``accept_invite``, ``change_member_role``). Two concurrent demotions both wait on the
 Organizer lock, so the last admin count cannot pass twice.
@@ -94,7 +102,7 @@ from apps.accounts.locks import hold_active_account
 from apps.accounts.mfa import accounts_with_mfa
 from apps.audit.access import delete_access_row, save_access_row
 from apps.audit.models import AuditAction
-from apps.audit.services import record_event
+from apps.audit.services import record_event, snapshot
 from apps.clubs.emails import ORGANIZER_INVITE, render_organizer_invite
 from apps.clubs.invites import (
     find_open_invite,
@@ -105,6 +113,7 @@ from apps.clubs.invites import (
 )
 from apps.clubs.models import (
     ADMIN_ACCOUNT_MESSAGE,
+    REMOVED_ORGANIZER_NAME,
     CheckState,
     Club,
     ClubOrganizerGrant,
@@ -119,6 +128,13 @@ from apps.clubs.models import (
     admin_account_refused,
     not_held,
 )
+from apps.clubs.notices import (
+    ORGANIZER,
+    NoticeKind,
+    SecurityNotice,
+    account_ids,
+    schedule_notice,
+)
 from apps.clubs.rereviews import open_rereview
 from apps.clubs.verification_checks import queue_checks
 from apps.clubs.verification_requests import (
@@ -130,11 +146,13 @@ from apps.clubs.verification_requests import (
     NOTE_MAX_LENGTH,
     PLATFORM_NAME_MAX_LENGTH,
     RULE_WITHDRAWN,
+    blank_free_text,
     close_locked_request,
     free_text_ok,
     https_link,
     new_domain_token,
 )
+from apps.clubs.visibility import shown_club_q, shown_clubs
 from apps.emails.services import queue_email
 from apps.matches.permissions import is_organizer_member
 from apps.players.age import is_adult
@@ -163,6 +181,11 @@ VERIFIED_RENAME_MESSAGE: Final = (
     "A verified organizer cannot be renamed here. Ask a moderator to unverify it first."
 )
 REQUEST_OPEN_MESSAGE: Final = "This organizer already has an open verification request."
+HAS_EVENTS_MESSAGE: Final = "An organizer that has an event cannot be closed."
+OWNS_APPLICATION_MESSAGE: Final = (
+    "An organizer that owns a partner application cannot be closed. Ask a "
+    "moderator to move the application first."
+)
 NO_QUESTION_MESSAGE: Final = (
     "The verification request can be updated only to answer a moderator's question."
 )
@@ -362,6 +385,82 @@ def rename_organizer(organizer_id: int, *, actor: "_User", name: str) -> bool:
             after={"fields": ["name"]},
         )
     return True
+
+
+def close_organizer(organizer_id: int, *, actor: "_User") -> None:
+    """Close an Organizer that is not in use (#889, ADR 0054 as amended).
+    Final: nobody reopens it.
+
+    For an admin member (``_admin_organizer``, ``NotFound`` otherwise).
+    ``Conflict``, writing nothing, when it is verified, has an open
+    verification request, has an Event (a Match reaches an Organizer only
+    through one, and an Event a Match names is never deleted), or owns a
+    Partner Application in any state, checked in that order. A row that
+    would newly name the Organizer holds it first
+    (``apps.clubs.models.refuse_closed_organizer``), so one made at the
+    same moment is seen here or refused there.
+
+    Everything goes in one transaction, since Account deletion cannot find
+    the Organizer once its members are gone: the invites, the Club grants,
+    the application grants, and the members are deleted, the free text of
+    past requests is blanked, and the name becomes the placeholder. The
+    last admin rule does not apply. Records one removal per grant and
+    member, and one ``organizer.close`` naming the name field, never its
+    value. The other admins get one notice in place of one per removal;
+    the Clubs' admins get their own.
+    """
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        _check_requestable(organizer)
+        if organizer.events.exists():
+            raise Conflict(ConflictCode.ORGANIZER_HAS_EVENTS, HAS_EVENTS_MESSAGE)
+        if organizer.partner_applications.exists():
+            raise Conflict(
+                ConflictCode.ORGANIZER_OWNS_APPLICATION, OWNS_APPLICATION_MESSAGE
+            )
+        organizer.invites.all().delete()
+        # Each kind is locked, all of it, before its first delete: staff can
+        # move a grant or a member to another Organizer without this one's
+        # lock, and one moved while this waits is no longer in the list.
+        for club_grant in list(
+            organizer.club_grants.select_for_update(of=("self",)).order_by("pk")
+        ):
+            delete_access_row(club_grant, actor=actor)
+        for application_grant in list(
+            organizer.application_grants.select_for_update(of=("self",)).order_by("pk")
+        ):
+            delete_access_row(application_grant, actor=actor, notify=False)
+        members = list(organizer.members.select_for_update(of=("self",)).order_by("pk"))
+        for member in members:
+            delete_access_row(member, actor=actor, notify=False)
+        blank_free_text(organizer.pk)
+        organizer.name = REMOVED_ORGANIZER_NAME
+        organizer.closed_at = timezone.now()
+        organizer.save(update_fields=["name", "closed_at"])
+        record_event(
+            action=AuditAction.ORGANIZER_CLOSE,
+            target=organizer,
+            actor=actor,
+            before={"closed_at": None},
+            after={**snapshot(organizer, ["closed_at"]), "fields": ["name"]},
+        )
+        schedule_notice(
+            SecurityNotice(
+                kind=NoticeKind.ORGANIZER_CLOSED,
+                scope=ORGANIZER,
+                scope_id=organizer.pk,
+                code=organizer.public_code,
+                # No admin is left at commit, so they are named here.
+                told=account_ids(
+                    *(
+                        member.account_id
+                        for member in members
+                        if member.role == MemberRole.ADMIN
+                    )
+                )
+                - account_ids(actor),
+            )
+        )
 
 
 def set_listing(organizer_id: int, *, actor: "_User", listed: bool) -> bool:
@@ -744,15 +843,15 @@ def _check_form(form: VerificationRequestForm) -> None:
 def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
     """Hold the named Club rows ``FOR KEY SHARE`` in id order, so none is
     deleted before the request names it, and return their ids.
-    ``UnknownClub`` when one does not exist. Django has no share modes,
-    so this is raw SQL, as in ``apps.accounts.locks``."""
+    ``UnknownClub`` when one does not exist or is taken down (#888). Django has no share
+    modes, so this is raw SQL, as in ``apps.accounts.locks``."""
     if not codes:
         return []
     table = connection.ops.quote_name(Club._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
             f"SELECT id FROM {table} WHERE public_code = ANY(%s) "  # noqa: S608 - table name from the model, the list is a parameter
-            "ORDER BY id FOR KEY SHARE",
+            "AND taken_down_at IS NULL ORDER BY id FOR KEY SHARE",
             [list(codes)],
         )
         ids = [int(row[0]) for row in cursor.fetchall()]
@@ -870,11 +969,12 @@ def _form_values(form: VerificationRequestForm) -> dict[str, object]:
 def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
     """The Club codes to store for an update's ``codes`` (#470).
 
-    The admins' form lists only Clubs that exist now, and a Club delete
-    keeps the stored codes for moderators, so a stored code whose Club is
-    gone keeps its stored place. The form's codes fill the other places
-    in order, and any left over follow. The form cannot name a removed
-    Club (``UnknownClub``), so no code appears twice. The unchanged form
+    The admins' form lists only Clubs that exist now and are not taken down
+    (#888), and a Club delete or take down keeps the stored codes for
+    moderators, so a stored code whose Club is
+    gone, or taken down (#888), keeps its stored place. The form's codes fill the other
+    places in order, and any left over follow. The form cannot name such a Club
+    (``UnknownClub``), so no code appears twice. The unchanged form
     stores the same list.
 
     The list never holds more than ``CLUBS_MAX`` codes. The form's codes
@@ -888,7 +988,7 @@ def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
         else []
     )
     existing = set(
-        Club.objects.filter(public_code__in=old).values_list("public_code", flat=True)
+        shown_clubs().filter(public_code__in=old).values_list("public_code", flat=True)
     )
     removed = [code for code in old if code not in existing]
     dropped = set(removed[max(CLUBS_MAX - len(codes), 0) :])
@@ -920,7 +1020,8 @@ def update_verification_request(
     question. Any accepted update answers the question, even one that
     changes nothing. A changed website or event links resets the check
     states (``domain_token`` stays), so a passed check never carries over
-    to a new website. A stored code of a Club deleted since keeps its place
+    to a new website. A stored code of a Club deleted or taken down (#888)
+    since keeps its place
     (``_keep_removed_clubs``) while the list stays within ``CLUBS_MAX``,
     so the admins' form sent back unchanged changes nothing. Records one ``organizer_verification_request.change``
     with the changed field names only (and, when the reset changed them,
@@ -1039,13 +1140,15 @@ def list_club_grants(
     organizer_id: int, *, actor: "_User"
 ) -> list[OrganizerClubGrantView]:
     """The Clubs that granted the Organizer a Club Organizer Grant (#230),
-    by Club OPEN Code. For a member, either role (``is_organizer_member``,
-    #776); ``NotFound`` for anyone else. A read that decides nothing, so it
-    takes no lock."""
+    by Club OPEN Code, a taken-down one left out (#888). For a member, either role
+    (``is_organizer_member``, #776); ``NotFound`` for anyone else. A read that decides
+    nothing, so it takes no lock."""
     if not is_organizer_member(actor, organizer_id):
         raise NotFound
     grants = (
-        ClubOrganizerGrant.objects.filter(organizer_id=organizer_id)
+        ClubOrganizerGrant.objects.filter(
+            shown_club_q("club__"), organizer_id=organizer_id
+        )
         .select_related("club")
         .order_by("club__public_code")
     )

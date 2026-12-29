@@ -33,6 +33,7 @@ class ConflictCode(StrEnum):
     """One code for each distinct reason a change is refused with 409."""
 
     CREATE_LIMIT = "create_limit"
+    CLUB_TAKEN_DOWN = "club_taken_down"
     NAME_LOCKED = "name_locked"
     OPEN_INVITES_LIMIT = "open_invites_limit"
     ALREADY_MEMBER = "already_member"
@@ -45,6 +46,7 @@ class ConflictCode(StrEnum):
     NO_OPEN_QUESTION = "no_open_question"
     REPORT_OPEN = "report_open"
     PICTURE_REPORT_EXISTS = "picture_report_exists"
+    PICTURE_UPLOAD_BLOCKED = "picture_upload_blocked"
     STAFF_DELETION = "staff_deletion"
     EVENT_LOCKED = "event_locked"
     EVENT_PROTECTED = "event_protected"
@@ -61,6 +63,8 @@ class ConflictCode(StrEnum):
     LISTING_UNVERIFIED = "listing_unverified"
     LISTING_AGE = "listing_age"
     ORGANIZER_TRIAL = "organizer_trial"
+    ORGANIZER_HAS_EVENTS = "organizer_has_events"
+    ORGANIZER_OWNS_APPLICATION = "organizer_owns_application"
     CHANGE_WINDOW_CLOSED = "change_window_closed"
     WEBHOOK_ENDPOINT_LIMIT = "webhook_endpoint_limit"
     WEBHOOK_ENDPOINT_OFF = "webhook_endpoint_off"
@@ -76,8 +80,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.NAME_LOCKED: (
         "the name cannot change now (a verified Organizer, or a Club that "
-        "an Event, a match, or a player names)."
+        "an Event, a match, or a player names, or whose name OPEN moderators "
+        "set)."
     ),
+    ConflictCode.CLUB_TAKEN_DOWN: "OPEN moderators took this Club down.",
     ConflictCode.OPEN_INVITES_LIMIT: "there are too many open invites.",
     ConflictCode.ALREADY_MEMBER: "you are already a member of this Organizer.",
     ConflictCode.ALREADY_ADMIN: "you are already an admin of this Club.",
@@ -98,9 +104,12 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ConflictCode.NO_OPEN_QUESTION: (
         "no moderator question is open, so the request cannot be updated."
     ),
-    ConflictCode.REPORT_OPEN: "your earlier report on this Organizer is open.",
+    ConflictCode.REPORT_OPEN: "your earlier report on this Organizer or Club is open.",
     ConflictCode.PICTURE_REPORT_EXISTS: (
-        "your earlier report on this player's picture is open."
+        "your earlier report on this player's or Club's picture is open."
+    ),
+    ConflictCode.PICTURE_UPLOAD_BLOCKED: (
+        "OPEN moderators do not let this Club upload a picture."
     ),
     ConflictCode.STAFF_DELETION: "a staff Account cannot be deleted here.",
     ConflictCode.EVENT_LOCKED: (
@@ -141,6 +150,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.ORGANIZER_TRIAL: (
         "the organizer is in its trial, or the match was recorded during it."
+    ),
+    ConflictCode.ORGANIZER_HAS_EVENTS: "the Organizer has an Event.",
+    ConflictCode.ORGANIZER_OWNS_APPLICATION: (
+        "the Organizer owns a partner application."
     ),
     ConflictCode.CHANGE_WINDOW_CLOSED: (
         "the Event ended more than 30 days ago, so its matches cannot change."

@@ -2,7 +2,7 @@
 
 Without ``SENTRY_DSN`` the SDK never starts. With it, every error event,
 span, check-in, and log record is scrubbed (``config/sentry.py``), and the
-cron monitors check in. The in-process tests start a real Sentry client
+one cron monitor checks in. The in-process tests start a real Sentry client
 with OPEN's options and a transport that keeps every envelope in memory,
 so nothing leaves the process. Made-up data and hosts only.
 """
@@ -16,12 +16,11 @@ import sys
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 
 import pytest
 import sentry_sdk
-from celery import beat
+from celery import beat, shared_task
 from celery.schedules import crontab
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -35,11 +34,12 @@ from sentry_sdk.types import Event, Log, SpanJSON
 
 from apps.accounts.tests.headless import APP, BROWSER
 from apps.outbound_http.client import OutboundResponse, ResponseHeaders
-from apps.ratings import services, tasks
+from apps.ratings import services
 from apps.ratings.tasks import replay_ratings
+from config import scheduled_jobs, status_page_alert
 from config import sentry as open_sentry
-from config import status_page_alert
 from config.celery import app as celery_app
+from config.celery import check_scheduled_jobs
 from config.tests.test_settings import BASE_DIR, LOCAL_DEBUG, PRODUCTION_LIKE, _env
 
 # Made-up values that must never reach Sentry.
@@ -792,28 +792,6 @@ def _check_ins() -> list[dict[str, Any]]:
     return _items("check_in")
 
 
-def test_replay_monitor_matches_the_beat_entry() -> None:
-    minute, hour, day, month, weekday = str(
-        open_sentry.REPLAY_MONITOR_CONFIG["schedule"]["value"]
-    ).split()
-    entry = settings.CELERY_BEAT_SCHEDULE[open_sentry.REPLAY_MONITOR_SLUG]
-
-    assert entry["task"] == "apps.ratings.tasks.replay_ratings"
-    assert entry["schedule"] == crontab(
-        minute=minute,
-        hour=hour,
-        day_of_month=day,
-        month_of_year=month,
-        day_of_week=weekday,
-    )
-    assert open_sentry.REPLAY_MONITOR_CONFIG["timezone"] == settings.CELERY_TIMEZONE
-    # The task's hard time limit, in minutes.
-    assert (
-        replay_ratings.time_limit
-        == open_sentry.REPLAY_MONITOR_CONFIG["max_runtime"] * 60
-    )
-
-
 def _apply_beat_entry(name: str) -> dict[str, Any]:
     entry_settings: dict[str, Any] = settings.CELERY_BEAT_SCHEDULE[name]
     sent: list[dict[str, Any]] = []
@@ -840,54 +818,37 @@ def _apply_beat_entry(name: str) -> dict[str, Any]:
     return sent[0]
 
 
-def test_beat_entries_become_cron_monitors(sentry_on: None) -> None:
-    options = _apply_beat_entry("expire-unconfirmed-matches")
-    sentry_sdk.flush()
-
-    assert options["headers"]["sentry-monitor-slug"] == "expire-unconfirmed-matches"
-    [check_in] = _check_ins()
-    assert check_in["monitor_slug"] == "expire-unconfirmed-matches"
-    assert check_in["status"] == "in_progress"
-    assert check_in["monitor_config"]["schedule"] == {
-        "type": "crontab",
-        "value": "0 3 * * *",
-    }
-
-
 def test_the_worker_heartbeat_entry_becomes_a_cron_monitor(sentry_on: None) -> None:
     options = _apply_beat_entry("worker-heartbeat")
     sentry_sdk.flush()
 
     assert options["headers"]["sentry-monitor-slug"] == "worker-heartbeat"
     [check_in] = _check_ins()
+    assert check_in["monitor_slug"] == "worker-heartbeat"
+    assert check_in["status"] == "in_progress"
     assert check_in["monitor_config"]["schedule"] == {
         "type": "crontab",
         "value": "*/5 * * * *",
     }
 
 
-def test_the_replay_entry_is_left_to_the_task(sentry_on: None) -> None:
-    options = _apply_beat_entry(open_sentry.REPLAY_MONITOR_SLUG)
-    sentry_sdk.flush()
-
-    assert "sentry-monitor-slug" not in options.get("headers", {})
-    assert _check_ins() == []
-
-
-def test_the_status_page_entry_has_no_cron_monitor(sentry_on: None) -> None:
-    options = _apply_beat_entry(open_sentry.STATUS_PAGE_BEAT_ENTRY)
-    sentry_sdk.flush()
-
-    assert "sentry-monitor-slug" not in options.get("headers", {})
-    assert _check_ins() == []
-
-
 @pytest.mark.parametrize(
-    "name", ["take-operations-samples", "roll-up-operations-samples"]
+    "name",
+    [
+        *sorted(set(settings.CELERY_BEAT_SCHEDULE) - {"worker-heartbeat"}),
+        # Not the heartbeat's own name, only close to it.
+        "worker-heartbeat-2",
+        "a-worker-heartbeat",
+    ],
 )
-def test_od20_the_operations_entries_have_no_cron_monitor(
-    sentry_on: None, name: str
+def test_no_other_beat_entry_has_a_cron_monitor(
+    sentry_on: None, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
+    # #142, and OD20 of ADR 0165: config/scheduled_jobs.py watches them.
+    if name not in settings.CELERY_BEAT_SCHEDULE:
+        entry = settings.CELERY_BEAT_SCHEDULE["worker-heartbeat"]
+        monkeypatch.setitem(settings.CELERY_BEAT_SCHEDULE, name, entry)
+
     options = _apply_beat_entry(name)
     sentry_sdk.flush()
 
@@ -927,70 +888,116 @@ def test_a_late_status_page_check_sends_one_error_event_per_run(
     )
 
 
-@pytest.mark.django_db
-def test_the_replay_task_checks_in_with_a_maximum_runtime(sentry_on: None) -> None:
-    replay_ratings.apply(headers=BEAT_HEADERS).get()
+JOB = "made-up-job"
+JOB_TASK = "config.tests.made_up_sentry_job"
+
+
+@shared_task(name=JOB_TASK)
+def made_up_sentry_job(argument: str) -> None:
+    raise RuntimeError(f"made-up failure for {EMAIL}")
+
+
+@pytest.fixture
+def empty_cache() -> Iterator[None]:
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def _job_alerts() -> list[dict[str, Any]]:
+    return [e for e in _items("event") if e.get("logger") == "config.scheduled_jobs"]
+
+
+@pytest.mark.usefixtures("sentry_on", "empty_cache")
+@pytest.mark.parametrize("name", sorted(settings.CELERY_BEAT_SCHEDULE))
+def test_a_late_job_sends_one_event_with_its_own_fingerprint(name: str) -> None:
+    # #142: one Sentry issue per stoppage, so the scrub hooks must keep the
+    # fingerprint and the job's name exactly.
+    celery_app.loader.import_default_modules()
+    first = datetime(2026, 12, 10, 12, 34, 56, 789012, tzinfo=UTC)
+    second = datetime(2026, 12, 20, 12, 34, 56, tzinfo=UTC)
+    for since in (first, second):
+        now = since + timedelta(days=3)
+        for entry in settings.CELERY_BEAT_SCHEDULE:
+            scheduled_jobs.record_success(entry, since if entry == name else now)
+        for minutes in (0, 15):
+            cache.set(scheduled_jobs.LAST_CHECK_CACHE_KEY, now)
+            scheduled_jobs.check_jobs(now + timedelta(minutes=minutes))
     sentry_sdk.flush()
 
-    check_ins = _check_ins()
-    assert [c["status"] for c in check_ins] == ["in_progress", "ok"]
-    assert {c["monitor_slug"] for c in check_ins} == {"replay-ratings"}
-    assert check_ins[0]["monitor_config"]["max_runtime"] == 30
+    events = _job_alerts()
+    assert [e["level"] for e in events] == ["error", "error"]
+    assert [e["fingerprint"] for e in events] == [
+        ["scheduled-job-late", name, "2026-12-10T12:34:56.789012+00:00"],
+        ["scheduled-job-late", name, "2026-12-20T12:34:56+00:00"],
+    ]
+    assert events[0]["logentry"]["formatted"] == (
+        f"The scheduled job {name} is late: no run has succeeded since "
+        "2026-12-10 12:34 UTC."
+    )
 
 
-@pytest.mark.django_db
-def test_a_failed_replay_checks_in_as_an_error(
-    sentry_on: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fail() -> None:
-        raise RuntimeError(f"made-up failure for {EMAIL}")
-
-    monkeypatch.setattr(services, "replay_ratings", fail)
-
-    with pytest.raises(RuntimeError):
-        replay_ratings.apply(headers=BEAT_HEADERS).get()
+@pytest.mark.usefixtures("sentry_on", "empty_cache")
+def test_a_failing_jobs_alert_holds_no_argument_or_exception_text() -> None:
+    entry = {
+        "task": JOB_TASK,
+        "schedule": crontab(),
+        "options": {"expire_seconds": 55},
+    }
+    since = datetime.now(UTC) - timedelta(days=1)
+    with override_settings(CELERY_BEAT_SCHEDULE={JOB: entry}):
+        scheduled_jobs.record_success(JOB, since)
+        result = made_up_sentry_job.apply(
+            args=(NAME,), headers={"periodic_task_name": JOB}, throw=False
+        )
+        cache.set(scheduled_jobs.LAST_CHECK_CACHE_KEY, datetime.now(UTC))
+        check_scheduled_jobs.delay()
     sentry_sdk.flush()
 
-    assert [c["status"] for c in _check_ins()] == ["in_progress", "error"]
+    [alert] = _job_alerts()
+    assert alert["logentry"] == {
+        "message": (
+            "The scheduled job %s is failing: no run has succeeded %s %s UTC, "
+            "and %d failed since."
+        ),
+        "formatted": (
+            f"The scheduled job {JOB} is failing: no run has succeeded since "
+            f"{since:%Y-%m-%d %H:%M} UTC, and 1 failed since."
+        ),
+    }
+    sent = _dumped(alert)
+    for private in (EMAIL, NAME, "made-up failure", str(result.id)):
+        assert private not in sent
     _assert_clean(_everything_sent())
 
 
 @pytest.mark.django_db
-def test_a_worker_run_from_beat_checks_in(sentry_on: None) -> None:
-    # A worker gives custom message headers to the task as request
-    # attributes, not in request.headers as an eager run does.
-    request = SimpleNamespace(headers=None, periodic_task_name="replay-ratings")
-
-    with tasks._replay_monitor(request):
-        pass
-    sentry_sdk.flush()
-
-    assert [c["status"] for c in _check_ins()] == ["in_progress", "ok"]
-
-
-@pytest.mark.django_db
-def test_a_replay_queued_after_a_match_change_does_not_check_in(
-    sentry_on: None,
+@pytest.mark.usefixtures("empty_cache")
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_replay_sends_no_check_in(
+    sentry_on: None, monkeypatch: pytest.MonkeyPatch, fails: bool
 ) -> None:
-    replay_ratings.apply().get()
+    def fail() -> None:
+        raise RuntimeError(f"made-up failure for {EMAIL}")
+
+    if fails:
+        monkeypatch.setattr(services, "replay_ratings", fail)
+
+    replay_ratings.apply(headers=BEAT_HEADERS, throw=False)
+    replay_ratings.apply(throw=False)
     sentry_sdk.flush()
 
     assert _check_ins() == []
+    _assert_clean(_everything_sent())
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "args",
-    [
-        ["--format", "singles"],
-        ["--spec-version", "0.0.1"],
-        ["--dry-run"],
-    ],
+    [[], ["--dry-run"], ["--format", "singles"], ["--spec-version", "0.0.1"]],
 )
-def test_dry_runs_and_dry_run_options_do_not_check_in(
-    sentry_on: None, args: list[str]
-) -> None:
-    if "--dry-run" in args:
+def test_recompute_ratings_sends_no_check_in(sentry_on: None, args: list[str]) -> None:
+    if args in ([], ["--dry-run"]):
         call_command("recompute_ratings", *args, stdout=io.StringIO())
     else:
         with pytest.raises(CommandError):
@@ -1001,7 +1008,7 @@ def test_dry_runs_and_dry_run_options_do_not_check_in(
 
 
 @pytest.mark.django_db
-def test_a_failed_recompute_checks_in_as_an_error(
+def test_a_failed_recompute_sends_no_check_in_and_no_error_text(
     sentry_on: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from apps.ratings.management.commands import recompute_ratings as command
@@ -1015,19 +1022,8 @@ def test_a_failed_recompute_checks_in_as_an_error(
         call_command("recompute_ratings", stdout=io.StringIO())
     sentry_sdk.flush()
 
-    assert [c["status"] for c in _check_ins()] == ["in_progress", "error"]
+    assert _check_ins() == []
     _assert_clean(_everything_sent())
-
-
-@pytest.mark.django_db
-def test_recompute_ratings_checks_in(sentry_on: None) -> None:
-    call_command("recompute_ratings", stdout=io.StringIO())
-    sentry_sdk.flush()
-
-    check_ins = _check_ins()
-    assert [c["status"] for c in check_ins] == ["in_progress", "ok"]
-    assert {c["monitor_slug"] for c in check_ins} == {"recompute-ratings"}
-    assert check_ins[0]["monitor_config"]["max_runtime"] == 60
 
 
 # The outbound HTTP client (#120): urllib3's records name hosts, addresses,

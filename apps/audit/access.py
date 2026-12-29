@@ -21,6 +21,8 @@ acting Account explicitly:
 After recording an add, a change, or a removal, ``save_access_row`` and
 ``delete_access_row`` call the row's ``access_notice``, which schedules
 the security notice to the other admins (#232, ``apps.clubs.notices``).
+A caller that tells them itself about all it removes (a close of an
+Organizer, #889) passes ``notify=False`` to ``delete_access_row``.
 ``record_cascaded_removals`` sends none: the parent row is going.
 
 A plain ORM save or delete, a cascade outside these functions, and raw
@@ -120,17 +122,22 @@ def save_access_row(row: AuditedAccessModel, *, actor: Actor, reason: str = "") 
             _notify(saved, "change", actor, before=before, after=after)
 
 
-def delete_access_row(row: AuditedAccessModel, *, actor: Actor) -> None:
+def delete_access_row(
+    row: AuditedAccessModel, *, actor: Actor, notify: bool = True
+) -> None:
     """Record ``row``'s removal with ``actor``, then delete it.
 
-    A row already gone records nothing and deletes nothing.
+    A row already gone records nothing and deletes nothing. ``notify``
+    False skips the row's own security notice, never its Audit Event: only
+    for a caller that sends one notice for all it removes.
     """
     with transaction.atomic():
         stored = _stored(row, lock=True)
         if stored is None:
             return
         _record_removal(stored, actor)
-        _notify(stored, "remove", actor, before=stored.audit_values(), after=None)
+        if notify:
+            _notify(stored, "remove", actor, before=stored.audit_values(), after=None)
         row.delete()
 
 

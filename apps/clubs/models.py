@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldDoesNotExist, ValidationError
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower, Now
 
@@ -47,12 +47,33 @@ VERIFICATION_FIELDS = (
 # by a full save(), so a stale instance cannot list an Organizer again
 # after it was turned off.
 LISTING_FIELDS = ("listed",)
+# Written only by apps.clubs.self_service.close_organizer (#889), never by a
+# full save(), so an instance loaded before a close cannot reopen it.
+CLOSE_FIELDS = ("closed_at",)
+# Written only by apps.clubs.club_moderation (#888, ADR 0171), never by a
+# full save(), so an instance loaded before a take down or a moderator's
+# rename cannot undo it.
+CLUB_MODERATION_FIELDS = ("taken_down_at", "name_locked")
+# What only ``apps.clubs.club_pictures`` may set on a Club (#885).
+CLUB_PICTURE_FIELDS = ("picture_key", "picture_version", "picture_upload_blocked")
+# The name a closed Organizer (#889), or one whose only member's Account was
+# deleted (apps.accounts.deletion), holds: a name may be a person's (ADR
+# 0009).
+REMOVED_ORGANIZER_NAME = "Removed organizer"
+# Fixed text, never a value.
+CLOSED_ORGANIZER_MESSAGE = "This organizer is closed."
+MISSING_ORGANIZER_MESSAGE = "The organizer no longer exists."
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
 # The permission to view Organizer Reports in the admin (the Moderator
 # group holds it). The Organizer page's moderator review needs it too.
 REPORT_VIEW_PERMISSION = "clubs.view_organizerreport"
+# The permission to rename, take down, and put back a Club and to close Club
+# Reports (apps.clubs.club_moderation, #888), and to remove a Club's picture,
+# block further uploads, and close Club Picture Reports
+# (apps.clubs.club_pictures, #885).
+MODERATE_CLUB_PERMISSION = "clubs.moderate_club"
 # The permission to view Organizer Verification Requests in the admin
 # (the Moderator group holds it).
 VERIFICATION_REQUEST_VIEW_PERMISSION = "clubs.view_organizerverificationrequest"
@@ -252,8 +273,30 @@ class Club(_CleanedTextModel):
     name = models.CharField(max_length=200)
     city = models.CharField(max_length=100, blank=True)
     region = models.CharField(max_length=100, blank=True)
+    # When a moderator took it down (#888, ADR 0171); empty while it is
+    # shown. What that hides is in apps.clubs.visibility.
+    taken_down_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # Whether a moderator set the name, so the Club's admins cannot change
+    # it back (#888). The database default keeps an insert that does not
+    # name the column (older code, during a deploy) working.
+    name_locked = models.BooleanField(default=False, db_default=False, editable=False)
+    # The Club's picture (#885, ADR 0172), as on Player: a random key for
+    # its stored objects, which never leaves the server, and a random
+    # version for its address, both new on every upload and "" when there is
+    # none. A photo can show people, so it is treated as personal data.
+    picture_key = models.CharField(
+        max_length=32, blank=True, default="", db_default="", editable=False
+    )
+    picture_version = models.CharField(
+        max_length=32, blank=True, default="", db_default="", editable=False
+    )
+    # Set with a moderator's removal: the Club's admins cannot upload again.
+    picture_upload_blocked = models.BooleanField(
+        default=False, db_default=False, editable=False
+    )
 
     class Meta:
+        permissions = (("moderate_club", "Can rename, take down, or put back a club"),)
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 # Refuses "" and whitespace only.
@@ -265,6 +308,42 @@ class Club(_CleanedTextModel):
     def __str__(self) -> str:
         # The OPEN Code, never a name, for one rule with Organizer.
         return self.public_code
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save, without writing the moderation or picture fields on a full
+        save.
+
+        A full save of an existing Club writes every loaded field except
+        ``CLUB_MODERATION_FIELDS`` (#888) and ``CLUB_PICTURE_FIELDS`` (#885),
+        so an instance loaded before a moderator acted, or before the picture
+        changed, cannot undo it. A new Club must start with none of them, so
+        a copy of a moderated one, or of one with a picture, is refused
+        before any code is issued. An explicit ``update_fields`` that names
+        one, and the raw writes, set them with no check and no Audit Event:
+        only ``apps.clubs.club_moderation`` and ``apps.clubs.club_pictures``
+        may.
+        """
+        if self._state.adding:
+            if self.taken_down_at is not None or self.name_locked is True:
+                raise ValueError(
+                    "A new club starts shown, with its name unlocked: change "
+                    "that through apps.clubs.club_moderation."
+                )
+            if any(getattr(self, name) for name in CLUB_PICTURE_FIELDS):
+                raise ValueError(
+                    "A new club starts with no picture: set one through "
+                    "apps.clubs.club_pictures."
+                )
+        elif kwargs.get("update_fields") is None:
+            deferred = self.get_deferred_fields()
+            kwargs["update_fields"] = [
+                field.name
+                for field in self._meta.concrete_fields
+                if not field.primary_key
+                and field.attname not in deferred
+                and field.name not in (*CLUB_MODERATION_FIELDS, *CLUB_PICTURE_FIELDS)
+            ]
+        super().save(*args, **kwargs)
 
 
 class Organizer(_LinkMessagesModel, _CleanedTextModel):
@@ -326,6 +405,11 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     # now (``listed_organizers``). An unverify, and an Account deletion that
     # leaves no admin member, turn it off.
     listed = models.BooleanField(default=False, db_default=False, editable=False)
+    # When an admin member closed it (#889, ADR 0054 as amended); empty while
+    # it is open. Final: nobody reopens a closed Organizer. It has no name,
+    # member, invite, or grant, and gets no verification, member, grant,
+    # Event, or Partner Application.
+    closed_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         permissions = (("verify_organizer", "Can verify or unverify an organizer"),)
@@ -338,6 +422,10 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
                 condition=Q(verified_at__isnull=True, verified_by__isnull=True)
                 | Q(verified_at__isnull=False, verified_by__isnull=False),
                 name="organizer_verified_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(closed_at__isnull=True) | Q(verified_at__isnull=True),
+                name="clubs_organizer_closed_unverified",
             ),
         ]
 
@@ -370,6 +458,14 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         ``update_or_create`` with it in ``defaults``, and the raw writes.
         Change it only through ``apps.clubs.self_service.set_listing``;
         ``unverify_organizer`` and Account deletion turn it off.
+
+        ``closed_at`` (#889) is left out of a full save the same way, and
+        the same writes set it with no check: only
+        ``apps.clubs.self_service.close_organizer`` may. A new Organizer
+        must start open. A save of an existing row that writes ``name``
+        first locks the stored row (``FOR UPDATE``) and is refused when it
+        is closed, so an instance loaded before the close cannot write the
+        erased name back.
         """
         if self._state.adding:
             if self.verified_at is not None or self.verified_by_id is not None:
@@ -382,17 +478,41 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
                     "A new organizer starts off the public listing: list it "
                     "through apps.clubs.self_service."
                 )
-        elif kwargs.get("update_fields") is None:
+            if self.closed_at is not None:
+                raise ValueError(
+                    "A new organizer starts open: close it through "
+                    "apps.clubs.self_service."
+                )
+            super().save(*args, **kwargs)
+            return
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None:
             deferred = self.get_deferred_fields()
-            kwargs["update_fields"] = [
+            update_fields = [
                 field.name
                 for field in self._meta.concrete_fields
                 if not field.primary_key
                 and field.attname not in deferred
                 and field.name not in VERIFICATION_FIELDS
                 and field.name not in LISTING_FIELDS
+                and field.name not in CLOSE_FIELDS
             ]
-        super().save(*args, **kwargs)
+        # A one-pass iterator is read once.
+        kwargs["update_fields"] = update_fields = tuple(update_fields)
+        with transaction.atomic():
+            if "name" in update_fields and self._stored_closed():
+                raise ValidationError({"name": CLOSED_ORGANIZER_MESSAGE})
+            super().save(*args, **kwargs)
+
+    def _stored_closed(self) -> bool:
+        """Lock the stored row and return whether it is closed (#889)."""
+        return (
+            Organizer.objects.select_for_update()
+            .filter(pk=self.pk)
+            .values_list("closed_at", flat=True)
+            .first()
+            is not None
+        )
 
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
         """Delete an unverified Organizer. A verified one is refused.
@@ -421,6 +541,10 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         return self.verified_at is not None
 
     @property
+    def is_closed(self) -> bool:
+        return self.closed_at is not None
+
+    @property
     def in_trial(self) -> bool:
         """True while it is verified and its trial has not ended (#371).
 
@@ -429,6 +553,91 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         ``apps.matches.permissions.can_confirm_as_organizer``).
         """
         return self.verified_at is not None and self.trial_ended_at is None
+
+
+def hold_open_organizer(organizer_id: int) -> bool:
+    """Hold the Organizer row ``FOR KEY SHARE`` until the transaction ends,
+    and return whether it exists and is open (#889).
+
+    Call it in the transaction that makes a row naming the Organizer. A
+    close holds the row ``FOR UPDATE``, so one that came first is waited for
+    and then read, and one that comes after waits and sees the new row.
+    ``FOR KEY SHARE`` conflicts only with ``FOR UPDATE``. Django has no
+    share modes, so this is raw SQL, as in ``apps.accounts.locks``.
+    """
+    table = connection.ops.quote_name(Organizer._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT closed_at IS NULL FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            [organizer_id],
+        )
+        row = cursor.fetchone()
+    return row is not None and bool(row[0])
+
+
+def _named_organizer_id(row: models.Model) -> int | None:
+    """The id of the Organizer ``row.organizer`` names, or None when it
+    names none or the id is of the wrong type (field validation reports
+    both)."""
+    field = row._meta.get_field("organizer")
+    assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: the caller's own foreign key
+    try:
+        organizer_id = field.to_python(getattr(row, field.attname))
+    except ValidationError:
+        return None
+    return None if organizer_id is None else int(organizer_id)
+
+
+def names_closed_organizer(row: models.Model) -> bool:
+    """Whether ``row.organizer`` is closed now (#889), read without a lock:
+    for a form's message in ``clean()``, or under the caller's own lock."""
+    organizer_id = _named_organizer_id(row)
+    return (
+        organizer_id is not None
+        and Organizer.objects.filter(pk=organizer_id, closed_at__isnull=False).exists()
+    )
+
+
+def refuse_closed_organizer(
+    row: models.Model,
+    update_fields: Collection[str] | None = None,
+    *,
+    stored_organizer_id: int | None = None,
+) -> None:
+    """Refuse a save that would make ``row`` name a closed Organizer (#889).
+
+    Call it in the save's transaction, with the save's ``update_fields``.
+    It holds the Organizer (``hold_open_organizer``) only when the save
+    writes ``organizer`` and the row is new or its stored Organizer
+    differs: a close locks the Organizer before the rows that name it, so
+    a save that already holds an unchanged row must not wait for it. A
+    caller that read the stored Organizer under the row's lock passes it as
+    ``stored_organizer_id``; otherwise it is read here.
+
+    ``ValidationError`` on ``organizer`` when it is closed. ``ValueError``
+    with fixed text when it no longer exists (deleted after the row was
+    checked), which is no fault of the submitted value.
+    """
+    if update_fields is not None and not {"organizer", "organizer_id"}.intersection(
+        update_fields
+    ):
+        return
+    organizer_id = _named_organizer_id(row)
+    if organizer_id is None or organizer_id == stored_organizer_id:
+        return
+    if (
+        stored_organizer_id is None
+        and not row._state.adding
+        and type(row)
+        ._base_manager.filter(pk=row.pk, organizer_id=organizer_id)
+        .exists()
+    ):
+        return
+    if hold_open_organizer(organizer_id):
+        return
+    if names_closed_organizer(row):
+        raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
+    raise ValueError(MISSING_ORGANIZER_MESSAGE)
 
 
 def listed_organizers() -> "models.QuerySet[Organizer]":
@@ -450,7 +659,8 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
     records each add, change, and removal. While the Organizer is
     verified, the Account that verified it cannot be its member, so no
     one verifies an Organizer they act for.
-    ``clean()`` and ``save()`` refuse it. ``bulk_create`` and
+    ``clean()`` and ``save()`` refuse it, and any member of a closed
+    Organizer (#889). ``bulk_create`` and
     ``QuerySet.update`` skip the check, like any other raw write.
     """
 
@@ -501,19 +711,25 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
         return f"{self.organizer.public_code} {self.role}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save, refusing the Organizer's verifier as a member.
+        """Save, refusing the Organizer's verifier as a member, and any
+        member of a closed Organizer (#889).
 
         The Organizer row is locked first, as the services lock it, so a
-        verify and this save run in turn and the rule holds either way.
+        verify or a close and this save run in turn and the rules hold
+        either way.
         """
         with transaction.atomic():
             if self._account_verified_organizer(lock=True):
                 raise ValidationError({"account": _VERIFIER_MEMBER})
+            if names_closed_organizer(self):
+                raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
             super().save(*args, **kwargs)
 
     def clean(self) -> None:
         if self._account_verified_organizer(lock=False):
             raise ValidationError({"account": _VERIFIER_MEMBER})
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
         if (
             self.role == MemberRole.ADMIN
             and self.account_id is not None
@@ -806,6 +1022,22 @@ class ClubOrganizerGrant(_LinkMessagesModel, AuditedAccessModel):
         # Codes, never a name (CLAUDE.md, Personal data).
         return f"{self.club.public_code} {self.organizer.public_code}"
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save, refusing a grant to a closed Organizer (#889)."""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            # Read a one-pass iterator once, and hand Django the same values.
+            update_fields = tuple(update_fields)
+            kwargs["update_fields"] = update_fields
+        with transaction.atomic():
+            refuse_closed_organizer(self, update_fields)
+            super().save(*args, **kwargs)
+
+    def clean(self) -> None:
+        super().clean()
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
+
     def audit_values(self) -> dict[str, Any]:
         # OPEN Codes, never a name (ADR 0009).
         return {
@@ -944,6 +1176,165 @@ class OrganizerReport(_LinkMessagesModel):
         return self.closed_at is None
 
 
+class ClubReportReason(models.TextChoices):
+    """Why an Account reports a Club to OPEN Moderators (#888).
+
+    No free text: a report holds one of these and nothing the reporter
+    wrote.
+    """
+
+    PRETENDS_TO_BE_ANOTHER_CLUB = (
+        "pretends_to_be_another_club",
+        "Pretends to be another club",
+    )
+    DUPLICATE = "duplicate", "Same club as another one on OPEN"
+    OFFENSIVE_NAME = "offensive_name", "Has an offensive name"
+    NOT_A_REAL_CLUB = "not_a_real_club", "Is not a real club"
+    OTHER = "other", "Other"
+
+
+class ClubReport(_LinkMessagesModel):
+    """An Account's report of a Club to OPEN Moderators (#888, ADR 0171).
+
+    Create and close it only through ``apps.clubs.club_reports``, which
+    checks the actor and records an Audit Event. A report is open while
+    ``closed_at`` is empty; an Account has at most one open report per
+    Club (a partial unique constraint). A report changes nothing else.
+
+    The reporter is held here and in the Audit Event's actor only. No API
+    response, email, or Club admin sees it, or that a report exists; the
+    admin shows it to moderators as the reporter's Player's OPEN Code.
+    """
+
+    club = models.ForeignKey(
+        Club,
+        on_delete=models.PROTECT,
+        related_name="reports",
+        error_messages=_CLUB_MESSAGES,
+    )
+    # CASCADE: as OrganizerReport.reporter.
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        error_messages=_ACCOUNT_MESSAGES,
+    )
+    reason = models.CharField(
+        max_length=32,
+        choices=ClubReportReason,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["club", "reporter"],
+                condition=Q(closed_at__isnull=True),
+                name="clubs_one_open_club_report_per_account",
+                violation_error_message=(
+                    "This account already has an open report on this club."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(reason__in=ClubReportReason.values),
+                name="clubs_clubreport_reason_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only, as OrganizerReport: the Account admin's delete
+        # page lists it.
+        return f"Club report {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
+class ClubPictureReportReason(models.TextChoices):
+    """Why an Account reports a Club's picture to OPEN Moderators (#885).
+
+    No free text: a report holds one of these and nothing the reporter
+    wrote. ``SHOWS_A_PERSON`` is how somebody in a photo asks for its
+    removal.
+    """
+
+    SEXUAL_CONTENT = "sexual_content", "Sexual content"
+    VIOLENCE_OR_HATE = "violence_or_hate", "Violence or hate"
+    NOT_THIS_CLUB = "not_this_club", "Not a picture of this club"
+    SHOWS_A_PERSON = "shows_a_person", "Shows a person who should not be in it"
+    OTHER = "other", "Other"
+
+
+class ClubPictureReport(_LinkMessagesModel):
+    """An Account's report of a Club's picture to OPEN Moderators (#885,
+    ADR 0172).
+
+    Create and close it only through ``apps.clubs.club_picture_reports`` and
+    ``apps.clubs.club_pictures``, which check the actor and record an Audit
+    Event. A report is open while ``closed_at`` is empty; an Account has at
+    most one open report per Club (a partial unique constraint). It stores
+    the version of the picture it was about, never the picture or its key.
+    Replacing or removing the picture leaves open reports open; a
+    moderator's removal or block closes every open one on the Club.
+
+    The reporter is held here and in the Audit Event's actor only. No API
+    response, email, or Club admin sees it, or that a report exists; the
+    admin shows it to moderators as the reporter's Player's OPEN Code.
+    """
+
+    club = models.ForeignKey(
+        Club,
+        on_delete=models.PROTECT,
+        related_name="picture_reports",
+        error_messages=_CLUB_MESSAGES,
+    )
+    # CASCADE: as OrganizerReport.reporter.
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        error_messages=_ACCOUNT_MESSAGES,
+    )
+    reason = models.CharField(
+        max_length=32,
+        choices=ClubPictureReportReason,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    picture_version = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["club", "reporter"],
+                condition=Q(closed_at__isnull=True),
+                name="clubs_one_open_picture_report_per_account",
+                violation_error_message=(
+                    "This account already has an open report on this picture."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(reason__in=ClubPictureReportReason.values),
+                name="clubs_clubpicturereport_reason_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only, as OrganizerReport: the Account admin's delete
+        # page lists it.
+        return f"Club picture report {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
 class OrganizerInvite(_LinkMessagesModel, InviteModel):
     """An admin member's invite of an address to act for an Organizer (#229).
 
@@ -951,8 +1342,9 @@ class OrganizerInvite(_LinkMessagesModel, InviteModel):
     One invite per Organizer and address: inviting the address again
     replaces it. The address is an identifying field, so no admin, API
     response, Audit Event, or log line shows it; the row is deleted when
-    accepted, when it expires (``sweep_organizer_invites``), and at
-    Account deletion.
+    accepted, when it expires (``sweep_organizer_invites``), when its
+    sender is demoted or removed through self-service, when its Organizer
+    is closed (#889), and at Account deletion.
     """
 
     organizer = models.ForeignKey(
@@ -1005,8 +1397,9 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     (#470, ADR 0102; never ``statement``, ``listing_results``, or
     ``accepted_evidence_level``): a website, public
     event listings, expected volume, how the Organizer will submit, the
-    Clubs it runs events for, a note, and two attestations. Account
-    deletion blanks the free-text fields with the Organizer's name.
+    Clubs it runs events for, a note, and two attestations. A close of the
+    Organizer (#889), and the Account deletion of its only member, blank
+    the free-text fields with the Organizer's name.
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
     closed old requests. The check fields hold the automated checks
     (#373, ``apps.clubs.verification_checks``), which only its task
@@ -1023,7 +1416,7 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
         error_messages=_ORGANIZER_MESSAGES,
     )
     # The old form's text (ADR 0054). The new form has none; kept on old
-    # closed requests for moderators, blanked by Account deletion.
+    # closed requests for moderators, blanked with the other free text.
     statement = models.TextField(blank=True)
     # The structured form (#372). Every request made since has at least
     # one event link and both attestations (request_verification).
@@ -1117,8 +1510,8 @@ class OrganizerVerificationQuestion(_LinkMessagesModel):
 
     ``note`` is free text a moderator wrote; it may name a person. Only
     moderators and the Organizer's admin members read it, never in an
-    Audit Event, an email, or a log line. Account deletion blanks it with
-    the request's free text.
+    Audit Event, an email, or a log line. A close of the Organizer (#889)
+    and Account deletion blank it with the request's free text.
     """
 
     request = models.ForeignKey(
@@ -1127,8 +1520,8 @@ class OrganizerVerificationQuestion(_LinkMessagesModel):
         related_name="questions",
         error_messages=_REQUEST_MESSAGES,
     )
-    # Blank only so Account deletion can blank it: ask_question refuses a
-    # blank note.
+    # Blank only so a close of the Organizer or Account deletion can blank
+    # it: ask_question refuses a blank note.
     note = models.TextField(blank=True)
     asked_at = models.DateTimeField(auto_now_add=True)
     answered_at = models.DateTimeField(null=True, blank=True)

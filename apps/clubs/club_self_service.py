@@ -21,6 +21,12 @@ Organizer's members with MFA still submit counted matches.
   while the invite's sender is still an admin there by the same rule
   (active, admin, with MFA). Every refusal is ``NotFound``.
 
+A Club a moderator took down (#888, ADR 0171) refuses its admins a
+profile change, a new admin, and a new grant (``Conflict``, only after the
+admin check); they still read and remove its admins and grants, and
+remove its picture (``apps.clubs.club_pictures``, #885). No invite
+to it is accepted until it is put back.
+
 On these paths a Club always keeps one active admin with MFA
 (``Conflict`` otherwise, #232). Account deletion and the staff admin can still leave a Club
 without one; staff repair it. Removing an admin deletes the invites it
@@ -109,6 +115,13 @@ NAMED_RENAME_MESSAGE: Final = (
     "This club's name is in use and cannot be changed here. "
     "Ask OPEN staff to rename it."
 )
+# A moderator set the name (Club.name_locked, #888).
+MODERATOR_NAME_MESSAGE: Final = (
+    "OPEN moderators set this club's name. Ask OPEN staff to change it."
+)
+CLUB_TAKEN_DOWN_MESSAGE: Final = (
+    "OPEN moderators took this club down, so it cannot be changed."
+)
 # The profile fields an admin may change, in a fixed order.
 PROFILE_FIELDS: Final = ("name", "city", "region")
 
@@ -184,6 +197,16 @@ def _admin_club(club_id: int, actor: "_User") -> Club:
     return club
 
 
+def _shown_admin_club(club_id: int, actor: "_User") -> Club:
+    """``_admin_club`` for a change a taken-down Club refuses (#888): its
+    profile, a new admin, or a new grant. ``Conflict`` only after the admin
+    check, so nobody else learns that the Club was taken down."""
+    club = _admin_club(club_id, actor)
+    if club.taken_down_at is not None:
+        raise Conflict(ConflictCode.CLUB_TAKEN_DOWN, CLUB_TAKEN_DOWN_MESSAGE)
+    return club
+
+
 def _is_club_admin(account_id: int, club_id: int) -> bool:
     return bool(
         ClubRole.objects.filter(
@@ -208,16 +231,18 @@ def update_club(
 
     A field left as None is not changed. A change records one
     ``club.change`` event naming the changed fields, never their values;
-    no change records nothing. ``Conflict`` for a new name while any
+    no change records nothing. ``Conflict`` for any update of a taken-down
+    Club, and for a new name once a moderator set it (#888) or while any
     Event or Match names the Club, or any Player has it as their home
     club (issue #157): participants see the name on recorded matches and
-    players chose it by name, so staff rename it in the admin. City and
+    players chose it by name, so an OPEN moderator renames it
+    (``apps.clubs.club_moderation``). City and
     region may still change. The refusal's text is the same whatever the
     reason, so it never tells an admin that a player chose the Club as
     their home club. The check reads committed Events, Matches,
     and home clubs under the Club lock. A home club is set only while
     its Club is held ``FOR KEY SHARE``, so a new one waits for the rename
-    (``apps.players.services._hold_club``). So is a direct match that
+    (``apps.clubs.visibility.hold_shown_club``). So is a direct match that
     names the Club (``apps.matches.services.hold_direct_authority``,
     #556), so the rename waits for it and then finds it. Nothing else on
     the Event or match paths locks the Club (their foreign keys are
@@ -228,7 +253,7 @@ def update_club(
     """
     given = {"name": name, "city": city, "region": region}
     with transaction.atomic():
-        club = _admin_club(club_id, actor)
+        club = _shown_admin_club(club_id, actor)
         before = {field: getattr(club, field) for field in PROFILE_FIELDS}
         for field, value in given.items():
             if value is not None:
@@ -239,6 +264,8 @@ def update_club(
         ]
         if not changed:
             return False
+        if "name" in changed and club.name_locked:
+            raise Conflict(ConflictCode.NAME_LOCKED, MODERATOR_NAME_MESSAGE)
         if "name" in changed and _is_named(club.pk):
             raise Conflict(ConflictCode.NAME_LOCKED, NAMED_RENAME_MESSAGE)
         club.save(update_fields=changed)
@@ -278,7 +305,7 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
     address = normalized_invite_email(email)
     now = timezone.now()
     with transaction.atomic():
-        club = _admin_club(club_id, actor)
+        club = _shown_admin_club(club_id, actor)
         earlier = (
             ClubInvite.objects.select_for_update()
             .filter(club_id=club.pk, email=address)
@@ -338,8 +365,8 @@ def accept_club_invite(key: str, *, actor: "_User") -> ClubRole:
     ``NotFound`` for an unknown, malformed, or expired key, another
     address, an unverified login address, an Account with no Player, and
     an invite whose sender is no longer an admin there (active, admin,
-    with MFA). ``Conflict`` when ``actor`` is already an admin; the
-    invite is deleted then too.
+    with MFA), and while the Club is taken down (#888: the invite stays). ``Conflict``
+    when ``actor`` is already an admin; the invite is deleted then too.
     """
     found = find_open_invite(ClubInvite.objects.all(), key)
     if found is None or actor.pk is None:
@@ -357,7 +384,8 @@ def accept_club_invite(key: str, *, actor: "_User") -> ClubRole:
         invite = find_open_invite(
             ClubInvite.objects.select_for_update().filter(pk=found.pk), key
         )
-        if club is None or invite is None:
+        # The invite of a taken-down Club stays, for a put back (#888).
+        if club is None or club.taken_down_at is not None or invite is None:
             raise NotFound
         if invite.invited_by_id != found.invited_by_id:
             raise NotFound
@@ -479,7 +507,8 @@ def _hold_organizer(raw: str) -> int | None:
     transaction ends, so it cannot be deleted before a grant names it.
 
     A delete that held the row first is waited for, and then the row is
-    gone: None. Django has no share modes, so this is raw SQL, as in
+    gone: None. A close (#889) is waited for too, and a closed Organizer
+    is None, like an unknown one. Django has no share modes, so this is raw SQL, as in
     ``apps.accounts.locks``.
     """
     code = normalize(raw, CodeType.ORGANIZER)
@@ -488,7 +517,8 @@ def _hold_organizer(raw: str) -> int | None:
     table = connection.ops.quote_name(Organizer._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT id FROM {table} WHERE public_code = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            f"SELECT id FROM {table} WHERE public_code = %s "  # noqa: S608 - table name from the model, value is a parameter
+            "AND closed_at IS NULL FOR KEY SHARE",
             [code],
         )
         row = cursor.fetchone()
@@ -501,11 +531,13 @@ def grant_organizer(
     """Allow the Organizer with ``organizer_code`` to name the Club.
 
     The Organizer need not be verified: the grant is consent, not trust.
-    ``NotFound`` for an unknown or malformed code, ``Conflict`` when the
-    Club already allows it. Records ``club_organizer_grant.add``.
+    ``NotFound`` for an unknown or malformed code and for a closed
+    Organizer (#889), ``Conflict`` when the Club already allows it or is
+    taken down (#888).
+    Records ``club_organizer_grant.add``.
     """
     with transaction.atomic():
-        club = _admin_club(club_id, actor)
+        club = _shown_admin_club(club_id, actor)
         organizer_id = _hold_organizer(organizer_code)
         if organizer_id is None:
             raise NotFound

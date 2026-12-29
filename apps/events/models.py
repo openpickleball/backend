@@ -30,10 +30,14 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.clubs.models import (
+    CLOSED_ORGANIZER_MESSAGE,
     ClubOrganizerGrant,
     _CleanedTextModel,
     _LinkMessagesModel,
+    names_closed_organizer,
+    refuse_closed_organizer,
 )
+from apps.clubs.visibility import shown_club_q
 from apps.public_ids.codes import CodeType
 
 # Messages never include the submitted value (CLAUDE.md, API). Django's
@@ -136,14 +140,20 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
         ``update_fields`` leave out a field writes none of it, so it is not
         refused for that field, but it still takes the lock. Raw writes
         (``QuerySet.update``, raw SQL) skip all of this.
+
+        A new Event, or one moved to another Organizer, holds that
+        Organizer and is refused when it is closed (#889), and raises
+        ``ValueError`` when it no longer exists.
         """
-        if self._state.adding or self.pk is None:
-            super().save(*args, **kwargs)
-            return
         # Copy each id from a cached related object saved after it was
-        # assigned, as Django does during the save, so the check below sees
+        # assigned, as Django does during the save, so the checks below see
         # the id that is written.
         self.copy_related_ids()
+        if self._state.adding or self.pk is None:
+            with transaction.atomic():
+                refuse_closed_organizer(self)
+                super().save(*args, **kwargs)
+            return
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             # Read a one-pass iterator once, and hand Django the same values.
@@ -159,6 +169,11 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
             errors = self._locked_field_errors(stored, update_fields, strict=True)
             if errors:
                 raise ValidationError(errors)
+            refuse_closed_organizer(
+                self,
+                update_fields,
+                stored_organizer_id=stored["organizer_id"] if stored else None,
+            )
             super().save(*args, **kwargs)
 
     def copy_related_ids(self) -> None:
@@ -184,6 +199,8 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
         ):
             raise ValidationError({"end_date": _DATES_ORDER})
         self._refuse_old_end_date()
+        if names_closed_organizer(self):
+            raise ValidationError({"organizer": CLOSED_ORGANIZER_MESSAGE})
         if self._club_needs_grant():
             raise ValidationError({"club": _CLUB_NOT_GRANTED})
         if not self._state.adding and self.pk is not None:
@@ -291,6 +308,9 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
             )
             if stored == {"club_id": self.club_id, "organizer_id": self.organizer_id}:
                 return False
+        # A taken-down Club's grant gives no consent (#888).
         return not ClubOrganizerGrant.objects.filter(
-            club_id=self.club_id, organizer_id=self.organizer_id
+            shown_club_q("club__"),
+            club_id=self.club_id,
+            organizer_id=self.organizer_id,
         ).exists()

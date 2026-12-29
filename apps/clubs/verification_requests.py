@@ -37,7 +37,8 @@ checklist both use it, so they cannot disagree.
 ``blank_free_text()`` clears the free text (the old statement, the
 website, the event links, the platform name, the note, the listing
 check results, and the notes of its Moderator Questions, #394) of an
-Organizer whose only member deletes their Account (ADR 0048).
+Organizer whose only member deletes their Account (ADR 0048), or that an
+admin member closes (#889).
 """
 
 import secrets
@@ -64,6 +65,7 @@ from apps.clubs.models import (
     OrganizerVerificationRequest,
 )
 from apps.clubs.reports import may_close
+from apps.clubs.visibility import shown_club_q
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -233,9 +235,11 @@ def _named_codes(request: OrganizerVerificationRequest) -> list[str]:
 def granted_club_codes(request: OrganizerVerificationRequest) -> set[str]:
     """The OPEN Codes of the Clubs named on ``request`` that have a current
     Club Organizer Grant to its Organizer, read by code. A grant from a
-    Club the request does not name does not count (#372)."""
+    Club the request does not name does not count (#372), nor does a
+    taken-down Club's (#888)."""
     return set(
         ClubOrganizerGrant.objects.filter(
+            shown_club_q("club__"),
             organizer_id=request.organizer_id,
             club__public_code__in=_named_codes(request),
         ).values_list("club__public_code", flat=True)
@@ -311,8 +315,8 @@ def withdrawn_before(request: OrganizerVerificationRequest) -> int:
 
 
 def blank_free_text(organizer_id: int) -> None:
-    """Clear the free text of every request on the Organizer (Account
-    deletion, under its Organizer lock): the old statement, the website,
+    """Clear the free text of every request on the Organizer (for Account
+    deletion and a close, #889, each under its Organizer lock): the old statement, the website,
     the event links, the platform name, the note, the listing check
     results, and its Moderator Questions' notes (#394). Each may describe
     or name the person."""

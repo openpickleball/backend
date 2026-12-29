@@ -33,13 +33,14 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "Matches": `.claude/rules/matches.md`
 - "Ratings": `.claude/rules/ratings.md`
 - "Community stats": `.claude/rules/insights.md`
+- "Charts": `.claude/rules/charts.md`
 - "Partner applications": `.claude/rules/partner-applications.md`
 - "Platform player links": `.claude/rules/platform-links.md`
 - "Partner sandbox": `.claude/rules/sandbox.md`
 - "API": `.claude/rules/api.md`
 - "Webhook endpoints": `.claude/rules/webhooks.md`
 - "Outbound HTTP": `.claude/rules/outbound-http.md`
-- "Operations samples": `.claude/rules/operations.md`
+- "Operations samples and dashboard": `.claude/rules/operations.md`
 - "Settings": `.claude/rules/settings.md`
 - "Current status" (full inventory): `.claude/rules/current-status.md`
 
@@ -62,8 +63,10 @@ Keep this file under 40,000 characters: put a new area's rules in its own rules 
 - sentry-sdk 3.x for opt-in error, trace, log, and cron monitoring (#65), started in settings only when `SENTRY_DSN` is set, with every event scrubbed in `config/sentry.py`
 - http-ece 1.2 for web push payload encryption only (`aes128gcm`, RFC 8291, ADR 0075); OPEN signs the VAPID header with pyjwt and sends through `apps/outbound_http`
 - dnspython 2.x for the Organizer domain check's TXT lookup only (#373), through the system resolver with the fixed `ORGANIZER_CHECK_DNS_*` limits; every HTTP request still goes through `apps/outbound_http` (ADR 0065)
-- Pillow 13 for profile picture uploads only (#169, ADR 0107): JPEG, PNG, and WebP of one frame (an MPO from its first frame), decoded in `apps/players/pictures.py` with the bomb warning made an error, and stored as WebP from the pixels alone
-- django-storages 1.14 with the S3 extra (boto3) for the `profile_pictures` storage only (ADR 0107): a private DigitalOcean Space when `PROFILE_PICTURES_BUCKET` is set, else local files under `var/` with DEBUG on and a storage that refuses every call with DEBUG off; boto3's loggers stay at WARNING and Sentry's boto3 integration is off
+- Pillow 13 for profile picture and Club picture uploads only (#169, ADR 0107, #885, ADR 0172): JPEG, PNG, and WebP of one frame (an MPO from its first frame), decoded in `apps/players/pictures.py` with the bomb warning made an error, and stored as WebP from the pixels alone
+- django-storages 1.14 with the S3 extra (boto3) for the `profile_pictures` storage only, which holds Club pictures too (ADR 0107, ADR 0172): a private DigitalOcean Space when `PROFILE_PICTURES_BUCKET` is set, else local files under `var/` with DEBUG on and a storage that refuses every call with DEBUG off; boto3's loggers stay at WARNING and Sentry's boto3 integration is off
+- Chart.js 4.6.4 for the charts on the admin's Operations pages only (#805, ADR 0165): one vendored, checksummed file in `apps/charts/static/charts/vendor/chartjs/`, never a CDN; `docs/charts.md` has its record and upgrade steps
+- HTMX 2.0.11 for tabs, time ranges, and the refresh on the admin's Operations pages only (#806, ADR 0165, OD33): one vendored, checksummed file in `apps/operations/static/operations/vendor/htmx/`, never a CDN; `docs/operations-dashboard.md` has its record and upgrade steps
 - Deployed on DigitalOcean App Platform (M3)
 
 ## Ordering rules
@@ -95,7 +98,7 @@ Keep this file under 40,000 characters: put a new area's rules in its own rules 
 - `config/tests/test_personal_data_inventory.py` fails when an installed model is not named in the inventory by its label (`` `app_label.ModelName` ``), or a first-party model's field (other than `id`) is not named on a line that names its model or as `` `app_label.ModelName.field` ``. Name every new model and field there, personal data or not.
 - Only the player sets their own first and last name, birth year and month, gender division, city and region, and home club (#157). The first and last name, the birth year and month, and the gender division are set once, at signup or when the Player is created, and the player cannot change them after that (ADR 0023, ADR 0062). The display name is built from the names and the player's `name_format` privacy setting; the player cannot type it (ADR 0062). Others may only remove them (#190, #116).
 - Every path that creates a Player refuses anyone under 13, and a new Player always has a birth year and month and a gender division (`mens` or `womens`, ADR 0019). `Player.save()` still allows an empty gender division, for removal (#190, Account deletion); the database checks nothing about it (ADR 0046). The birth year and month columns allow NULL only for Account deletion and a moderator's removal of an under-13 player (#190, ADR 0059): `Player.save()` refuses a new Player without them (ADR 0048). Outside their privacy settings, players aged 13 to 17 are shared with partners like adults (ADR 0123); their before-18 privacy defaults and locks do not change. A Player whose birth year and month were removed (#190, #116) is excluded from all partner sharing, permanently.
-- The identifying personal data fields are email, display name, first and last name, birth year and month, gender division, city and region, a Player's home club (`players.Player.home_club`, #157), an Organizer's name (`clubs.Organizer.name`), platform player IDs (#82), a provider account's uid (`socialaccount.SocialAccount.uid`, #176), and a Player's profile picture (`players.Player.picture_key` and its stored objects, #169, ADR 0107; an event names it `picture`). An Audit Event about one of them records the field's name, never its value. Account deletion is wider: it removes all personal data except what ADR 0009's Retention section keeps.
+- The identifying personal data fields are email, display name, first and last name, birth year and month, gender division, city and region, a Player's home club (`players.Player.home_club`, #157), an Organizer's name (`clubs.Organizer.name`), platform player IDs (#82), a provider account's uid (`socialaccount.SocialAccount.uid`, #176), a Player's profile picture (`players.Player.picture_key` and its stored objects, #169, ADR 0107; an event names it `picture`), and a Club's picture, the same way (`clubs.Club.picture_key`, #885, ADR 0172). An Audit Event about one of them records the field's name, never its value. Account deletion is wider: it removes all personal data except what ADR 0009's Retention section keeps.
 - No model's `__str__` returns an identifying field, so the admin log's `object_repr` and admin messages never hold one (a Player's, a Club's, an Organizer's, an Event's, and a Match's return their OPEN Code, a Match Participant's and a Game's their Match's OPEN Code with the team or game number, and a Partner Application's its `client_id`). allauth's `EmailAddress.__str__` returns the email, so its admin is unregistered. `accounts.User.__str__` returns the email, the known exception: Account deletion deletes the admin log entries tied to the Account (ADR 0048).
 
 ## Commands
@@ -172,6 +175,8 @@ uv run pre-commit run --all-files
 - `docs/partners/rating-card.md`: the public rating card (#96, #121): the script or iframe to copy, its options and size, and what "Rating not available" means.
 - `docs/peak-ratings.md`: guidance for organizers on peak ratings (#174, ADR 0079): the window peak for divisions, what to watch for, and who sees them.
 - `docs/insights/README.md`: what each Insights number means and its minimum, how the community charts protect players, and how to add a personal insight or a community chart (#730).
+- `docs/charts.md`: the admin's chart components (#805): how to use each one, how a refresh and a swap work, and the vendored Chart.js file with its checksums and upgrade steps.
+- `docs/operations-dashboard.md`: the staff Operations pages (#806): how to add a tab, a fact, a section, or a chart, who sees what, the refresh, and the vendored HTMX file with its checksums and upgrade steps.
 - `docs/csv-format.md`: the CSV results format organizers upload (#70, #71), with its column-to-field map and common errors. `docs/csv-results-template.csv` is its template, with made-up players.
 - GitHub issue #1: the backend plan's decisions (Q1 to Q16, F1 to F11) and checked package versions.
 - Organization-wide policy lives in the `openpickleball/.github` repository: charter, governance, roadmap, contributing guide, security policy, licensing. A local checkout may exist at `../OPEN-pickleball`.

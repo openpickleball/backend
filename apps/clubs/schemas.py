@@ -19,12 +19,16 @@ from pydantic import ConfigDict, StrictBool, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from apps.accounts.validators import EMAIL_MAX_LENGTH
+from apps.clubs.club_pictures import picture_shown, picture_url
 from apps.clubs.invites import (
     InvalidInviteEmail,
     normalized_invite_email,
 )
 from apps.clubs.models import (
     CheckState,
+    Club,
+    ClubPictureReportReason,
+    ClubReportReason,
     MemberRole,
     Organizer,
     OrganizerReportReason,
@@ -43,6 +47,7 @@ from apps.clubs.verification_requests import (
     has_refused_characters,
     https_link,
 )
+from apps.players.pictures import SIZES
 from apps.public_ids.codes import CodeType, normalize
 
 NAME_MAX_LENGTH: Final = 200
@@ -507,8 +512,9 @@ class OrganizerVerificationFormOut(Schema):
     are ``OrganizerVerificationRequestIn``'s, so the app can send it back
     with ``update_organizer_verification_request``. ``website`` is empty
     when there is none, and ``clubs`` holds the OPEN Codes of the named
-    Clubs that exist now, in the order given (a Club deleted since is
-    left out, so the form sent back unchanged passes the Club check).
+    Clubs that exist and are available now, in the order given (a Club deleted
+    since, or one whose page an OPEN moderator took down, is left out, so the
+    form sent back unchanged passes the Club check).
     ``events_per_month``, ``matches_per_month``, and ``submission_method``
     are null only on a request stored without them (none made through
     this API)."""
@@ -559,15 +565,47 @@ class OrganizerVerificationChecksOut(Schema):
     question: OrganizerVerificationQuestionOut | None
 
 
+class ClubPictureOut(Schema):
+    """A Club's picture: the addresses of its two sizes, square WebP.
+
+    Each is an API route that needs sign-in and changes with every new
+    picture. It answers 404 once the picture is replaced or removed.
+    """
+
+    small: str = Field(description="The 128 pixel picture.")
+    large: str = Field(description="The 512 pixel picture.")
+
+
+def club_picture_out(club: Club) -> ClubPictureOut | None:
+    """The addresses of ``club``'s picture, or None. For an Account that may
+    read the Club."""
+    if not picture_shown(club):
+        return None
+    return ClubPictureOut(
+        small=picture_url(club, SIZES[0]), large=picture_url(club, SIZES[1])
+    )
+
+
 class ClubOut(Schema):
-    """A Club's public profile: its OPEN Code (``club``), name, city, and
-    region. Any signed-in Account may read it. Never a row id or an
-    admin."""
+    """A Club's public profile: its OPEN Code (``club``), name, city,
+    region, and picture. Any signed-in Account may read it, and only its own
+    admins a taken-down one. Never a row id or an admin."""
 
     club: str
     name: str
     city: str
     region: str
+    taken_down: bool = Field(
+        description=(
+            "Whether OPEN moderators took the club down. Only its own admins "
+            "ever see true: for anyone else a taken-down club is not found."
+        )
+    )
+    picture: ClubPictureOut | None = Field(
+        description=(
+            "The club's picture; null when it has none or Club pictures are off."
+        )
+    )
 
 
 class ClubCreateIn(Schema):
@@ -623,6 +661,47 @@ class ClubUpdateIn(Schema):
     @classmethod
     def _region(cls, value: object) -> str | None:
         return None if value is None else _region_text(value)
+
+
+class ClubReportIn(Schema):
+    """A report of a Club to OPEN Moderators.
+
+    ``reason`` is one of the listed reasons. There is no free text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: ClubReportReason
+
+
+class ClubReportOut(Schema):
+    """The report just made: the Club's OPEN Code, the reason, and when it
+    was made. It never names the reporter."""
+
+    club: str
+    reason: ClubReportReason
+    created_at: datetime
+
+
+class ClubPictureReportIn(Schema):
+    """A report of a Club's picture to OPEN Moderators.
+
+    ``reason`` is one of the listed reasons. ``shows_a_person`` is for a
+    picture with somebody in it who should not be. There is no free text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: ClubPictureReportReason
+
+
+class ClubPictureReportOut(Schema):
+    """The report just made: the Club's OPEN Code, the reason, and when it
+    was made. It never names the reporter."""
+
+    club: str
+    reason: ClubPictureReportReason
+    created_at: datetime
 
 
 class ClubInviteIn(Schema):

@@ -18,12 +18,14 @@
 - Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: a match lists a kept Player as "Deleted player" with no code, no longer as a private player)
 - Amended by: [ADR 0145](0145-rating-change-emails.md) (#58: deletion also deletes the Player's Rating Notice, under the Player lock, and sets its rating change email setting back to on)
 - Amended by: [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) (#55: the match updates, `ratings.MatchUpdate`, stay after a deletion, like ratings, rating history, and the engine snapshot)
+- Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: deletion also closes and deletes the Club Reports the Account filed, without locking a Club)
+- Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: deletion also closes and deletes the Club Picture Reports the Account filed, without locking a Club; a Club picture the Account uploaded stays)
 
 ## Context
 
 ADR 0009's Retention section says deleting an Account removes all of its personal data at once, except the Player with its OPEN Code, Matches, and Ratings, the Audit Events, and a cleared Account row for an Account that has acted. It left the mechanics to #116, and so did ADR 0002 (how a deleted player's Player is shown, and whether new Matches can still name it), the personal data inventory (the Organizer that is one person, the agreement rows, the submitter and voucher links), and ADR 0023 (a player who entered their birth year and month or gender division wrong deletes the Account and signs up again).
 
-Many links to an Account use `PROTECT`: every Audit Event actor (ADR 0007, so an Account that changed a password, ended a session, used MFA, reported an Organizer, acted in the admin, requested or downloaded a data export, or created, renamed, invited to, or requested verification of an Organizer, or accepted an invite, ADR 0054, or created, changed, or invited to a Club, accepted a Club invite, or changed a Club's admins or grants, ADR 0055), the Player (`Player.account`), Match and Submission Batch submitters, vouches, Organizer verification and application approval. A Player in the Ledger is protected by its Match Participants, confirmations, and ratings.
+Many links to an Account use `PROTECT`: every Audit Event actor (ADR 0007, so an Account that changed a password, ended a session, used MFA, reported an Organizer, acted in the admin, requested or downloaded a data export, or created, renamed, invited to, requested verification of, or closed an Organizer, or accepted an invite, ADR 0054, or created, changed, or invited to a Club, accepted a Club invite, or changed a Club's admins or grants, ADR 0055), the Player (`Player.account`), Match and Submission Batch submitters, vouches, Organizer verification and application approval. A Player in the Ledger is protected by its Match Participants, confirmations, and ratings.
 
 The maintainer decided five questions on #116:
 

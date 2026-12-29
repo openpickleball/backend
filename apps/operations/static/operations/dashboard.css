@@ -1,0 +1,142 @@
+/*
+ * The Operations pages around their charts (#806). Colors are the admin's
+ * own variables, so they follow its theme, and the status colors are the
+ * ones of charts.css.
+ */
+
+.operations-tabs ul,
+.operations-ranges ul,
+ul.operations-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.operations-tabs li,
+.operations-ranges li,
+.operations-links li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.operations-tabs ul {
+  border-bottom: 1px solid var(--border-color);
+}
+
+.operations-tabs a,
+.operations-ranges a {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid transparent;
+  color: var(--link-fg);
+  text-decoration: none;
+}
+
+.operations-tabs a {
+  margin-bottom: -1px;
+  border-bottom-width: 3px;
+}
+
+.operations-ranges a {
+  border-color: var(--border-color);
+  border-radius: 4px;
+}
+
+.operations-tabs a:hover,
+.operations-ranges a:hover {
+  color: var(--link-hover-color);
+  text-decoration: underline;
+}
+
+/* The bar and the weight say it too, not only the color. */
+.operations-tabs a[aria-current],
+.operations-ranges a[aria-current] {
+  color: var(--body-fg);
+  font-weight: 700;
+}
+
+.operations-tabs a[aria-current] {
+  border-bottom-color: var(--link-fg);
+}
+
+.operations-ranges a[aria-current] {
+  border-color: var(--body-fg);
+  background: var(--darkened-bg);
+}
+
+#content-main .operations-tabs a:focus-visible,
+#content-main .operations-ranges a:focus-visible,
+#content-main .operations-links a:focus-visible,
+#content-main .operations-status a:focus-visible,
+#content-main .chart-status a:focus-visible,
+.operations-refresh button:focus-visible {
+  outline: 2px solid var(--body-fg);
+  outline-offset: 2px;
+}
+
+.operations-status {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--chart-status);
+}
+
+.operations-status .chart-word {
+  margin-right: 0.5rem;
+  font-weight: 600;
+}
+
+.operations-status a {
+  text-decoration: underline;
+}
+
+.operations-times {
+  color: var(--body-quiet-color);
+}
+
+.operations-warning {
+  padding: 0.75rem 1rem;
+  background: var(--message-warning-bg);
+}
+
+.operations-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 2.5rem;
+}
+
+.operations-refresh[hidden] {
+  display: none;
+}
+
+.operations-refresh button {
+  padding: 0.5rem 0.75rem;
+}
+
+.operations-refresh button[aria-pressed="true"] {
+  outline: 2px solid var(--body-fg);
+}
+
+.operations-refresh p {
+  margin: 0;
+}
+
+ul.operations-links {
+  gap: 0.5rem 1.5rem;
+}
+
+#operations-panel > .module {
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+
+@media (max-width: 480px) {
+  #operations-panel > .module td,
+  #operations-panel > .module th {
+    padding: 0.5rem;
+  }
+}

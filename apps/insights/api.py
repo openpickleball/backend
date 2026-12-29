@@ -46,6 +46,11 @@ format, each with the opposing team's rating just before it, as the engine
 stored it, for a chart. It leaves out the same matches as the highlights,
 and names nobody.
 
+The group standing (``get_my_group_standing``, #738, ADR 0168) says where the
+player's rating stands in their age group and in their division, in three
+wide answers. It compares the player's own rating with the last monthly
+community charts, and reads no other player. Only the player gets it.
+
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), and beside it the last
@@ -67,6 +72,7 @@ from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.insights import published_predictions
 from apps.insights.community import community_insights, own_prediction_results
+from apps.insights.group_standing import group_standings
 from apps.insights.highlights import highlights
 from apps.insights.match_map import match_map
 from apps.insights.milestones import milestones
@@ -83,6 +89,8 @@ from apps.insights.schemas import (
     CommunityInsightsOut,
     EventRecapOut,
     FrequentOpponentsOut,
+    GroupStandingQuery,
+    GroupStandingsOut,
     HighlightsOut,
     HighlightsQuery,
     InsightsSummaryOut,
@@ -98,6 +106,7 @@ from apps.insights.schemas import (
     SummaryQuery,
     event_recap_out,
     frequent_opponents_out,
+    group_standings_out,
     highlights_out,
     match_map_out,
     month_recap_out,
@@ -433,6 +442,46 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
     Cache-Control: no-store.
     """
     return match_map_out(match_map(request_account(request), query.format))
+
+
+@me_router.get(
+    "/insights/group-standing",
+    response=GroupStandingsOut,
+    operation_id="get_my_group_standing",
+)
+@decorate_view(never_cache)
+def get_my_group_standing(
+    request: HttpRequest, query: Query[GroupStandingQuery]
+) -> GroupStandingsOut:
+    """Where you stand in your age group and in your division, in one format.
+
+    Compares your current rating with the monthly charts ratings_by_age and
+    ratings_by_division of get_community_insights: top_25, top_50, or
+    middle_or_below. There is no exact place, and no other number. The two
+    are apart, and there is none for both together.
+
+    Say "of the players counted" with it. The charts count only adults who
+    appear in rankings, show that detail to other players, and have an
+    established rating that is up to date. For middle_or_below, say "around or
+    below the middle".
+
+    You get a standing only while you are counted by the same rules, so
+    leaving rankings or hiding the detail ends it at once. Otherwise reason
+    says why there is none. Reasons about settings are facts: do not push a
+    player to change one, and if you link to a setting, say what turning it
+    on shows to others. For not_enough_players and unavailable, do not guess
+    how many players are missing.
+
+    The charts change once a month, so show released_on. No OPEN rating is
+    live yet, so label this as not final.
+
+    Only you can see it: it is not on your profile, and no partner gets it.
+    With no player yet, both reasons are not_established. Not stored by
+    clients: the answer is sent with Cache-Control: no-store.
+    """
+    return group_standings_out(
+        group_standings(request_account(request), query.rating_format)
+    )
 
 
 @router.get(

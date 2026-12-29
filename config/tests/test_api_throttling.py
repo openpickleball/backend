@@ -7,7 +7,10 @@ except player search, which keeps only its own ``SearchThrottle`` (ADR
 keeps only its own ``DataExportThrottle`` (#39), and inviting an
 Organizer member, which keeps only its own ``OrganizerInviteThrottle``
 (#229), and inviting a Club admin, which keeps only its own
-``ClubInviteThrottle`` (#230). Every partner operation (one with a
+``ClubInviteThrottle`` (#230), and reporting a Club, which keeps only its
+own ``ClubReportThrottle`` (#888), and uploading and reporting a Club's
+picture, which keep only ``ClubPictureThrottle`` and
+``ClubPictureReportThrottle`` (#885). Every partner operation (one with a
 ``PartnerAuth``) has only the per-application ``partner_throttle``
 (#119). The public operations (the rating status,
 #140) need no sign-in and have only a client IP throttle. The health
@@ -34,7 +37,12 @@ from openapi_spec_validator import validate
 from apps.accounts.tests.agreements import UNHELD_OPERATIONS
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.api import OrganizerInviteThrottle, OrganizerReportThrottle
-from apps.clubs.club_api import ClubInviteThrottle
+from apps.clubs.club_api import (
+    ClubInviteThrottle,
+    ClubPictureReportThrottle,
+    ClubPictureThrottle,
+    ClubReportThrottle,
+)
 from apps.exports.api import DataExportThrottle
 from apps.partners.auth import PartnerAuth
 from apps.partners.linking_api import browser_auth
@@ -68,6 +76,7 @@ PUBLIC_OPERATIONS = {
 OWN_THROTTLE_OPERATIONS = {
     "search_players",
     "report_organizer",
+    "report_club",
     "request_data_export",
     "invite_organizer_member",
     "invite_club_admin",
@@ -75,6 +84,8 @@ OWN_THROTTLE_OPERATIONS = {
     "get_rating_simulation",
     "upload_my_player_picture",
     "report_player_picture",
+    "upload_club_picture",
+    "report_club_picture",
 }
 # Signed in by the browser session only (Log in with OPEN consent, #75):
 # the app client's session token must not answer a link request.
@@ -245,6 +256,32 @@ def test_organizer_report_has_only_its_own_throttle() -> None:
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], OrganizerReportThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+
+
+def test_club_report_has_only_its_own_throttle() -> None:
+    operation = _by_id()["report_club"]
+
+    assert operation.auth_callbacks == account_auth
+    assert len(operation.throttle_objects) == 1
+    assert isinstance(operation.throttle_objects[0], ClubReportThrottle)
+    assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "throttle"),
+    [
+        ("upload_club_picture", ClubPictureThrottle),
+        ("report_club_picture", ClubPictureReportThrottle),
+    ],
+)
+def test_a_club_picture_operation_has_only_its_own_throttle(
+    operation_id: str, throttle: type
+) -> None:
+    operation = _by_id()[operation_id]
+
+    assert operation.auth_callbacks == account_auth
+    [only] = operation.throttle_objects
+    assert isinstance(only, throttle)
 
 
 def test_organizer_invite_has_only_its_own_throttle() -> None:

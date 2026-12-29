@@ -9,7 +9,9 @@
 - Amended by: [ADR 0059](0059-moderator-removal-of-an-under-13-player.md) (the `Moderator` group also holds `players.view_player`, the read-only Player admin with the encrypted fields hidden, and `players.remove_underage_player`, the removal of an under-13 player's personal data)
 - Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (the `Moderator` group also holds `players.remove_picture` and `players.view_picturereport`: moderators see open Picture Reports and the reported player's current picture in the admin, remove it, optionally block further uploads, and close reports with a reason)
 - Amended by: [ADR 0137](0137-failing-webhook-endpoints-are-turned-off.md) (the `Moderator` group also holds `webhooks.view_webhookdelivery`, the read-only log of tries to send webhook events)
+- Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: the `Moderator` group also holds `clubs.moderate_club`, `clubs.view_club`, and `clubs.view_clubreport`: moderators see and close Club Reports, and rename a Club, take its page down, and put it back)
 - Date: 2026-11-24
+- Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: the `Moderator` group also holds `clubs.view_clubpicturereport`: moderators see and close Club Picture Reports, see the Club's current picture while one is open, remove it, and may block further uploads)
 
 ## Context
 

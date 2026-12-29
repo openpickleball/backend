@@ -632,7 +632,7 @@
         "type": "object"
       },
       "ClubOut": {
-        "description": "A Club's public profile: its OPEN Code (``club``), name, city, and\nregion. Any signed-in Account may read it. Never a row id or an\nadmin.",
+        "description": "A Club's public profile: its OPEN Code (``club``), name, city,\nregion, and picture. Any signed-in Account may read it, and only its own\nadmins a taken-down one. Never a row id or an admin.",
         "properties": {
           "city": {
             "title": "City",
@@ -646,19 +646,158 @@
             "title": "Name",
             "type": "string"
           },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClubPictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The club's picture; null when it has none or Club pictures are off."
+          },
           "region": {
             "title": "Region",
             "type": "string"
+          },
+          "taken_down": {
+            "description": "Whether OPEN moderators took the club down. Only its own admins ever see true: for anyone else a taken-down club is not found.",
+            "title": "Taken Down",
+            "type": "boolean"
           }
         },
         "required": [
           "club",
           "name",
           "city",
-          "region"
+          "region",
+          "taken_down",
+          "picture"
         ],
         "title": "ClubOut",
         "type": "object"
+      },
+      "ClubPictureOut": {
+        "description": "A Club's picture: the addresses of its two sizes, square WebP.\n\nEach is an API route that needs sign-in and changes with every new\npicture. It answers 404 once the picture is replaced or removed.",
+        "properties": {
+          "large": {
+            "description": "The 512 pixel picture.",
+            "title": "Large",
+            "type": "string"
+          },
+          "small": {
+            "description": "The 128 pixel picture.",
+            "title": "Small",
+            "type": "string"
+          }
+        },
+        "required": [
+          "small",
+          "large"
+        ],
+        "title": "ClubPictureOut",
+        "type": "object"
+      },
+      "ClubPictureReportIn": {
+        "additionalProperties": false,
+        "description": "A report of a Club's picture to OPEN Moderators.\n\n``reason`` is one of the listed reasons. ``shows_a_person`` is for a\npicture with somebody in it who should not be. There is no free text.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ClubPictureReportIn",
+        "type": "object"
+      },
+      "ClubPictureReportOut": {
+        "description": "The report just made: the Club's OPEN Code, the reason, and when it\nwas made. It never names the reporter.",
+        "properties": {
+          "club": {
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at"
+        ],
+        "title": "ClubPictureReportOut",
+        "type": "object"
+      },
+      "ClubPictureReportReason": {
+        "description": "Why an Account reports a Club's picture to OPEN Moderators (#885).\n\nNo free text: a report holds one of these and nothing the reporter\nwrote. ``SHOWS_A_PERSON`` is how somebody in a photo asks for its\nremoval.",
+        "enum": [
+          "sexual_content",
+          "violence_or_hate",
+          "not_this_club",
+          "shows_a_person",
+          "other"
+        ],
+        "title": "ClubPictureReportReason",
+        "type": "string"
+      },
+      "ClubReportIn": {
+        "additionalProperties": false,
+        "description": "A report of a Club to OPEN Moderators.\n\n``reason`` is one of the listed reasons. There is no free text.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/ClubReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ClubReportIn",
+        "type": "object"
+      },
+      "ClubReportOut": {
+        "description": "The report just made: the Club's OPEN Code, the reason, and when it\nwas made. It never names the reporter.",
+        "properties": {
+          "club": {
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at"
+        ],
+        "title": "ClubReportOut",
+        "type": "object"
+      },
+      "ClubReportReason": {
+        "description": "Why an Account reports a Club to OPEN Moderators (#888).\n\nNo free text: a report holds one of these and nothing the reporter\nwrote.",
+        "enum": [
+          "pretends_to_be_another_club",
+          "duplicate",
+          "offensive_name",
+          "not_a_real_club",
+          "other"
+        ],
+        "title": "ClubReportReason",
+        "type": "string"
       },
       "ClubRoleKind": {
         "description": "A role an Account holds at a Club. A Club has only admins (ADR 0021).",
@@ -1065,6 +1204,20 @@
             "title": "Audit Events",
             "type": "array"
           },
+          "club_picture_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportClubPictureReportOut"
+            },
+            "title": "Club Picture Reports",
+            "type": "array"
+          },
+          "club_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportClubReportOut"
+            },
+            "title": "Club Reports",
+            "type": "array"
+          },
           "club_roles": {
             "items": {
               "$ref": "#/components/schemas/ExportClubRoleOut"
@@ -1302,6 +1455,8 @@
           "organizer_memberships",
           "club_roles",
           "organizer_reports",
+          "club_reports",
+          "club_picture_reports",
           "picture_reports",
           "organizer_verification_requests",
           "partner_applications",
@@ -1553,7 +1708,7 @@
       },
       "EventCreateIn": {
         "additionalProperties": false,
-        "description": "A new Event for a verified Organizer the signed-in Account is a\nmember of.\n\n``organizer`` and ``club`` are OPEN Codes, in any case, with or\nwithout hyphens. The Club, when named, must have granted the\nOrganizer a Club Organizer Grant (ADR 0021). ``end_date`` cannot be\nmore than 30 days ago, by the UTC date.",
+        "description": "A new Event for a verified Organizer the signed-in Account is a\nmember of.\n\n``organizer`` and ``club`` are OPEN Codes, in any case, with or\nwithout hyphens. The Club, when named, must have granted the Organizer a\nClub Organizer Grant (ADR 0021) and be available now: a Club whose page an\nOPEN moderator took down is refused. ``end_date`` cannot be\nmore than 30 days ago, by the UTC date.",
         "properties": {
           "club": {
             "anyOf": [
@@ -2109,6 +2264,82 @@
           "actor"
         ],
         "title": "ExportAuditEventOut",
+        "type": "object"
+      },
+      "ExportClubPictureReportOut": {
+        "description": "A Club Picture Report the Account filed (#885).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubPictureReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportClubPictureReportOut",
+        "type": "object"
+      },
+      "ExportClubReportOut": {
+        "description": "A Club Report the Account filed (#888).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClubReportReason"
+          }
+        },
+        "required": [
+          "club",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportClubReportOut",
         "type": "object"
       },
       "ExportClubRoleOut": {
@@ -3677,7 +3908,7 @@
         "type": "object"
       },
       "ExportVerificationRequestOut": {
-        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
+        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Its text is empty\nonce the Organizer is closed (#889). Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",
@@ -4194,6 +4425,111 @@
         ],
         "title": "GameTarget",
         "type": "integer"
+      },
+      "GroupStandingOut": {
+        "description": "Where you stand in one group, or why there is no standing.\n\nExactly one of standing and reason is set.",
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your group, by its name in the chart: an age band such as 50 and over, or a division (mens or womens). Age bands merge, so show the name as it is, never a fixed list. Null without a standing.",
+            "title": "Group"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoStanding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no standing, the first that fits. under_18: you are under 18, or, for the age group, were not yet 18 on January 1 of the chart's year. not_in_rankings: ranking_visibility is private. detail_hidden: age_group_visibility, or gender_division_visibility, is private. not_established: you have no rating in this format, or it is not established yet. provisional: your rating is new or changed since the last full recalculation, so wait for the next one. not_enough_players: the group has fewer than 50 players counted, or the chart has too few to show. unavailable: there is nothing to compare with right now. Null when there is a standing."
+          },
+          "released_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date of the monthly chart your rating is compared with. Null without a standing.",
+            "title": "Released On"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Among the players counted in your group: top_25 (at least 75 percent of their ratings are lower than yours), top_50 (at least half are), or middle_or_below (around or below the middle). It never claims too much, but close to a line it can say less than is true. Null when there is a reason."
+          }
+        },
+        "required": [
+          "standing",
+          "group",
+          "released_on",
+          "reason"
+        ],
+        "title": "GroupStandingOut",
+        "type": "object"
+      },
+      "GroupStandingQuery": {
+        "description": "The official rating to compare.",
+        "properties": {
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating: singles or doubles. Mixed, men's, and women's doubles are category stats and have no group standing."
+          }
+        },
+        "required": [
+          "rating_format"
+        ],
+        "title": "GroupStandingQuery",
+        "type": "object"
+      },
+      "GroupStandingsOut": {
+        "description": "Where you stand in your age group and in your division, in one format.\n\nBoth can change: no OPEN rating is live yet.",
+        "properties": {
+          "age": {
+            "$ref": "#/components/schemas/GroupStandingOut",
+            "description": "In your age group, by your age on January 1 of the chart's year."
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: no OPEN rating is live yet, so every standing can change.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "division": {
+            "$ref": "#/components/schemas/GroupStandingOut",
+            "description": "In your gender division."
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating asked for."
+          }
+        },
+        "required": [
+          "rating_format",
+          "age",
+          "division",
+          "demonstration"
+        ],
+        "title": "GroupStandingsOut",
+        "type": "object"
       },
       "HeadToHeadOut": {
         "description": "A player's record against one opponent, from the player's side.\n\nCounts counted matches where the two were on opposite teams. Doubles\nis overall doubles only: mixed, men's, and women's doubles name the\nplayers' gender divisions.",
@@ -5848,7 +6184,7 @@
         "type": "string"
       },
       "MatchSubmissionIn": {
-        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code. An application\napproved to submit matches directly may leave it out for a match with\nno Event, and then labels the match with ``match_type``:\n``tournament``, ``league``, or ``rec_verified``. With an Event,\n``match_type`` is refused and the Event's kind sets it. ``club`` is a\nClub's OPEN Code; with no Event, the Club must grant the application\n(#556). A missing scoring type means side-out, a missing game target 11, a\nmissing win-by 2, a missing score cap none (#564), and a missing\nbest-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
+        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code. An application\napproved to submit matches directly may leave it out for a match with\nno Event, and then labels the match with ``match_type``:\n``tournament``, ``league``, or ``rec_verified``. With an Event,\n``match_type`` is refused and the Event's kind sets it. ``club`` is a\nClub's OPEN Code; with no Event, the Club must grant the application\n(#556). A Club that is not available now, because an OPEN moderator took\nits page down, is refused: with an Event as unknown (422\n``unknown_club``), with no Event with 403 ``forbidden`` (#888).\nA missing scoring type means side-out, a missing game target 11, a\nmissing win-by 2, a missing score cap none (#564), and a missing\nbest-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
         "properties": {
           "best_of": {
             "anyOf": [
@@ -6861,7 +7197,7 @@
         "type": "object"
       },
       "MyPlayerOut": {
-        "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nstored name did not split (ADR 0062). A client that needs the full\nname joins the two (ADR 0119). ``home_club`` is null when the player\nhas none (issue #157).",
+        "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nstored name did not split (ADR 0062). A client that needs the full\nname joins the two (ADR 0119). ``home_club`` is null when the player has\nnone (issue #157), and while OPEN moderators have the Club taken down\n(#888): the choice is kept.",
         "properties": {
           "birth_month": {
             "title": "Birth Month",
@@ -6924,7 +7260,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The Club the player says they play at. Null when they have none, and while the Club is not available, because an OPEN moderator took its page down. OPEN keeps the choice then, and it comes back with the Club, unless the player sends another home club or null. So send home_club in an update only when the player changed it. The player's data export always holds the kept choice."
           },
           "last_name": {
             "title": "Last Name",
@@ -7136,6 +7473,20 @@
         ],
         "title": "NetworkStatusOut",
         "type": "object"
+      },
+      "NoStanding": {
+        "description": "Why a player has no standing. The first that fits is given.",
+        "enum": [
+          "under_18",
+          "not_in_rankings",
+          "detail_hidden",
+          "not_established",
+          "provisional",
+          "not_enough_players",
+          "unavailable"
+        ],
+        "title": "NoStanding",
+        "type": "string"
       },
       "NotificationKind": {
         "description": "What a notification is about. The app words each one.",
@@ -7740,7 +8091,7 @@
         "type": "object"
       },
       "OrganizerVerificationFormOut": {
-        "description": "The open request's form as it stands now (#470). The field names\nare ``OrganizerVerificationRequestIn``'s, so the app can send it back\nwith ``update_organizer_verification_request``. ``website`` is empty\nwhen there is none, and ``clubs`` holds the OPEN Codes of the named\nClubs that exist now, in the order given (a Club deleted since is\nleft out, so the form sent back unchanged passes the Club check).\n``events_per_month``, ``matches_per_month``, and ``submission_method``\nare null only on a request stored without them (none made through\nthis API).",
+        "description": "The open request's form as it stands now (#470). The field names\nare ``OrganizerVerificationRequestIn``'s, so the app can send it back\nwith ``update_organizer_verification_request``. ``website`` is empty\nwhen there is none, and ``clubs`` holds the OPEN Codes of the named\nClubs that exist and are available now, in the order given (a Club deleted\nsince, or one whose page an OPEN moderator took down, is left out, so the\nform sent back unchanged passes the Club check).\n``events_per_month``, ``matches_per_month``, and ``submission_method``\nare null only on a request stored without them (none made through\nthis API).",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",
@@ -8731,7 +9082,7 @@
         "type": "object"
       },
       "PartnerClubOut": {
-        "description": "A Club that lets your application name it on your direct matches\n(#654), by OPEN Code and name. ``granted_at`` is when the Club's admin\ngranted it. The grant works only while your application is approved\nto submit directly.",
+        "description": "A Club that lets your application name it on your direct matches\n(#654), by OPEN Code and name. ``granted_at`` is when the Club's admin\ngranted it. The grant works only while your application is approved to\nsubmit directly and the Club is available.",
         "properties": {
           "club": {
             "description": "The Club's OPEN Code.",
@@ -9842,7 +10193,7 @@
                 "type": "null"
               }
             ],
-            "description": "The OPEN Code of the Club the player plays at, or null for none. An unknown or malformed code is refused with a 422 on home_club.",
+            "description": "The OPEN Code of the Club the player plays at, or null for none. An unknown or malformed code is refused with a 422 on home_club, and so is a Club that is not available now, because an OPEN moderator took its page down.",
             "title": "Home Club"
           },
           "last_name": {
@@ -10305,7 +10656,7 @@
         "type": "object"
       },
       "PlayerProfileOut": {
-        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, and when the player has none, alike (issue #157).\n``gender_division``, ``age``, and ``age_group`` are null when their\nsettings hide them from the viewer, and when the birth year and month\nor the gender division were removed, alike; ``age`` and ``age_group``\nare null too before 18, for every viewer.",
+        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, when the player has none, and while OPEN moderators have the Club\ntaken down (#888), alike (issue #157).\n``gender_division``, ``age``, and ``age_group`` are null when their\nsettings hide them from the viewer, and when the birth year and month\nor the gender division were removed, alike; ``age`` and ``age_group``\nare null too before 18, for every viewer.",
         "properties": {
           "age": {
             "anyOf": [
@@ -10371,7 +10722,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Club the player says they play at, while their privacy settings let the viewer see it; null otherwise and when they have none. The player's match history still names each match's Club."
+            "description": "The Club the player says they play at, while their privacy settings let the viewer see it; null otherwise, when they have none, and while the Club is not available, because an OPEN moderator took its page down. The player's match history still names each match's Club."
           },
           "picture": {
             "anyOf": [
@@ -10767,7 +11118,7 @@
                 "type": "null"
               }
             ],
-            "description": "The OPEN Code of the Club the player plays at, or null for none. An unknown or malformed code is refused with a 422 on home_club.",
+            "description": "The OPEN Code of the Club the player plays at, or null for none. An unknown or malformed code is refused with a 422 on home_club, and so is a Club that is not available now, because an OPEN moderator took its page down.",
             "title": "Home Club"
           },
           "privacy": {
@@ -11094,7 +11445,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
+            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their age group (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
           },
           "area_ranking_visibility": {
             "anyOf": [
@@ -11127,7 +11478,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their division (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -11171,7 +11522,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "anyOf": [
@@ -11203,7 +11554,7 @@
         "properties": {
           "age_group_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
+            "description": "Who may see the player's age and age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Neither is shown to anyone before 18, whatever this setting. It also decides the ratings_by_age chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their age group (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their age through Log in with OPEN."
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11215,7 +11566,7 @@
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Private does not stop another player from working the division out from a doubles match when another player in it shows theirs: a player's match list shows the rating change of each match, which can give away whether the match was mixed, men's, or women's doubles (ADR 0156). Rankings exist only for singles and doubles, and follow their own settings. It also decides the ratings_by_division chart (GET /api/v1/insights/community): private leaves the player out of it from its next release, and ends the player's own standing in their division (GET /api/v1/me/insights/group-standing) at once. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11231,7 +11582,7 @@
           },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -13208,6 +13559,16 @@
         "title": "SizeRange",
         "type": "string"
       },
+      "Standing": {
+        "description": "Where a player stands among the players counted in their group.",
+        "enum": [
+          "top_25",
+          "top_50",
+          "middle_or_below"
+        ],
+        "title": "Standing",
+        "type": "string"
+      },
       "StoredRatingOut": {
         "description": "A player's rating as it was stored at one time, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show\nits reliability next to it.",
         "properties": {
@@ -14575,7 +14936,7 @@
     },
     "/api/v1/clubs": {
       "get": {
-        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, and\nregion. Ordered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
+        "description": "The Clubs you are an admin of.\n\nEach with what `get_club` returns: its OPEN Code, name, city, region,\nand picture, and whether OPEN moderators took it down (`taken_down`).\nOrdered by OPEN Code. Empty when you are an admin of none.\nNo other admin is listed. No MFA is needed to read the list; every\nadmin action on a Club needs MFA. Being a Club admin gives no\nauthority to record matches.",
         "operationId": "list_my_clubs",
         "parameters": [],
         "responses": {
@@ -14760,7 +15121,7 @@
     },
     "/api/v1/clubs/invites/accept": {
       "post": {
-        "description": "Accept an invite to be a Club admin, with the key from its email.\n\nSign in with the invited address, verified, and have a player\nprofile. A key that is unknown, malformed, expired, already used, or\nfor another address, an unverified address, an Account with no\nplayer, and anyone else refused get the same 404. 409 when you are\nalready an admin; the invite is used up then too.",
+        "description": "Accept an invite to be a Club admin, with the key from its email.\n\nSign in with the invited address, verified, and have a player\nprofile. A key that is unknown, malformed, expired, already used, or\nfor another address, an unverified address, an Account with no\nplayer, a Club OPEN moderators took down, and anyone else refused get\nthe same 404. 409 when you are\nalready an admin; the invite is used up then too.",
         "operationId": "accept_club_invite",
         "parameters": [],
         "requestBody": {
@@ -14873,7 +15234,7 @@
     },
     "/api/v1/clubs/{code}": {
       "get": {
-        "description": "A Club's public profile: its OPEN Code, name, city, and region.\n\nFor any signed-in Account. An unknown code gets 404.",
+        "description": "A Club's public profile: its OPEN Code, name, city, region, and\npicture.\n\nFor any signed-in Account. An unknown code gets 404, and so does a\nClub OPEN moderators took down, except for its own admins, who read it\nwith `taken_down` true.",
         "operationId": "get_club",
         "parameters": [
           {
@@ -14981,7 +15342,7 @@
         ]
       },
       "patch": {
-        "description": "Change the Club's name, city, or region. For a Club admin with MFA.\n\nA field left out or null is not changed. Anyone else, and an unknown\ncode, gets the same 404. 409 for a new name once the Club's name is\nin use on OPEN, with one fixed text whatever the reason: OPEN staff\nrename it then. The city and region may still change.",
+        "description": "Change the Club's name, city, or region. For a Club admin with MFA.\n\nA field left out or null is not changed. Anyone else, and an unknown\ncode, gets the same 404. 409 for a new name once the Club's name is\nin use on OPEN, with one fixed text whatever the reason: OPEN staff\nrename it then. 409 too for a new name once OPEN moderators set it. The\ncity and region may still change. 409 `club_taken_down` for any change\nwhile OPEN moderators have the Club taken down.",
         "operationId": "update_club",
         "parameters": [
           {
@@ -15063,9 +15424,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names, or whose name OPEN moderators set). Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "name_locked"
+              "name_locked",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -15475,7 +15837,7 @@
         ]
       },
       "post": {
-        "description": "Let a Partner Application name the Club on matches it submits\ndirectly, with no Event, by its client_id. For a Club admin with\ntwo-factor authentication.\n\nThe grant is permission to name the Club, nothing more: it does not\nconfirm a match, and it does not cover a match with an Event, which\nneeds the Club's grant to that Event's Organizer. Only an application\nOPEN approved to submit matches directly can be granted; any other\nclient_id gets the same 422. 409 when the Club already grants it. The\nClub's other admins are told by email.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Let a Partner Application name the Club on matches it submits\ndirectly, with no Event, by its client_id. For a Club admin with\ntwo-factor authentication.\n\nThe grant is permission to name the Club, nothing more: it does not\nconfirm a match, and it does not cover a match with an Event, which\nneeds the Club's grant to that Event's Organizer. Only an application\nOPEN approved to submit matches directly can be granted; any other\nclient_id gets the same 422. 409 when the Club already grants it, or\nOPEN moderators took the Club down. The Club's other admins are told by email.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "grant_club_application",
         "parameters": [
           {
@@ -15557,9 +15919,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "already_granted"
+              "already_granted",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -15720,7 +16083,7 @@
     },
     "/api/v1/clubs/{code}/events": {
       "get": {
-        "description": "The Events at a Club, past and future. Newest start date first.\n\nFor any signed-in Account. Lists the Events of verified organizers\nthat the Club allows to name it and that still have a member. An\nEvent's organizer is not shown.\nAn unknown code gets 404.",
+        "description": "The Events at a Club, past and future. Newest start date first.\n\nFor any signed-in Account. Lists the Events of verified organizers\nthat the Club allows to name it and that still have a member. An\nEvent's organizer is not shown.\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins.",
         "operationId": "list_club_events",
         "parameters": [
           {
@@ -15854,7 +16217,7 @@
     },
     "/api/v1/clubs/{code}/invites": {
       "post": {
-        "description": "Invite an email address to be an admin of the Club. For a Club\nadmin with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already an admin, or was invited before: an invite email\nwith a link that works once goes to any address that is not an\nadmin's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_club_invite`). 409 when\nthe Club has too many open invites. Limited per Account to a number\nof invites a day; past that the answer is 429 with a Retry-After\nheader.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Invite an email address to be an admin of the Club. For a Club\nadmin with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already an admin, or was invited before: an invite email\nwith a link that works once goes to any address that is not an\nadmin's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_club_invite`). 409 when\nthe Club has too many open invites, or OPEN moderators took it down.\nLimited per Account to a number\nof invites a day; past that the answer is 429 with a Retry-After\nheader.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "invite_club_admin",
         "parameters": [
           {
@@ -15936,9 +16299,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "open_invites_limit"
+              "open_invites_limit",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -16099,7 +16463,7 @@
         ]
       },
       "post": {
-        "description": "Allow an Organizer to name the Club on its Events and matches. For\na Club admin with MFA.\n\nThe grant is consent, not trust: only a verified Organizer's matches\ncount, and this changes nothing about verification. An unknown or\nmalformed Organizer code gets the same 404 as an unknown Club. 409\nwhen the Club already allows it.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Allow an Organizer to name the Club on its Events and matches. For\na Club admin with MFA.\n\nThe grant is consent, not trust: only a verified Organizer's matches\ncount, and this changes nothing about verification. An unknown or\nmalformed Organizer code gets the same 404 as an unknown Club. 409\nwhen the Club already allows it, or OPEN moderators took it down.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "grant_club_organizer",
         "parameters": [
           {
@@ -16181,9 +16545,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
-              "already_granted"
+              "already_granted",
+              "club_taken_down"
             ]
           },
           "422": {
@@ -16347,6 +16712,684 @@
           }
         ],
         "summary": "Remove Club Organizer Grant",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/picture": {
+      "delete": {
+        "description": "Remove the Club's picture. For a Club admin with MFA.\n\n204 whether or not there was one. Works too while Club pictures are off\nand while OPEN moderators have the Club taken down. The stored picture is\ndeleted. Anyone else, and an unknown code, gets the same 404.",
+        "operationId": "delete_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Delete Club Picture",
+        "tags": [
+          "clubs"
+        ]
+      },
+      "post": {
+        "description": "Set the Club's picture, replacing any. For a Club admin with MFA.\n\nUse the Club's logo or a photo of the place, not a photo of people:\nevery signed-in Account can see it. ``file`` is a JPEG, PNG, or WebP\npicture of one frame, at most 5 MiB and 25 megapixels; anything else\ngets 422, and a larger body 413. OPEN stores it as two square WebP sizes\nwith no metadata (no location or camera details), never the file as\nsent.\n\nAnyone else, and an unknown code, gets the same 404. 403 while Club\npictures are off. 409 `club_taken_down` while OPEN moderators have the\nClub taken down, and 409 `picture_upload_blocked` after they blocked its\nuploads. 503 when the picture storage fails; nothing is kept then.\nLimited per Account to a few uploads a day; past that the answer is 429\nwith a Retry-After header.",
+        "operationId": "upload_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "title": "File",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "title": "FileParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `club_taken_down`: OPEN moderators took this Club down. Code `picture_upload_blocked`: OPEN moderators do not let this Club upload a picture.",
+            "x-error-codes": [
+              "club_taken_down",
+              "picture_upload_blocked"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Upload Club Picture",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/picture/reports": {
+      "post": {
+        "description": "Report a Club's picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown Club, one OPEN moderators took down (but\nfor its own admins), one with no picture, and an Account with no Player.\n409 while the Account's earlier report on this Club's picture is open.\n403 while Club pictures are off. Limited per Account to a few reports a\nday; past that the answer is 429 with a Retry-After header. The Club's\nadmins never learn that its picture was reported, or by whom.",
+        "operationId": "report_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClubPictureReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubPictureReportOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's or Club's picture is open.",
+            "x-error-codes": [
+              "picture_report_exists"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Report Club Picture Operation",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/picture/{version}/{size}": {
+      "get": {
+        "description": "One size of a Club's picture, as WebP.\n\nUse the addresses in a Club's ``picture``. For any signed-in Account that\ncan read the Club. The same 404 answers an unknown Club, one OPEN\nmoderators took down (but for its own admins), a version that is not the\ncurrent picture's (replaced or removed), and Club pictures being off. The\nanswer may be kept only by the viewer's own browser, which must check it\nagain each time: send its ETag back in ``If-None-Match`` to get 304. 503\nwhen the picture storage fails.",
+        "operationId": "get_club_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "size",
+            "required": true,
+            "schema": {
+              "enum": [
+                "128",
+                "512"
+              ],
+              "title": "Size",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The picture, a square WebP image."
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Club Picture",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/reports": {
+      "post": {
+        "description": "Report a Club to OPEN Moderators.\n\nFor a signed-in Account with a Player. 404 for an unknown Club, a Club\nOPEN moderators took down, and an Account with no Player; 409 while the\nAccount's earlier report on it is open. Limited per Account to a few\nreports a day; past that the answer is 429 with a Retry-After header.\nThe Club's admins never learn that it was reported, or by whom.",
+        "operationId": "report_club",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClubReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubReportOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `report_open`: your earlier report on this Organizer or Club is open.",
+            "x-error-codes": [
+              "report_open"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Report Club Operation",
         "tags": [
           "clubs"
         ]
@@ -17142,7 +18185,7 @@
     },
     "/api/v1/matches/{code}/dispute-correction": {
       "post": {
-        "description": "Settle a dispute on your Event's match by correcting it.\n\nFor a member of the verified organizer that ran the match's Event, with\ntwo-factor authentication, who plays neither in the match nor in the\ncorrection, once the organizer's trial has ended and for a match not\nrecorded during it. The correction also\nneeds the consent of every Club the match names to your organizer;\nwithout it you get 404 as well. The disputed match is voided and the\ncorrection, given as for a new match, is created confirmed and returned.\nA player of the disputed match the correction leaves out, whose\naccount is active, gets the void notice: an email and an in-app\nnotification, and a push where the player turned it on. A scoring\ntype or game target left out is the disputed match's, and a missing\nbest-of is inferred from the games. Its location, labels, and\norder come from the disputed match. The reason is required and is kept\nin the match's audit log, which cannot be erased, so do not name a\nplayer in it. A match that is not disputed gets 409. Anyone else gets\n404, as for an unknown code.",
+        "description": "Settle a dispute on your Event's match by correcting it.\n\nFor a member of the verified organizer that ran the match's Event, with\ntwo-factor authentication, who plays neither in the match nor in the\ncorrection, once the organizer's trial has ended and for a match not\nrecorded during it. The correction also\nneeds the consent of every Club the match names to your organizer; without\nit you get 404 as well. A Club that is not available now, because an OPEN\nmoderator took its page down, gives no consent. The disputed match is\nvoided and the\ncorrection, given as for a new match, is created confirmed and returned.\nA player of the disputed match the correction leaves out, whose\naccount is active, gets the void notice: an email and an in-app\nnotification, and a push where the player turned it on. A scoring\ntype or game target left out is the disputed match's, and a missing\nbest-of is inferred from the games. Its location, labels, and\norder come from the disputed match. The reason is required and is kept\nin the match's audit log, which cannot be erased, so do not name a\nplayer in it. A match that is not disputed gets 409. Anyone else gets\n404, as for an unknown code.",
         "operationId": "correct_disputed_match",
         "parameters": [
           {
@@ -17532,7 +18575,7 @@
     },
     "/api/v1/matches/{code}/void-dispute/correction": {
       "post": {
-        "description": "Settle the players' dispute of your organizer's void with a\ncorrected match.\n\nFor the members ``resolve_void_dispute`` allows, who do not play in\nthe corrected match either. Use it when the match should count, but\nnot as it was recorded. The corrected match is recorded as a new\nconfirmed match and returned; the old one stays voided. What the body\nleaves out, its location, its labels, and its order come from the\nvoided match, as for ``correct_disputed_match``. A player of the voided\nmatch the correction leaves out, whose account is active, gets the\nvoid notice. The correction also needs the consent of every club the\nmatch names to your organizer; without it you get 404 as well. The\nreason is required and is kept in the match's audit log, which cannot\nbe erased, so do not name a player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the corrected result is already recorded. Anyone else gets 404,\nas for an unknown code.",
+        "description": "Settle the players' dispute of your organizer's void with a\ncorrected match.\n\nFor the members ``resolve_void_dispute`` allows, who do not play in\nthe corrected match either. Use it when the match should count, but\nnot as it was recorded. The corrected match is recorded as a new\nconfirmed match and returned; the old one stays voided. What the body\nleaves out, its location, its labels, and its order come from the\nvoided match, as for ``correct_disputed_match``. A player of the voided\nmatch the correction leaves out, whose account is active, gets the\nvoid notice. The correction also needs the consent of every club the match\nnames to your organizer; without it you get 404 as well. A Club that is not\navailable now, because an OPEN moderator took its page down, gives no\nconsent. The\nreason is required and is kept in the match's audit log, which cannot\nbe erased, so do not name a player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the corrected result is already recorded. Anyone else gets 404,\nas for an unknown code.",
         "operationId": "correct_disputed_void",
         "parameters": [
           {
@@ -17666,7 +18709,7 @@
     },
     "/api/v1/matches/{code}/void-dispute/resolve": {
       "post": {
-        "description": "Settle the players' dispute of your organizer's void.\n\nFor a member of the verified organizer that ran the match's event,\nwith two-factor authentication, who did not play in the match, once\nthe organizer's trial has ended and for a match not recorded during\nit. The member who voided the match may settle it. The change window\nof the event does not apply.\n\n``upheld`` keeps the match voided and returns it. ``restored`` records\nthe match again as a new confirmed match, with the same players,\nscores, and event, and returns the new match: a voided match never\nchanges, so the old one stays voided. ``restored`` also needs the\nconsent of every club the match names to your organizer; without it\nyou get 404 as well, and the dispute stays open. ``upheld`` does not\nneed it. The reason is required and is kept in the match's audit log,\nwhich cannot be erased, so do not name a player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the same result was recorded again meanwhile; the dispute then\nstays open. ``restored`` checks the recorded match against today's\nrules. When one refuses it, for example because the event's dates\nchanged, you get 422 with each error under ``match``, such as\n``match.played_on``, nothing is recorded, and the dispute stays open:\nrecord the right result with ``correct_disputed_void``, or keep the\nvoid with ``upheld``. Anyone else gets 404, as for an unknown code.",
+        "description": "Settle the players' dispute of your organizer's void.\n\nFor a member of the verified organizer that ran the match's event,\nwith two-factor authentication, who did not play in the match, once\nthe organizer's trial has ended and for a match not recorded during\nit. The member who voided the match may settle it. The change window\nof the event does not apply.\n\n``upheld`` keeps the match voided and returns it. ``restored`` records\nthe match again as a new confirmed match, with the same players,\nscores, and event, and returns the new match: a voided match never\nchanges, so the old one stays voided. ``restored`` also needs the\nconsent of every club the match names to your organizer; without it you get\n404 as well, and the dispute stays open. A Club that is not available now,\nbecause an OPEN moderator took its page down, gives no consent. ``upheld``\ndoes not\nneed it. The reason is required and is kept in the match's audit log,\nwhich cannot be erased, so do not name a player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the same result was recorded again meanwhile; the dispute then\nstays open. ``restored`` checks the recorded match against today's\nrules. When one refuses it, for example because the event's dates\nchanged, you get 422 with each error under ``match``, such as\n``match.played_on``, nothing is recorded, and the dispute stays open:\nrecord the right result with ``correct_disputed_void``, or keep the\nvoid with ``upheld``. Anyone else gets 404, as for an unknown code.",
         "operationId": "resolve_void_dispute",
         "parameters": [
           {
@@ -18631,6 +19674,102 @@
           }
         ],
         "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/me/insights/group-standing": {
+      "get": {
+        "description": "Where you stand in your age group and in your division, in one format.\n\nCompares your current rating with the monthly charts ratings_by_age and\nratings_by_division of get_community_insights: top_25, top_50, or\nmiddle_or_below. There is no exact place, and no other number. The two\nare apart, and there is none for both together.\n\nSay \"of the players counted\" with it. The charts count only adults who\nappear in rankings, show that detail to other players, and have an\nestablished rating that is up to date. For middle_or_below, say \"around or\nbelow the middle\".\n\nYou get a standing only while you are counted by the same rules, so\nleaving rankings or hiding the detail ends it at once. Otherwise reason\nsays why there is none. Reasons about settings are facts: do not push a\nplayer to change one, and if you link to a setting, say what turning it\non shows to others. For not_enough_players and unavailable, do not guess\nhow many players are missing.\n\nThe charts change once a month, so show released_on. No OPEN rating is\nlive yet, so label this as not final.\n\nOnly you can see it: it is not on your profile, and no partner gets it.\nWith no player yet, both reasons are not_established. Not stored by\nclients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_group_standing",
+        "parameters": [
+          {
+            "description": "The official rating: singles or doubles. Mixed, men's, and women's doubles are category stats and have no group standing.",
+            "in": "query",
+            "name": "rating_format",
+            "required": true,
+            "schema": {
+              "description": "The official rating: singles or doubles. Mixed, men's, and women's doubles are category stats and have no group standing.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "OfficialRatingFormat",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupStandingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Group Standing",
         "tags": [
           "insights"
         ]
@@ -22130,7 +23269,7 @@
         ]
       },
       "patch": {
-        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So does the display name,\nwhich is built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed\ncode gets a 422. ``recorded_match_emails`` takes only true or false, at\nany age, and turns off one email, never an in-app notification (issue\n#303). ``rating_change_emails`` works the same way for the daily rating\nchange email (issue #58). ``estimated_rating`` takes only null, which\nremoves the player's own estimate: any other value gets a 422, and a\nremoved estimate cannot be given again (issue #862). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
+        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So does the display name,\nwhich is built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed code\ngets a 422, and so does a Club that is not available now, because an OPEN\nmoderator took its page down. While the player's own Club is not available,\n``home_club`` reads as null and the choice is kept: it comes back with the\nClub, unless another home club or null is sent, so send ``home_club`` only\nwhen the player changed it. ``recorded_match_emails`` takes only true or\nfalse, at\nany age, and turns off one email, never an in-app notification (issue\n#303). ``rating_change_emails`` works the same way for the daily rating\nchange email (issue #58). ``estimated_rating`` takes only null, which\nremoves the player's own estimate: any other value gets a 422, and a\nremoved estimate cannot be given again (issue #862). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
         "operationId": "update_my_player",
         "parameters": [],
         "requestBody": {
@@ -23180,7 +24319,7 @@
         ]
       },
       "post": {
-        "description": "Create an Event for a verified Organizer the Account is a member of.\n\nThe Account needs two-factor authentication. 403 for any other\nOrganizer, an unknown one included, and for a member without it. A Club must have\ngranted the Organizer a Club Organizer Grant (422 on ``club``).",
+        "description": "Create an Event for a verified Organizer the Account is a member of.\n\nThe Account needs two-factor authentication. 403 for any other\nOrganizer, an unknown one included, and for a member without it. A Club\nmust have granted the Organizer a Club Organizer Grant and be available\nnow: a Club whose page an OPEN moderator took down is refused (422 on\n``club``).",
         "operationId": "create_organizer_event",
         "parameters": [],
         "requestBody": {
@@ -25029,7 +26168,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names, or whose name OPEN moderators set).",
             "x-error-codes": [
               "name_locked"
             ]
@@ -25323,9 +26462,128 @@
         ]
       }
     },
+    "/api/v1/organizer/organizers/{code}/close": {
+      "post": {
+        "description": "Close an Organizer that is not in use, for good. For any admin\nmember with MFA.\n\nIt must not be verified, have an open verification request (withdraw\nit first), have an Event, or own a partner application. Its name and\nthe text of its past verification requests are erased, and every\nmember, invite, and grant is removed, so it leaves\n`list_my_organizers` for every member and no longer counts toward the\nnumber an Account may create. Its other admins are told by email.\nNobody can open it again: create a new Organizer instead.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "close_organizer",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `request_open`: the Organizer already has an open request. Code `organizer_has_events`: the Organizer has an Event. Code `organizer_owns_application`: the Organizer owns a partner application.",
+            "x-error-codes": [
+              "already_verified",
+              "request_open",
+              "organizer_has_events",
+              "organizer_owns_application"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Close Organizer",
+        "tags": [
+          "organizers"
+        ]
+      }
+    },
     "/api/v1/organizer/organizers/{code}/club-grants": {
       "get": {
-        "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one. Without MFA the answer is 403. Anyone else, a\nmember on a New Member Hold included, gets the same 404 as an unknown\ncode.",
+        "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For a member with MFA, admin or match manager.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club that is not available now, because\nan OPEN moderator took its page down, is left out until its page is back;\nits grant is kept. A Club decides this; the Organizer\ncannot add or remove one. Without MFA the answer is 403. Anyone else, a\nmember on a New Member Hold included, gets the same 404 as an unknown\ncode.",
         "operationId": "list_organizer_club_grants",
         "parameters": [
           {
@@ -26946,7 +28204,7 @@
         ]
       },
       "patch": {
-        "description": "Answer a moderator's question by updating the open verification\nrequest. For an admin member with MFA.\n\nSend the whole form again, as for `request_organizer_verification`,\nwith your changes. Allowed only while a moderator's question is open\n(409 otherwise); any accepted update answers it. Changing the website\nor the event listings resets the automated check states, and the\nchecks run again in the background. Limited per Organizer together\nwith `check_organizer_verification_request`; past that the answer is\n429 with a Retry-After header. A named Club that does not exist gets\n422 on ``clubs``. Nothing is verified automatically. 404 when no\nrequest is open.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
+        "description": "Answer a moderator's question by updating the open verification\nrequest. For an admin member with MFA.\n\nSend the whole form again, as for `request_organizer_verification`,\nwith your changes. Allowed only while a moderator's question is open\n(409 otherwise); any accepted update answers it. Changing the website\nor the event listings resets the automated check states, and the\nchecks run again in the background. Limited per Organizer and per\nAccount, each together with `check_organizer_verification_request`;\npast either the answer is 429 with a Retry-After header. A named Club that does not exist gets\n422 on ``clubs``. Nothing is verified automatically. 404 when no\nrequest is open.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
         "operationId": "update_organizer_verification_request",
         "parameters": [
           {
@@ -27078,7 +28336,7 @@
         ]
       },
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request. Limited per Organizer to a few requests a day, shared by\nits admins; past that the answer is 429 with a Retry-After header.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request. Limited to a few requests a day per Organizer, shared by\nits admins, and to a larger number a day per Account over all its\nOrganizers, closed ones included; past either the answer is 429 with a\nRetry-After header.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {
@@ -27212,7 +28470,7 @@
     },
     "/api/v1/organizer/organizers/{code}/verification-request/checks": {
       "post": {
-        "description": "Run the automated checks on the open verification request again.\nFor an admin member with MFA.\n\nThe checks run in the background: read the results later with\n`get_organizer_verification_request`. They only inform OPEN\nmoderators and never verify, refuse, or close the request. Limited\nper Organizer to a few runs an hour, shared by its admins; past that\nthe answer is 429 with a Retry-After header. 404 when no request is\nopen.",
+        "description": "Run the automated checks on the open verification request again.\nFor an admin member with MFA.\n\nThe checks run in the background: read the results later with\n`get_organizer_verification_request`. They only inform OPEN\nmoderators and never verify, refuse, or close the request. Limited to\na few runs an hour per Organizer, shared by its admins, and to a\nlarger number an hour per Account over all its Organizers, closed ones\nincluded; past either the answer is 429 with a Retry-After header. 404\nwhen no request is open.",
         "operationId": "check_organizer_verification_request",
         "parameters": [
           {
@@ -27802,7 +29060,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `report_open`: your earlier report on this Organizer is open.",
+            "description": "Conflict. Code `report_open`: your earlier report on this Organizer or Club is open.",
             "x-error-codes": [
               "report_open"
             ]
@@ -27853,7 +29111,7 @@
     },
     "/api/v1/partner/clubs": {
       "get": {
-        "description": "The Clubs that let your application name them on your direct\nmatches, by OPEN Code and name, ordered by OPEN Code.\n\nA Club's admin grants your application from the Club's side, with\nyour client_id. A grant takes effect only while your application is\napproved to submit directly; the list shows it either way. The token\nneeds `matches:write` or `matches:read`.",
+        "description": "The Clubs that let your application name them on your direct matches, by\nOPEN Code and name, ordered by OPEN Code. A Club that is not available now,\nbecause an OPEN moderator took its page down, is left out until its page is\nback; its grant is kept.\n\nA Club's admin grants your application from the Club's side, with\nyour client_id. A grant takes effect only while your application is\napproved to submit directly; the list shows it either way. The token\nneeds `matches:write` or `matches:read`.",
         "operationId": "list_partner_clubs",
         "parameters": [
           {
@@ -28164,7 +29422,7 @@
         ]
       },
       "post": {
-        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead. Such a match may name a `club` only while\nthat Club grants your application: a Club admin adds the grant. It is\n`confirmed`, or, while your application is in its trial period,\n`pending` until a player on each team confirms it or an OPEN\nmoderator releases it. After your trial period it is still `pending`\nwhen it repeats a result that its players decide: a match of yours\nthat was recorded `pending` for them, or a match that is disputed now,\nor was voided, with a dispute that was never withdrawn. The second\nkind is a match of yours, or one the players reported that your\nsubmission confirmed, with or without an Event. A match repeats\nit with the same players on the same date, or with the same teams and\nscores at most 30 days apart, also after that match was voided. Only\na player on each team can confirm such a match: a moderator releases\nonly matches recorded during your trial period.\n\nThe same two teams can play more than once on one day. Two matches\nyou send with different `external_id` values are two matches, also\nwith the same scores. So give each match one `external_id`, store it\nbefore you send, and retry with the same one: a retry with a new one\ncounts the match twice. A match another organizer or application\nalready sent with the same teams, date, and scores is a 409. So is\none of your own while your earlier match with those scores is\ndisputed, and no `external_id` clears a match against a disputed one:\nwith other scores it is held.\n\nWhen the players reported the same match themselves and it is still\nunconfirmed, your match is recorded beside their report and counts;\nthe report never counts as well. With an Event, it is the 409 instead\nwhile the Event's Organizer is in its trial period. With no Event, it\nis the 409 instead while your application is in its trial period, when your\nmatch repeats a match as above, or when the report is disputed now or\nreplaced a disputed one. A 200 answers only a match the players\nreported that an earlier submission of yours confirmed, under an\nolder rule: it is returned as stored, with an empty `external_id`,\nno Event, and its players' team order, and the reads do not list it.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly and, when the match names\na `club`, that Club's grant to your application. Without either, it\nis the same 403, also for a Club code that does not exist. A\nplatform player ID then finds only a player who linked it through Log\nin with OPEN. A repeated `external_id` is a 409 that names the earlier\nmatch. A match sent again more than 30 days after it was played (UTC)\ngets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
+        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead. Such a match may name a `club` only while\nthat Club grants your application: a Club admin adds the grant. A Club that\nis not available now, because an OPEN moderator took its page down, is\nrefused as if it had not granted you, and its grant works again once its\npage is back. It is\n`confirmed`, or, while your application is in its trial period,\n`pending` until a player on each team confirms it or an OPEN\nmoderator releases it. After your trial period it is still `pending`\nwhen it repeats a result that its players decide: a match of yours\nthat was recorded `pending` for them, or a match that is disputed now,\nor was voided, with a dispute that was never withdrawn. The second\nkind is a match of yours, or one the players reported that your\nsubmission confirmed, with or without an Event. A match repeats\nit with the same players on the same date, or with the same teams and\nscores at most 30 days apart, also after that match was voided. Only\na player on each team can confirm such a match: a moderator releases\nonly matches recorded during your trial period.\n\nThe same two teams can play more than once on one day. Two matches\nyou send with different `external_id` values are two matches, also\nwith the same scores. So give each match one `external_id`, store it\nbefore you send, and retry with the same one: a retry with a new one\ncounts the match twice. A match another organizer or application\nalready sent with the same teams, date, and scores is a 409. So is\none of your own while your earlier match with those scores is\ndisputed, and no `external_id` clears a match against a disputed one:\nwith other scores it is held.\n\nWhen the players reported the same match themselves and it is still\nunconfirmed, your match is recorded beside their report and counts;\nthe report never counts as well. With an Event, it is the 409 instead\nwhile the Event's Organizer is in its trial period. With no Event, it\nis the 409 instead while your application is in its trial period, when your\nmatch repeats a match as above, or when the report is disputed now or\nreplaced a disputed one. A 200 answers only a match the players\nreported that an earlier submission of yours confirmed, under an\nolder rule: it is returned as stored, with an empty `external_id`,\nno Event, and its players' team order, and the reads do not list it.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly and, when the match names\na `club`, that Club's grant to your application. Without either, it is the\nsame 403, also for a Club code that does not exist and for a Club that is\nnot available now, because an OPEN moderator took its page down. A\nplatform player ID then finds only a player who linked it through Log\nin with OPEN. A repeated `external_id` is a 409 that names the earlier\nmatch. A match sent again more than 30 days after it was played (UTC)\ngets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
         "operationId": "submit_partner_match",
         "parameters": [],
         "requestBody": {
@@ -28224,7 +29482,7 @@
                 }
               }
             },
-            "description": "Code `forbidden`: your application may not submit a match for this Event, or with this Club, or, with no Event, is not approved to submit matches directly or names a Club that has not granted your application. The message never says which rule refused it. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "description": "Code `forbidden`: your application may not submit a match for this Event, or with this Club, or, with no Event, is not approved to submit matches directly or names a Club that has not granted your application or is not available now, because an OPEN moderator took its page down. A match for an Event whose own Club is not available gets it too. The message never says which rule refused it. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
@@ -28397,7 +29655,7 @@
     },
     "/api/v1/partner/matches/bulk/check": {
       "post": {
-        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it, or with no Event your\napproval to submit directly and, for a match that names a Club, that\nClub's grant to your application, before any player is looked up, the\nplayers and Club, the match rules, then the duplicates), and nothing\nis recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id` of an earlier match in this\nrequest that passed fails as it would in the bulk request, but\nwithout `existing_code`: that match is not recorded yet, so it has no\ncode. Two matches with different `external_id` values both pass, also\nwith the same teams, date, and scores. A match that another sender's\nmatch with other scores would hold passes, as the bulk request\nrecords it.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, your approval to submit directly, a Club's grant to your\napplication, platform player links, Event dates, and players can\nchange between the check and the submission, and another submission\ncan land first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
+        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it, or with no Event your\napproval to submit directly and, for a match that names a Club, that\nClub's grant to your application, before any player is looked up, the\nplayers and Club, the match rules, then the duplicates), and nothing\nis recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id` of an earlier match in this\nrequest that passed fails as it would in the bulk request, but\nwithout `existing_code`: that match is not recorded yet, so it has no\ncode. Two matches with different `external_id` values both pass, also\nwith the same teams, date, and scores. A match that another sender's\nmatch with other scores would hold passes, as the bulk request\nrecords it.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, your approval to submit directly, a Club's grant to your\napplication, whether a Club is available, platform player links, Event\ndates, and players can\nchange between the check and the submission, and another submission\ncan land first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
         "operationId": "check_partner_matches_bulk",
         "parameters": [],
         "requestBody": {
@@ -28771,7 +30029,7 @@
         ]
       },
       "patch": {
-        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`. The correction of a match with no Event is\n`pending` when the old match was, when the old match was disputed or\nrecorded for its players to decide, or when the corrected match\nrepeats one its players decide (see `submit_partner_match`), and\n`confirmed` otherwise. A `pending` correction of a match with no Event\ncounts only once a player on each team confirms it. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. The correction of a disputed match is confirmed for a match with an\nEvent, and waits for the players for one with no Event. While the\nEvent's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. While your application is in its trial period,\nevery match with no Event gets 409, whatever its status: its players\nconfirm or dispute it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer, and, for a match with no\nEvent, of a match whose Club has since removed its grant to your\napplication.",
+        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`. The correction of a match with no Event is\n`pending` when the old match was, when the old match was disputed or\nrecorded for its players to decide, or when the corrected match\nrepeats one its players decide (see `submit_partner_match`), and\n`confirmed` otherwise. A `pending` correction of a match with no Event\ncounts only once a player on each team confirms it. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. The correction of a disputed match is confirmed for a match with an\nEvent, and waits for the players for one with no Event. While the\nEvent's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. While your application is in its trial period,\nevery match with no Event gets 409, whatever its status: its players\nconfirm or dispute it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer, and, for a match with no\nEvent, of a match whose Club has since removed its grant to your\napplication. A Club that is not available now, because an OPEN moderator\ntook its page down, counts as one that removed its grant, until its page is\nback.",
         "operationId": "update_partner_match",
         "parameters": [
           {
@@ -28920,7 +30178,7 @@
     },
     "/api/v1/partner/matches/{code}/vouch": {
       "post": {
-        "description": "Vouch that a held match your application sent is not a duplicate.\n\nOnly for a match with no Event. A match with the same teams and date\nas another, with other scores, is `held`: neither counts until each is\nvouched for. Your vouch covers your match. The other match needs its\nown, from its players, its organizer, or the application that sent it.\nOnce both have one, each counts again once it is confirmed and nothing\nelse holds it. The response is your match only: the other one is never\nnamed. A vouch cannot be undone. Vouching again records nothing new\nunless another hold has opened on the match since.\n\nYour players may vouch for the match too. Only they may while your\napplication is in its trial period, and for a match that waited for\nits players when it was recorded: those get 409. So do a voided match\nand one that no other match may repeat. You may vouch before your match\nis `held`, while the other one is a player's report that the other team\nhas not confirmed. When that report has the same scores, it is your\nmatch told again: it never holds yours, and a vouch is a 409. A match\nwith an Event, another application's\nmatch, a match after your approval to submit directly ends, a match\nwhose Club has since removed its grant to your application (its\nplayers still may), and an unknown code all get the same 404.",
+        "description": "Vouch that a held match your application sent is not a duplicate.\n\nOnly for a match with no Event. A match with the same teams and date\nas another, with other scores, is `held`: neither counts until each is\nvouched for. Your vouch covers your match. The other match needs its\nown, from its players, its organizer, or the application that sent it.\nOnce both have one, each counts again once it is confirmed and nothing\nelse holds it. The response is your match only: the other one is never\nnamed. A vouch cannot be undone. Vouching again records nothing new\nunless another hold has opened on the match since.\n\nYour players may vouch for the match too. Only they may while your\napplication is in its trial period, and for a match that waited for\nits players when it was recorded: those get 409. So do a voided match\nand one that no other match may repeat. You may vouch before your match\nis `held`, while the other one is a player's report that the other team\nhas not confirmed. When that report has the same scores, it is your\nmatch told again: it never holds yours, and a vouch is a 409. A match\nwith an Event, another application's\nmatch, a match after your approval to submit directly ends, a match whose\nClub has since removed its grant to your application, or is not available\nnow because an OPEN moderator took its page down (its players still may),\nand an unknown code all get the same 404.",
         "operationId": "vouch_for_partner_match",
         "parameters": [
           {
@@ -31214,7 +32472,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's picture is open.",
+            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's or Club's picture is open.",
             "x-error-codes": [
               "picture_report_exists"
             ]
@@ -32802,7 +34060,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, how the engine's predictions turned out in the published evaluation and in OPEN's own matches, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, their summary of close games, comebacks, deciding games, points, streaks, and variety of play, their recap of one calendar year, one month, or one event, the milestones they reached, their record against the opponents they met most, their upsets, best wins, and results by rating gap, their matches by the other team's rating at the time, where their rating stands in their age group and in their division, how the engine's predictions turned out in the published evaluation and in OPEN's own matches, weekly charts of how ratings are spread and of the matches played across OPEN, and monthly charts of the ratings by age and by division. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {
@@ -32826,7 +34084,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their admins and invites, and the Organizers and partner applications they grant. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their pictures, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

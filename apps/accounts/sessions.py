@@ -17,6 +17,11 @@ every path that reads a signed-in session: the browser middleware
 the OPEN API use. A signed-in session that has no times yet (made before
 #100) gets them, as if it had just signed in.
 
+A login waiting at the MFA step is not a signed-in session, but it names
+an Account. When that Account is gone, ``check_lifetime`` ends the wait
+(``end_login_without_account``, #882), because allauth cannot answer for
+a waiting login with no Account.
+
 An Account with any Organizer membership or Club Role uses the shorter
 ``ORGANIZER_SESSION_MAX_AGE_DAYS`` and ``ORGANIZER_SESSION_IDLE_DAYS``
 (#232, ADR 0057). Whether it does is stored in the session
@@ -44,12 +49,16 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from allauth.account.internal.stagekit import LOGIN_SESSION_KEY, clear_login
+from allauth.account.utils import url_str_to_user_pk
+from allauth.mfa.stages import AuthenticateStage
 from allauth.usersessions.internal.flows import sessions as allauth_sessions
 from allauth.usersessions.models import UserSession
 from django.conf import settings
 from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY, get_user_model
 from django.contrib.sessions.backends.base import SessionBase
 from django.contrib.sessions.models import Session
+from django.http import HttpRequest
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
@@ -60,7 +69,6 @@ from apps.notifications.subscriptions import delete_for_sessions
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import _User
-    from django.http import HttpRequest
 
 # When the session signed in and when it was last seen, in whole seconds
 # since the epoch.
@@ -133,17 +141,53 @@ def start_lifetime(session: SessionBase) -> None:
     _set_times(session, now, now)
 
 
-def check_lifetime(session: SessionBase) -> bool:
+def end_login_without_account(session: SessionBase) -> None:
+    """End a login waiting at the MFA step whose Account is gone (#882).
+
+    allauth lists the waiting step's methods in every signed-out answer,
+    which raises when the Account was deleted. The client then reads as
+    signed out, like one that never logged in. It reads the database only
+    while a login waits at that step, and takes no lock.
+
+    A login waiting for its email verification is left alone: allauth also
+    makes one with no Account, for a sign-up with a taken address, and the
+    two must look alike.
+    """
+    login = session.get(LOGIN_SESSION_KEY)
+    if not isinstance(login, dict):
+        return
+    stages = login.get("state", {}).get("stages", {})
+    account_key = login.get("user_pk")
+    if stages.get("current") != AuthenticateStage.key or account_key is None:
+        return
+    pk = url_str_to_user_pk(account_key)
+    if get_user_model()._default_manager.filter(pk=pk).exists():
+        return
+    # allauth reads only the request's session, and an app token's session
+    # is looked up before any request holds it.
+    request = HttpRequest()
+    request.session = session
+    clear_login(request)
+
+
+def check_lifetime(session: SessionBase, *, touch: bool = True) -> bool:
     """Whether ``session`` may still be used: False once it has ended.
 
-    A session that is not signed in is not checked. One with no times, or
-    times that are not whole numbers, gets fresh ones. Last seen moves
-    when it is ``SESSION_SEEN_REFRESH_SECONDS`` old or more, which marks
-    the session modified: the caller saves it. Whether the session is
-    short is read from the database again then, and whenever the stored
-    value is missing or not a bool, so a membership gained mid-session
-    applies at the next refresh (#232).
+    It first ends a waiting login whose Account is gone
+    (``end_login_without_account``), which marks the session modified.
+    Beyond that, a session that is not signed in is not checked. One with
+    no times, or times that are not whole numbers, gets fresh ones. Last
+    seen moves when it is ``SESSION_SEEN_REFRESH_SECONDS`` old or more,
+    which marks the session modified: the caller saves it. Whether the
+    session is short is read from the database again then, and whenever
+    the stored value is missing or not a bool, so a membership gained
+    mid-session applies at the next refresh (#232).
+
+    ``touch`` False is for a request nobody made by hand, a timed refresh of
+    an Operations page (#806, ADR 0165, OD27): last seen stays where it is.
+    The session ends at the same time as it would without that request.
     """
+    end_login_without_account(session)
     if SESSION_KEY not in session:
         return True
     started = session.get(SESSION_STARTED_KEY)
@@ -159,13 +203,17 @@ def check_lifetime(session: SessionBase) -> bool:
         return False
     if now - seen >= settings.SESSION_SEEN_REFRESH_SECONDS:
         if not noted:
-            _note_short(session)
+            short = _holds_access_role(session)
             # A membership gained since may end the session already: check
             # the short ends from the last seen time before this refresh.
-            if now >= _ends(started, seen, short=_is_short(session)):
+            if now >= _ends(started, seen, short=short):
                 return False
-        _set_times(session, started, now)
-    elif noted:
+            if touch:
+                session[SESSION_SHORT_KEY] = short
+        if touch:
+            _set_times(session, started, now)
+            return True
+    if noted:
         _set_times(session, started, seen)
     return True
 

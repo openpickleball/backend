@@ -279,9 +279,9 @@ def test_the_organizer_page_hides_the_rereview_from_a_viewer_without_review() ->
 # Operations page
 
 
-def _moderation(html: str) -> str:
+def _review_queues(html: str) -> str:
     match = re.search(
-        r'<div class="module" id="ops-moderation">(.*?)</div>', html, re.DOTALL
+        r'<div class="module" id="ops-facts">(.*?)</div>', html, re.DOTALL
     )
     assert match
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", match.group(1)))
@@ -297,10 +297,13 @@ def test_the_operations_page_counts_questions_and_rereviews() -> None:
         asked_at=timezone.now() - timedelta(days=30)
     )
     _rereview()
+    activity = reverse("admin:operations_tab", args=["activity"])
     staff: User = UserFactory.create(is_staff=True)
+    # The counts need the permission of the list they are in (ADR 0165).
+    assert _client(staff).get(activity).status_code == 403
 
-    html = _client(staff).get(reverse("admin:operations")).content.decode()
-    section = _moderation(html)
+    html = _client(moderator).get(activity).content.decode()
+    section = _review_queues(html)
 
     assert "Open moderator questions 2" in section
     assert "Overdue moderator questions 1" in section

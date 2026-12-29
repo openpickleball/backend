@@ -583,6 +583,34 @@ def _optional_origin(name: str, *, require_https: bool, reason: str = "") -> str
     return value
 
 
+# A link for staff to follow: https, a host, an optional port, then any
+# path and query of printable ASCII. No user info, fragment, space,
+# backslash, or control character.
+_LINK_URL = re.compile(
+    r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*"
+    r"(?::(?P<port>[1-9][0-9]{0,4}))?"
+    r"(?:[/?][!\"$-\[\]-~]*)?"
+)
+
+
+def _link_url(name: str) -> str:
+    """Read an optional https link, failing fast without echoing it.
+
+    Unset or empty gives "", and the page then leaves the link out.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return ""
+    match = _LINK_URL.fullmatch(value)
+    if match is None or int(match.group("port") or 1) > 65535:
+        raise ImproperlyConfigured(
+            f"{name} is not a link. Use an https URL with a host, with no user "
+            "info, fragment, space, or backslash, or leave it empty (see "
+            ".env.example)."
+        )
+    return value
+
+
 # A WebAuthn relying party ID: a lowercase DNS name of labels made of
 # a-z, 0-9, and inner hyphens, with at least one dot and a last label
 # that is not all digits (so no IP address), or localhost. No scheme,
@@ -1128,10 +1156,14 @@ INSTALLED_APPS = [
     # organizers, events, and partners (#580, ADR 0143).
     "apps.network",
     # A player's insights about their own matches, such as the activity
-    # calendar (#726), the published prediction results (#724), and the
+    # calendar (#726), where they stand in their age group and division
+    # (#738, ADR 0168), the published prediction results (#724), and the
     # stored releases of the community charts (#722, ADR 0153) and of OPEN's
     # own prediction results (#735, ADR 0164).
     "apps.insights",
+    # The charts and tiles of the admin's Operations pages (#805, ADR 0165):
+    # typed components, their templates, and the vendored Chart.js. No models.
+    "apps.charts",
     # OPEN's own measurements of its services over time, for the staff
     # Operations page (#804, ADR 0165). Totals only, no personal data.
     "apps.operations",
@@ -1332,7 +1364,8 @@ MIDDLEWARE = [
     # Refuses an oversized body on the CSV results upload route and its
     # preview's (#760) before anything reads it (#71). It must come before CsrfViewMiddleware.
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
-    # The same for the profile picture upload route (#169, ADR 0107).
+    # The same for the profile picture and Club picture upload routes (#169,
+    # ADR 0107, #885, ADR 0172).
     "apps.players.upload_limits.PictureBodyLimitMiddleware",
     # Makes a response that sets or deletes a cookie private, never
     # public, so no shared cache replays a cookie (#578, ADR 0129). Before
@@ -1737,8 +1770,8 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=40),
         "options": {"expire_seconds": 3600},
     },
-    # Retries queued profile picture deletions and deletes stored pictures
-    # no Player names after a day (#169, ADR 0107). A run missed for an
+    # Retries queued picture deletions and deletes stored pictures no Player
+    # and no Club names after a day (#169, ADR 0107, #885, ADR 0172). A run missed for an
     # hour is dropped.
     "sweep-profile-pictures": {
         "task": "apps.players.tasks.sweep_profile_pictures",
@@ -1772,8 +1805,8 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Stores the time a worker last ran a task, for the staff Operations
-    # page (#66). Like most entries, it is also a Sentry cron monitor
-    # (#65). A run missed for 5 minutes is dropped.
+    # page (#66). It is the only entry that is also a Sentry cron monitor
+    # (#142, config/sentry.py). A run missed for 5 minutes is dropped.
     "worker-heartbeat": {
         "task": "config.heartbeat",
         "schedule": crontab(minute="*/5"),
@@ -1831,8 +1864,7 @@ CELERY_BEAT_SCHEDULE = {
     # runs each minute uses (a test checks it): the queue lengths then do
     # not count what beat has just sent, and the heartbeat's age stays
     # steady. A run missed for 2 minutes is dropped, when its own 5 minutes
-    # end, since a later run stores the next sample anyway. No Sentry cron
-    # monitor (config/sentry.py).
+    # end, since a later run stores the next sample anyway.
     "take-operations-samples": {
         "task": "apps.operations.tasks.take_samples",
         "schedule": crontab(minute="3-59/5"),
@@ -1840,8 +1872,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     # Turns each finished UTC day of operations samples into daily rows and
     # deletes the rows past their limits (#804, ADR 0165). It catches up on
-    # days it missed, so a run missed for an hour is dropped. No Sentry cron
-    # monitor.
+    # days it missed, so a run missed for an hour is dropped.
     "roll-up-operations-samples": {
         "task": "apps.operations.tasks.roll_up_samples",
         "schedule": crontab(hour=0, minute=27),
@@ -1850,11 +1881,21 @@ CELERY_BEAT_SCHEDULE = {
     # Logs an error when the public status page's checks have stopped
     # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
     # on. Seven minutes past each quarter hour, away from the entries that
-    # start on it. It has no Sentry cron monitor (config/sentry.py). A run
-    # missed for 15 minutes is dropped.
+    # start on it. A run missed for 15 minutes is dropped.
     "check-status-page-runs": {
         "task": "config.check_status_page_runs",
         "schedule": crontab(minute="7-59/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Logs an error for each entry of this schedule that is late or keeps
+    # failing (#142, ADR 0169, config/scheduled_jobs.py). A new entry needs
+    # a crontab and expire_seconds to be watched, and nothing else (a test
+    # checks both). Eleven minutes past each quarter hour, away from the
+    # entries that start on it and from the sampling minutes. A run missed
+    # for 15 minutes is dropped.
+    "check-scheduled-jobs": {
+        "task": "config.check_scheduled_jobs",
+        "schedule": crontab(minute="11-59/15"),
         "options": {"expire_seconds": 900},
     },
 }
@@ -2008,6 +2049,16 @@ API_PARTNER_THROTTLE_PER_DAY = _rate("API_PARTNER_THROTTLE_PER_DAY", 10_000)
 API_ORGANIZER_REPORT_THROTTLE_PER_DAY = _rate(
     "API_ORGANIZER_REPORT_THROTTLE_PER_DAY", 5
 )
+# Reports of Clubs per Account per day (#888, ADR 0171), the report
+# operation's own throttle, apart from the Account throttle.
+API_CLUB_REPORT_THROTTLE_PER_DAY = _rate("API_CLUB_REPORT_THROTTLE_PER_DAY", 5)
+# Club picture uploads, and reports of Club pictures, per Account per day
+# (#885, ADR 0172), each operation's own throttle, apart from the Account
+# throttle and from the profile picture ones.
+API_CLUB_PICTURE_THROTTLE_PER_DAY = _rate("API_CLUB_PICTURE_THROTTLE_PER_DAY", 10)
+API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY = _rate(
+    "API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY", 5
+)
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
@@ -2028,14 +2079,17 @@ API_ORGANIZER_INVITE_THROTTLE_PER_DAY = _rate(
 API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 # Evidence check runs an Organizer's admins may ask for per Organizer per
 # hour (#373), counted after the admin check, apart from the Account
-# throttle: each run fetches the Organizer's links.
+# throttle: each run fetches the Organizer's links. Counted per Account
+# too, over all its Organizers, at this times
+# ORGANIZER_CREATE_LIMIT_PER_ACCOUNT, so a closed Organizer gives no new
+# budget (#889).
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
 )
 # New verification requests per Organizer per day (#687), counted after the
 # admin check and the 409s, apart from the Account throttle:
 # an admin can withdraw a request and send another, and each one reaches
-# moderators.
+# moderators. Counted per Account too, like the check runs (#889).
 API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY = _rate(
     "API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY", 5
 )
@@ -2760,17 +2814,22 @@ STORAGES = {
 # under var/profile-pictures otherwise (development). Tests use memory
 # storage (config/test_runner.py). A bucket needs its own endpoint and
 # keys, so boto3 never falls back to AWS variables or files on the host.
-# With DEBUG off and the setting on, a bucket is required. Errors name the
+# With DEBUG off and a setting on, a bucket is required. Errors name the
 # variable, never a value.
 PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
+# Club pictures (#885, ADR 0172) are kept in the same storage and turned on
+# apart, so profile pictures that are on do not turn them on.
+CLUB_PICTURES_ENABLED = _flag("CLUB_PICTURES_ENABLED", DEBUG)
 
 
-def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
+def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]:
+    """The storage of every picture. ``enabled_by`` names a switch that is
+    on, or is empty."""
     bucket = _raw("PROFILE_PICTURES_BUCKET").strip()
     if not bucket:
-        if enabled and not debug:
+        if enabled_by and not debug:
             raise ImproperlyConfigured(
-                "Set PROFILE_PICTURES_BUCKET when PROFILE_PICTURES_ENABLED is on "
+                f"Set PROFILE_PICTURES_BUCKET when {enabled_by} is on "
                 "and DJANGO_DEBUG is off (see .env.example)."
             )
         if not debug:
@@ -2807,7 +2866,10 @@ def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
 
 
 STORAGES["profile_pictures"] = _profile_pictures_storage(
-    debug=DEBUG, enabled=PROFILE_PICTURES_ENABLED
+    debug=DEBUG,
+    enabled_by=(PROFILE_PICTURES_ENABLED and "PROFILE_PICTURES_ENABLED")
+    or (CLUB_PICTURES_ENABLED and "CLUB_PICTURES_ENABLED")
+    or "",
 )
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
@@ -3119,6 +3181,14 @@ SENTRY_ENABLE_LOGS = _flag("SENTRY_ENABLE_LOGS", False)
 # local development, sandboxes, and self-hosted copies never call GitHub.
 # It reaches a maintainer only with SENTRY_DSN set.
 STATUS_CHECKS_ALERT_ENABLED = _flag("STATUS_CHECKS_ALERT_ENABLED", False)
+
+# The links on the staff Operations pages (#806). Each is left out when
+# empty, the default. A problem links to its section of the runbook, so
+# OPERATIONS_RUNBOOK_URL is the address of docs/runbook.md itself.
+OPERATIONS_APP_PLATFORM_URL = _link_url("OPERATIONS_APP_PLATFORM_URL")
+OPERATIONS_SENTRY_URL = _link_url("OPERATIONS_SENTRY_URL")
+OPERATIONS_STATUS_URL = _link_url("OPERATIONS_STATUS_URL")
+OPERATIONS_RUNBOOK_URL = _link_url("OPERATIONS_RUNBOOK_URL")
 
 if SENTRY_DSN:
     from config.sentry import init_sentry

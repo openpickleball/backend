@@ -22,10 +22,12 @@ from ninja import Router
 from ninja.pagination import paginate
 
 from apps.clubs.club_api import ClubCode
-from apps.clubs.models import Club, ClubOrganizerGrant, OrganizerMember
+from apps.clubs.models import ClubOrganizerGrant, OrganizerMember
+from apps.clubs.visibility import clubs_readable_by
 from apps.events.api import EventPagination
 from apps.events.models import Event
 from apps.events.schemas import ClubEventOut, club_event_out
+from apps.matches.api import request_account
 from apps.public_ids.api import get_by_public_code
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
@@ -54,9 +56,11 @@ def list_club_events(request: HttpRequest, code: ClubCode) -> QuerySet[Event]:
     For any signed-in Account. Lists the Events of verified organizers
     that the Club allows to name it and that still have a member. An
     Event's organizer is not shown.
-    An unknown code gets 404.
+    An unknown code gets 404, and so does a Club OPEN moderators took down,
+    except for its own admins.
     """
-    club = get_by_public_code(Club.objects.only("pk"), code)
+    readable = clubs_readable_by(request_account(request))
+    club = get_by_public_code(readable.only("pk"), code)
     # Exists, not joins: an Organizer has several grants and members.
     granted = ClubOrganizerGrant.objects.filter(
         club_id=OuterRef("club_id"), organizer_id=OuterRef("organizer_id")

@@ -14,8 +14,8 @@
   it owns (#29; the applications stay), its data export (ADR 0051), its
   in-app notifications and push subscriptions (ADR 0075), its match
   notices waiting for a digest email (``NoticeDigestEntry``, #37), the
-  Organizer Reports it filed (an open one is closed first, with an Audit
-  Event), the Organizer and Club Invites addressed to its addresses or
+  Organizer Reports and Club Reports (#888) it filed (an open one is closed first, with
+  an Audit Event), the Organizer and Club Invites addressed to its addresses or
   sent by it (#229, #230), queued emails to its addresses, and the admin
   log entries tied to it;
 - its Organizer memberships and Club Roles, through ``apps.audit.access``
@@ -41,6 +41,9 @@
   Audit Event), and its Player's profile picture (#169, ADR 0107): every
   open report on it is closed with rule ``player_deleted``, its key and
   version are cleared, and its stored objects are deleted after commit;
+- the Club Picture Reports it filed (#885, ADR 0172), an open one closed
+  first with an Audit Event. A Club picture it uploaded stays: it is the
+  Club's;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
@@ -81,7 +84,9 @@ application's trial match, which takes the acting Account the same way,
 #559), then every Organizer of its memberships and of its reports by id
 (``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
 take an Organizer before its report or membership rows), then the
-membership and report rows, then the Account's Partner Applications by
+membership and report rows (Club Reports and then Club Picture Reports
+last, never their Club, #888, #885),
+then the Account's Partner Applications by
 id (``FOR UPDATE``). The Player's rating percentiles are deleted under
 the Player lock, locked by row id first. The percentile refresh (#57)
 takes each Player whose rows it writes ``FOR KEY SHARE`` before any
@@ -138,8 +143,13 @@ from apps.audit.access import (
 )
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.clubs.club_picture_reports import delete_reporter_club_picture_reports
+from apps.clubs.club_reports import delete_reporter_club_reports
 from apps.clubs.models import (
+    REMOVED_ORGANIZER_NAME,
     ClubInvite,
+    ClubPictureReport,
+    ClubReport,
     ClubRole,
     MemberRole,
     Organizer,
@@ -181,9 +191,6 @@ from apps.webhooks.outbox import delete_events_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
-
-# The name of an Organizer whose only member deleted their Account.
-REMOVED_ORGANIZER_NAME = "Removed organizer"
 
 # The Player fields Account deletion clears on a kept Player, and the
 # value each takes. Display name is required, so it takes a placeholder.
@@ -286,6 +293,8 @@ def delete_account(
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
         delete_reporter_reports(locked, actor=event_actor)
+        delete_reporter_club_reports(locked, actor=event_actor)
+        delete_reporter_club_picture_reports(locked, actor=event_actor)
         # The Picture Reports it filed and the ones on its Player (#169,
         # ADR 0107), after the Player lock, all in one query ordered by
         # row id, so two deletions never wait on each other's rows.
@@ -576,6 +585,11 @@ def _log_targets(
         (
             OrganizerReport,
             _pks(OrganizerReport.objects.filter(reporter_id=account.pk)),
+        ),
+        (ClubReport, _pks(ClubReport.objects.filter(reporter_id=account.pk))),
+        (
+            ClubPictureReport,
+            _pks(ClubPictureReport.objects.filter(reporter_id=account.pk)),
         ),
     ]
     if player is not None:

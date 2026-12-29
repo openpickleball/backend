@@ -10,11 +10,12 @@ no rating is computed or rounded here (hard rule 2).
 ``ranking_candidates()`` is the one eligibility function. Every ranking
 query, this one and any later one (the MCP tool, #262, or a partner
 ranking, which needs its own ADR first), builds its candidates through it,
-so a setting that keeps a player out of a ranking is read in one place
-only. It never reads an age: a player aged 13 to 17 is kept out by
-``ranking_visibility``, which starts private for them and which they
-cannot widen before 18 (ADR 0097), so no ranking changes on an 18th
-birthday (ADR 0031). It reads no current ratings setting: every
+so a setting that keeps a player out of a ranking is applied in one place
+only. (The group standing also reads the player's own ``ranking_visibility``,
+only to say why they have none, ADR 0168.) It never reads an age: a player
+aged 13 to 17 is kept out by ``ranking_visibility``, which starts private
+for them and which they cannot widen before 18 (ADR 0097), so no ranking
+changes on an 18th birthday (ADR 0031). It reads no current ratings setting: every
 signed-in Account sees current ratings (ADR 0097). The viewer's own entry
 follows the same rules as everyone else's, and no "my position" is
 offered (ADR 0074 decision 1).

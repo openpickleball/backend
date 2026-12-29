@@ -1,0 +1,7 @@
+<div class="chart chart-tile" id="{{ chart.id }}" role="group" aria-labelledby="{{ chart.id }}--title">
+<h3 id="{{ chart.id }}--title" class="chart-title">{{ chart.title }}</h3>
+{% if chart.message %}<p class="chart-message">{{ chart.message }}</p>{% else %}<p class="chart-number">{{ chart.value_text }}</p>
+<p class="chart-note">{{ chart.change_text }}</p>
+{% if chart.has_plot %}{% include "charts/plot.html" %}
+{% include "charts/text.html" %}{% endif %}{% endif %}
+</div>

@@ -57,7 +57,9 @@ if TYPE_CHECKING:
 
 _HOME_CLUB_IN = (
     "The OPEN Code of the Club the player plays at, or null for none. An "
-    "unknown or malformed code is refused with a 422 on home_club."
+    "unknown or malformed code is refused with a 422 on home_club, and so "
+    "is a Club that is not available now, because an OPEN moderator took "
+    "its page down."
 )
 _HOME_CLUB_VISIBILITY = (
     "Who may see the player's home club. It covers the home club only: the "
@@ -183,8 +185,9 @@ _GENDER_DIVISION_VISIBILITY = (
     "Rankings exist only for singles and doubles, and follow their own "
     "settings. It also decides the ratings_by_division chart "
     "(GET /api/v1/insights/community): private leaves the player out of it "
-    "from its next release. It does not cover a partner application the "
-    "player allowed to "
+    "from its next release, and ends the player's own standing in their "
+    "division (GET /api/v1/me/insights/group-standing) at once. It does not "
+    "cover a partner application the player allowed to "
     "see their gender division through Log in with OPEN."
 )
 _AGE_GROUP_VISIBILITY = (
@@ -194,7 +197,9 @@ _AGE_GROUP_VISIBILITY = (
     "change it; the player may change it at any age. Neither is shown to "
     "anyone before 18, whatever this setting. It also decides the "
     "ratings_by_age chart (GET /api/v1/insights/community): private leaves "
-    "the player out of it from its next release. It does not cover a partner "
+    "the player out of it from its next release, and ends the player's own "
+    "standing in their age group (GET /api/v1/me/insights/group-standing) at "
+    "once. It does not cover a partner "
     "application the player allowed to see their age through Log in with OPEN."
 )
 
@@ -238,7 +243,8 @@ _RANKING_VISIBILITY = (
     "OPEN ratings, singles and doubles. It also decides the community stats: "
     "private leaves the player out of every community chart about players, "
     "such as the rating spread (GET /api/v1/insights/community), from its next "
-    "release."
+    "release, and ends the player's own standing in their age group and "
+    "division (GET /api/v1/me/insights/group-standing) at once."
     + _RANKING_NOTE
     + " Not to signed_in while name_format_locked is true (the player is 13 "
     "to 17), so a player aged 13 to 17 is in no ranking. Changing it to "
@@ -449,9 +455,10 @@ class HomeClubOut(Schema):
 
 
 def home_club_out(player: Player) -> HomeClubOut | None:
-    """The player's home club, or None when they have none."""
+    """The player's home club, or None when they have none or OPEN moderators
+    took it down (#888). The stored choice stays for a put back."""
     club = player.home_club
-    if club is None:
+    if club is None or club.taken_down_at is not None:
         return None
     return HomeClubOut(code=club.public_code, name=club.name)
 
@@ -479,8 +486,9 @@ class MyPlayerOut(Schema):
     required (issue #215). ``first_name`` and ``last_name`` are the names
     given at signup, ``""`` only for a Player stored before them whose
     stored name did not split (ADR 0062). A client that needs the full
-    name joins the two (ADR 0119). ``home_club`` is null when the player
-    has none (issue #157).
+    name joins the two (ADR 0119). ``home_club`` is null when the player has
+    none (issue #157), and while OPEN moderators have the Club taken down
+    (#888): the choice is kept.
     """
 
     code: str
@@ -496,7 +504,17 @@ class MyPlayerOut(Schema):
     estimated_rating_given_at: datetime | None = Field(
         description="When the player gave the estimate; null without one."
     )
-    home_club: HomeClubOut | None
+    home_club: HomeClubOut | None = Field(
+        description=(
+            "The Club the player says they play at. Null when they have none, "
+            "and while the Club is not available, because an OPEN moderator "
+            "took its page down. OPEN keeps the choice then, and it comes "
+            "back with the Club, unless the player sends another home club or "
+            "null. So send home_club in an update only when the player "
+            "changed it. The player's data export always holds the kept "
+            "choice."
+        )
+    )
     recorded_match_emails: bool = Field(description=_RECORDED_MATCH_EMAILS)
     rating_change_emails: bool = Field(description=_RATING_CHANGE_EMAILS)
     privacy: PrivacyOut
@@ -552,7 +570,8 @@ class PlayerProfileOut(Schema):
     ``city_region_visibility`` hides them from the viewer, and when they
     are empty, so the answer never tells the two apart. ``home_club`` is
     null when the player's ``home_club_visibility`` hides it from the
-    viewer, and when the player has none, alike (issue #157).
+    viewer, when the player has none, and while OPEN moderators have the Club
+    taken down (#888), alike (issue #157).
     ``gender_division``, ``age``, and ``age_group`` are null when their
     settings hide them from the viewer, and when the birth year and month
     or the gender division were removed, alike; ``age`` and ``age_group``
@@ -566,9 +585,10 @@ class PlayerProfileOut(Schema):
     home_club: HomeClubOut | None = Field(
         description=(
             "The Club the player says they play at, while their privacy "
-            "settings let the viewer see it; null otherwise and when they "
-            "have none. The player's match history still names each "
-            "match's Club."
+            "settings let the viewer see it; null otherwise, when they have "
+            "none, and while the Club is not available, because an OPEN "
+            "moderator took its page down. The player's match history still "
+            "names each match's Club."
         )
     )
     age: int | None = Field(

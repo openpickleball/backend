@@ -1259,7 +1259,12 @@ def check_not_live(community: Community) -> None:
 
 
 # Send these to every operation: some need them, and the others ignore them.
-QUERY: Final = {"year": "2026", "month": "6", "format": "doubles"}
+QUERY: Final = {
+    "year": "2026",
+    "month": "6",
+    "format": "doubles",
+    "rating_format": "doubles",
+}
 
 
 def insights_operations(api: NinjaAPI) -> list[tuple[str, str]]:

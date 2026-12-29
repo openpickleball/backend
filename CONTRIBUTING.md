@@ -175,7 +175,7 @@ uv run python scripts/audit_dependencies.py
 
 ## OpenSSF Best Practices entry
 
-OPEN plans an entry for this repository at [bestpractices.dev](https://www.bestpractices.dev/), the OpenSSF Best Practices badge ([#400](https://github.com/openpickleball/backend/issues/400)). Its answers are public statements about the project, so each one must be true of `main` and link to its evidence.
+This repository has an entry at bestpractices.dev for the OpenSSF Best Practices badge: [project 18906](https://www.bestpractices.dev/projects/18906). Its answers are public statements about the project, so each one must be true of `main` and link to its evidence.
 
 - **Owner:** the maintainer who creates the entry owns it and keeps its answers current.
 - **Review:** the owner reviews the answers when the way this project reports, fixes, scans for, or announces security problems changes, and when its release or test process changes. If your pull request changes one of these, say so in its description.

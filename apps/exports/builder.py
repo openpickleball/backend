@@ -52,6 +52,10 @@ from pydantic import JsonValue
 from apps.accounts.models import AgreementAcceptance
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import (
+    ClubPictureReport,
+    ClubPictureReportReason,
+    ClubReport,
+    ClubReportReason,
     ClubRole,
     ClubRoleKind,
     MemberRole,
@@ -69,6 +73,8 @@ from apps.exports.schemas import (
     ExportAccountOut,
     ExportAgreementOut,
     ExportAuditEventOut,
+    ExportClubPictureReportOut,
+    ExportClubReportOut,
     ExportClubRoleOut,
     ExportConfirmationOut,
     ExportConnectedProviderOut,
@@ -126,7 +132,7 @@ from apps.players.models import (
     PlayerPrivacy,
     SignupHold,
 )
-from apps.players.schemas import MyPlayerOut, my_player_out
+from apps.players.schemas import HomeClubOut, MyPlayerOut, my_player_out
 from apps.public_ids.models import PublicCodeModel
 from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.schemas import (
@@ -174,6 +180,8 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         organizer_memberships=_memberships(account),
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
+        club_reports=_club_reports(account),
+        club_picture_reports=_club_picture_reports(account),
         picture_reports=_picture_reports(account),
         organizer_verification_requests=_verification_requests(account),
         partner_applications=_partner_applications(account),
@@ -297,7 +305,13 @@ def _profile(player: Player | None) -> MyPlayerOut | None:
     if player is None:
         return None
     privacy: PlayerPrivacy = player.privacy
-    return my_player_out(player, privacy)
+    out = my_player_out(player, privacy)
+    if player.home_club is not None:
+        # What is stored, so a Club that was taken down too (#888).
+        out.home_club = HomeClubOut(
+            code=player.home_club.public_code, name=player.home_club.name
+        )
+    return out
 
 
 def _profile_picture(player: Player | None) -> ExportProfilePictureOut | None:
@@ -591,6 +605,44 @@ def _organizer_reports(account: "_User") -> list[ExportOrganizerReportOut]:
         ExportOrganizerReportOut(
             organizer=row.organizer.public_code,
             reason=OrganizerReportReason(row.reason),
+            created_at=row.created_at,
+            closed_at=row.closed_at,
+        )
+        for row in rows
+    ]
+
+
+def _club_reports(account: "_User") -> list[ExportClubReportOut]:
+    # As the Organizer Reports: never the close reason or the closer.
+    rows = (
+        ClubReport.objects.filter(reporter_id=account.pk)
+        .select_related("club")
+        .only("reason", "created_at", "closed_at", "club__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportClubReportOut(
+            club=row.club.public_code,
+            reason=ClubReportReason(row.reason),
+            created_at=row.created_at,
+            closed_at=row.closed_at,
+        )
+        for row in rows
+    ]
+
+
+def _club_picture_reports(account: "_User") -> list[ExportClubPictureReportOut]:
+    # As the Club Reports: never the close reason or the closer.
+    rows = (
+        ClubPictureReport.objects.filter(reporter_id=account.pk)
+        .select_related("club")
+        .only("reason", "created_at", "closed_at", "club__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportClubPictureReportOut(
+            club=row.club.public_code,
+            reason=ClubPictureReportReason(row.reason),
             created_at=row.created_at,
             closed_at=row.closed_at,
         )

@@ -18,8 +18,9 @@ removal also needs a recent two-factor step (``require_step_up``, ADR
 0057), still before any lookup, since it changes who may name the Club.
 Anyone else, and an unknown or malformed Club code or grant, gets the
 same 404. A client_id that cannot be granted, for any reason, gets one
-fixed 422 on ``body.application`` that never repeats it; one the Club
-already grants gets 409 ``already_granted``.
+fixed 422 on ``body.application`` that never repeats it; one the Club already
+grants gets 409 ``already_granted``, and any grant while OPEN moderators have
+the Club taken down gets 409 ``club_taken_down`` (#888).
 """
 
 from django.http import Http404, HttpRequest
@@ -90,7 +91,9 @@ def list_club_application_grants(
         409: ErrorResponse,
     },
     operation_id="grant_club_application",
-    openapi_extra=conflict_responses(ConflictCode.ALREADY_GRANTED),
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_GRANTED, ConflictCode.CLUB_TAKEN_DOWN
+    ),
 )
 def grant_club_application(
     request: HttpRequest, code: ClubCode, payload: ApplicationGrantIn
@@ -103,8 +106,8 @@ def grant_club_application(
     confirm a match, and it does not cover a match with an Event, which
     needs the Club's grant to that Event's Organizer. Only an application
     OPEN approved to submit matches directly can be granted; any other
-    client_id gets the same 422. 409 when the Club already grants it. The
-    Club's other admins are told by email.
+    client_id gets the same 422. 409 when the Club already grants it, or
+    OPEN moderators took the Club down. The Club's other admins are told by email.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again

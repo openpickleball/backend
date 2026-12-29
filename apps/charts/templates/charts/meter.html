@@ -1,0 +1,6 @@
+<div class="chart chart-tile chart-is-{{ chart.status.value }}" id="{{ chart.id }}" role="group" aria-labelledby="{{ chart.id }}--title">
+<h3 id="{{ chart.id }}--title" class="chart-title">{{ chart.title }}</h3>
+{% if chart.message %}<p class="chart-message">{{ chart.message }}</p>{% else %}<p class="chart-word">{{ chart.status.word }}</p>
+<svg class="chart-meter" width="100%" height="12" aria-hidden="true"><rect class="chart-meter-track" width="100%" height="12"></rect><rect class="chart-meter-bar" width="{{ chart.bar_width }}" height="12"></rect></svg>
+<p class="chart-note">{{ chart.text }}</p>{% endif %}
+</div>

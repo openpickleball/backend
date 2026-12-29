@@ -48,54 +48,20 @@ from sentry_sdk.integrations.logging import (
     ignore_logger,
     ignore_logger_for_events,
 )
-from sentry_sdk.types import Event, Hint, Log, MonitorConfig, SpanJSON
+from sentry_sdk.types import Event, Hint, Log, SpanJSON
 
 FILTERED: Final = "[Filtered]"
 
-# Cron monitors (#65). Every Celery Beat entry but the ones excluded
-# below becomes a monitor named after the entry, with the entry's
-# schedule, through the Celery integration: beat checks in when it sends
-# the task and the worker when the task ends, so a job that stops
-# running, never reaches a worker, or fails shows as a failed monitor.
-# The replay entry is left out of the automatic monitors and checks in
-# from the task itself, so its monitor can carry a maximum runtime. Only
-# the runs beat sent check in: the task is also queued after match
-# changes, and those runs must not hide a beat that stopped.
-REPLAY_MONITOR_SLUG: Final = "replay-ratings"
-# The beat entry's schedule (CELERY_BEAT_SCHEDULE["replay-ratings"], a
-# test keeps them equal). A run missed for 15 minutes is dropped, so the
-# margin is one interval. The task's hard time limit is 30 minutes.
-REPLAY_MONITOR_CONFIG: Final[MonitorConfig] = {
-    "schedule": {"type": "crontab", "value": "*/15 * * * *"},
-    "timezone": "UTC",
-    "checkin_margin": 15,
-    "max_runtime": 30,
-}
-# recompute_ratings (#48, ADR 0058) is run by hand, after an engine or
-# spec change, so it has no real schedule. Sentry needs one, so it is a
-# year, with a day's margin: the monitor reports a run that fails or
-# passes its maximum runtime, and a year with no run at all as missed.
-RECOMPUTE_MONITOR_SLUG: Final = "recompute-ratings"
-RECOMPUTE_MONITOR_CONFIG: Final[MonitorConfig] = {
-    "schedule": {"type": "interval", "value": 1, "unit": "year"},
-    "timezone": "UTC",
-    "checkin_margin": 1440,
-    "max_runtime": 60,
-}
-
-# The status page alert (#544, config/status_page_alert.py) has no monitor.
-# It alerts through an error event of its own, and the other entries'
-# monitors already report a stopped beat or worker, so a monitor would only
-# use up quota.
-STATUS_PAGE_BEAT_ENTRY: Final = "check-status-page-runs"
-
-# The operations samples (#804, ADR 0165 OD20) have no monitors either.
-# worker-heartbeat runs as often on the same queue and has one, so more
-# would only use up quota. An error in a task still sends an error event.
-OPERATIONS_BEAT_ENTRIES: Final = (
-    "take-operations-samples",
-    "roll-up-operations-samples",
-)
+# The one Celery Beat entry with a cron monitor (#142, ADR 0169). Through the
+# Celery integration, beat checks in when it sends the task and the worker
+# when the task ends, so the monitor reports a stopped beat or worker, which
+# nothing on the worker can report itself. Every other entry is watched by
+# config/scheduled_jobs.py, which reports a late or failing job as an error
+# event. Those events must keep their fingerprint in the scrub hooks.
+HEARTBEAT_BEAT_ENTRY: Final = "worker-heartbeat"
+# Matches every other entry's name. The SDK adds "$" to a pattern that does
+# not end in one, so this ends in ".*$": a bare lookahead would match no name.
+OTHER_BEAT_ENTRIES: Final = f"^(?!{re.escape(HEARTBEAT_BEAT_ENTRY)}$).*$"
 
 # Request headers and WSGI values kept on an event. Everything else goes:
 # cookies, Authorization, allauth's session token and emailed keys, the
@@ -547,14 +513,7 @@ def init_sentry(
             DjangoIntegration(cache_spans=False),
             CeleryIntegration(
                 monitor_beat_tasks=True,
-                exclude_beat_tasks=[
-                    f"^{re.escape(name)}$"
-                    for name in (
-                        REPLAY_MONITOR_SLUG,
-                        STATUS_PAGE_BEAT_ENTRY,
-                        *OPERATIONS_BEAT_ENTRIES,
-                    )
-                ],
+                exclude_beat_tasks=[OTHER_BEAT_ENTRIES],
             ),
             # sentry-sdk 3 no longer turns this on by itself. Error records
             # become events, as before; records become Sentry logs only

@@ -56,7 +56,6 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import connection
 from django.db.models import (
     BooleanField,
     Case,
@@ -80,7 +79,7 @@ from apps.accounts.locks import hold_active_account
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
-from apps.clubs.models import Organizer, OrganizerMember
+from apps.clubs.models import OrganizerMember, hold_open_organizer
 from apps.partners.approval import (
     CHANGED_SINCE_REVIEW,
     DIRECT_FIRST_STALE,
@@ -258,23 +257,15 @@ def _hold_undeleted_account(account_id: int) -> bool:
 
 def _hold_organizer(organizer_id: int) -> bool:
     """Hold the Organizer row ``FOR KEY SHARE`` and return whether it
-    still exists (#633): one with no application can be deleted after the
-    form checked it.
+    still exists (#633) and is open (#889): one with no application can be
+    deleted or closed after the form checked it.
 
     Taken after the owner Account and before the application row, it
     waits for the ``FOR UPDATE`` that Account deletion, member changes,
-    verify, and unverify take on the Organizer, so a save never holds the
-    application while it waits for the Organizer. ``FOR KEY SHARE``
-    conflicts only with ``FOR UPDATE``. Django has no share modes, so
-    this is raw SQL.
+    verify, unverify, and a close take on the Organizer, so a save never
+    holds the application while it waits for the Organizer.
     """
-    table = connection.ops.quote_name(Organizer._meta.db_table)
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
-            [organizer_id],
-        )
-        return cursor.fetchone() is not None
+    return hold_open_organizer(organizer_id)
 
 
 def _scope_set(request: HttpRequest) -> str | None:
@@ -568,7 +559,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         Refused with 403, writing nothing:
 
         - the application no longer exists, or the Organizer it names was
-          deleted;
+          deleted or closed (#889);
         - a field that ``get_readonly_fields`` names for the stored row,
           and that a full save writes, would get another value. That is
           the fields a review relied on, the registration data once given
@@ -595,7 +586,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         # deletion made read-only.
         owner_kept = obj.user_id is None or _hold_undeleted_account(obj.user_id)
         # An Organizer deleted since the form checked it would fail the
-        # foreign key check at commit.
+        # foreign key check at commit, and the model refuses a closed one.
         if obj.organizer_id is not None and not _hold_organizer(obj.organizer_id):
             raise PermissionDenied
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
@@ -632,11 +623,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     ) -> None:
         """Save a change only when the stored row still allows it
         (``_refuse_stale_save``), and an addition only when its owner
-        Account was not deleted and its Organizer still exists (#633):
-        the form checked both before a deletion in flight could commit,
-        so each is held here, before the insert, in Account deletion's
-        order (the Account, then the Organizer), and a deleted one
-        answers 403, writing nothing. Django's add and change views run
+        Account was not deleted and its Organizer still exists (#633) and
+        is open (#889): the form checked both before a deletion or a close
+        in flight could commit, so each is held here, before the insert,
+        in Account deletion's order (the Account, then the Organizer), and
+        a deleted or closed one answers 403, writing nothing. Django's add and change views run
         this in their transaction, so the locks last until the save
         commits."""
         if change:
