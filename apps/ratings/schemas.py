@@ -1963,6 +1963,10 @@ SIMULATION_LOWERING_WIN: Final = (
     "Your rating follows the share of points you win. You were expected to "
     "win a larger share, so this win would lower it."
 )
+SIMULATION_LOWERING_WIN_LITTLE: Final = (
+    "Your rating follows the share of points you win. You were expected to "
+    "win a larger share, so this win would lower it by less than 0.01."
+)
 SIMULATION_REPEAT_LIMIT: Final = (
     "This match would not count, so it would not change your rating. The "
     "same two teams have already reported as many matches themselves as OPEN "
