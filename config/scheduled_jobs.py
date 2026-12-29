@@ -137,6 +137,14 @@ def next_due(schedule: Any, after: datetime) -> datetime:
     return due
 
 
+def hard_limit(task_name: str) -> float:
+    """The seconds after which Celery stops a run of the task."""
+    limit: float = (
+        current_app.tasks[task_name].time_limit or settings.CELERY_TASK_TIME_LIMIT
+    )
+    return limit
+
+
 def grace(entry: dict[str, Any]) -> timedelta:
     """How long after its due time a run of the entry may still succeed.
 
@@ -144,8 +152,7 @@ def grace(entry: dict[str, Any]) -> timedelta:
     stopped at its hard time limit, so no run ends later than both
     together.
     """
-    task = current_app.tasks[entry["task"]]
-    limit = task.time_limit or settings.CELERY_TASK_TIME_LIMIT
+    limit = hard_limit(entry["task"])
     longest = timedelta(seconds=entry["options"]["expire_seconds"] + limit)
     return max(LATE_AFTER, longest)
 

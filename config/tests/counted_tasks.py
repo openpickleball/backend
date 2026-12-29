@@ -1,0 +1,79 @@
+"""Runs a task as a worker's child process does, for tests of the task
+counters (#807). Celery's own tracer sends the real signals. Made-up data
+only."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import pytest
+from billiard.exceptions import SoftTimeLimitExceeded
+from celery import Task, shared_task
+from celery.app.trace import build_tracer
+from celery.exceptions import Ignore, Reject
+
+from config import celery_app, task_counters
+
+NAME = "config.tests.made_up_counted_task"
+
+
+@shared_task(bind=True, name=NAME, time_limit=300, max_retries=5)
+def made_up_counted_task(self: "Task[..., Any]", outcome: str = "ok") -> str:
+    """Ends as ``outcome`` says. Its error repeats the argument."""
+    match outcome:
+        case "ok":
+            return outcome
+        case "retry":
+            raise self.retry(countdown=60)
+        case "ignore":
+            raise Ignore
+        case "reject":
+            raise Reject(outcome, requeue=False)
+        case "exit":
+            raise SystemExit(1)
+        case "soft limit":
+            raise SoftTimeLimitExceeded
+        case "nested":
+            made_up_counted_task.apply()
+            return outcome
+    raise RuntimeError(f"made-up failure for {outcome}")
+
+
+def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
+    """One run in this process, sent by beat when ``entry`` is given."""
+    task = task or made_up_counted_task
+    request: dict[str, Any] = {
+        "id": "made-up-task-id",
+        "delivery_info": {"routing_key": "default"},
+        "hostname": "celery@made-up-host",
+        "is_eager": False,
+    }
+    if entry:
+        request["periodic_task_name"] = entry
+    trace = build_tracer(task.name, task, app=celery_app)
+    trace("made-up-task-id", [outcome], {}, request)
+
+
+@contextmanager
+def child_process(slot: int = 0) -> Iterator[None]:
+    """This process counts as a new child of the worker while inside."""
+    task_counters.main_started()
+    task_counters.child_started(slot)
+    try:
+        yield
+    finally:
+        task_counters.forget()
+
+
+def replace_child(slot: int = 0) -> None:
+    """The worker starts a new child in the slot of one that is gone."""
+    assert task_counters._child is not None
+    token, _, _ = task_counters._child.field.partition(":")
+    task_counters._main = task_counters._Main(token)
+    task_counters.child_started(slot)
+
+
+@pytest.fixture
+def child() -> Iterator[None]:
+    with child_process():
+        yield
