@@ -41,6 +41,7 @@ from django.db import connection, models
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.text import slugify
 
 from apps.accounts.tests.factories import UserFactory
@@ -357,6 +358,9 @@ def find_personal_data(text: str) -> list[str]:
         for found in pattern.findall(text)
         if _is_ip_address(found)
     ]
+    # Known ones apart: a colon beside an address, as in a cache key, makes
+    # it unclear where an IPv6 address begins and ends.
+    addresses += [address for address in IP_ADDRESSES if address in lower]
     kinds: dict[str, Iterable[str]] = {
         "marked text": re.findall(rf"\S*{MARK}\S*", lower),
         "an email address": _EMAIL.findall(text),
@@ -556,18 +560,20 @@ def check_access(client: Client, account: "_User", tabs: Iterable[Tab]) -> list[
     ``client`` is signed in as ``account``.
     """
     problems = []
+    overviews = []
     for headers in ({}, FRAGMENT, REFRESH):
         response = client.get(page_url(), headers=headers)
+        overviews.append(response.content.decode())
         expected = 200 if account.is_staff else 404
         if response.status_code != expected:
             problems.append(
                 f"the overview answers {response.status_code}, not {expected}"
             )
-    overview = client.get(page_url()).content.decode()
     for tab in tabs:
         parts = {
             **{
-                f'<th scope="row">{part.title}</th>': part.seen_by for part in tab.facts
+                f'<th scope="row">{escape(part.title)}</th>': part.seen_by
+                for part in tab.facts
             },
             **{f'id="ops-{slugify(p.title)}"': p.seen_by for p in tab.sections},
             **{f'id="{part.id}"': part.seen_by for part in tab.charts},
@@ -588,9 +594,22 @@ def check_access(client: Client, account: "_User", tabs: Iterable[Tab]) -> list[
                 for mark in parts
                 if opens and (mark in html) != (mark in visible)
             ]
-        for mark in (f'id="tile-{tab.slug}"', f'id="operations-tab-{tab.slug}"'):
-            if (mark in overview) != opens:
-                problems.append(f"the overview {'hides' if opens else 'shows'} {mark}")
+        on_overview = {
+            f'id="tile-{tab.slug}"': opens,
+            f'id="operations-tab-{tab.slug}"': opens,
+            **{
+                f'id="{chart.id}"': account.is_staff
+                and _may_see(account, chart.seen_by)
+                for chart in tab.charts
+                if chart.on_overview
+            },
+        }
+        problems += [
+            f"the overview {'hides' if expected_there else 'shows'} {mark}"
+            for mark, expected_there in on_overview.items()
+            for html in overviews
+            if (mark in html) != expected_there
+        ]
     return list(dict.fromkeys(problems))
 
 
@@ -603,10 +622,26 @@ _LOADS: Final = frozenset(
     }
 )
 _HREF_LOADS: Final = frozenset({"link", "use", "image", "base"})
-_CSS_URL: Final = re.compile(
-    r"(?:url\(|@import\s)\s*[\"']?([^\"')\s;]+)", re.IGNORECASE
-)
 _HOST: Final = "http://testserver"
+
+# Comments and data: values, which load nothing, or a string to keep whole:
+# it may hold the sign that begins a comment.
+_CSS_SKIPPED: Final = re.compile(
+    r"""/\*.*?\*/|"data:[^"]*"|'data:[^']*'|url\(\s*data:[^)]*\)"""
+    r"""|("[^"]*"|'[^']*')""",
+    re.IGNORECASE | re.DOTALL,
+)
+_CSS_ESCAPE: Final = re.compile(r"\\(?:([0-9a-f]{1,6})\s?|(.))", re.IGNORECASE)
+_CSS_HOST: Final = re.compile(r"(?:[a-z][a-z0-9+.-]*:)?//[^\s\"')]+", re.IGNORECASE)
+
+
+def _css_urls(css: str) -> list[str]:
+    """Each address with a host in ``css``, however it is written."""
+    kept = _CSS_SKIPPED.sub(lambda found: found[1] or " ", css)
+    plain = _CSS_ESCAPE.sub(
+        lambda found: found[2] or chr(min(int(found[1], 16), 0x10FFFF)), kept
+    )
+    return _CSS_HOST.findall(plain)
 
 
 class _Loads(HTMLParser):
@@ -617,11 +652,15 @@ class _Loads(HTMLParser):
         super().__init__()
         self.urls: list[str] = []
         self.stylesheets: list[str] = []
+        # The text of each style element and attribute.
+        self.css: list[str] = []
         self._in_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {name: value or "" for name, value in attrs}
         self._in_style = tag == "style"
+        if self._in_style:
+            self.css.append("")
         for name, value in values.items():
             if name == "srcset":
                 self.urls += [one.split()[0] for one in value.split(",") if one.strip()]
@@ -630,15 +669,17 @@ class _Loads(HTMLParser):
             ):
                 self.urls.append(value)
             elif name == "style":
-                self.urls += _CSS_URL.findall(value)
+                self.css.append(value)
         if tag == "link" and "stylesheet" in values.get("rel", ""):
             self.stylesheets.append(values.get("href", ""))
         if tag == "meta" and values.get("http-equiv", "").lower() == "refresh":
-            self.urls += re.findall(r"url=['\"]?([^'\"]+)", values.get("content", ""))
+            self.urls += re.findall(
+                r"url\s*=\s*['\"]?([^'\"]+)", values.get("content", ""), re.IGNORECASE
+            )
 
     def handle_data(self, data: str) -> None:
         if self._in_style:
-            self.urls += _CSS_URL.findall(data)
+            self.css[-1] += data
 
     def handle_endtag(self, tag: str) -> None:
         self._in_style = False
@@ -655,7 +696,9 @@ def check_no_other_host(html: str, headers: Mapping[str, str]) -> list[str]:
     """The page, our stylesheets, and what the policy would let it load."""
     page = _Loads()
     page.feed(html)
-    problems = [f"the page loads {url}" for url in page.urls if _is_elsewhere(url)]
+    page.close()
+    urls = [*page.urls, *(url for css in page.css for url in _css_urls(css))]
+    problems = [f"the page loads {url}" for url in urls if _is_elsewhere(url)]
     for href in page.stylesheets:
         path = finders.find(urlsplit(href).path.partition("/static/")[2])
         if path is None:
@@ -663,7 +706,7 @@ def check_no_other_host(html: str, headers: Mapping[str, str]) -> list[str]:
             continue
         problems += [
             f"{href} loads {url}"
-            for url in _CSS_URL.findall(Path(path).read_text())
+            for url in _css_urls(Path(path).read_text())
             if _is_elsewhere(url)
         ]
     policy = headers.get("Content-Security-Policy") or headers.get(
@@ -671,6 +714,10 @@ def check_no_other_host(html: str, headers: Mapping[str, str]) -> list[str]:
     )
     if not policy:
         problems.append("the page has no Content Security Policy")
+    elif "default-src" not in [
+        one.split()[0] for one in policy.split(";") if one.split()
+    ]:
+        problems.append("the policy has no default-src")
     problems += [
         f"the policy allows {source}"
         for directive in policy.split(";")
