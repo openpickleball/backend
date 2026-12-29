@@ -43,7 +43,7 @@ Rules:
 - **Read through the view.** `view.need(name, function)` runs a check once for each page, however many parts use it. When the check fails, only the parts that need it say "unavailable". Use one name for one check. Pass `database=False` for a check that does not use Postgres.
 - **A failed read must not hide a problem.** A judge that uses two reads first looks at what it knows. It is "unavailable" only when nothing it could read is wrong.
 - **Use `kept_check()` for a slow check.** A page load runs it and keeps the result for up to an hour. A refresh shows the kept result with its time, and never runs the check.
-- **Take a limit from `thresholds.py`**, or from the function behind the public status page. Never write one in a judge, so the dashboard and the status page agree.
+- **Take a limit from `thresholds.py`**, or from the function behind the public status page, so the dashboard and the status page agree. When a scheduled task is late comes from `config/scheduled_jobs.py`, so the dashboard and the alert agree. Never write a limit in a judge.
 - **No personal data.** Show counts, times, and codes. A count that only some staff may see goes in its own part.
 
 ## The Tasks tab
@@ -58,19 +58,27 @@ The tab (#807) has three sources. They answer different questions, so do not mix
 
 - A row of "Scheduled tasks" is one entry of the schedule. A row of "Task runs" is one task, whoever sent it, so its numbers also hold the runs that a request or a person started.
 - **Late:** no run succeeded for the grace time after one was due. **Failing:** runs failed since the last success. It is a warning at first, and a problem once the entry is also overdue, which is when the alert is sent. **Never ran:** OPEN knows of no success yet, and none is overdue.
-- While beat is stopped, the page shows entries as late, though no alert can say so: beat also sends the check that alerts. When beat is back, the page and the alert both give each entry its grace time again.
-- **Never finished:** the run started, and its process was killed or stopped at the hard time limit. A long run is not that. The page calls a run lost only when its worker gave no sign of life for 3 minutes, or when it is 2 minutes past its time limit.
+- While beat is stopped, the page shows entries as late, though no alert can say so: beat also sends the check that alerts. Once beat is back, the next run of `check-scheduled-jobs` gives each entry its grace time again. That takes up to 15 minutes, and until then the page still shows the entries as late.
+- **Never finished:** the run started, and its process was killed or stopped at the hard time limit. A long run is not that. The worker's main process counts such a run when Celery reports it. When the whole worker is gone, which means no sign of life for 3 minutes, another worker counts its runs, or the same one after it starts again. Until then "Running now" shows them as "Never finished".
+- An entry in "Running now" alone proves nothing, because the end of a run may not have been written. An entry that is 2 minutes past its time limit, on a worker that lived that long, was left behind. The page leaves it out, and nothing counts it.
+- The list of runs that never finished shows when each was lost, not when it started. For a worker that is gone, that is its last sign of life.
+- A worker that takes over 3 minutes to finish its last task while it stops looks gone until it ends. A worker with the solo pool counts no runs, because it has no child process.
 - A message that expired before a worker took it is no run and no failure.
 - The hours without a stored sample are added from the counters, so the numbers include the last minutes. The 13-month range has whole days only.
 - A new entry in the schedule needs nothing here. A new task that beat does not send goes in `OTHER_TASKS` in `config/task_counters.py`. Both need their task's name in `reviewed_dashboard.py`. A test fails without them.
 
 ### Counters
 
-`config/counters.py` writes to Valkey for any process that wants to count (OD18). `write()` waits at most 0.25 seconds, never raises, and after a failure drops everything for 30 seconds. `read()` is for the pages and the sampler, and does raise.
+`config/counters.py` writes to Valkey for any process that wants to count (OD18). `write()` never raises. After a failure the process counts nothing for 30 seconds. A write that took more than 0.1 seconds still counts, and then starts the same pause, so a slow Valkey does not delay every task. `read()` is for the pages and the sampler, and does raise.
 
-Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. The field `ticks` says that counting worked, so a window without it is a gap and not a zero (OD23).
+How long a write may take depends on the process:
 
-A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22).
+- **A process that runs tasks** waits at most 0.25 seconds in all. A helper thread does the writing.
+- **The worker's main process** passes `helper=False`. It starts new child processes with a fork, and a fork beside a thread can hang, so it has no helper. There the 0.25 seconds are the limit of each step on the socket, not of the whole write. It runs no task, so no task waits for it.
+
+Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
+
+A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one have partly expired, so it stays a gap.
 
 ## Who sees what
 
@@ -100,7 +108,7 @@ When the test fails, it names the place and what it found:
 | "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
 | "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
 
-The test also runs made-up tasks through the real signals, with marked arguments and errors (`run_marked_tasks()`), and looks at every write of the counters.
+The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too.
 
 A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
 
