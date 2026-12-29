@@ -154,7 +154,7 @@ Always show the reliability next to the rating, the old one included. No OPEN ra
 
 A recalculation can remove a rating, for example after a player's only match is voided. Then `rating`, `reliability`, `reliability_level`, `provisional`, and `established` are null, and the old pair is set. Stop showing that rating.
 
-You get an event only when one of the values above, its labels, or `spec_version` changed, as OPEN sends them. Only `singles` and `doubles` are sent.
+You get an event only when `rating` (as OPEN sends it), `reliability`, `provisional`, `established`, or `spec_version` changed, or when the rating is new or removed. Only `singles` and `doubles` are sent.
 
 ### Match events
 

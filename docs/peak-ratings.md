@@ -28,7 +28,7 @@ A match counts for a peak only when it left the player with a **reliability** of
 
 Each peak comes with the reliability it had then. Always show it next to the rating.
 
-OPEN never shows a rating below 2.0. In the newer rating scale it plans to use (parameter set `v2`), ratings below 2.5 are squeezed together to stay above 2.0. Players keep their order, so the highest rating is still the highest one shown.
+OPEN never shows a rating below 2.0. From parameter set `v2` on, ratings below 2.5 are squeezed together to stay above 2.0. Players keep their order, so the highest rating is still the highest one shown.
 
 ## What to watch for
 

@@ -86,7 +86,6 @@ plain data. It does no rating math.
   Nothing is saved. If a test in
   `test_rating_simulation_engine.py` fails after an upgrade, read ADR 0160
   again.
-
 - `shown_rating()` calls the engine's function of the same name, which gives
   the rating to send for a stored one (#863, ADR 0170). Only
   `apps/ratings/shown.py` calls it.

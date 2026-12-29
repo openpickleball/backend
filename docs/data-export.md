@@ -58,7 +58,7 @@ Every rating in the file is the one OPEN shows, never below 2.0 ([ADR 0170](adr/
 
 A rating calculated with parameter set `v2` or later can be lower than 2.5 in OPEN's database. The file then holds the shown rating, which is not the exact number OPEN stores. The engine's formula for it is public, and it gives the exact number back: see [The shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating). `params_version` says which parameter set a rating is from. `rd` is always as stored.
 
-For the same ratings, `delta` is the difference between the ratings before and after as OPEN shows them, at two decimals. For a `v1` rating it is the engine's own change.
+For every rating from parameter set `v2` on, `delta` is the difference between the ratings before and after as OPEN shows them, at two decimals. For a `v1` rating it is the engine's own change. `delta` is null when a recalculation changed or removed the rating, and when the rating before it is from another parameter set.
 
 ### Audit events
 

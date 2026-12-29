@@ -296,7 +296,7 @@ A list of the established current Ratings in one Official Rating (`singles` or `
 _Avoid_: leaderboard, ladder, standings.
 
 **Rating Card**:
-A small page that OPEN hosts and a Partner's website can show in a frame: one Player's OPEN Code and Official Ratings, each with its Reliability level and pilot label, and when they were last updated. The visitor needs no OPEN sign-in. It shows a Player, aged 13 to 17 as well as an adult, only while the Partner Application is their **Linked App** with `ratings:read`, and only on that application's **Card Origins**. Everyone else gets one neutral card, "Rating not available" (ADR 0149). It shows stored values and computes nothing. The Partner's server asks for a signed address, good for one hour, and the page shows it with OPEN's script (ADR 0141) or an iframe. Backend: `POST /api/v1/rating-cards`, `GET /embed/v2/cards/{token}`, and `GET /embed/v2/card.js`, `apps.embed`. The first version (`/embed/v1/`) shows no rating.
+A small page that OPEN hosts and a Partner's website can show in a frame: one Player's OPEN Code and Official Ratings, each with its Reliability level and pilot label, and when they were last updated. The visitor needs no OPEN sign-in. It shows a Player, aged 13 to 17 as well as an adult, only while the Partner Application is their **Linked App** with `ratings:read`, and only on that application's **Card Origins**. Everyone else gets one neutral card, "Rating not available" (ADR 0149). It shows Shown Ratings and computes nothing. The Partner's server asks for a signed address, good for one hour, and the page shows it with OPEN's script (ADR 0141) or an iframe. Backend: `POST /api/v1/rating-cards`, `GET /embed/v2/cards/{token}`, and `GET /embed/v2/card.js`, `apps.embed`. The first version (`/embed/v1/`) shows no rating.
 _Avoid_: widget, badge, public card.
 
 **Pilot Rating**:
@@ -316,7 +316,7 @@ Charts about OPEN as a whole, shown to signed-in Accounts: how Ratings are sprea
 _Avoid_: aggregate stats, demographics.
 
 **Group Standing**:
-Where a signed-in player's own Rating in one Official Rating stands among the counted players of their age group, or of their Gender Division: top 25 percent, top half, or around or below the middle (ADR 0168). It compares the player's Rating with the last released Community Stats chart by that detail, and counts nobody. It needs a group of at least 50 players, and the player must count by that chart's rules now. Only the player sees it. It is a stat, not a Rating. Backend: `apps/insights/group_standing.py`.
+Where a signed-in player's own Rating in one Official Rating stands among the counted players of their age group, or of their Gender Division: top 25 percent, top half, or around or below the middle (ADR 0168). It compares the player's Shown Rating with the last released Community Stats chart by that detail, and counts nobody. It needs a group of at least 50 players, and the player must count by that chart's rules now. Only the player sees it. It is a stat, not a Rating. Backend: `apps/insights/group_standing.py`.
 _Avoid_: Percentile (that one is among all players in Rankings, and an exact number), rank, position.
 
 **Match Prediction**:
@@ -372,16 +372,16 @@ A Player's record in each Rating Format, from the Matches that count: matches, w
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Personal Insights**:
-What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), comebacks (best of 3 or 5 Matches won after losing game 1), deciding games (the last game of a best of 3 or 5, level before it), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726, #784), a Season Recap (#737), a Month Recap or an Event Recap (#782), their Milestones (#785), their Frequent Opponents (#783), their Upsets, best wins, and results by Rating Gap (#731), and their Match Map (#786). Their Group Standings (#738) compare their own Rating with a released chart. The others are plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap or a Month Recap shows and the Match Updates behind Upsets, best wins, Rating Gaps, and the Match Map. Each of these shows plain counts until it reaches its minimum, except Frequent Opponents, which lists nobody until then. Backend: `apps/insights`.
+What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), comebacks (best of 3 or 5 Matches won after losing game 1), deciding games (the last game of a best of 3 or 5, level before it), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726, #784), a Season Recap (#737), a Month Recap or an Event Recap (#782), their Milestones (#785), their Frequent Opponents (#783), their Upsets, best wins, and results by Rating Gap (#731), and their Match Map (#786). Their Group Standings (#738) compare their own Shown Rating with a released chart. The others are plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap or a Month Recap shows and the Match Updates behind Upsets, best wins, Rating Gaps, and the Match Map. Each of these shows plain counts until it reaches its minimum, except Frequent Opponents, which lists nobody until then. Backend: `apps/insights`.
 _Avoid_: clutch (close games measure results, not nerve), analytics.
 
 **Season Recap**:
-A signed-in player's own counted Matches of one calendar year, singles and doubles together, by the date played: matches, days played, longest run of wins, close games, and how often they played with their most frequent partner, who is never named. From 5 Matches it also shows their stored singles and doubles Ratings before and after the year, with no difference worked out between them (#737). Backend: `apps/insights/recap.py`, `apps/ratings/year_ratings.py`.
-_Avoid_: rating change for the year (it shows two stored Ratings).
+A signed-in player's own counted Matches of one calendar year, singles and doubles together, by the date played: matches, days played, longest run of wins, close games, and how often they played with their most frequent partner, who is never named. From 5 Matches it also shows their singles and doubles Shown Ratings before and after the year, with no difference worked out between them (#737). Backend: `apps/insights/recap.py`, `apps/ratings/year_ratings.py`.
+_Avoid_: rating change for the year (it shows two Ratings).
 
 **Month Recap**:
-A Season Recap's numbers for one calendar month, by the date played. From 3 Matches it also shows the player's stored singles and doubles Ratings before and after the month (#782). Backend: `apps/insights/recap.py`, `apps/ratings/year_ratings.py`.
-_Avoid_: rating change for the month (it shows two stored Ratings).
+A Season Recap's numbers for one calendar month, by the date played. From 3 Matches it also shows the player's singles and doubles Shown Ratings before and after the month (#782). Backend: `apps/insights/recap.py`, `apps/ratings/year_ratings.py`.
+_Avoid_: rating change for the month (it shows two Ratings).
 
 **Event Recap**:
 A signed-in player's own counted Matches recorded under one Event, whatever their dates, with a Season Recap's counts and the Event's name. It never shows a Rating. An Event with no counted Match of the player is answered like one that does not exist (#782). Backend: `apps/insights/recap.py`.
