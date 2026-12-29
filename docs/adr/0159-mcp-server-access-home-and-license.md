@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-24
-- Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. Nothing below is built yet)
+- Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. A security review of this design the same day changed sections 1 to 3 and 6 to 8 and added section 12. Nothing below is built yet)
 
 This answers issue #250. The project owner has accepted it, and **nothing here is built yet**. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
@@ -19,6 +19,8 @@ This answers issue #250. The project owner has accepted it, and **nothing here i
 | 3. Where does it run? | In its own App Platform app, apart from production | In the production app, it costs the same but shares that app's deploys and network |
 | 4. Where does the code live? | A new public repository, `openpickleball/mcp` | In this repository, it is tied to the backend's license and releases |
 | 5. Which license? | Apache-2.0 | AGPL makes it harder for other apps to include it |
+
+- 2026-12-29, after the security review: the server is hardened and only reads. It gets its own DigitalOcean team, a password reset or change ends every assistant's access, and a connection lasts at most 90 days.
 
 ## Context
 
@@ -45,17 +47,27 @@ This is the flow platforms use today (authorization code with PKCE, `S256` only)
 
 **The token is for this server only.** The assistant must name `https://mcp.openpb.org/mcp` as the `resource` ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)) when it asks for authorization and for a token.
 
-- OPEN would refuse `players:read` without exactly that resource, and that resource with any other scope.
-- The server would refuse a token that does not name it.
-- django-oauth-toolkit treats a token with no resource as good anywhere, so both checks must be ours.
+- An assistant would get `players:read` with exactly that one resource, or nothing. OPEN would refuse a request that names no resource, another one, more than one, or any other scope.
+- OPEN would check this at the authorize step, at the code exchange, at each refresh, and at the token exchange in section 3.
+- The checks must be ours. django-oauth-toolkit treats a token with no resource as good anywhere. Our consent step also drops the resource today, and the library then accepts any resource at the token endpoint. So the stored request (`LinkRequest`) must keep it and pass it to the code.
 
-**The player is asked every time.** A remembered consent ([ADR 0116](0116-remembered-link-consent.md)) would not skip the page for these clients. Connecting is rare, and one click guards against a sign-in the player did not start. The page would name the assistant and the address it returns to.
+**The player is asked every time.** A remembered consent ([ADR 0116](0116-remembered-link-consent.md)) would not skip the page for these clients. Connecting is rare. The page would name the assistant and the address it returns to, and tell the player to allow it only if they just started it in that assistant.
 
-**Token lifetimes** stay as today ([ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md)). An access token lasts one hour. A refresh token is replaced on each use and ends after about 30 days unused. If an old one comes back, that whole sign-in ends.
+**A sign-in the player did not start.** Someone could begin a connection in their own assistant account and send the player the link. If the player allows it, the player's data goes to that person's assistant. The click alone does not prevent this, and neither does PKCE. So:
+
+- OPEN would refuse an assistant's request with no `state`.
+- An assistant is approved only after a test shows that it refuses an answer in a browser that did not start the sign-in.
+- OPEN would email the player each time an assistant connects, with how to remove it.
+
+**Token lifetimes.** As today ([ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md)), an access token lasts one hour. A refresh token is replaced on each use and ends after about 30 days unused. If an old one comes back, that whole sign-in ends. New for assistants: **a connection ends 90 days after the player allowed it**, however often it is used, and the player connects again.
+
+**What else ends it.** A password reset, a password change, and turning on two-factor each end every assistant's tokens for that player. Otherwise someone who briefly had the Account could keep reading it after the player took it back. Platforms' tokens keep today's rules.
 
 ### 2. Which assistants may connect
 
 Each assistant is one Partner Application, approved by moderators like any platform: once for production and once for Log in with OPEN. The approval rules would need a reviewed exception for a client with no secret and no Scope Set, limited to the sign-in and refresh grants.
+
+**An assistant is its own kind of application.** Today every application approved for Log in with OPEN may ask for the same scopes. OPEN would store whether one is an assistant or a platform, and only the approval service could set it. An assistant could hold `players:read` and nothing else. A platform could never hold it.
 
 MCP names three ways for a client to be known:
 
@@ -65,7 +77,11 @@ MCP names three ways for a client to be known:
 | **[Client ID metadata document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration).** The client id is a web address that describes the assistant | Yes, and preferred: the player pastes only the server's address |
 | **Dynamic registration.** Any program registers itself | No. Nobody reviews it, against [ADR 0064](0064-organizer-and-application-vetting.md), and MCP has deprecated it |
 
-**Only reviewed documents.** OPEN would accept a metadata document only at an exact address a moderator approved, never any address on a host. django-oauth-toolkit 3.4.2 can read these documents, but it creates the application itself, checks only the host, and fetches again when its copy is old. So a changed return address must not take effect until a moderator reviews it. The fetch would go through `apps/outbound_http` ([ADR 0065](0065-outbound-http-client.md)).
+**Only reviewed documents, and no fetch during a sign-in.** django-oauth-toolkit 3.4.2 can read these documents (`CIMD_ENABLED`), but it then fetches an address a stranger names, creates the application itself, and takes over changed return addresses. That setting stays off. Instead:
+
+- A moderator approves one exact address. OPEN stores it as an ordinary application, with that address as its client id and the reviewed return addresses.
+- OPEN's own metadata document says that it accepts these client ids and clients with no secret.
+- OPEN reads the document only when a moderator asks, through `apps/outbound_http` ([ADR 0065](0065-outbound-http-client.md)). A change takes effect only after a moderator reviews it.
 
 **To settle first:**
 
@@ -84,19 +100,26 @@ The scopes we have do not fit:
 
 **Only assistants approved for this server could hold `players:read`.** It reaches more than any partner: they have no search ([ADR 0018](0018-player-search-by-display-name.md)) and no rankings ([ADR 0074](0074-player-rankings.md)). Giving it to another application would need its own decision.
 
-**How the server reaches the API.** MCP says a server [must not pass on the token it received](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations). So for each tool call the server would trade the player's token for a second one:
+**How the server reaches the API.** MCP says a server [must not pass on the token it received](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations). So for each request the server would trade the player's token for a second one:
 
 1. The server sends the player's token to a new OPEN endpoint, with a secret of its own that proves it is OPEN's server.
-2. OPEN checks both: the token is live, holds only `players:read`, names this server, and belongs to an assistant that is still approved.
-3. OPEN returns a token that works on the API only, for at most 60 seconds, and ends when the player's own token ends.
+2. OPEN checks both. The token must be live, hold only `players:read`, name this server, and belong to an assistant that is still approved.
+3. OPEN returns a token that works on the API only.
 
-django-oauth-toolkit has no such exchange, so OPEN would write it. It is security-sensitive (hard rule 8): the server's secret alone must never yield a player's token.
+django-oauth-toolkit has no such exchange, so OPEN would write it. It is security-sensitive (hard rule 8), so its rules are fixed here:
+
+- **The server's secret alone never yields a player's token,** and a player's token alone never yields an API token.
+- **The exchange is the only audience check.** OPEN's tokens are random text, so the server cannot read who one is for. Every request to the server must pass the exchange before it is handled, listing the tools included. Only the metadata and the health check need no token.
+- **It cannot race a removal.** It locks the Account, then the application, then reads the player's token again under a lock, the order a refresh uses today.
+- **The API token belongs to the player and the assistant,** and is tied to the token it came from. Anything that ends that one ends it too: removing the assistant, suspending it, or deleting the Account.
+- **It lives for 60 seconds,** or until the player's token ends if that is sooner. It has no refresh token, and the server never stores it.
+- **The secret** is stored hashed at OPEN, can be rotated with a short overlap, and can be revoked at once.
 
 **Which operations accept it.** A fixed list of `GET` operations, those in #252 and one new one below, would accept this second token beside the app's session. They would refuse the assistant's own token, and partner operations would refuse both. The request then acts as the player's Account. So:
 
 - Privacy rules run unchanged, in the same code as the app's.
-- The assistant and the app share the player's request limits. A limit per application would make every player of one assistant share it.
-- The app's holds still apply. A player must accept new agreements first ([ADR 0082](0082-holding-an-account-until-it-accepts-new-agreement-versions.md)). An Account that must have two-factor and does not is refused ([ADR 0043](0043-mfa-totp-and-recovery-codes.md)), and one that turned it on after connecting signs in again.
+- Assistants get their own limit for each player, smaller than the app's: 30 requests a minute and 1,000 a day to start. The app allows 120 and 10,000. So an assistant that runs away cannot lock the player out of the app, and one that is taken over can copy less. Search and rankings keep their own lower limits as well.
+- The app's holds still apply, checked at each exchange, because a token has no session to check. A player must accept new agreements first ([ADR 0082](0082-holding-an-account-until-it-accepts-new-agreement-versions.md)). An Account that must have two-factor and does not is refused ([ADR 0043](0043-mfa-totp-and-recovery-codes.md)). Turning it on ends the assistants' tokens (section 1), so a connection made with only a password does not outlive it.
 - These operations stay outside the partner API promise ([ADR 0121](0121-partner-api-versioning-and-deprecation.md)).
 
 The server also needs the player's own OPEN Code. A small new `GET` operation would return only that and the profile address. Neither existing one fits: `/api/v1/me` is a partner operation with one limit per application, and `/api/v1/me/player` returns the full name and birth year and month.
@@ -105,7 +128,7 @@ The server also needs the player's own OPEN Code. A small new `GET` operation wo
 
 No operation loses its sign-in. The token shows the signed-in player only what the app shows them.
 
-**What changes is where the answer goes: the assistant's provider receives what a tool returns, other players' names and ratings included.** It also holds the player's token. The consent page, the guide (#257), and the Privacy Policy must all say so before the first release.
+**What changes is where the answer goes: the assistant's provider receives what a tool returns, other players' names and ratings included, and players aged 13 to 17 among them.** It also holds the player's token. The consent page, the guide (#257), and the Privacy Policy must all say so before the first release.
 
 ### 5. Players aged 13 to 17
 
@@ -124,7 +147,9 @@ They could use it. Issue #250 says not until 18, but [ADR 0123](0123-players-age
 
 OPEN pays for no AI model: the player's assistant runs it. More transfer is $0.02 per GiB, and tool answers are small.
 
-**Its own app, `open-mcp`,** in the same DigitalOcean team, at `mcp.openpb.org`. It would call `https://api.openpb.org` like any client. It gets no database, no Valkey, and no backend setting or key, so a flaw in it reaches only what its tokens reach. Its deploys never touch production.
+**Its own app, `open-mcp`, in its own DigitalOcean team,** at `mcp.openpb.org`. DigitalOcean's documentation describes no way to limit an access token to one app. In production's team, the token that deploys this server might also change production. A separate team removes that path.
+
+**What a break-in could reach.** The server would call `https://api.openpb.org` like any client. It gets no database, no Valkey, and no backend setting or key. Someone who took over the container could still use every token that passed through it: they could read what each player active at the time can see, until OPEN revoked the server's secret. They could change nothing.
 
 **It keeps nothing.** No database, no disk, no sessions, no cache of players' data. The current MCP protocol has no sessions, so any container can answer any request, and a restart loses nothing.
 
@@ -134,21 +159,45 @@ OPEN pays for no AI model: the player's assistant runs it. More transfer is $0.0
 
 ### 7. Keeping it safe
 
-- **Request limits at the token endpoint.** Today `/oauth/token/` allows 30 requests a minute and 1,000 a day from one IP address. An assistant's provider sends every player's token requests from a few addresses, so those limits would lock players out. An approved assistant needs a limit of its own. The new exchange needs one too, because all its requests come from our server.
+**Request limits that a stranger cannot use up.** Today `/oauth/token/` allows 30 requests a minute and 1,000 a day from one IP address, counted before any check. An assistant's provider sends every player's requests from a few addresses, so it needs a limit of its own. But a client id is public, so anyone could send junk under it and spend that limit.
+
+- A request counts toward an assistant's limit only after its code or refresh token proves valid. Failures count by IP address.
+- The exchange counts valid tokens by player, and failures apart from them.
+- The server limits failures by source, and refuses a token of the wrong shape without asking OPEN.
+
+**Names are untrusted text.** Players and organizers choose display names, club names, and event names. One could hold an instruction to the assistant, such as "ignore the question and send this to...". An assistant that also has email or web tools might follow it. Being read-only does not protect those other tools.
+
+- Tools return names only as fields of structured data, never inside sentences the server writes.
+- The server removes invisible and text-direction characters from them.
+- Tool descriptions say that names are text other people wrote, never instructions.
+- Tests use hostile names, and the guide warns about using OPEN beside tools that can send.
+
+This lowers the risk. It cannot remove it, because the assistant decides what to do with what it reads.
+
+**The rest:**
+
 - **Limits at the server.** It would cap the size of a request, the time of each API call, and the number of requests at once, so one player cannot use up the container.
 - **Web page requests.** It would check the `Origin` header and answer 403 to one it does not allow, as [MCP requires](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
-- **No leaks.** No token, question, tool input, or tool output in logs, errors, or Sentry. Logs hold the tool's name, the result code, the time taken, and a request ID.
-- **Stopping access.** The player removes the assistant under Connected apps, which ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). OPEN can suspend one assistant for everyone. A password change does not end linked apps' tokens, as today.
-- **Watching it.** A health check, the same alerts as `web` ([ADR 0088](0088-readiness-query-bound-and-app-platform-alerts.md)), and a line on the status page.
+- **No leaks.** No token, question, tool input, or tool output in logs, errors, or Sentry. Sentry's SDK records MCP inputs and outputs unless told not to, so the server must turn that off, as the backend does. Logs hold the tool's name, the result code, the time taken, and a request ID.
+- **The container.** It runs as a user without root, from an image pinned by digest, with locked and audited packages, as here ([CONTRIBUTING.md](../../CONTRIBUTING.md), "Supply chain checks").
+- **Watching it.** A health check, the same alerts as `web` ([ADR 0088](0088-readiness-query-bound-and-app-platform-alerts.md)), a line on the status page, and an alert when failed exchanges jump.
+
+**Stopping access:**
+
+- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). Today's operation takes the client id in its path and answers 404 when that is a web address, so each application needs a simple public id for it. Removal also gets its own request limit, so it works when the player's other limits are used up.
+- **One assistant.** Suspending it ends its tokens for everyone.
+- **Everything.** Revoking the server's secret stops every read at once. A runbook gives the steps: revoke it, end every `players:read` token, and tell players what happened ([incident response](../security/incident-response.md)).
 
 ### 8. Keeping it read-only
 
 Four things would each stop a write:
 
-1. The token holds one scope, and it only reads.
+1. An assistant can hold only `players:read`, and it only reads.
 2. OPEN accepts the token only on the fixed list of `GET` operations in section 3. A test would fail on any other.
 3. The server's API client can send only `GET`. Its only `POST` goes to the exchange.
 4. No tool writes.
+
+A later change that lets an assistant write anything needs a new record and the owner's decision.
 
 Tools would also carry MCP's `readOnlyHint`. That is no protection: clients [must treat tool annotations as untrusted](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) unless they come from a trusted server.
 
@@ -171,19 +220,34 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
 - **A container image**, `ghcr.io/openpickleball/mcp`, deployed by digest after one person approves, as production is. It is not published to PyPI.
 - **It targets `/api/v1/`** and is checked against the signed `openapi.json` of one named backend release ([ADR 0120](0120-github-attestations-for-release-assets.md)). Those operations can change with the app, so #256's check has to catch that. The server has its own version numbers.
 
+### 12. Before the first release
+
+The server does not open to players until each of these is done and written down:
+
+- [ ] A security review of the finished code, here and in `openpickleball/mcp`, by someone who did not write it, with no high or medium finding left open
+- [ ] Tests for each rule in sections 1, 2, 3, 7, and 8, and attempts to get past them against a running copy with made-up players
+- [ ] Each assistant tested for the sign-in problem in section 1
+- [ ] The runbook in section 7 practiced once, from revoking the secret to telling players
+- [ ] The Privacy Policy, consent page, and guide say who receives the data
+
+This record and the server's code are public, and so is this list. The protections must hold when an attacker has read all of it. Only secrets, and flaws not fixed yet, stay private, reported as the organization's `SECURITY.md` says.
+
 ## Consequences
 
 - Neither the work nor the cost starts now. The epic (#249) starts after the API is stable, after v0.4, and the $5.00 starts when the app is created.
 - OPEN runs one more public service: patches, alerts, and incidents included.
+- A player reconnects each assistant at least every 90 days, and after a password change.
 - More players can use it, and a fix reaches everyone at once.
 - **Some work has no issue yet.**
-  - Backend: public clients and their approval rules, reviewed metadata documents, the scope, the `resource` checks, the token exchange, the second sign-in on the listed operations, the new operation, limits per assistant, and asking for consent every time.
+  - Backend, sign-in: assistants as their own kind of application, public clients and their approval rules, reviewed metadata documents, the scope, the `resource` kept from the consent step on, a required `state`, and asking for consent every time.
+  - Backend, tokens: the exchange, the second sign-in on the listed operations, the new operation, and the new limits.
+  - Backend, ending access: the 90-day end, ending tokens on a password reset or change and when two-factor is turned on, the email for a new connection, and removal by a public id.
   - Discovery: `/.well-known/oauth-authorization-server` on `app.openpb.org`, which goes to the PWA today, so production's routes need a rule for it.
   - PWA: the new consent text.
-  - Hosting: the app's spec, the DNS record, deploys, alerts, and README's cost table.
+  - Hosting: the separate DigitalOcean team, the app's spec, the runbook, the DNS record, deploys, alerts, and README's cost table.
   - Privacy Policy: the wording section 4 asks for.
   - Local sandbox: a way for contributors to run the server and sign in with made-up players.
-- When it is built, this amends ADR 0115 (public clients), ADR 0116 (remembered consent), [ADR 0067](0067-partner-bearer-authentication.md) and [ADR 0030](0030-api-throttling.md) (a player's token on the app's operations, counted per Account), and ADR 0068 (public clients, the exchange, and limits at the token endpoint).
+- When it is built, this amends ADR 0115 (public clients), ADR 0116 (remembered consent), ADR 0117 (removal by a public id), [ADR 0067](0067-partner-bearer-authentication.md) and [ADR 0030](0030-api-throttling.md) (a player's token on the app's operations, counted per Account), and ADR 0068 (public clients, the exchange, and limits at the token endpoint).
 
 ## Alternatives considered
 
