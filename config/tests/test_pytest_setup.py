@@ -86,7 +86,6 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
     assert changed <= set(_TEST_OVERRIDES)
     may_match = {
         "ADMIN_URL",
-        "CLUB_MEMBERS_ENABLED",
         "STATUS_CHECKS_ALERT_ENABLED",
         "ADMIN_WEBAUTHN_ORIGIN",
     }

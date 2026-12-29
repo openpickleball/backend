@@ -105,11 +105,6 @@ def club() -> Club:
     return made
 
 
-@pytest.fixture
-def club_members_on(settings: Any) -> None:
-    settings.CLUB_MEMBERS_ENABLED = True
-
-
 def _take_down(club: Club) -> None:
     Club.objects.filter(pk=club.pk).update(taken_down_at=timezone.now())
 
@@ -514,7 +509,7 @@ READS = {
 }
 
 
-@pytest.mark.usefixtures("club_pictures_on", "club_members_on")
+@pytest.mark.usefixtures("club_pictures_on")
 @pytest.mark.parametrize("read", READS.values(), ids=READS.keys())
 def test_a_take_down_hides_the_club_and_a_put_back_shows_it_again(
     read: Callable[[Club], Check], club: Club
@@ -590,8 +585,7 @@ def test_an_admin_sees_that_the_club_is_taken_down(club: Club) -> None:
         "region": club.region,
         "taken_down": True,
         "picture": None,
-        # Club members are off in tests.
-        "member_count": None,
+        "member_count": 0,
         "is_member": False,
     }
     (listed,) = _send(admin, "get", BASE).json()
@@ -838,9 +832,9 @@ KNOWN_USES: dict[str, int] = {
     "apps/clubs/club_picture_reports.py": 1,
     # The sweep must keep a taken-down Club's picture.
     "apps/players/pictures.py": 1,
-    # The player's own Clubs, with ``shown_club_q``, and the locks a Club's
-    # delete and ``prepare_club_members`` take.
-    "apps/players/memberships.py": 3,
+    # The player's own Clubs, with ``shown_club_q``, and the lock a Club's
+    # delete takes.
+    "apps/players/memberships.py": 2,
     # The row a notice of a moved grant is about.
     "apps/clubs/models.py": 1,
     "apps/partners/models.py": 1,

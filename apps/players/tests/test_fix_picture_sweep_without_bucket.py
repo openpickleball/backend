@@ -1,8 +1,7 @@
 """The daily sweep is quiet without a bucket until a deletion waits
 (#169 review round 2).
 
-Production runs with DEBUG off and no bucket while pictures are off, so
-the picture storage refuses every call. With no ``PictureDeletion`` row
+With DEBUG off and no bucket the picture storage refuses every call. With no ``PictureDeletion`` row
 there is nothing stored to sweep, and the beat task must not fail every
 day. With a row waiting, a face may be stranded, and it still fails.
 Made-up keys only."""

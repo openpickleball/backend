@@ -20,7 +20,7 @@ from apps.clubs.models import Club
 from apps.clubs.tests.factories import ClubFactory, ClubRoleFactory, taken_down_club
 from apps.matches.tests.factories import MatchParticipantFactory
 from apps.players.club_api import ClubMembersThrottle
-from apps.players.memberships import CLUB_LIMIT_MESSAGE, CLUB_MEMBERS_OFF_MESSAGE
+from apps.players.memberships import CLUB_LIMIT_MESSAGE
 from apps.players.models import ClubMembership, Player, PlayerPrivacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -33,8 +33,7 @@ ME_PLAYER = "/api/v1/me/player"
 
 
 @pytest.fixture(autouse=True)
-def _on(settings: Any) -> Iterator[None]:
-    settings.CLUB_MEMBERS_ENABLED = True
+def _clear_cache() -> Iterator[None]:
     cache.clear()
     yield
     cache.clear()
@@ -141,24 +140,6 @@ def test_an_account_with_no_player_gets_404(club: Club) -> None:
     assert _send(UserFactory.create(), "put", _membership(club)).status_code == 404
 
 
-def test_joining_while_off_is_one_403_before_any_lookup(
-    player: Player, club: Club, settings: Any
-) -> None:
-    settings.CLUB_MEMBERS_ENABLED = False
-
-    answers = [
-        _send(player.account, "put", _membership(club)),
-        _send(player.account, "put", _membership(generate(CodeType.CLUB))),
-        _send(UserFactory.create(), "put", _membership(club)),
-    ]
-
-    assert [answer.status_code for answer in answers] == [403] * 3
-    assert {answer.json()["message"] for answer in answers} == {
-        CLUB_MEMBERS_OFF_MESSAGE
-    }
-    assert _joined(player) == 0
-
-
 @pytest.mark.parametrize("method", ["put", "delete"])
 def test_a_signed_out_request_gets_401(club: Club, method: str) -> None:
     assert getattr(Client(), method)(_membership(club)).status_code == 401
@@ -169,11 +150,7 @@ def test_a_signed_out_request_gets_401(club: Club, method: str) -> None:
 # Leaving
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_leaving_always_gets_the_same_204(
-    player: Player, club: Club, enabled: bool, settings: Any
-) -> None:
-    settings.CLUB_MEMBERS_ENABLED = enabled
+def test_leaving_always_gets_the_same_204(player: Player, club: Club) -> None:
     down = taken_down_club()
     _in(club, player)
     _in(down, player)
@@ -242,9 +219,7 @@ def test_a_home_club_past_the_limit_is_a_422_that_changes_nothing(
 # The player's own Clubs
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_my_clubs(player: Player, enabled: bool, settings: Any) -> None:
-    settings.CLUB_MEMBERS_ENABLED = enabled
+def test_my_clubs(player: Player) -> None:
     alpha = ClubFactory.create(name="Alpha Courts")
     zulu = ClubFactory.create(name="Zulu Courts")
     down = taken_down_club()
@@ -349,19 +324,6 @@ def test_a_bad_query_is_a_422_without_the_value(
     assert name != "q" or str(value) not in response.content.decode()
 
 
-def test_the_list_while_off_is_one_403(
-    player: Player, club: Club, settings: Any
-) -> None:
-    _in(club, player)
-    settings.CLUB_MEMBERS_ENABLED = False
-    unknown = Club(public_code=generate(CodeType.CLUB))
-
-    answers = [_members(player.account, which) for which in (club, unknown)]
-
-    assert [answer.status_code for answer in answers] == [403, 403]
-    assert answers[0].json()["message"] == CLUB_MEMBERS_OFF_MESSAGE
-
-
 def test_a_taken_down_clubs_list_is_for_its_own_admins(player: Player) -> None:
     down = taken_down_club()
     _in(down, player)
@@ -390,15 +352,12 @@ def test_the_page_counts_the_visible_members(player: Player, club: Club) -> None
     assert page(UserFactory.create()) == (1, False)
 
 
-def test_the_page_has_no_count_while_off(
-    player: Player, club: Club, settings: Any
-) -> None:
-    _in(club, player)
-    settings.CLUB_MEMBERS_ENABLED = False
+def test_the_page_of_a_club_with_no_visible_member_counts_none(club: Club) -> None:
+    _in(club, PlayerFactory.create(minor=True))
 
-    body = _send(player.account, "get", f"{CLUBS}/{club.public_code}").json()
+    body = _send(UserFactory.create(), "get", f"{CLUBS}/{club.public_code}").json()
 
-    assert (body["member_count"], body["is_member"]) == (None, True)
+    assert body["member_count"] == 0
 
 
 def test_no_other_club_answer_has_the_count(club: Club) -> None:
@@ -437,6 +396,15 @@ def _minor() -> Player:
     return made
 
 
+def _minor_shown_by_the_release_before() -> Player:
+    """That release let a player aged 13 to 17 show their home club. Until
+    ``repair_club_members`` runs, the setting stays."""
+    player = _minor()
+    PlayerPrivacy.objects.filter(player=player).update(club_visibility="signed_in")
+    Player.objects.filter(pk=player.pk).update(home_club=ClubFactory.create())
+    return player
+
+
 def _inactive() -> Player:
     player = _named("Hidden Quill")
     User.objects.filter(pk=player.account_id).update(is_active=False)
@@ -457,7 +425,15 @@ def _deleted() -> Player:
 
 @pytest.mark.parametrize(
     "make",
-    [_club_private, _search_private, _minor, _inactive, _no_privacy_row, _deleted],
+    [
+        _club_private,
+        _search_private,
+        _minor,
+        _minor_shown_by_the_release_before,
+        _inactive,
+        _no_privacy_row,
+        _deleted,
+    ],
 )
 @pytest.mark.parametrize("as_admin", [True, False])
 def test_a_hidden_member_leaves_no_trace(
@@ -492,7 +468,10 @@ def test_a_hidden_member_leaves_no_trace(
     assert b'"count": 2' in answers(joined)[1]
 
 
-@pytest.mark.parametrize("make", [_club_private, _search_private, _minor])
+@pytest.mark.parametrize(
+    "make",
+    [_club_private, _search_private, _minor, _minor_shown_by_the_release_before],
+)
 def test_a_hidden_member_does_not_see_themselves_either(
     make: Callable[[], Player], club: Club
 ) -> None:

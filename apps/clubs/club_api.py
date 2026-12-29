@@ -95,7 +95,6 @@ from apps.clubs.self_service import AddressNotVerified, NotFound
 from apps.clubs.visibility import clubs_readable_by, shown_clubs
 from apps.matches.api import request_account
 from apps.players.memberships import (
-    club_members_enabled,
     is_member,
     visible_members,
 )
@@ -306,9 +305,7 @@ def get_club(request: HttpRequest, code: ClubCode) -> ClubPageOut:
     club = get_by_public_code(clubs_readable_by(account), code)
     return ClubPageOut(
         **dict(_out(club)),
-        member_count=(
-            visible_members(club.pk).count() if club_members_enabled() else None
-        ),
+        member_count=visible_members(club.pk).count(),
         is_member=is_member(account, club.pk),
     )
 

@@ -226,10 +226,9 @@ def test_get_club_still_reads_one_club() -> None:
     response = _send(_account(), "get", f"{BASE}/{club.public_code}")
 
     assert response.status_code == 200
-    # Club members are off in tests (#884).
     assert response.json() == {
         **_club_out(club),
-        "member_count": None,
+        "member_count": 0,
         "is_member": False,
     }
 

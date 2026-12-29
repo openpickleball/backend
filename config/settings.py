@@ -2869,12 +2869,6 @@ def _profile_pictures_storage(*, debug: bool) -> dict[str, Any]:
 
 STORAGES["profile_pictures"] = _profile_pictures_storage(debug=DEBUG)
 
-# Club members (#884, ADR 0173): joining a Club, its member list, and its
-# member count. Unset means on with DEBUG on and off otherwise. While off, a
-# player still sees and leaves their own Clubs, and a home club still makes
-# them a member, but nobody else is shown anything about it.
-CLUB_MEMBERS_ENABLED = _flag("CLUB_MEMBERS_ENABLED", DEBUG)
-
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no
 # CORS header. The rating card's two font files are the exception: a

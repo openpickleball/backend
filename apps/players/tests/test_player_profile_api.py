@@ -86,7 +86,6 @@ def test_another_account_sees_code_name_city_region_age_and_division(
         "age": 46,
         "age_group": None,
         "gender_division": "womens",
-        # Pictures are off in tests (#169).
         "picture": None,
     }
 

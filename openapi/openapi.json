@@ -731,7 +731,7 @@
                 "type": "null"
               }
             ],
-            "description": "The club's picture; null when it has none or Club pictures are off."
+            "description": "The club's picture; null when it has none."
           },
           "region": {
             "title": "Region",
@@ -771,16 +771,9 @@
             "type": "boolean"
           },
           "member_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How many players the club's member list has, the same for every viewer. Null while Club members are off on this server: then there is no member list, and nobody can join.",
-            "title": "Member Count"
+            "description": "How many players the club's member list has, the same for every viewer.",
+            "title": "Member Count",
+            "type": "integer"
           },
           "name": {
             "title": "Name",
@@ -795,7 +788,7 @@
                 "type": "null"
               }
             ],
-            "description": "The club's picture; null when it has none or Club pictures are off."
+            "description": "The club's picture; null when it has none."
           },
           "region": {
             "title": "Region",
@@ -6932,7 +6925,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Club's picture; null when it has none or pictures are off."
+            "description": "The Club's picture; null when it has none."
           },
           "region": {
             "title": "Region",
@@ -16594,7 +16587,7 @@
     },
     "/api/v1/clubs/{code}/members": {
       "get": {
-        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. 403 while Club members are off on this server.\nLimited per Account to 30 requests a minute and 300 a day, with or without\n`q`; past that the answer is 429 with a Retry-After header.",
+        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. Limited per Account to 30 requests a minute and\n300 a day, with or without `q`; past that the answer is 429 with a\nRetry-After header.",
         "operationId": "list_club_members",
         "parameters": [
           {
@@ -16690,7 +16683,7 @@
                 }
               }
             },
-            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
           },
           "404": {
             "content": {
@@ -16748,7 +16741,7 @@
     },
     "/api/v1/clubs/{code}/membership": {
       "delete": {
-        "description": "Leave a Club.\n\nAlways 204 for a well-formed OPEN Code, whether or not you were in the\nClub, so a repeat is safe. Leaving your home club clears it too. Works\nfor a Club that OPEN moderators took down, and while Club members are\noff. 404 only for a malformed code.",
+        "description": "Leave a Club.\n\nAlways 204 for a well-formed OPEN Code, whether or not you were in the\nClub, so a repeat is safe. Leaving your home club clears it too. Works\nfor a Club that OPEN moderators took down. 404 only for a malformed code.",
         "operationId": "leave_club",
         "parameters": [
           {
@@ -16849,7 +16842,7 @@
         ]
       },
       "put": {
-        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer. 403 while Club members are off on this server.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`.",
+        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`.",
         "operationId": "join_club",
         "parameters": [
           {
@@ -16901,7 +16894,7 @@
                 }
               }
             },
-            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
           },
           "404": {
             "content": {
@@ -19918,7 +19911,7 @@
     },
     "/api/v1/me/clubs": {
       "get": {
-        "description": "The Clubs you are in, your home club first, then by name.\n\nOnly for you. Empty with no player. The Clubs you manage are in\n`list_my_clubs`. Works while Club members are off.",
+        "description": "The Clubs you are in, your home club first, then by name.\n\nOnly for you. Empty with no player. The Clubs you manage are in\n`list_my_clubs`.",
         "operationId": "list_my_memberships",
         "parameters": [],
         "responses": {

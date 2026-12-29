@@ -494,7 +494,7 @@ class MyClubOut(Schema):
     city: str
     region: str
     picture: ClubPictureOut | None = Field(
-        description="The Club's picture; null when it has none or pictures are off."
+        description="The Club's picture; null when it has none."
     )
     home_club: bool = Field(description="Whether it is the player's home club.")
 

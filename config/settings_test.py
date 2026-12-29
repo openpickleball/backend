@@ -48,7 +48,6 @@ STORAGES = {
     "profile_pictures": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
 }
 # Off whatever .env says: tests turn them on where they need them.
-CLUB_MEMBERS_ENABLED = False
 STATUS_CHECKS_ALERT_ENABLED = False
 ADMIN_WEBAUTHN_ORIGIN = ""
 
