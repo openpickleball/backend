@@ -9,7 +9,6 @@ data only.
 import pytest
 from django.core import mail
 from django.core.mail import EmailMultiAlternatives
-from pytest_django.fixtures import Settings
 
 from apps.ratings.tests.factories import make_history, make_replay
 from apps.ratings.tests.notices import replayed, run_notices, verified_player
@@ -17,10 +16,7 @@ from apps.ratings.tests.notices import replayed, run_notices, verified_player
 pytestmark = pytest.mark.django_db
 
 
-def test_a_rating_that_comes_back_is_not_called_a_first_rating(
-    settings: Settings,
-) -> None:
-    settings.RATING_CHANGE_EMAILS_ENABLED = True
+def test_a_rating_that_comes_back_is_not_called_a_first_rating() -> None:
     player = verified_player()
     make_history(player, rating=3.1)
     make_history(player, rating=3.1, kind="removed", replay=make_replay())

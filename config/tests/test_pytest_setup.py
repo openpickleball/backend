@@ -89,7 +89,6 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         "PROFILE_PICTURES_ENABLED",
         "CLUB_PICTURES_ENABLED",
         "CLUB_MEMBERS_ENABLED",
-        "RATING_CHANGE_EMAILS_ENABLED",
         "STATUS_CHECKS_ALERT_ENABLED",
         "ADMIN_WEBAUTHN_ORIGIN",
     }

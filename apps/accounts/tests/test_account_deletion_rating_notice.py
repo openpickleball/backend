@@ -7,7 +7,6 @@ kept. Other players' notices stay. Made-up data only.
 
 import pytest
 from django.core import mail
-from pytest_django.fixtures import Settings
 
 from apps.accounts.deletion import delete_account
 from apps.players.models import Player
@@ -17,8 +16,7 @@ from apps.ratings.tests.notices import replayed, run_notices, verified_player
 pytestmark = pytest.mark.django_db
 
 
-def test_a_kept_player_loses_the_notice_and_others_stay(settings: Settings) -> None:
-    settings.RATING_CHANGE_EMAILS_ENABLED = True
+def test_a_kept_player_loses_the_notice_and_others_stay() -> None:
     gone, other = verified_player(), verified_player()
     for player in (gone, other):
         replayed(player, 3.5, matches_played=1)
