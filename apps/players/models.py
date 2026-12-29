@@ -876,7 +876,8 @@ class ClubMembership(_LinkMessagesModel, models.Model):
     Create and delete it only through ``apps.players.memberships``. It is
     self-declared: nobody approves it, it gives no right over a match, and it
     is not a Club Role (``clubs.ClubRole``), which says who manages the
-    Club. Who else may see it is only in that module too. No admin shows it.
+    Club. Who else may see it is only in that module too. No admin shows whose it is: the Club's
+    delete page counts memberships and lists each by its number only.
     """
 
     player = models.ForeignKey(

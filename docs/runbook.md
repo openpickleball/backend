@@ -140,6 +140,17 @@ For webhooks, a rollback to a release with #86 but before #87 (ADR 0137) is safe
 - An endpoint that OPEN had turned off, and the partner turned on during the rollback, can be turned off again at once by its next failed try, with another email, unless a success comes first. The partner can turn it on again, and that clears both.
 - If the partner turned such an endpoint on and then off again during the rollback, it shows as turned off by OPEN until it is turned on again.
 
+A rollback to a release before #884 (ADR 0173) has these effects, until a release with #884 runs again:
+
+- The old release does not know Club memberships (`players.ClubMembership`), so the database refuses its delete of a row that has one. The Account deletion of a player whom nothing else protects, and the delete of a Club, fail with an `IntegrityError`. Nothing is deleted, so each can be tried again after rolling forward. Note each one, as for #86 above. Do not delete rows by hand.
+- The Account deletion of a player whom a match keeps succeeds, but leaves the player's memberships behind.
+- A home club that changes does not change the memberships, and a player aged 13 to 17 can show their home club again.
+
+Rolling forward fixes the failures, but not the rows. Then run one of these, first with `--dry-run`:
+
+- `CLUB_MEMBERS_ENABLED` was never on: `manage.py prepare_club_members`. It repairs all of them.
+- It was on at any time: `manage.py prepare_club_members --after-launch`, with the switch on or off. It removes the memberships of deleted players and hides the Clubs of players aged 13 to 17. It keeps every other membership, because players may have joined those Clubs on purpose. A player can leave an earlier home club themselves, and gets a missing membership when they save their home club again.
+
 A rollback to a release before #717 (ADR 0149) breaks each player's own profile until a release with #717 runs again. The old release still expects a column that the players migration `0032_remove_public_card` dropped, so every query that loads a player's privacy settings fails: the player's own profile and its changes, sign-up, other players' profiles and search, a data export (tried again about hourly), and an Account deletion (nothing is deleted, so it can be tried again). Roll forward to recover, rather than reverse the migration.
 
 A rollback to a release before #746 (ADR 0150), v0.2.0 included, also breaks ratings until a release with #746 runs again. The ratings migration `0010_remove_imported_reliability` dropped a column that the old release still reads, so every query that loads a rating or its history fails: a player's ratings and rating history, rankings, and `recompute_ratings` and the replays (they write nothing). `GET /api/v1/status/ratings` still answers 200, so it does not show the problem. v0.2.0 is also before #717, so rolling back to it breaks the profiles above at the same time. Do not roll back to it: fix forward with a new tag.

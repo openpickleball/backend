@@ -41,8 +41,8 @@ One rule in `apps/players/memberships.py` decides the member list, its search, a
 
 `club_visibility` covers the home club on the profile and the member lists. It has the lock before 18 that `search_visibility` has.
 
-- **One stored value.** The new name is a rename in Django's state only. The database column is still `home_club_visibility`, so no choice is copied, the release before this one keeps working on the same value, and a rollback loses nothing. A later release may rename the column.
-- **Two names in the API.** Both are returned and accepted, and always agree. Sending both with different values is a 422. `home_club_visibility` is deprecated, and leaves the API no sooner than one release after the app moved to the new name.
+- **One stored value.** The new name is a rename in Django's state only. The database column is still `home_club_visibility`, so no choice is copied, the release before this one keeps working on the same value, and a rollback loses no choice of who sees a player's Clubs. A later release may rename the column.
+- **Two names in the API.** Both are returned and accepted, and always agree. Sending both with different values is a 422: taking the one that changed could show a player's Clubs after an app read an old value, and an app sends one name at a time. `home_club_visibility` is deprecated, and leaves the API no sooner than one release after the app moved to the new name.
 
 ### The migration
 
@@ -60,7 +60,16 @@ To turn it on in production, in this order:
 1. Release the app with the Club page and the new setting's text.
 2. Publish the Privacy Policy that describes Club memberships, the member list, and what `club_visibility` covers, and raise `PRIVACY_POLICY_VERSION`, so players are asked to accept it.
 3. Tell players, and give them time to change the setting.
-4. Set `CLUB_MEMBERS_ENABLED=true` in the app's variables.
+4. Run `manage.py prepare_club_members --dry-run`, then `manage.py prepare_club_members`. It must run before the switch is first turned on, and never after (see below).
+5. Set `CLUB_MEMBERS_ENABLED=true` in the app's variables.
+
+Step 4 is needed after a normal deploy too, not only after a rollback. For some minutes of a deploy, the release before this one runs on the new database. It changes home clubs and deletes Accounts without touching memberships, and lets players aged 13 to 17 show their home club. The command puts the stored rows back in the state the migration left them in:
+
+- It removes every membership that is not of the player's current home club.
+- It adds the missing membership of a home club.
+- It hides the Clubs of players aged 13 to 17.
+
+It prints counts only, can run again, and records no Audit Event, like the migration. Once the switch has been on, players may have joined Clubs on purpose, and it would remove those. So it refuses while the switch is on. If the switch was ever on, `--after-launch` does only what is right at any time: it removes the memberships of deleted players, and hides the Clubs of players aged 13 to 17.
 
 ### A Club that is taken down
 
@@ -73,8 +82,8 @@ To turn it on in production, in this order:
 
 - **A player who hides from search can be noticed.** They keep their home club on their profile, but are not in that Club's list. Comparing the two shows that they left search. Accepted.
 - **A list can be compared over time**, which shows who joined, left, or changed a setting. Accepted.
-- **For the few minutes of the deploy,** the release before this one can still widen the setting of a player aged 13 to 17. It then shows their home club on their profile, which is no more than it shows today, and no member list, because the switch is off. The setting stays as saved.
-- **The release before this one changes a home club without its membership.** After a rollback, a player can have a home club with no membership, until they save it again, and a membership of an earlier home club. If the switch was never on, every membership should be of the player's home club, so delete the others before turning it on: `ClubMembership.objects.exclude(club=F("player__home_club"))` in a shell.
+- **For the few minutes of the deploy,** the release before this one can still widen the setting of a player aged 13 to 17. It then shows their home club on their profile, which is no more than it shows today, and no member list, because the switch is off. Step 4 above hides it again.
+- **The release before this one does not know memberships.** After a rollback it leaves rows that `prepare_club_members` puts right, and it cannot delete a Club or some Accounts until this release runs again. `docs/runbook.md` has the effects and the steps.
 - Deleting a Club deletes its memberships and clears it as home club. The admin locks the Club's players first, so the delete never deadlocks with a player who is leaving.
 - An Audit Event says that a player's `clubs` changed, never which Club.
 
