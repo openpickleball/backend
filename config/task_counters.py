@@ -29,7 +29,7 @@ not in ``LABELS`` counts as ``other`` (OD2).
 import logging
 import secrets
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Final
@@ -112,6 +112,15 @@ def _quietly[**P](count: Callable[P, None]) -> Callable[P, None]:
 
 def _label(task_name: str) -> str:
     return task_name if task_name in LABELS else OTHER
+
+
+def read_counts(starts: Iterable[float]) -> list[dict[str, int]]:
+    """What each 5 minutes from ``starts`` counted, or an empty one for a
+    window that nothing was counted in (OD23). Raises when Valkey fails."""
+    windows = counters.read(
+        [("HGETALL", counters.window_key("worker", at)) for at in starts]
+    )
+    return [{name: int(n) for name, n in window.items()} for window in windows]
 
 
 # Runs that go on

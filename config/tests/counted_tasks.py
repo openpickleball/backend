@@ -40,7 +40,8 @@ def made_up_counted_task(self: "Task[..., Any]", outcome: str = "ok") -> str:
 
 
 def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
-    """One run in this process, sent by beat when ``entry`` is given."""
+    """One run in this process, sent by beat when ``entry`` is given. An
+    empty ``outcome`` is for a task without arguments."""
     task = task or made_up_counted_task
     request: dict[str, Any] = {
         "id": "made-up-task-id",
@@ -51,7 +52,7 @@ def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
     if entry:
         request["periodic_task_name"] = entry
     trace = build_tracer(task.name, task, app=celery_app)
-    trace("made-up-task-id", [outcome], {}, request)
+    trace("made-up-task-id", [outcome] if outcome else [], {}, request)
 
 
 @contextmanager

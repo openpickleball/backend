@@ -12,6 +12,57 @@ from typing import Final
 
 from apps.operations.registry import ALL_STAFF
 
+# The names of OPEN's own tasks, from its code. A new task needs its name
+# here: read OD2 and OD26, which let all staff see how often each one ran.
+_TASKS: Final = (
+    "apps.accounts.tasks.sweep_sessions",
+    "apps.clubs.tasks.end_organizer_trials",
+    "apps.clubs.tasks.review_organizer_verifications",
+    "apps.clubs.tasks.run_verification_checks",
+    "apps.clubs.tasks.sweep_club_invites",
+    "apps.clubs.tasks.sweep_organizer_invites",
+    "apps.emails.tasks.send_queued_email",
+    "apps.emails.tasks.sweep_queued_emails",
+    "apps.exports.tasks.build_data_export",
+    "apps.exports.tasks.sweep_data_exports",
+    "apps.insights.tasks.release_monthly_charts",
+    "apps.insights.tasks.release_weekly_charts",
+    "apps.matches.tasks.expire_disputes_and_holds",
+    "apps.matches.tasks.expire_unconfirmed_matches",
+    "apps.matches.tasks.process_results_file",
+    "apps.matches.tasks.run_bulk_void",
+    "apps.matches.tasks.send_batch_notices",
+    "apps.matches.tasks.send_bulk_void_notices",
+    "apps.matches.tasks.send_notice_digests",
+    "apps.matches.tasks.send_release_notices",
+    "apps.matches.tasks.sweep_bulk_void_runs",
+    "apps.matches.tasks.sweep_results_files",
+    "apps.network.tasks.refresh_network_snapshot",
+    "apps.notifications.tasks.deliver_push",
+    "apps.notifications.tasks.send_push",
+    "apps.notifications.tasks.sweep_notifications",
+    "apps.operations.tasks.roll_up_samples",
+    "apps.operations.tasks.take_samples",
+    "apps.partners.tasks.clear_expired_tokens",
+    "apps.partners.tasks.end_direct_trials",
+    "apps.players.tasks.delete_removed_pictures",
+    "apps.players.tasks.sweep_profile_pictures",
+    "apps.players.tasks.sweep_signup_holds",
+    "apps.ratings.tasks.decay_reliability",
+    "apps.ratings.tasks.refresh_percentiles",
+    "apps.ratings.tasks.replay_ratings",
+    "apps.ratings.tasks.send_rating_notices",
+    "apps.ratings.tasks.update_ratings_for_match",
+    "apps.webhooks.tasks.deliver_event",
+    "apps.webhooks.tasks.send_due_events",
+    "apps.webhooks.tasks.sweep_events",
+    "config.check_scheduled_jobs",
+    "config.check_status_page_runs",
+    "config.heartbeat",
+    "config.ping",
+    "other",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ReviewedMetric:
@@ -42,6 +93,26 @@ REVIEWED_METRICS: Final = {
         seen_by=ALL_STAFF,
         why="The age of a time that a scheduled task writes.",
     ),
+    "worker_busy": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="The share of the time that the worker ran any task.",
+    ),
+    "tasks_ended": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals of all task runs by how they ended.",
+        labels=("succeeded", "failed", "retried", "unfinished"),
+    ),
+    **{
+        name: ReviewedMetric(seen_by=ALL_STAFF, why=why, labels=_TASKS)
+        for name, why in {
+            "task_starts": "How often each task ran (OD26). It names nobody.",
+            "task_successes": "How often each task succeeded (OD26).",
+            "task_failures": "How often each task failed, never with its error.",
+            "task_retries": "How often each task asked to run again.",
+            "task_unfinished": "How often a run of each task never finished.",
+            "task_seconds": "The run time of each task, added up.",
+        }.items()
+    },
 }
 
 # Each fact and section that all staff see, by its tab and its title. One
