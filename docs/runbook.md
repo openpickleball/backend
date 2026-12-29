@@ -42,7 +42,10 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 
 At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, or Unavailable, with the reason in one line and a link to the area's tab. A result on a tab that is not OK links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
 
-- **Tasks:** the last worker heartbeat, the tasks waiting in each queue, and whether a worker reads it. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear. The tile also warns when many tasks wait in one queue (`apps/operations/thresholds.py`). Whether a worker reads a queue is checked when the page is loaded, not on a refresh, and the page shows the time of the check.
+- **Tasks:** the last worker heartbeat, each scheduled task, the workers, the tasks waiting in each queue and whether a worker reads it, what runs now, and how the runs of each task ended (more below). "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear. The tile also warns when many tasks wait in one queue (`apps/operations/thresholds.py`). Whether a worker reads a queue is checked when the page is loaded, not on a refresh, and the page shows the time of the check.
+  - **Scheduled tasks** has a row for each entry of the schedule, with those that need a look first. "Late" and "Failing" follow the rules of the alert, see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing). "Never ran" is normal for a daily task on the first day after a deploy or a cache clear.
+  - **Running now** shows how long each run has lasted. A rating replay may take 30 minutes. "Never finished" means that its process was killed, for example by a deploy or for lack of memory, or was stopped at its time limit. The section lists such runs for a week.
+  - **Task runs** and **Failures by task and day** count every run, not only the scheduled ones. They show no error text: look for the task's name in Sentry or in the worker's log.
 - **Data stores:** whether Valkey answers. If Postgres is down, the admin does not open at all.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
 - **Ratings:** the latest rating change, the oldest match not rated yet, the provisional ratings in singles and in doubles, and the ten most recent replays, with their versions and durations.
@@ -323,6 +326,8 @@ The Sentry issue "The scheduled job ... is late", or "is failing", comes from th
 
 A job is reported when no run has succeeded for over an hour after one was due. So a rating replay that holds the worker for its 30 minutes raises no alert, even while it drops the runs of `send-due-webhook-events`.
 
+The Tasks tab of the staff Operations page shows the same for every entry (step 4). It shows a failed run at once, as a warning. The alert waits until the job is overdue, because the next run may succeed. While beat is stopped, the page shows more and more entries as late, and no alert is sent for them.
+
 1. For a failing job, find the task's own error in Sentry's issues or the worker's log (search for the entry's task name). Fix that cause.
 2. For a late job, check the worker and beat (steps 2 and 4 above), then the entry in the admin's periodic tasks.
 3. If the job should not wait for its next run, a superuser can select its entry in the admin's periodic tasks and use "Run selected tasks". If that run succeeds, it counts as a success of the job. The admin says that the task ran as soon as it is queued, so check the worker's log.
@@ -364,4 +369,6 @@ Each run of the task that names the same last check adds an event to the same is
 - Readiness fails on `cache`: the managed Valkey cluster is down. The broker is the same Valkey, so tasks stop too.
 - The heartbeat is late but the web is fine: the `worker` or `beat` component stopped or is restarting. Check its Insights and runtime logs.
 - Many tasks wait in a queue, or emails and webhook events are both late, while the heartbeat is recent and the worker reads the queue: the one worker process is busy with a long task or a backlog. The Queues table on the Tasks tab reads the queues live, so watch there if the number shrinks. The Tasks waiting chart has a gap while a long task runs, because the same worker takes its samples. If the number shrinks, wait. If it still grows after 30 minutes, the longest a replay may run, read the worker's logs to see which task it runs again and again, and its CPU and memory (step 2).
+- Many scheduled tasks are late at once on the Tasks tab, and the worker answers: beat is stopped. If no worker answers, the worker is.
+- Runs that never finished, on the Tasks tab: the worker's process was killed. One at the time of a deploy is normal. When the same task never finishes again and again, look at the worker's memory (step 2) and at the task's time limit.
 - Tasks wait in a queue with "no worker": the worker runs without that queue in its `-Q` list, or is not running.

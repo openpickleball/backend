@@ -4,9 +4,9 @@ paths:
   - "config/**"
 ---
 
-## Operations samples and dashboard (#804, #806, ADR 0165)
+## Operations samples and dashboard (#804, #806, #807, ADR 0165)
 
-`apps/operations` keeps OPEN's measurements of its own services: the metric registry (`registry.py`), the first collectors (`collectors.py`: queue lengths, emails waiting, the oldest email's age, the worker heartbeat's age), the tables `Sample` (30 days) and `DailySample` (397 days), `take_samples`, `roll_up`, and `read_series` in `services.py`, and the `take_samples` and `roll_up_samples` tasks on the `default` queue with their beat entries. `apps/devdata/operations.py` seeds made-up history. The staff Operations pages show it (#806): an overview and the tabs Tasks, Data stores, Delivery, Ratings, Matches, and Activity (`tabs.py`), the parts a tab is made of (`dashboard.py`), the limits (`thresholds.py`), the templates in `templates/admin/operations/`, and `dashboard.js` with the vendored HTMX. The view is `OpenAdminSite.operations` in `config/admin.py`.
+`apps/operations` keeps OPEN's measurements of its own services: the metric registry (`registry.py`), the first collectors (`collectors.py`: queue lengths, emails waiting, the oldest email's age, the worker heartbeat's age, how busy the worker is, and the runs of each task), the tables `Sample` (30 days) and `DailySample` (397 days), `take_samples`, `roll_up`, and `read_series` in `services.py`, and the `take_samples` and `roll_up_samples` tasks on the `default` queue with their beat entries. `apps/devdata/operations.py` seeds made-up history. The staff Operations pages show it (#806): an overview and the tabs Tasks, Data stores, Delivery, Ratings, Matches, and Activity (`tabs.py`), the parts a tab is made of (`dashboard.py`), the limits (`thresholds.py`), the templates in `templates/admin/operations/`, and `dashboard.js` with the vendored HTMX. The Tasks tab (#807, `task_health.py`) shows each scheduled task by the rules of the alert, the workers, what runs now, and the runs and failures of each task. The worker counts them in Valkey (`config/task_counters.py` over `config/counters.py`), never with an argument or an error's text. The view is `OpenAdminSite.operations` in `config/admin.py`.
 
 ## Current status
 

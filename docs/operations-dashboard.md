@@ -10,6 +10,9 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The parts a tab is made of, and `build_page()` | `apps/operations/dashboard.py` |
 | The limits | `apps/operations/thresholds.py` |
 | The live checks, each with its own time limit | `config/operations.py` |
+| The sections of the Tasks tab | `apps/operations/task_health.py` |
+| The counters of the worker | `config/task_counters.py`, over `config/counters.py` |
+| The rules for a late or failing scheduled task | `config/scheduled_jobs.py` |
 | The view and its addresses | `config/admin.py` (`OpenAdminSite.operations`) |
 | The templates | `apps/operations/templates/admin/operations/` |
 | The script and styles | `apps/operations/static/operations/` |
@@ -20,9 +23,9 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 Everything is in the `TABS` list. The overview is built from it, so a new tab gets its tile without more work.
 
 - **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
-- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. All charts of a page are read with one call.
+- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. All charts of a page are read with one call.
 - **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs.
-- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every result that is not OK needs one. Add the heading to `Runbook` in `dashboard.py`, and each way your judge is not OK to `config/tests/test_fix_operations_runbook_targets.py`.
+- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every result that is not OK needs one. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
 
 ```python
 Tab(
@@ -42,6 +45,32 @@ Rules:
 - **Use `kept_check()` for a slow check.** A page load runs it and keeps the result for up to an hour. A refresh shows the kept result with its time, and never runs the check.
 - **Take a limit from `thresholds.py`**, or from the function behind the public status page. Never write one in a judge, so the dashboard and the status page agree.
 - **No personal data.** Show counts, times, and codes. A count that only some staff may see goes in its own part.
+
+## The Tasks tab
+
+The tab (#807) has three sources. They answer different questions, so do not mix them up.
+
+| Source | Answers | Lives |
+| --- | --- | --- |
+| `scheduled_jobs.job_statuses()` | Is each entry of `CELERY_BEAT_SCHEDULE` on time? The alert uses the same rules (ADR 0169) | 30 days in the cache |
+| The counters in Valkey | What runs now, the last starts, and the counts of the last hours | 6 hours for the counts, 7 to 30 days for the rest |
+| The stored samples | The same counts, for each hour | 30 days, then 397 days by day |
+
+- A row of "Scheduled tasks" is one entry of the schedule. A row of "Task runs" is one task, whoever sent it, so its numbers also hold the runs that a request or a person started.
+- **Late:** no run succeeded for the grace time after one was due. **Failing:** runs failed since the last success. It is a warning at first, and a problem once the entry is also overdue, which is when the alert is sent. **Never ran:** OPEN knows of no success yet, and none is overdue.
+- While beat is stopped, the page shows entries as late, though no alert can say so: beat also sends the check that alerts. When beat is back, the page and the alert both give each entry its grace time again.
+- **Never finished:** the run started, and its process was killed or stopped at the hard time limit. A long run is not that. The page calls a run lost only when its worker gave no sign of life for 3 minutes, or when it is 2 minutes past its time limit.
+- A message that expired before a worker took it is no run and no failure.
+- The hours without a stored sample are added from the counters, so the numbers include the last minutes. The 13-month range has whole days only.
+- A new entry in the schedule needs nothing here. A new task that beat does not send goes in `OTHER_TASKS` in `config/task_counters.py`. Both need their task's name in `reviewed_dashboard.py`. A test fails without them.
+
+### Counters
+
+`config/counters.py` writes to Valkey for any process that wants to count (OD18). `write()` waits at most 0.25 seconds, never raises, and after a failure drops everything for 30 seconds. `read()` is for the pages and the sampler, and does raise.
+
+Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. The field `ticks` says that counting worked, so a window without it is a gap and not a zero (OD23).
+
+A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22).
 
 ## Who sees what
 
@@ -70,6 +99,8 @@ When the test fails, it names the place and what it found:
 | "answers", "shows", or "hides" | Somebody gets a page or part they should not, or does not get theirs. Fix the code |
 | "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
 | "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
+
+The test also runs made-up tasks through the real signals, with marked arguments and errors (`run_marked_tasks()`), and looks at every write of the counters.
 
 A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
 

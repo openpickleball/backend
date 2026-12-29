@@ -2,6 +2,8 @@
 paths:
   - "apps/operations/**"
   - "config/operations.py"
+  - "config/counters.py"
+  - "config/task_counters.py"
   - "apps/devdata/operations.py"
   - "docs/operations-dashboard.md"
 ---
@@ -28,6 +30,16 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - `queue_length` for `webhooks` often reads 1 with nothing stuck: `send-due-webhook-events` runs each minute, so its message can still wait while the sampler reads. Never set a threshold there at 1.
 - `config/operations.py` holds the live checks behind the Operations pages (ADR 0066), each under its own time limit. Collectors reuse its public functions.
 
+### Counters (#807, OD18, OD22, OD23)
+
+- `config/counters.py` is the only way to write a counter. `write()` never raises and never waits longer than 0.25 seconds for the caller. It pauses for 30 seconds after a failure. Do not use the cache for a counter: its timeouts are 5 seconds.
+- `config/task_counters.py` counts the worker's tasks, from the receivers in `config/celery.py`. The child process counts runs. The main process sends the marks (`ticks`), measures how busy the worker is, and finds lost runs. A receiver must never raise or change a task.
+- A stored key, field, or value holds a name from code, a number, a time, or a random worker token. Never an argument, a result, a task id, an error's text, or a host. The privacy test sees every write.
+- A run that was killed or stopped at its hard limit is `unfinished`, not `failed`. Celery reports a hard limit in the main process, and that report is left out.
+- `TASK_NAMES` are the metrics' labels. A task that beat does not send goes in `OTHER_TASKS`, and every name goes in `reviewed_dashboard.py`. Tests check both.
+- A metric over counters has `finished=True`: the collector gets the start of a step that has ended, and may be asked again for one that had nothing. Return nothing when no key says that counting worked.
+- Tests get an in-memory store (`counter_store` in the root `conftest.py`). `config/tests/counted_tasks.py` runs a task through the real signals.
+
 ### The dashboard (#806)
 
 `docs/operations-dashboard.md` shows how to add to it. Change it in the same pull request.
@@ -37,6 +49,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Limits live in `thresholds.py`, or in the function behind the public status page. Never write one in a judge or a template.
 - Read through `view.need()` or `view.check()`, so a check runs once for a page and a failure shows "unavailable" in its own part only. The overview never inspects the workers.
 - `test_dashboard_privacy.py` (#818) runs every collector and opens every tab with marked personal data, and looks for it in samples, cache, logs, and pages (OD3). A new metric, and a new fact or section for all staff, needs an entry with a reason in `apps/operations/tests/reviewed_dashboard.py`. A new kind of record needs a marked one in `make_marked_records()`. When it fails, fix the panel: never loosen a check, and never add an entry only to make it pass.
+- `task_health.py` builds the sections of the Tasks tab. It reads the counters once for each page, and nothing at all when `view.cache_answers` is False. Whether an entry is late comes only from `config.scheduled_jobs.judge()`.
 - A slow check goes through `kept_check()`, which runs it on a page load and never on a refresh. What it keeps in the cache follows OD3.
 - A timed refresh sends `X-Operations-Refresh: true`. It never moves the session's "last seen" time (OD27), and gets 403 without a valid admin session. Never answer one with a redirect: the browser follows it, and the next page moves "last seen".
 - `hx-boost` goes on the tab, range, and tile links only. No inline script or style, no `hx-on`, no `js:` value, and no trigger filter. The Content Security Policy does not change.
