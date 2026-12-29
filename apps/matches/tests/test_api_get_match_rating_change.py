@@ -4,7 +4,8 @@
 same object each item of ``GET /api/v1/me/matches`` carries (ADR 0101):
 the viewer's own change in what the newest calculation stored for that
 match, in singles for a singles match and in overall doubles for every
-doubles match (ADR 0166). Never computed (hard rule 2). Null when the
+doubles match (ADR 0166). Under set ``v1`` it is the stored
+delta (ADR 0170). Null when the
 match does not count now or nothing is stored for it. The page's
 explanation of the change is in ``apps/ratings/tests/test_explanations.py``.
 Made-up data only.

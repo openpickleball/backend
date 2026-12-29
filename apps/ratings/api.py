@@ -461,7 +461,7 @@ def get_player_peak_ratings(
     `lifetime_high` is the highest from any date, a stat for a profile.
     OPEN does not decide who may enter an event.
 
-    A peak is the rating the engine stored right after one match, from the
+    A peak is the rating right after one match, as it is shown, from the
     newest replay of the match ledger, which `replay` names. A match counts
     in the window by the date it was played.
 
@@ -977,7 +977,9 @@ def get_rating_simulation(
     recorded match. Side-out scoring only, games to 11, 15, or 21, won by 1
     or 2, best of 1, 3, or 5, with no score cap.
 
-    change is your own change alone, as the rating engine gives it. No other
+    change is your own change alone. From parameter set v2 on, it is the
+    difference between your ratings before and after as they are shown, at two
+    decimals. Under v1 it is the rating engine's own change. No other
     player's change is returned. A rating follows the share of points a team
     wins, so a win can lower it: explanation then says why. A self-reported
     match is taken as confirmed by both teams, and one the engine would no

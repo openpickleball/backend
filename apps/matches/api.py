@@ -83,8 +83,8 @@ check per row). One optional ``format`` (``MatchFormat``, #639) keeps only
 singles or only doubles matches, on top of any ``show``. It reads only
 the Account's own Player, so it shows nothing its own history does not.
 Each of its items (``MyMatchOut``, #465, ADR 0101) carries
-``rating_change``: the Player's own delta in the engine's stored update of
-that match in singles or overall doubles (#702, ADR 0166), read in one query
+``rating_change``: the Player's own change to send (``apps.ratings.shown``, ADR
+0170) from the stored update of that match in singles or overall doubles (#702, ADR 0166), read in one query
 per page (``apps.ratings.match_changes``), and null when the match does not
 count now or has no update. ``get_match`` (``GET /api/v1/matches/{code}``,
 #500) returns ``MyMatchPageOut``: the same with ``rating_change_explanation``

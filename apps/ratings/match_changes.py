@@ -20,7 +20,7 @@ reads it (ADR 0166):
   match's current ``MatchUpdate`` row. Every replay replaces the rows, so it
   can move, and a match only a replay rated has one.
 - **Anyone else**, the player's preview of their own list included, gets
-  what the live update stored in the rating history, which never moves. A
+  the change of the live update in the rating history, which never moves. A
   match only a replay rated has none. Never give them the newest
   calculation: its changes all fit together, so they could be added up to
   find the match behind a ``doubles`` peak, whose date ADR 0079 withholds

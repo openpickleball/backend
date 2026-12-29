@@ -3,8 +3,8 @@
 ``GET /api/v1/me/matches`` gives each match ``rating_change``: the
 viewer's own change in what the newest calculation stored for that match,
 in singles for a singles match and in overall doubles for every doubles
-match (the owner's decision on PR #495, ADR 0101, ADR 0166). Never computed
-(hard rule 2). Null when the match does not count now or nothing is stored
+match (the owner's decision on PR #495, ADR 0101, ADR 0166). Under
+set ``v1`` it is the stored delta (ADR 0170). Null when the match does not count now or nothing is stored
 for it. Made-up data only.
 """
 

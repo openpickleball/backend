@@ -40,8 +40,8 @@ not in the population. Partner reads keep ``PlayerRatingsOut`` and
 ``RatingOut``, which never carry it.
 
 ``PlayerPeakRatingsOut`` is a player's peak ratings (issue #174, ADR 0079):
-per rating format the highest stored rating from a match in the window, and
-over all matches, each with its own reliability, and once the replay behind
+per rating format the highest rating from a match in the window, and over all
+matches, picked by the stored rating and sent as the shown one, each with its own reliability, and once the replay behind
 them all. Only a match that left the player with ``minimum_reliability`` or
 more counts, and the answer states that number (issue #866). It carries no
 ``established`` and no ``reliability_level``: the engine reports neither for
@@ -55,7 +55,7 @@ singles Match confirmed now, while the opponent's Account is active, so
 their current ratings and rating history are shown to it, ADR 0097).
 
 ``MatchRatingChangeOut`` is the change one match made to a player's rating
-(issue #465, ADR 0101): a stored delta in singles or overall doubles and
+(issue #465, ADR 0101): the change to send in singles or overall doubles and
 its ``provisional`` field, labeled ``demonstration: true``. The player gets it
 from the match's current ``MatchUpdate`` row, and anyone else from the live
 update in the player's rating history (issue #702, ADR 0166).
@@ -63,7 +63,7 @@ The player is the viewer on their own matches, and the listed player on a
 player's match list (issue #787, ADR 0156).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
-plain counts, sums, and means of stored game scores and stored ratings,
+plain counts, sums, and means of stored game scores and shown ratings,
 each rating mean with the mean reliability of the same players, labeled
 ``demonstration: true`` like the ratings they sit next to.
 
@@ -97,7 +97,7 @@ With ``include_peaks`` a found player also has ``PartnerPeakRatingsOut``
 A player not shared with partners is answered exactly like an unknown
 one. No name, birth date, gender, or payment field (hard rule 7).
 
-``YearRatingOut`` is the signed-in player's stored rating before and after
+``YearRatingOut`` is the signed-in player's shown rating before and after
 a calendar year in one official rating (issue #737), each a
 ``StoredRatingOut``, with no difference between them (ADR 0101).
 ``MonthRatingOut`` is the same for a calendar month (issue #782).
@@ -164,16 +164,18 @@ SHOWN_RATING: Final = (
     "so it can differ from the number OPEN calculates with."
 )
 SHOWN_CHANGE: Final = (
-    "It is the difference between the ratings before and after as they are "
-    "shown, at two decimals. A change from before OPEN did this has more "
-    "decimals."
+    "From parameter set v2 on, it is the difference between the ratings before "
+    "and after as they are shown, at two decimals. Under v1 it is the rating "
+    "engine's own change, with more decimals."
 )
 _RATING: Final = f"The rating. {SHOWN_RATING}"
 _RATING_AFTER: Final = f"The rating after the change. {SHOWN_RATING}"
+SHOWN_CHANGE_NULL: Final = (
+    "Null for a replay or removed row, and when the rating before it is from "
+    "another parameter set."
+)
 _DELTA: Final = (
-    f"The change the live update made to the rating. {SHOWN_CHANGE} Null for a "
-    "replay or removed row, and when the rating before it was calculated in "
-    "another way."
+    f"The change the live update made to the rating. {SHOWN_CHANGE} {SHOWN_CHANGE_NULL}"
 )
 
 # How much each kind of match counts, and what to show players, for every
@@ -551,7 +553,8 @@ class ReplayProvenanceOut(Schema):
 
 
 class PeakRatingOut(Schema):
-    """One peak: a stored rating right after one match, with its reliability.
+    """One peak: the rating right after one match, as it is shown, with its
+    reliability.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
     reliability next to it. No OPEN rating is live yet, so every rating carries
@@ -853,8 +856,8 @@ class PartnerRatingsLookupIn(Schema):
 
 
 class PartnerPeakRatingOut(Schema):
-    """One peak of a player, for a partner: a stored rating right after one
-    match, with its reliability.
+    """One peak of a player, for a partner: the rating right after one match,
+    as it is shown, with its reliability.
 
     It never says which match, or when it was played. The OPEN standard
     requires any app that shows an OPEN rating to show its reliability next
@@ -1067,7 +1070,7 @@ def rating_history_item_out(
 
 
 class StoredRatingOut(Schema):
-    """A player's rating as it was stored at one time, with its reliability.
+    """A player's rating at one time, as it is shown, with its reliability.
 
     The OPEN standard requires any app that shows an OPEN rating to show
     its reliability next to it.
@@ -1238,7 +1241,7 @@ class FormatStatsOut(Schema):
     """A player's stats in one rating format, from counted matches only.
 
     Counts, sums, and plain means of the stored game scores, and plain
-    means of other players' stored current ratings, each with the mean
+    means of other players' current ratings as shown, each with the mean
     reliability of the same players: the OPEN standard requires any app
     that shows an OPEN rating to show its reliability next to it. No OPEN rating
     is live yet, so every rating carries ``demonstration: true`` and can change.
@@ -1921,7 +1924,11 @@ class MatchPredictionQuery(_OwnMatchQuery):
 
 
 class PredictionPlayerOut(Schema):
-    """One player in a prediction, with the rating it used."""
+    """One player in a prediction, with their current rating as it is shown.
+
+    The chance comes from the ratings OPEN calculates with, which can differ
+    from the shown ones below 2.5.
+    """
 
     code: str = Field(description="The player's OPEN Code.")
     side: Literal["team", "opponents"] = Field(

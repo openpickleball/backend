@@ -36,7 +36,12 @@ from apps.matches.models import (
 from apps.matches.schemas import MatchOut
 from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
-from apps.ratings.schemas import SHOWN_CHANGE, RatingHistoryItemOut, RatingOut
+from apps.ratings.schemas import (
+    SHOWN_CHANGE,
+    SHOWN_CHANGE_NULL,
+    RatingHistoryItemOut,
+    RatingOut,
+)
 
 FORMAT_VERSION: Final = "7"
 EXPORT_FILENAME: Final = "open-data-export.json"
@@ -469,7 +474,7 @@ class ExportRatingHistoryItemOut(RatingHistoryItemOut, _RatingDetail):
 
     match: str | None = Field(description="The causing match's OPEN Code.")
     delta: float | None = Field(
-        description=f"The change a live update made. {SHOWN_CHANGE}"
+        description=f"The change a live update made. {SHOWN_CHANGE} {SHOWN_CHANGE_NULL}"
     )
 
 

@@ -550,8 +550,8 @@ class HighlightsQuery(Schema):
 class HighlightMatchOut(Schema):
     """One of your matches, with the other team's rating at the time.
 
-    The chance and the ratings are the rating engine's, as the newest
-    recalculation has them, so they can change for a past match.
+    The chance is the rating engine's, and the rating is as it is shown. Both
+    are from the newest recalculation, so they can change for a past match.
     """
 
     code: str = Field(description="The match's OPEN Code.")
@@ -761,8 +761,8 @@ class MatchMapQuery(Schema):
 class MatchMapItemOut(Schema):
     """One of your matches, with the other team's rating at the time.
 
-    The rating is the rating engine's, as the newest recalculation has it,
-    so it can change for a past match.
+    The rating is as it is shown, from the newest recalculation, so it can
+    change for a past match.
     """
 
     code: str = Field(description="The match's OPEN Code.")
