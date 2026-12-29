@@ -286,6 +286,26 @@ def test_a_home_club_past_the_limit_changes_nothing(player: Player) -> None:
 
 
 @on
+def test_a_resent_home_club_is_never_refused_at_the_limit(
+    player: Player, club: Club
+) -> None:
+    """The release before this one can leave a home club with no membership.
+    An app that sends it again with another change must not be stuck."""
+    Player.objects.filter(pk=player.pk).update(home_club=club)
+    full = {other.pk for other in _fill(player, 10)}
+
+    update_profile(
+        player=player,
+        actor=player.account,
+        changes={"home_club": club, "city": "Elm"},
+    )
+
+    player.refresh_from_db()
+    assert (player.home_club_id, player.city) == (club.pk, "Elm")
+    assert _clubs(player) == full
+    assert _changed(player) == [["city"]]
+
+
 def test_a_joined_club_becomes_the_home_club_at_the_limit(player: Player) -> None:
     clubs = _fill(player, CLUBS_PER_PLAYER)
 

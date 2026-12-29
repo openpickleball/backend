@@ -350,6 +350,10 @@ def _join_home_club(locked: Player, club: object) -> bool:
         try:
             changed = ensure_member(locked, club) or changed
         except ClubLimitReached as error:
+            if club.pk == earlier:
+                # Resent unchanged, with its membership missing (the release
+                # before #884 set it). It must not block the other changes.
+                return changed
             raise ValidationError(
                 {"home_club": [ValidationError(str(error), code="club_limit")]}
             ) from None
@@ -379,8 +383,9 @@ def update_profile(
     which removes the player's own estimate with its time (issue #862).
     The audit records ``home_club`` by name only, like every profile field.
     A Club sent as home club is joined too (#884, ``_join_home_club``), one
-    already stored included when its membership is missing; past the limit it
-    is a ``ValidationError`` with code ``club_limit``.
+    already stored included when its membership is missing and there is room.
+    A new one past the limit is a ``ValidationError`` with code
+    ``club_limit``.
     """
     refuse_unless_owner(player, actor)
     _refuse_unknown(changes, PROFILE_FIELDS)
