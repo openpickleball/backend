@@ -358,6 +358,9 @@ def test_a_voided_match_keeps_its_external_id(scene: Scene) -> None:
     assert second.json()["status"] == "confirmed"
     assert second.json()["held"] is False
 
+    # The old ID never points to the replacement.
+    assert _refused_external_id(scene.post(body, raw)) == voided_code
+
     # A correction that is not voided is named before the match it replaced.
     corrected = _patch(second.json()["code"], _correction(scene), raw)
     assert corrected.status_code == 200, corrected.content
