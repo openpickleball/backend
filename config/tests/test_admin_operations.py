@@ -58,6 +58,7 @@ MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
 # The real broker calls, kept before the autouse fixture replaces them.
 _REAL_BROKER_QUEUE_SIZES = operations.broker_queue_sizes
 _REAL_CONSUMING_QUEUES = operations._consuming_queues
+_REAL_WORKER_QUEUES = operations._worker_queues
 
 
 TAB_PERMISSIONS = {
@@ -94,7 +95,9 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "consuming": frozenset(QUEUES),
     }
     monkeypatch.setattr(operations, "broker_queue_sizes", lambda: state["sizes"])
-    monkeypatch.setattr(operations, "_consuming_queues", lambda: state["consuming"])
+    monkeypatch.setattr(
+        operations, "_worker_queues", lambda: (tuple(sorted(state["consuming"])),)
+    )
     return state
 
 
@@ -328,7 +331,8 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     assert "Emails waiting 0" in _section(pages["delivery"], "facts")
     assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
     for html in pages.values():
-        assert "unavailable" not in html
+        # The gray color of a task that never ran has that name too.
+        assert "unavailable" not in html.replace("chart-is-unavailable", "")
 
 
 # Ratings
@@ -643,7 +647,7 @@ def test_a_broker_failure_shows_unavailable_and_the_page_loads(
         raise ConnectionRefusedError("made-up broker host and port")
 
     monkeypatch.setattr(operations, "broker_queue_sizes", down)
-    monkeypatch.setattr(operations, "_consuming_queues", down)
+    monkeypatch.setattr(operations, "_worker_queues", down)
 
     with caplog.at_level(logging.WARNING, logger="config.operations"):
         html = _html(staff_client, "tasks")
@@ -658,6 +662,12 @@ def test_a_broker_failure_shows_unavailable_and_the_page_loads(
 
 
 # The broker calls themselves
+
+
+@pytest.fixture
+def _real_workers(broker: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real question to the workers, over what the test puts below it."""
+    monkeypatch.setattr(operations, "_worker_queues", _REAL_WORKER_QUEUES)
 
 
 def test_the_broker_connection_is_bounded() -> None:
@@ -690,6 +700,7 @@ def test_queue_sizes_are_read_from_the_broker(
     assert sizes == {"default": 0, "ratings": 0, "email": 2, "webhooks": 0}
 
 
+@pytest.mark.usefixtures("_real_workers")
 def test_an_unreachable_broker_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     unreachable = Connection(
         "redis://127.0.0.1:1/0",
@@ -710,6 +721,7 @@ def test_an_unreachable_broker_fails_fast(monkeypatch: pytest.MonkeyPatch) -> No
     assert timezone.now() - started < timedelta(seconds=5)
 
 
+@pytest.mark.usefixtures("_real_workers")
 def test_no_worker_reply_means_no_queue_is_consumed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -721,6 +733,7 @@ def test_no_worker_reply_means_no_queue_is_consumed(
     assert _REAL_CONSUMING_QUEUES() == frozenset()
 
 
+@pytest.mark.usefixtures("_real_workers")
 def test_worker_replies_name_the_consumed_queues(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -744,6 +757,7 @@ def test_worker_replies_name_the_consumed_queues(
     assert call["reply"] is True
 
 
+@pytest.mark.usefixtures("_real_workers")
 @pytest.mark.parametrize(
     ("replies", "expected"),
     [
@@ -757,9 +771,26 @@ def test_worker_replies_name_the_consumed_queues(
     ],
 )
 def test_queue_names_are_read_from_raw_replies(
-    replies: object, expected: frozenset[str] | set[str]
+    monkeypatch: pytest.MonkeyPatch,
+    replies: object,
+    expected: frozenset[str] | set[str],
 ) -> None:
-    assert operations._queues_from_replies(replies) == frozenset(expected)
+    monkeypatch.setattr(operations, "_worker_replies", lambda: replies)
+
+    assert _REAL_CONSUMING_QUEUES() == frozenset(expected)
+
+
+def test_the_workers_are_in_the_order_of_their_names_and_lose_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = [
+        {"celery@made-up-b": [{"name": "ratings"}]},
+        {"celery@made-up-a": [{"name": "email"}, {"name": "default"}]},
+        {"celery@made-up-c": []},
+    ]
+    monkeypatch.setattr(operations, "_worker_replies", lambda: replies)
+
+    assert _REAL_WORKER_QUEUES() == (("default", "email"), ("ratings",), ())
 
 
 # No personal data

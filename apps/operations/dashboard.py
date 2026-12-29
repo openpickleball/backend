@@ -28,6 +28,7 @@ from django.http import Http404
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
+from django.utils.timesince import timesince
 
 from apps.charts.components import (
     UNAVAILABLE,
@@ -167,6 +168,19 @@ class View:
         )
 
 
+# Text
+
+
+def ago(at: datetime, view: View) -> str:
+    return f"{timesince(at, view.now)} ago"
+
+
+def time_text(at: datetime | None, view: View, *, none: str) -> str:
+    if at is None:
+        return none
+    return f"{at:%Y-%m-%d %H:%M} UTC ({ago(at, view)})"
+
+
 # Checks that a refresh does not repeat
 
 
@@ -217,6 +231,7 @@ class Runbook(StrEnum):
     EMAILS_LATE = "emails-are-late"
     WEBHOOKS_LATE = "webhook-events-arrive-late"
     RATINGS_LATE = "ratings-are-late"
+    SCHEDULED_JOB = "a-scheduled-job-is-late-or-failing"
     COMMON_CAUSES = "common-causes"
 
 
@@ -277,7 +292,7 @@ class ShownSection:
 
 @dataclass(frozen=True, slots=True)
 class HistoryChart:
-    """The stored samples of one metric as lines.
+    """The stored samples of one metric, as lines or stacked bars.
 
     Who may see it is the metric's own ``seen_by``. ``series_label`` names
     the line of a metric without labels.
@@ -291,6 +306,7 @@ class HistoryChart:
     # A function, so the limit is read with the page.
     threshold: Callable[[], Threshold] | None = None
     on_overview: bool = False
+    kind: ChartKind = ChartKind.LINE
 
     @property
     def seen_by(self) -> str:
@@ -302,7 +318,7 @@ class HistoryChart:
         return TimeChart(
             id=self.id,
             title=self.title,
-            kind=ChartKind.LINE,
+            kind=self.kind,
             unit=metric.unit,
             y_label=self.y_label,
             step=found[0].step,
@@ -317,7 +333,7 @@ class HistoryChart:
         return TimeChart(
             id=self.id,
             title=self.title,
-            kind=ChartKind.LINE,
+            kind=self.kind,
             unit=registry.get_metric(self.metric).unit,
             y_label=self.y_label,
             step=timedelta(minutes=5),

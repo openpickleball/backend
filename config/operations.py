@@ -328,8 +328,22 @@ def broker_queue_sizes() -> Mapping[str, int]:
         }
 
 
+def _worker_queues() -> tuple[tuple[str, ...], ...]:
+    """The queues each worker that answered consumes, without its name.
+
+    A worker's name holds its host, so it only orders the workers here and
+    goes no further (OD3).
+    """
+    return _queues_by_worker(_worker_replies())
+
+
 def _consuming_queues() -> frozenset[str]:
-    """The queues at least one worker consumes; empty when no worker replies.
+    """The queues at least one worker consumes; empty when no worker replies."""
+    return frozenset(name for queues in _worker_queues() for name in queues)
+
+
+def _worker_replies() -> object:
+    """Every worker's answer to the question which queues it consumes.
 
     The inspection broadcasts Celery's ``active_queues`` control message
     and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no
@@ -349,26 +363,30 @@ def _consuming_queues() -> frozenset[str]:
         control: Any = celery_app.control
         mailbox = control.mailbox(conn)
         mailbox.producer_pool = None
-        replies = mailbox._broadcast(
+        replies: object = mailbox._broadcast(
             "active_queues",
             arguments={},
             reply=True,
             timeout=INSPECT_TIMEOUT_SECONDS,
             channel=conn.default_channel,
         )
-    return _queues_from_replies(replies)
+    return replies
 
 
-def _queues_from_replies(replies: object) -> frozenset[str]:
+def _queues_by_worker(replies: object) -> tuple[tuple[str, ...], ...]:
     """The queue names in the workers' ``active_queues`` replies: a list of
-    ``{worker: [queue, ...]}`` mappings, one per worker that answered."""
-    names: set[str] = set()
+    ``{worker: [queue, ...]}`` mappings, one per worker that answered. In
+    the order of the workers' names, so "worker 1" stays the same one."""
+    found: dict[str, set[str]] = {}
     for reply in replies if isinstance(replies, list) else ():
         if not isinstance(reply, Mapping):
             continue
-        for queues in reply.values():
-            for queue in queues if isinstance(queues, list) else ():
+        for worker, queues in reply.items():
+            if not isinstance(queues, list):
+                continue
+            names = found.setdefault(str(worker), set())
+            for queue in queues:
                 name = queue.get("name") if isinstance(queue, Mapping) else None
                 if isinstance(name, str):
                     names.add(name)
-    return frozenset(names)
+    return tuple(tuple(sorted(found[worker])) for worker in sorted(found))

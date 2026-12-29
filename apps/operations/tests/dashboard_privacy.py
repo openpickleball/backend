@@ -1108,4 +1108,6 @@ def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         operations, "broker_queue_sizes", lambda: dict.fromkeys(names, 2)
     )
-    monkeypatch.setattr(operations, "_consuming_queues", lambda: frozenset(names))
+    # As a worker answers: its name holds the host, and must not get further.
+    replies = [{f"celery@{MARK}-host": [{"name": name} for name in names]}]
+    monkeypatch.setattr(operations, "_worker_replies", lambda: replies)

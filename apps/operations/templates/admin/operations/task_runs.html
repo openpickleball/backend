@@ -1,0 +1,11 @@
+{% load charts %}{% if section.rows %}<table class="operations-wide">
+<thead>
+<tr><th scope="col">Task</th><th scope="col">Started</th><th scope="col">Succeeded</th><th scope="col">Failed</th><th scope="col">Retried</th><th scope="col">Never finished</th><th scope="col">Average run time</th></tr>
+</thead>
+<tbody>
+{% for row in section.rows %}<tr><th scope="row">{{ row.name }}</th>{% for count in row.counts %}<td>{{ count }}</td>{% endfor %}<td>{{ row.average }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>No runs are counted in this time range.</p>
+{% endif %}<p>In the time range of the charts.{% if section.whole_days %} Today is not in it.{% endif %}{% if section.newest_missing %} The newest runs are unavailable, so the numbers may be too low.{% endif %}</p>
+{% ranking_chart section.longest %}

@@ -1,0 +1,9 @@
+<table class="operations-wide">
+<thead>
+<tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Runs</th><th scope="col">Last start</th><th scope="col">Last success</th><th scope="col">Usual run time</th><th scope="col">Failed since</th></tr>
+</thead>
+<tbody>
+{% for row in section.rows %}<tr><th scope="row">{{ row.name }}</th><td class="chart-is-{{ row.status.value }}"><span class="chart-word">{{ row.word }}</span></td><td>{{ row.runs }}</td><td>{{ row.last_start }}</td><td>{{ row.last_success }}</td><td>{{ row.usual }}</td><td>{{ row.failures }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<p>The usual run time is the average of the last 7 days, and counts each run of the task. &ldquo;Failed since&rdquo; counts the failed runs after the last success.</p>

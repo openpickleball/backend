@@ -119,6 +119,11 @@ REVIEWED_METRICS: Final = {
 # behind a permission needs no entry, and a chart follows its metric.
 REVIEWED_OPEN_PARTS: Final = {
     ("tasks", "Last worker heartbeat"): "A time that a scheduled task writes.",
+    ("tasks", "Scheduled tasks"): "Names from the settings, with times and counts.",
+    ("tasks", "Workers"): "Queue names. A worker has a number, never its host.",
+    ("tasks", "Running now"): "Task names from code, with times.",
+    ("tasks", "Task runs"): "Task names from code, with totals and run times.",
+    ("tasks", "Failures by task and day"): "Task names from code, with totals.",
     ("tasks", "Queues"): "Queue names from the settings, with totals of tasks.",
     ("data-stores", "Postgres"): "Fixed text.",
     ("data-stores", "Valkey"): "Whether it answers. It names no host.",

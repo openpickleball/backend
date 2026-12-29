@@ -583,6 +583,16 @@ def read_days(name: str, days: int) -> dict[tuple[str, date], float]:
     }
 
 
+def read_times(name: str, since: datetime) -> set[datetime]:
+    """The times from ``since`` on at which the metric has a sample."""
+    metric = registry.get_metric(name)
+    return set(
+        Sample.objects.filter(metric=metric.name, at__gte=since)
+        .values_list("at", flat=True)
+        .distinct()
+    )
+
+
 def last_sample_at() -> datetime | None:
     """The time of the newest sample, to warn about old data (OD25).
 

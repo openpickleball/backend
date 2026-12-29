@@ -192,6 +192,11 @@ def _display(unit: str, values: Iterable[float | None]) -> _Display:
     )
 
 
+def value_text(unit: str, value: float) -> str:
+    """One number as the charts write it, such as "12.5 s"."""
+    return _display(unit, [value]).text(value)
+
+
 def _milliseconds(at: datetime) -> int:
     return round(at.timestamp() * 1000)
 

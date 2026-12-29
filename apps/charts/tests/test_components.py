@@ -25,6 +25,7 @@ from apps.charts.components import (
     Timeline,
     TimelineEvent,
     Unit,
+    value_text,
 )
 from apps.operations.registry import Unit as MetricUnit
 
@@ -426,6 +427,18 @@ def test_a_heatmap_has_a_row_for_each_utc_day_and_a_cell_for_each_hour() -> None
         "Highest 100 at 2026-12-02 01:00 UTC. Lowest 0 at 2026-12-01 22:00 UTC. "
         "1 hour has no data.",
     )
+
+
+@pytest.mark.parametrize(
+    ("unit", "value", "text"),
+    [
+        (Unit.SECONDS, 12.5, "12.5 s"),
+        (Unit.SECONDS, 0.004, "4 ms"),
+        (Unit.COUNT, 0, "0"),
+    ],
+)
+def test_one_number_as_the_charts_write_it(unit: Unit, value: float, text: str) -> None:
+    assert value_text(unit, value) == text
 
 
 DAY = timedelta(days=1)
