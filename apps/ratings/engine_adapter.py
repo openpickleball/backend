@@ -45,7 +45,12 @@ ratings, and returns the engine's own win probability. It never loads the
 A score simulation (``simulate_change``, #736, ADR 0160) does load it: a
 change depends on each player's true rating deviation, which the engine
 accepts only in its own saved state. It records the made-up match on a
-copy that is thrown away, and returns one player's change.
+copy that is thrown away, and returns one player's change, with that
+player's rating before and after it.
+
+A rating to send (``shown_rating``, #863, ADR 0170) is the engine's own
+function too. Call it through ``apps.ratings.shown``, which knows when it
+applies.
 
 How predictions turned out (``win_prediction_groups``, #735, ADR 0164) is
 the engine's own grouping of the chances it gave, with its edges as whole
@@ -180,6 +185,15 @@ def _score_cap(value: object, target: object, code: str) -> int | None:
 def engine_version() -> str:
     """Return the version of the installed engine."""
     return open_engine.__version__
+
+
+def shown_rating(rating: float) -> float:
+    """The rating to show for a real one, never below 2.0 (#863, ADR 0170).
+
+    The engine's function, which compresses a rating below 2.5 and gives a
+    higher one back as it is. Only ``apps.ratings.shown`` calls it.
+    """
+    return float(open_engine.shown_rating(float(rating)))
 
 
 def load_config() -> open_engine.Config:
