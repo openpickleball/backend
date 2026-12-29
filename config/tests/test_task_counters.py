@@ -390,22 +390,43 @@ def test_the_main_process_writes_at_most_twice_a_minute(
 
 
 def test_the_main_process_starts_no_thread(
-    monkeypatch: pytest.MonkeyPatch, clock: Clock, main: list[int]
+    counter_store: CounterStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    clock: Clock,
+    main: list[int],
 ) -> None:
     """It forks each new child, and a fork beside a thread can hang."""
-    seen: list[bool] = []
+    seen: list[tuple[str, bool]] = []
     write = counters.write
 
-    def spy(commands: Any, *, helper: bool = True) -> Any:
-        seen.append(helper)
-        return write(commands, helper=helper)
+    def spy(commands: Any, *, helper: bool = True, **kwargs: Any) -> Any:
+        text = " ".join(str(part) for command in commands for part in command)
+        seen.append((text, helper))
+        return write(commands, helper=helper, **kwargs)
 
     monkeypatch.setattr(counters, "write", spy)
+    _set_running(counter_store, "gone:0", NOW - 60)
     _beats(clock, 700)
-    signals.worker_shutdown.send(sender=None)
 
-    assert seen
-    assert not any(seen)
+    # The sign of life, and the three writes of a clean-up.
+    for part in (
+        f"HSET {task_counters.WORKERS}",
+        f"HGETALL {task_counters.RUNNING}",
+        f"HDEL {task_counters.RUNNING} gone:0",
+        f"unfinished:{NAME}",
+    ):
+        assert any(part in text for text, _ in seen), part
+    before = len(seen)
+    report_lost(WorkerLostError("made up"))
+    assert [f"unfinished:{NAME}" in text for text, _ in seen[before:]] == [True]
+    before = len(seen)
+    signals.worker_shutdown.send(sender=None)
+    assert len(seen) == before + 1
+
+    assert not [text for text, helper in seen if helper]
+    # An error in a receiver is only logged, and would hide a write.
+    assert "A task was not counted" not in caplog.text
 
 
 def _set_running(store: CounterStore, field: str, started: float) -> None:
