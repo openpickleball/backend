@@ -1,21 +1,18 @@
 # 0159. The MCP server: how it signs in, where it lives, and its license
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
-- Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it)
+- Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. Nothing below is built yet)
 
-This answers issue #250. It is a proposal: **nothing here is built**, and nothing should be until the project owner accepts it. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
+This answers issue #250. The project owner has accepted it, and **nothing here is built yet**. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
-## What the owner chooses
-
-**Already decided.**
+## What the owner decided
 
 - 2026-11-24, on #250: the server signs in as the player through Log in with OPEN, and only reads.
 - 2026-12-29: OPEN hosts it, in one App Platform container at $5.00 a month.
+- 2026-12-29, the five choices this record had left open:
 
-**Still open.**
-
-| Choice | Recommendation | What another answer means |
+| Choice | Decision | Why not the other answer |
 | --- | --- | --- |
 | 1. Which assistants may connect? | Only ones OPEN has reviewed, one approval each | If any assistant can register itself, nobody reviews who receives players' data |
 | 2. What may it read? | What the player sees in the app, through one new scope, `players:read`, used only for this server | The read scopes we have show too little, and `profile:read`, despite its name, can write |
@@ -27,7 +24,7 @@ This answers issue #250. It is a proposal: **nothing here is built**, and nothin
 
 [ADR 0031](0031-rating-lookup-and-history.md) keeps players and ratings behind sign-in, except that approved partners can read ratings ([ADR 0086](0086-partner-rating-reads.md)) and show a linked player's rating card. So a server with no sign-in would have no player tools.
 
-**Why hosted.** A package on the player's computer costs nothing to host, but it needs a command line, and only assistants that can start a local program can use it. That leaves out assistants used in a web browser or on a phone, which is where most players are. The first version of this record proposed the package; it is under Alternatives.
+**Why hosted.** A package on the player's computer costs nothing to host, but it needs a command line, and only assistants that can start a local program can use it. That leaves out assistants used in a web browser or on a phone. The first version of this record proposed the package; it is under Alternatives.
 
 **What that changes.** MCP has [authorization rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for servers reached over HTTP, and this server must follow them. The assistant, not OPEN's server, is the OAuth client: it sends the player to sign in and keeps the tokens.
 
@@ -176,7 +173,7 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
 
 ## Consequences
 
-- Accepting this does not start the work or the cost now. The epic (#249) starts after the API is stable, after v0.4, and the $5.00 starts when the app is created.
+- Neither the work nor the cost starts now. The epic (#249) starts after the API is stable, after v0.4, and the $5.00 starts when the app is created.
 - OPEN runs one more public service: patches, alerts, and incidents included.
 - More players can use it, and a fix reaches everyone at once.
 - **Some work has no issue yet.**
@@ -186,8 +183,7 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
   - Hosting: the app's spec, the DNS record, deploys, alerts, and README's cost table.
   - Privacy Policy: the wording section 4 asks for.
   - Local sandbox: a way for contributors to run the server and sign in with made-up players.
-- #249, #251, and #257 still describe a package the player runs, and list a hosted server as out of scope. They need rewriting if this is accepted.
-- If accepted, this amends ADR 0115 (public clients), ADR 0116 (remembered consent), [ADR 0067](0067-partner-bearer-authentication.md) and [ADR 0030](0030-api-throttling.md) (a player's token on the app's operations, counted per Account), and ADR 0068 (public clients, the exchange, and limits at the token endpoint).
+- When it is built, this amends ADR 0115 (public clients), ADR 0116 (remembered consent), [ADR 0067](0067-partner-bearer-authentication.md) and [ADR 0030](0030-api-throttling.md) (a player's token on the app's operations, counted per Account), and ADR 0068 (public clients, the exchange, and limits at the token endpoint).
 
 ## Alternatives considered
 
