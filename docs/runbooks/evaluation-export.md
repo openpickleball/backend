@@ -26,7 +26,7 @@ They come from the [privacy review](../privacy/evaluation-export-review.md):
    - **Open:** a release that holds this number, and asks for version 29 or later, runs in production.
 
    When a new field needs a later version, never set the number of one that is not published.
-4. **Open:** what to do about the matches of an Account that was deleted without accepting the policy version. OPEN is not reset before the pilot opens (#711, decided on 2026-12-28) and Accounts stay, so an Account can be older than that version. The command refuses to run while a player or a submitter who still has an Account has not accepted it (`MIN_PRIVACY_VERSION`). It cannot check a deleted Account, because its acceptance is gone. The owner decides this before the first export.
+4. **Open:** what to do about the matches of an Account that was deleted without accepting the policy version. OPEN is not reset before the pilot opens (#711, decided on 2026-12-28) and Accounts stay, so an Account can be older than that version. The command refuses to run while a player or a submitter who still has an Account has not accepted it (`MIN_PRIVACY_VERSION`). It cannot check a deleted Account, because its acceptance is gone. So the decision covers every deleted Account with a counted match, unless another way is found to tell which of them had accepted. The owner decides this before the first export.
 5. **Open:** the published Privacy Policy has to stop saying "No file has been made yet" (in `openpickleball/frontend`, with the version raised there and in this repository; the wording is collected on openpickleball/frontend#778). That line must be gone before the first export.
 6. Make the key for the `S-` codes, the private codes of submitters who have no Player:
 

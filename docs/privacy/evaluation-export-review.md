@@ -471,6 +471,6 @@ In this order, except that the pilot notice can be corrected now. The questions 
 1. Done on 2026-12-24: the owner answered the questions, and [ADR 0157](../adr/0157-evaluation-export.md) records the answers. It amends ADR 0009 with this purpose.
 2. Done on 2026-12-26: METHOD.md and `open-eval` changed where an answer needs it, and to allow the real game rules (openpickleball/evaluation#31).
 3. The Privacy Policy and the pilot notice are published, and the backend asks for that policy version. Version 29 of the policy, published on 2026-12-24, is the first with the new section.
-4. Done ahead of steps 2 and 3: the export is built, with tests on made-up data ([runbook](../runbooks/evaluation-export.md)). `MIN_PRIVACY_VERSION` (`apps/ratings/evaluation_export.py`) is 29, so it refuses to run when a player or a submitter in the export has not accepted version 29 or a later one. It does not check every step.
+4. Done ahead of steps 2 and 3: the export is built, with tests on made-up data ([runbook](../runbooks/evaluation-export.md)). `MIN_PRIVACY_VERSION` (`apps/ratings/evaluation_export.py`) is 29, so it refuses to run when a player or a submitter in the export who still has an Account has not accepted version 29 or a later one. It does not check every step.
 5. The pilot opens. (Changed on 2026-12-29: this step also had a reset of OPEN, which is withdrawn, #711.)
 6. The first Monday export runs, and cycle 1 can lock.
