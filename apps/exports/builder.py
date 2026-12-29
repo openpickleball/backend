@@ -141,6 +141,7 @@ from apps.ratings.schemas import (
     rating_history_item_out,
     rating_out,
 )
+from apps.ratings.shown import with_rating_before
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -517,7 +518,7 @@ def _rating_history(player: Player | None) -> list[ExportRatingHistoryItemOut]:
     if player is None:
         return []
     rows = (
-        RatingHistory.objects.filter(player=player)
+        with_rating_before(RatingHistory.objects.filter(player=player))
         .select_related("match")
         .order_by("created_at", "pk")
     )

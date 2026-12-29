@@ -15,8 +15,10 @@ a label for that row's stored reliability and ``established``, so every
 app shows the same level. Every rating is a demonstration rating while
 the engine is a demonstration package, so every entry, and the lookup's
 answer, carries ``demonstration: true``.
-Values are returned as stored, never rounded (hard rule 2). No row id or
-replay id is returned.
+A rating and a change are sent through ``apps.ratings.shown`` (issue #863,
+ADR 0170): a rating of parameter set ``v1`` as stored, a later one never
+below 2.0. Every other value is returned as stored, and none is rounded
+(hard rule 2). No row id or replay id is returned.
 
 ``ReliabilityPathOut`` says what would raise a current rating's
 reliability (issue #567, ADR 0163): the engine's own estimate, stored with
@@ -149,6 +151,7 @@ from apps.ratings.performance import PERFORMANCE_MINIMUM, Performance
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.reliability import ReliabilityLevel, reliability_level
+from apps.ratings.shown import shown_history_change, shown_rating
 from apps.ratings.stats import SHARED_KEYS, FormatStats
 from apps.ratings.year_ratings import YearRating
 
@@ -592,7 +595,7 @@ def _peak_out(
     peak: Peak, rating_format: RatingFormat, replay: PeakReplay
 ) -> PeakRatingOut:
     return PeakRatingOut(
-        rating=peak.rating,
+        rating=shown_rating(peak.rating, replay.params_version),
         reliability=peak.reliability,
         spec_version=replay.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
@@ -693,7 +696,7 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
     """
     shown = own or state.rating_format in SHARED_KEYS
     return RatingOut(
-        rating=state.rating,
+        rating=shown_rating(state.rating, state.params_version),
         reliability=state.reliability,
         reliability_level=reliability_level(
             state.reliability, established=state.established
@@ -889,7 +892,7 @@ class PartnerPeakRatingsOut(Schema):
 
 def _partner_peak_out(peak: Peak, replay: PeakReplay) -> PartnerPeakRatingOut:
     return PartnerPeakRatingOut(
-        rating=peak.rating,
+        rating=shown_rating(peak.rating, replay.params_version),
         reliability=peak.reliability,
         spec_version=replay.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
@@ -1011,11 +1014,12 @@ class PartnerRatingHistoryItemOut(Schema):
 
 
 def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryItemOut:
-    """``row`` as a partner's item: the stored values, and no match."""
+    """``row`` as a partner's item, with no match. ``with_rating_before()``
+    read it."""
     return PartnerRatingHistoryItemOut(
         rating_format=RatingFormat(row.rating_format),
         kind=RatingChangeKind(row.kind),
-        rating=row.rating,
+        rating=shown_rating(row.rating, row.params_version),
         reliability=row.reliability,
         reliability_level=reliability_level(
             row.reliability, established=row.established
@@ -1026,18 +1030,19 @@ def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryI
         demonstration=DEMONSTRATION_RATINGS,
         official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
-        delta=row.delta,
+        delta=shown_history_change(row),
     )
 
 
 def rating_history_item_out(
     row: RatingHistory, *, match: str | None
 ) -> RatingHistoryItemOut:
-    """``row`` as an item. ``match`` is the match code the viewer may see."""
+    """``row``, which ``with_rating_before()`` read, as an item. ``match`` is
+    the match code the viewer may see."""
     return RatingHistoryItemOut(
         rating_format=RatingFormat(row.rating_format),
         kind=RatingChangeKind(row.kind),
-        rating=row.rating,
+        rating=shown_rating(row.rating, row.params_version),
         reliability=row.reliability,
         reliability_level=reliability_level(
             row.reliability, established=row.established
@@ -1049,7 +1054,7 @@ def rating_history_item_out(
         official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
         match=match,
-        delta=row.delta,
+        delta=shown_history_change(row),
     )
 
 
@@ -1127,9 +1132,9 @@ class MonthRatingOut(Schema):
 
 
 def stored_rating_out(row: RatingHistory) -> StoredRatingOut:
-    """``row``'s rating, as stored."""
+    """``row``'s rating."""
     return StoredRatingOut(
-        rating=row.rating,
+        rating=shown_rating(row.rating, row.params_version),
         reliability=row.reliability,
         reliability_level=reliability_level(
             row.reliability, established=row.established
@@ -1815,7 +1820,7 @@ def _ranking_entries(page: RankingPage) -> list[RankingEntryOut]:
             rank=entry.rank,
             code=entry.state.player.public_code,
             display_name=entry.state.player.display_name,
-            rating=entry.state.rating,
+            rating=shown_rating(entry.state.rating, entry.state.params_version),
             reliability=entry.state.reliability,
             reliability_level=reliability_level(
                 entry.state.reliability, established=entry.state.established

@@ -9,8 +9,9 @@ categories (mixed, men's, women's) name the players' gender divisions
 Account gets ``singles`` and ``doubles`` only.
 
 Every value is a plain count, sum, or mean of stored game scores, or a
-plain mean of other players' stored current ratings. Nothing here is
-rating math (hard rule 2), and no rating is computed or rounded.
+plain mean of other players' current ratings as they are sent
+(``apps.ratings.shown``, ADR 0170), so a mean is never below 2.0. Nothing
+here is rating math (hard rule 2), and no rating is computed or rounded.
 
 A partner's or opponent's rating goes into a mean only when the viewer may
 see that player's current ratings (``PlayerPrivacy.shown_to_signed_in``,
@@ -51,6 +52,7 @@ from apps.matches.models import (
 )
 from apps.players.models import Player
 from apps.ratings.models import RatingState
+from apps.ratings.shown import shown_rating
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -115,7 +117,7 @@ class _Totals:
     games_played: int = 0
     points_won: int = 0
     points_lost: int = 0
-    # (rating, reliability) per pair, as stored.
+    # (shown rating, stored reliability) per pair.
     partners: list[tuple[float, float]] = field(default_factory=list)
     opponents: list[tuple[float, float]] = field(default_factory=list)
 
@@ -215,18 +217,22 @@ class _Other:
     rating_format: str
     format_rating: float | None
     format_reliability: float | None
+    format_params: str | None
     doubles_rating: float | None
     doubles_reliability: float | None
+    doubles_params: str | None
 
     def rated(self, key: RatingFormat) -> tuple[float, float] | None:
-        """Their stored (rating, reliability) under ``key``, or None."""
+        """Their (shown rating, reliability) under ``key``, or None."""
         if key == RatingFormat.DOUBLES:
             rating, reliability = self.doubles_rating, self.doubles_reliability
+            params_version = self.doubles_params
         else:
             rating, reliability = self.format_rating, self.format_reliability
+            params_version = self.format_params
         if rating is None or reliability is None:
             return None
-        return rating, reliability
+        return shown_rating(rating, params_version), reliability
 
 
 def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatStats]:
@@ -311,8 +317,8 @@ def _others(player: Player, viewer: "_User") -> list[_Other]:
     pair, whose current ratings ``viewer`` may see.
 
     Each row: their team, ``player``'s team, the match's rating format,
-    their stored rating and reliability in that format, and in overall
-    doubles.
+    their stored rating, its reliability, and its parameter set in that
+    format, and in overall doubles.
     """
     subject_team = MatchParticipant.objects.filter(
         match=OuterRef("match"), player=player
@@ -334,8 +340,10 @@ def _others(player: Player, viewer: "_User") -> list[_Other]:
             subject_team=Subquery(subject_team),
             format_rating=Subquery(in_format.values("rating")[:1]),
             format_reliability=Subquery(in_format.values("reliability")[:1]),
+            format_params=Subquery(in_format.values("params_version")[:1]),
             doubles_rating=Subquery(in_doubles.values("rating")[:1]),
             doubles_reliability=Subquery(in_doubles.values("reliability")[:1]),
+            doubles_params=Subquery(in_doubles.values("params_version")[:1]),
         )
         .values_list(
             "team",
@@ -343,8 +351,10 @@ def _others(player: Player, viewer: "_User") -> list[_Other]:
             "match__rating_format",
             "format_rating",
             "format_reliability",
+            "format_params",
             "doubles_rating",
             "doubles_reliability",
+            "doubles_params",
         )
         .order_by()
     )

@@ -258,6 +258,7 @@ from apps.ratings.schemas import (
     ranking_out,
     rating_out,
 )
+from apps.ratings.shown import with_rating_before
 from apps.ratings.simulations import SimulationUnavailable, simulate_score
 from apps.ratings.stats import SHARED_KEYS, others_with_hidden_ratings, player_stats
 from config.api_errors import ErrorResponse
@@ -560,7 +561,11 @@ def list_player_rating_history(
     if not player.privacy.shown_to_signed_in(viewer):
         raise Http404
     return (
-        RatingHistory.objects.filter(player=player, **_shown_formats(player, viewer))
+        with_rating_before(
+            RatingHistory.objects.filter(
+                player=player, **_shown_formats(player, viewer)
+            )
+        )
         .annotate(**{VISIBLE_MATCH: _visible_match(player, viewer)})
         .order_by("-created_at", "-id")
     )
@@ -1323,6 +1328,6 @@ def list_partner_player_rating_history(
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):
         raise Http404
-    return RatingHistory.objects.filter(
-        player=player, rating_format__in=SHARED_KEYS
+    return with_rating_before(
+        RatingHistory.objects.filter(player=player, rating_format__in=SHARED_KEYS)
     ).order_by("-created_at", "-id")

@@ -174,6 +174,7 @@ def ranking_page(
         candidates.select_related("player")
         .only(
             "rating",
+            "params_version",
             "reliability",
             "established",
             "calculated_as_of",
