@@ -4,6 +4,7 @@
 - Date: 2026-11-26
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: a player's confirmed matches, and so their Event and Club, are shown to every signed-in Account while the player's Account is active)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a direct match shows the name of the app that sent it where an Event match shows its Event and Organizer)
+- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a Club's match list has a row of its own, not `MatchOut`: the Event's name only, with no Event code, Organizer, Club, or sending app)
 
 ## Context
 

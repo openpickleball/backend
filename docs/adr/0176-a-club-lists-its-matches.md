@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-29
 
-This is the decision record for issue #887. It amends [ADR 0009](0009-personal-data.md) (a new view of who plays where and when, and a new use of the birth year and month), [ADR 0030](0030-api-throttling.md) (three operations share one throttle), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (one list of matches does follow a privacy setting), [ADR 0147](0147-club-events-list.md) (a list of a Club's matches is built after all), [ADR 0173](0173-players-join-clubs.md) (what `club_visibility` covers), and [ADR 0175](0175-a-club-ranks-its-members.md) (the shared limits count this list too).
+This is the decision record for issue #887. It amends [ADR 0009](0009-personal-data.md) (a new view of who plays where and when, and a new use of the birth year and month), [ADR 0030](0030-api-throttling.md) (three operations share one throttle), [ADR 0053](0053-match-shows-event-organizer-and-club.md) (one list of matches shows the Event by name only, and no Organizer or Club), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (one list of matches does follow a privacy setting), [ADR 0147](0147-club-events-list.md) (a list of a Club's matches is built after all), [ADR 0173](0173-players-join-clubs.md) (what `club_visibility` covers), and [ADR 0175](0175-a-club-ranks-its-members.md) (the shared limits count this list too).
 
 ## Context
 
@@ -59,7 +59,7 @@ A page has at most 5 matches. Five doubles matches name at most 20 players, whic
 
 Each of these is accepted. The project owner accepted the first on 2026-12-28.
 
-- **Somebody in a match hides their Clubs.** A player's own match list (ADR 0097) shows confirmed matches with the Club's name. One that is missing here has a player who hides their Clubs. In singles, for a viewer who knows that one of the two shows theirs, that is the opponent. A match can also be missing because a player is under 18, or because it is on hold as a possible repeat (a player's own list shows held matches to others). Nothing says which.
+- **Somebody in a match hides their Clubs.** A player's own match list (ADR 0097) shows confirmed matches with the Club's name. One that is missing here may have a player who hides their Clubs. In singles, for a viewer who knows that one of the two shows theirs, that can only be the opponent. A match can also be missing because a player is under 18, has no birth year or month, or has an inactive or deleted Account, or because it is on hold as a possible repeat (a player's own list shows held matches to others). Nothing says which.
 - **A player left player search.** A player who is in the matches here, whose profile shows this Club as home club, and who is not in the member list, has left search. ADR 0173 accepts this for the profile and the member list.
 - **Changes over time.** Reading the list or its `count` again and again shows that a match came or went.
 - **After a rollback to v0.3.0, a player may be under 18.** Until `repair_club_members` runs, a player whose profile shows their home club, but whose matches that name the Club are missing here, may be aged 13 to 17.
