@@ -596,6 +596,95 @@
         "title": "ClubInviteSentOut",
         "type": "object"
       },
+      "ClubMatchOut": {
+        "description": "A match played at a Club, the same for everyone who may see it.",
+        "properties": {
+          "best_of": {
+            "$ref": "#/components/schemas/BestOf"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "event_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the match's event, null for a match with none.",
+            "title": "Event Name"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "$ref": "#/components/schemas/GameTarget"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameOut"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "played_on": {
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "score_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Cap"
+          },
+          "scoring_type": {
+            "$ref": "#/components/schemas/ScoringType"
+          },
+          "team_a": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team B",
+            "type": "array"
+          },
+          "win_by": {
+            "$ref": "#/components/schemas/WinBy"
+          }
+        },
+        "required": [
+          "code",
+          "format",
+          "played_on",
+          "best_of",
+          "scoring_type",
+          "game_target",
+          "win_by",
+          "score_cap",
+          "team_a",
+          "team_b",
+          "games",
+          "event_name"
+        ],
+        "title": "ClubMatchOut",
+        "type": "object"
+      },
       "ClubMemberOut": {
         "description": "A member of a Club, as every signed-in Account sees one (#884).",
         "properties": {
@@ -4995,8 +5084,8 @@
       "Input": {
         "properties": {
           "limit": {
-            "default": 20,
-            "maximum": 100,
+            "default": 5,
+            "maximum": 5,
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
@@ -8618,6 +8707,27 @@
         "title": "PagedClubEventOut",
         "type": "object"
       },
+      "PagedClubMatchOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClubMatchOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "PagedClubMatchOut",
+        "type": "object"
+      },
       "PagedEventMatchOut": {
         "properties": {
           "count": {
@@ -11779,7 +11889,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A Club's ranking (GET /api/v1/clubs/{code}/rankings) needs both of these and ranking_visibility. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
+            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A Club's ranking (GET /api/v1/clubs/{code}/rankings) needs both of these and ranking_visibility. It also decides whether a Club lists the player's matches there (GET /api/v1/clubs/{code}/matches), whatever search_visibility says and whether or not the player is a member: private takes the whole match out of the Club's list. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
           },
           "gender_division_visibility": {
             "anyOf": [
@@ -11846,7 +11956,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included, and of every Club's member list, member count, and ranking. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included, and of every Club's member list, member count, and ranking. It hides nothing else: the display name still shows where it always does, the player can still be named in a match by OPEN Code, and a Club can still list a match they played there (GET /api/v1/clubs/{code}/matches). An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
           "stats_visibility": {
             "anyOf": [
@@ -11879,7 +11989,7 @@
           },
           "club_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A Club's ranking (GET /api/v1/clubs/{code}/rankings) needs both of these and ranking_visibility. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
+            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A Club's ranking (GET /api/v1/clubs/{code}/rankings) needs both of these and ranking_visibility. It also decides whether a Club lists the player's matches there (GET /api/v1/clubs/{code}/matches), whatever search_visibility says and whether or not the player is a member: private takes the whole match out of the Club's list. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11904,7 +12014,7 @@
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included, and of every Club's member list, member count, and ranking. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included, and of every Club's member list, member count, and ranking. It hides nothing else: the display name still shows where it always does, the player can still be named in a match by OPEN Code, and a Club can still list a match they played there (GET /api/v1/clubs/{code}/matches). An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
           "stats_visibility": {
             "$ref": "#/components/schemas/Visibility"
@@ -16668,9 +16778,143 @@
         ]
       }
     },
+    "/api/v1/clubs/{code}/matches": {
+      "get": {
+        "description": "The matches played at a Club, newest first.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin and the match's own players included. It lists the confirmed\nmatches that name the Club and in which every player shows their Clubs\n(`privacy.club_visibility` is `signed_in`), has an active Account, and is\n18 or older today. One player who does not takes the whole match out. A\nmatch on hold as a possible repeat is left out too, and of a corrected\nmatch only the correction is listed. A match that names only an event at\nthe Club, and not the Club itself, is not listed.\n\nThe players need not be members of the Club, and\n`privacy.search_visibility` does not matter here. `count` counts only the\nmatches listed. A Club with nothing to list gets an empty page.\n\nA row has the event's name and nothing else about the event. The order is\nthe date played, then the time OPEN recorded the match, both newest\nfirst.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. This operation, the Club's member list\n(`GET /api/v1/clubs/{code}/members`), and its ranking\n(`GET /api/v1/clubs/{code}/rankings`) share one limit per Account, 30\nrequests a minute and 300 a day together. Past that the answer is 429\nwith a Retry-After header. Not stored by clients: the answer is sent with\n`Cache-Control: no-store`.",
+        "operationId": "list_club_matches",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 5,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedClubMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Club Matches",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
     "/api/v1/clubs/{code}/members": {
       "get": {
-        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. Limited per Account to 30 requests a minute and\n300 a day, with or without `q`, counted together with requests for a\nClub's ranking (`GET /api/v1/clubs/{code}/rankings`); past that the answer\nis 429 with a Retry-After header.",
+        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. Limited per Account to 30 requests a minute and\n300 a day, with or without `q`, counted together with requests for a\nClub's ranking (`GET /api/v1/clubs/{code}/rankings`) and its matches\n(`GET /api/v1/clubs/{code}/matches`); past that the answer is 429 with a\nRetry-After header.",
         "operationId": "list_club_members",
         "parameters": [
           {
@@ -16925,7 +17169,7 @@
         ]
       },
       "put": {
-        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`. While `privacy.ranking_visibility` is `signed_in` too, they\nalso see you in the Club's ranking once you have an established rating.",
+        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`. While `privacy.ranking_visibility` is `signed_in` too, they\nalso see you in the Club's ranking once you have an established rating.\nThe matches a Club lists do not depend on joining it (`list_club_matches`).",
         "operationId": "join_club",
         "parameters": [
           {
@@ -17961,7 +18205,7 @@
     },
     "/api/v1/clubs/{code}/rankings": {
       "get": {
-        "description": "A Club's members by their rating in one official rating, best first.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.ranking_visibility`,\n`privacy.club_visibility`, and `privacy.search_visibility` are all\n`signed_in`, whose Account is active, and whose rating the engine labels\nestablished. So it holds only players who are in the Club's member list\ntoo, and no player aged 13 to 17. `privacy.area_ranking_visibility` does\nnot matter here. A Club with nobody to list gets an empty `entries`.\n\nOnly `singles` and `doubles` have rankings: `mixed_doubles`,\n`doubles_men`, and `doubles_women` get 422. The order is rating, then\nreliability, then OPEN Code. Exactly equal ratings share a `rank`, and\nranks count only the players listed. There is no total count.\n\nEach entry says in `provisional` whether its rating holds live updates\nnot yet replayed. The OPEN standard requires any app that shows an OPEN\nrating to show its reliability next to it. No OPEN rating is live yet, so\nevery rating carries `demonstration: true` and can change.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. This operation and the Club's member list\n(`GET /api/v1/clubs/{code}/members`) share one limit per Account, 30\nrequests a minute and 300 a day together. Past that the answer is 429\nwith a Retry-After header. Not stored by clients: the answer is sent with\n`Cache-Control: no-store`.",
+        "description": "A Club's members by their rating in one official rating, best first.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.ranking_visibility`,\n`privacy.club_visibility`, and `privacy.search_visibility` are all\n`signed_in`, whose Account is active, and whose rating the engine labels\nestablished. So it holds only players who are in the Club's member list\ntoo, and no player aged 13 to 17. `privacy.area_ranking_visibility` does\nnot matter here. A Club with nobody to list gets an empty `entries`.\n\nOnly `singles` and `doubles` have rankings: `mixed_doubles`,\n`doubles_men`, and `doubles_women` get 422. The order is rating, then\nreliability, then OPEN Code. Exactly equal ratings share a `rank`, and\nranks count only the players listed. There is no total count.\n\nEach entry says in `provisional` whether its rating holds live updates\nnot yet replayed. The OPEN standard requires any app that shows an OPEN\nrating to show its reliability next to it. No OPEN rating is live yet, so\nevery rating carries `demonstration: true` and can change.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. This operation, the Club's member list\n(`GET /api/v1/clubs/{code}/members`), and its matches\n(`GET /api/v1/clubs/{code}/matches`) share one limit per Account, 30\nrequests a minute and 300 a day together. Past that the answer is 429\nwith a Retry-After header. Not stored by clients: the answer is sent with\n`Cache-Control: no-store`.",
         "operationId": "list_club_rankings",
         "parameters": [
           {
@@ -35012,7 +35256,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their pictures, members, and rankings, joining and leaving one, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their pictures, members, rankings, and matches, joining and leaving one, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

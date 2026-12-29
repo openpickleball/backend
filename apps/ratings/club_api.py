@@ -7,7 +7,9 @@ mounted at /api/v1/clubs beside ``apps.clubs.club_api``'s router.
 The entries come from ``apps.ratings.rankings``, as ``list_rankings``'s do,
 narrowed to the Club's visible members, so nobody is in a Club's ranking and
 missing from its member list. The answer never says that a member was left
-out. It shares the member list's throttle, since both give the same names.
+out. It shares the throttle of the member list and the Club's matches
+(``apps.matches.club_api``, #887), since each gives names of players at the
+Club.
 """
 
 from django.conf import settings
@@ -61,8 +63,9 @@ def list_club_rankings(
     every rating carries `demonstration: true` and can change.
 
     An unknown code gets 404, and so does a Club OPEN moderators took down,
-    except for its own admins. This operation and the Club's member list
-    (`GET /api/v1/clubs/{code}/members`) share one limit per Account, 30
+    except for its own admins. This operation, the Club's member list
+    (`GET /api/v1/clubs/{code}/members`), and its matches
+    (`GET /api/v1/clubs/{code}/matches`) share one limit per Account, 30
     requests a minute and 300 a day together. Past that the answer is 429
     with a Retry-After header. Not stored by clients: the answer is sent with
     `Cache-Control: no-store`.

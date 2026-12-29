@@ -4,6 +4,7 @@
 - Date: 2026-12-28
 - Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `CLUB_MEMBERS_ENABLED` is gone and Club members are always on; `repair_club_members` replaces `prepare_club_members` and does only what its `--after-launch` did)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: `visible_members()` also decides who is in the Club's ranking, and the member list's limits count both)
+- Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: `club_visibility` also decides whether a Club lists the matches of the player that name it, member or not; the member list's limits count that list too)
 
 This is the decision record for issue #884. It amends [ADR 0009](0009-personal-data.md) (which Clubs a player is in is identifying personal data), [ADR 0018](0018-player-search-by-display-name.md) (a Club's member list also finds players by name), [ADR 0030](0030-api-throttling.md) (the member list has its own limits), [ADR 0048](0048-account-deletion.md) (deletion removes memberships), [ADR 0051](0051-player-data-export.md) (the export lists them), [ADR 0055](0055-club-self-service.md) (members and home players do not stop a rename), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (one more setting locked before 18, and a new name for `home_club_visibility`), and [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (what a take down does to memberships).
 
