@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-29
 
-This is the decision record for issue #905. It amends [ADR 0176](0176-a-club-lists-its-matches.md) (which matches a Club lists; it left this for its own decision), [ADR 0147](0147-club-events-list.md) (the rule for which Events a Club shows also decides about matches), [ADR 0009](0009-personal-data.md) (more matches show who played where and when), and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (what a Club takes back when it removes an Organizer's grant).
+This is the decision record for issue #905. It amends [ADR 0176](0176-a-club-lists-its-matches.md) (which matches a Club lists; it left this for its own decision), [ADR 0147](0147-club-events-list.md) (the rule for which Events a Club shows also decides about matches), [ADR 0009](0009-personal-data.md) (more matches show who played where and when), [ADR 0173](0173-players-join-clubs.md) (what `club_visibility` covers), and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (what a Club takes back when it removes an Organizer's grant).
 
 ## Context
 
@@ -22,9 +22,9 @@ Everything else in ADR 0176 stays, for both kinds: the match counts, every playe
 
 ### One rule for the Events
 
-`club_events()` in `apps/events/club_events.py` says which Events a Club shows. `list_club_events` and the match list both use it, on each request. So a match never shows on a Club's page through an Event that the same page leaves out, and the two change together: when the Club removes the grant, when the Organizer loses its verification, and when its last member leaves. All of it comes back when the reason ends.
+`club_events()` in `apps/events/club_events.py` says which Events a Club shows. `list_club_events` and the match list both use it, on each request. So an Event that the Club's page leaves out never brings a match to it, and the two change together: when the Club removes the grant, when the Organizer loses its verification, and when its last member leaves. All of it comes back when the reason ends.
 
-This gives a Club the say that ADR 0147 gave it over Events. It can take an Organizer's matches off its page by removing the grant, except those that name the Club themselves.
+This gives a Club the say that ADR 0147 gave it over Events. It can take an Organizer's matches off its page by removing the grant, except those that name the Club themselves. Those keep the Event's name in their row, as ADR 0176 decided.
 
 ### A match that names one Club while its Event is at another
 
@@ -39,7 +39,8 @@ It is in the list of the Club it names, and not in the list of the Event's Club.
 ADR 0176 lists what its list gives away. The same holds here, for many more matches. Each of these is accepted.
 
 - **Who played at a Club, and when, without knowing any of them.** This was true only of matches an app sent with the Club's name. Now it is true of nearly every match of an Event there, also for players who never sent a match themselves. Every one of these matches was already on the match list of each active player in it, with the Event's name and code, and the Club's list of Events has the same code. So the tie between the match and the Club is not new. Starting from the place is.
-- **That somebody in a match hides their Clubs.** A player's own match list names the Event, and the Club's Events show that it is at the Club. A match that is missing here has a player who hides their Clubs, is under 18, or has no birth year or month, or it is on hold. In singles, for a viewer who knows that one of the two is not the reason, it is the other. Nothing says which reason it is.
+- **That somebody in a match hides their Clubs.** A player's own match list names the Event, and the Club's Events show that it is at the Club. So a viewer can tell that such a match is missing here. The reason can be a player who hides their Clubs, is under 18, has no birth year or month, or has an inactive or deleted Account. It can also be a hold, or that the match names another Club.
+- **Which player it is, often.** Every player in a listed match shows their Clubs, is 18 or older, and has an active Account. So one listed match clears each player in it, for every other match. In singles the opponent is then the one who is left. In doubles too: when three players of a missing match are in listed ones, the fourth is left. An Event where the same people play each other many times makes this easy, and a player whose matches are all missing is plain to see. It never says which reason it is, so it does not prove that somebody is under 18. ADR 0176 named this for singles only, and it was as true there of matches that name the Club.
 - **That an Event was for young players.** An Event the Club shows, with matches on players' own lists and none here, hints that its players are under 18. Its name often says so already ("Junior League"), and players' own match lists show who played.
 - **That a Club and an Organizer parted.** All the matches of an Organizer's Events can leave the list at once. Its Events leave the Club's page at the same moment, so the list of Events already showed this.
 
