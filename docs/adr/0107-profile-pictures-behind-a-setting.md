@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: Clubs have a picture too, with the same checks, storage, deletion queue, and sweep, and a switch of their own; the sweep keeps an object that a Player or a Club names)
-- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `PROFILE_PICTURES_ENABLED` is gone and pictures are always on; with DEBUG off a missing bucket no longer stops startup, and every picture call is refused instead)
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `PROFILE_PICTURES_ENABLED` is gone and pictures are always on; with DEBUG off and none of the storage variables set, the app now starts and refuses every picture call)
 
 This answers issue #169. It builds the recommendations of [ADR 0071](0071-player-profile-pictures.md), which the project owner took on #169, and it amends [ADR 0009](0009-personal-data.md): a player's profile picture is a new identifying personal data field. It follows the visibility rules of [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) and the defaults #323 set for players aged 13 to 17. Picture Reports follow the pattern of [ADR 0037](0037-organizer-reports.md).
 

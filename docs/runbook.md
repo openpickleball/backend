@@ -168,9 +168,9 @@ Match predictions, score simulations, rating cards, rating change emails, pictur
 
 Before the release:
 
-1. The app's Privacy Policy change is ready to merge right after the release (openpickleball/frontend#986, which has Club members and Club pictures), and so is the backend change that asks players to accept that version (`PRIVACY_POLICY_VERSION`). The four policy passages that are still worded as conditional become true with the release.
+1. The backend change that asks players for the new Privacy Policy and Terms versions (#880) is merged just before the tag, so it is in this release. The change that publishes both pages (openpickleball/frontend#986, whose policy has Club members and Club pictures) is ready to merge, but waits until the release is live. The four policy passages that are still worded as conditional become true with the release.
 2. Players were told what `club_visibility` now covers (ADR 0173), with time to change it. The member lists show as soon as the release is live.
-3. The live app has all five picture storage variables: `PROFILE_PICTURES_BUCKET`, `PROFILE_PICTURES_ENDPOINT_URL`, `PROFILE_PICTURES_REGION`, `PROFILE_PICTURES_ACCESS_KEY_ID`, and `PROFILE_PICTURES_SECRET_ACCESS_KEY`. With none of them the app starts, but every upload answers 503. With only some of them it does not start, and the deploy fails.
+3. The live app has all five picture storage variables: `PROFILE_PICTURES_BUCKET`, `PROFILE_PICTURES_ENDPOINT_URL`, `PROFILE_PICTURES_REGION`, `PROFILE_PICTURES_ACCESS_KEY_ID`, and `PROFILE_PICTURES_SECRET_ACCESS_KEY`. With none of them the app starts, but every upload answers 503. With only some of them it does not start, and the deploy fails, except that a missing region alone is not noticed.
 4. The deploy does not run around 23:20 UTC. The earlier release's worker can still be running then, and its daily rating email run forgets the rating notices that the new release stored in those minutes.
 
 The app's own screens can come later. Nothing breaks without them.
@@ -178,9 +178,9 @@ The app's own screens can come later. Nothing breaks without them.
 After it is live:
 
 1. Run `manage.py repair_club_members --dry-run`, then `manage.py repair_club_members`. For some minutes of the deploy the earlier release ran on the new database. It could delete an Account and leave its memberships, and let a player aged 13 to 17 show their home club. That player is in no member list meanwhile, because players that age are never in player search. A home club changed in those minutes is not repaired: the player keeps the earlier Club, can leave it, and joins the new one when they save their home club again.
-2. Publish the Privacy Policy.
+2. Merge openpickleball/frontend#986 right away, which publishes the Privacy Policy and the Terms. Then run the "Agreement versions" workflow on `main`.
 3. Check one picture, one match prediction, and the next rating email run (23:20 UTC).
-4. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (README, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec, and never apply that file itself. The other six were never set.
+4. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (README, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
 
 To undo it, see "Roll back a deploy" above.
 
