@@ -13,9 +13,12 @@ What a caller of ``write()`` can rely on:
 - It takes at most ``WAIT_SECONDS``, the connection included. Socket
   timeouts alone cannot promise that, because each part of a slow answer
   starts them again. So the commands run on a helper thread, and the caller
-  stops waiting for it.
+  stops waiting for it. With ``helper=False`` there is no such thread, and
+  the limit is for each step on the socket, not for all of them together.
 - After a failure this process counts nothing for ``PAUSE_SECONDS``, and
-  logs one warning with the exception's class.
+  logs one warning with the exception's class. A write that took longer than
+  ``SLOW_SECONDS`` counts, and then starts the same pause. Otherwise a slow
+  Valkey would delay every task a little.
 
 A count may be lost, or counted twice when Valkey did the work and its
 answer was lost. Both are accepted (OD23).
@@ -44,6 +47,7 @@ type Command = tuple[str | int, ...]
 WINDOW_SECONDS: Final = 5 * 60
 KEEP_SECONDS: Final = 6 * 60 * 60
 WAIT_SECONDS: Final = 0.25
+SLOW_SECONDS: Final = 0.1
 PAUSE_SECONDS: Final = 30
 # For the page and the collectors, as ``BROKER_TIMEOUT_SECONDS``.
 READ_SECONDS: Final = 2.0
@@ -124,14 +128,29 @@ class _Writer:
         # The queue that the helper thread reads.
         self.helped: queue.SimpleQueue[_Job | None] | None = None
 
-    def give_up(self, error: str) -> None:
-        """Pause, and start again later with a new connection."""
+    def pause(self) -> None:
+        """Start again later, with a new connection."""
         self.paused_until = _clock() + PAUSE_SECONDS
         self.drop()
+
+    def give_up(self, error: str) -> None:
+        self.pause()
         logger.warning(
             "The counters were not written: %s. This process counts nothing "
             "for %d seconds.",
             error,
+            PAUSE_SECONDS,
+        )
+
+    def judge(self, began: float) -> None:
+        """Pause after a write that worked but was slow."""
+        if time.monotonic() - began <= SLOW_SECONDS:
+            return
+        self.pause()
+        logger.warning(
+            "The counters were slow: a write took more than %s seconds. This "
+            "process counts nothing for %d seconds.",
+            SLOW_SECONDS,
             PAUSE_SECONDS,
         )
 
@@ -143,16 +162,18 @@ class _Writer:
         self.jobs = queue.SimpleQueue()
 
     def write_here(self, commands: Sequence[Command]) -> list[Any] | None:
+        began = time.monotonic()
         try:
             self.client = self.client or _connect(WAIT_SECONDS)
             replies: list[Any] = _run(self.client, commands, atomic=True)
         except Exception as exc:  # Counting must never change the work.
             self.give_up(type(exc).__name__)
             return None
+        self.judge(began)
         return replies
 
     def write_with_helper(self, commands: Sequence[Command]) -> list[Any] | None:
-        deadline = time.monotonic() + WAIT_SECONDS
+        began = time.monotonic()
         # Another queue: the helper was told to end, or there is none yet.
         if self.helped is not self.jobs:
             if self.thread is not None and self.thread.is_alive():
@@ -169,11 +190,13 @@ class _Writer:
             self.thread, self.helped = thread, self.jobs
         job = _Job(commands)
         self.jobs.put(job)
-        if not job.done.wait(max(0.0, deadline - time.monotonic())):
+        if not job.done.wait(max(0.0, began + WAIT_SECONDS - time.monotonic())):
             self.give_up("TimeoutError")
             return None
         if job.error:
             self.give_up(job.error)
+        else:
+            self.judge(began)
         return job.replies
 
 
@@ -193,7 +216,7 @@ def write(commands: Sequence[Command], *, helper: bool = True) -> list[Any] | No
     """Run ``commands`` in one transaction, and return their replies.
 
     None means that nothing is known: this process is paused, or Valkey
-    failed or was too slow. The commands may still have run.
+    failed or did not answer in time. The commands may still have run.
 
     ``helper`` False starts no thread, for the worker's main process: it
     forks children, and a fork beside a second thread can hang the child.

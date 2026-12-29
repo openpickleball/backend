@@ -23,6 +23,7 @@ REAL_CONNECT = counters._connect
 COUNT = [("HINCRBY", "made-up", "started", 1)]
 # The limit, and what a busy machine may add to it.
 WAIT = counters.WAIT_SECONDS
+SLOW = counters.SLOW_SECONDS
 AT_MOST = WAIT + 0.2
 
 
@@ -39,8 +40,9 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 # What it writes
 
 
-def test_od18_the_limit_is_a_quarter_second() -> None:
+def test_od18_the_limits_are_a_quarter_and_a_tenth_of_a_second() -> None:
     assert WAIT == 0.25
+    assert SLOW == 0.1
 
 
 def test_a_window_is_five_minutes_and_named_by_its_start() -> None:
