@@ -80,7 +80,9 @@ names no other player, no rating, and no doubles category.
 ``RankingQuery`` and ``RankingOut`` are a player ranking (issue #259,
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
 only, no row id, no match, and no count. Only singles and doubles have
-rankings (``OfficialRatingFormat``, ADR 0103).
+rankings (``OfficialRatingFormat``, ADR 0103). ``ClubRankingQuery`` and
+``ClubRankingOut`` are the same for one Club's members (#886, ADR 0175),
+with no area and nothing that says a member was left out.
 
 ``PartnerRatingsOut`` is a partner's batch rating lookup (#83): one
 ``PartnerRatingResultOut`` per value the partner sent, in request order,
@@ -1663,25 +1665,14 @@ AreaText = Annotated[
 ]
 
 
-class RankingQuery(Schema):
-    """Which ranking, which area, and which page."""
+class ClubRankingQuery(Schema):
+    """Which rating to rank, and which page: what every ranking takes."""
 
     rating_format: OfficialRatingFormat = Field(
         description="The official rating to rank: singles or doubles. Only "
         "the two official OPEN ratings have rankings; mixed, men's, and "
         "women's doubles are category stats and have none. Ratings in "
         "different formats are not compared."
-    )
-    region: AreaText = Field(
-        None,
-        description="Only players whose region is this, ignoring case and "
-        "spaces at each end, and who show their city and region to signed-in "
-        "players. Leave it out for the ranking with no area.",
-    )
-    city: AreaText = Field(
-        None,
-        description="Only players whose city is this too, matched like the "
-        "region. Needs region.",
     )
     limit: int | None = Field(
         None,
@@ -1696,13 +1687,6 @@ class RankingQuery(Schema):
         description="How many entries to skip. offset plus limit may not pass "
         "the ranking's depth (100 by default): no ranking lists more.",
     )
-
-    @field_validator("city")
-    @classmethod
-    def _city_needs_region(cls, value: str | None, info: ValidationInfo) -> str | None:
-        if value is not None and info.data.get("region") is None:
-            raise PydanticCustomError("region_required", "Give a region with the city.")
-        return value
 
     @field_validator("limit")
     @classmethod
@@ -1723,15 +1707,38 @@ class RankingQuery(Schema):
             )
         return value
 
+    def page_size(self) -> int:
+        """``limit``, or the page size when none is given."""
+        return self.limit or settings.RANKING_PAGE_SIZE
+
+
+class RankingQuery(ClubRankingQuery):
+    """Which ranking, which area, and which page."""
+
+    region: AreaText = Field(
+        None,
+        description="Only players whose region is this, ignoring case and "
+        "spaces at each end, and who show their city and region to signed-in "
+        "players. Leave it out for the ranking with no area.",
+    )
+    city: AreaText = Field(
+        None,
+        description="Only players whose city is this too, matched like the "
+        "region. Needs region.",
+    )
+
+    @field_validator("city")
+    @classmethod
+    def _city_needs_region(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and info.data.get("region") is None:
+            raise PydanticCustomError("region_required", "Give a region with the city.")
+        return value
+
     def area(self) -> Area | None:
         """The area filter, or None for the ranking with no area."""
         if self.region is None:
             return None
         return Area(region=self.region, city=self.city)
-
-    def page_size(self) -> int:
-        """``limit``, or the page size when none is given."""
-        return self.limit or settings.RANKING_PAGE_SIZE
 
 
 class RankingEntryOut(Schema):
@@ -1752,14 +1759,22 @@ class RankingEntryOut(Schema):
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
 
 
+_RANKED_FORMAT = "The official rating ranked: singles or doubles."
+_RANKING_AS_OF = (
+    "The date the latest replay of the ledger rated as of; null before any "
+    "replay. " + _RANKING_NOTE
+)
+_RANKING_HAS_MORE = (
+    "True when more entries follow this page within the ranking's depth."
+)
+
+
 class RankingOut(Schema):
     """One page of a ranking: the established ratings in one rating format,
     best first, optionally in one area. There is no total count.
     """
 
-    rating_format: OfficialRatingFormat = Field(
-        description="The official rating ranked: singles or doubles."
-    )
+    rating_format: OfficialRatingFormat = Field(description=_RANKED_FORMAT)
     region: str | None = Field(
         description="The region filter as given, spaces at each end removed, or null."
     )
@@ -1767,19 +1782,44 @@ class RankingOut(Schema):
         description="The city filter as given, spaces at each end removed, or null."
     )
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
-    as_of: date | None = Field(
-        description="The date the latest replay of the ledger rated as of; "
-        "null before any replay. " + _RANKING_NOTE
-    )
+    as_of: date | None = Field(description=_RANKING_AS_OF)
     area_too_small: bool = Field(
         description="True when the area has too few players to list (fewer "
         "than 5 by default): entries is then empty. Always false with no area."
     )
-    has_more: bool = Field(
-        description="True when more entries follow this page within the "
-        "ranking's depth."
-    )
+    has_more: bool = Field(description=_RANKING_HAS_MORE)
     entries: list[RankingEntryOut]
+
+
+class ClubRankingOut(Schema):
+    """One page of a Club's ranking: the established ratings of its members
+    in one rating format, best first. There is no total count.
+    """
+
+    rating_format: OfficialRatingFormat = Field(description=_RANKED_FORMAT)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    as_of: date | None = Field(description=_RANKING_AS_OF)
+    has_more: bool = Field(description=_RANKING_HAS_MORE)
+    entries: list[RankingEntryOut]
+
+
+def _ranking_entries(page: RankingPage) -> list[RankingEntryOut]:
+    return [
+        RankingEntryOut(
+            rank=entry.rank,
+            code=entry.state.player.public_code,
+            display_name=entry.state.player.display_name,
+            rating=entry.state.rating,
+            reliability=entry.state.reliability,
+            reliability_level=reliability_level(
+                entry.state.reliability, established=entry.state.established
+            ),
+            established=entry.state.established,
+            provisional=entry.state.provisional,
+            demonstration=DEMONSTRATION_RATINGS,
+        )
+        for entry in page.entries
+    ]
 
 
 def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
@@ -1792,22 +1832,18 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
         as_of=page.as_of,
         area_too_small=page.area_too_small,
         has_more=page.has_more,
-        entries=[
-            RankingEntryOut(
-                rank=entry.rank,
-                code=entry.state.player.public_code,
-                display_name=entry.state.player.display_name,
-                rating=entry.state.rating,
-                reliability=entry.state.reliability,
-                reliability_level=reliability_level(
-                    entry.state.reliability, established=entry.state.established
-                ),
-                established=entry.state.established,
-                provisional=entry.state.provisional,
-                demonstration=DEMONSTRATION_RATINGS,
-            )
-            for entry in page.entries
-        ],
+        entries=_ranking_entries(page),
+    )
+
+
+def club_ranking_out(query: ClubRankingQuery, page: RankingPage) -> ClubRankingOut:
+    """``page`` of the Club's ranking ``query`` asked for, as the response."""
+    return ClubRankingOut(
+        rating_format=query.rating_format,
+        demonstration=DEMONSTRATION_RATINGS,
+        as_of=page.as_of,
+        has_more=page.has_more,
+        entries=_ranking_entries(page),
     )
 
 

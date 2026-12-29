@@ -687,7 +687,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     # Who sees the player's Clubs (#884, ADR 0173): their home club on their
-    # profile, and the player in each Club's member list. It replaces
+    # profile, and the player in each Club's member list and ranking (#886,
+    # ADR 0175). It replaces
     # ``home_club_visibility`` and keeps its column, so every stored choice
     # stays and the previous release works on the same value; a later
     # release may rename the column. A player aged 13 to 17 cannot widen it
@@ -737,7 +738,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     )
     # Whether the player appears in player search (issue #323, ADR 0018):
     # ``SIGNED_IN`` for found, ``PRIVATE`` for left out, to every viewer,
-    # the player included. It hides nothing else: the player can still be
+    # the player included. A Club's member list, member count, and ranking
+    # leave the player out too (#884, #886). It hides nothing else: the
+    # player can still be
     # named in a match by OPEN Code. A player aged 13 to 17 cannot widen it
     # (``update_privacy()``), and nothing changes it at 18. Its model
     # default is private, so a row made outside ``create_player()`` fails
@@ -755,7 +758,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # (#738, ADR 0168).
     # ``ranking_visibility`` is the main switch: at ``PRIVATE`` the player
     # is in no ranking, whatever the other says. ``area_ranking_visibility``
-    # covers rankings with a region or city filter. ``ranking_visibility``
+    # covers rankings with a region or city filter. A Club's ranking (#886,
+    # ADR 0175) needs ``ranking_visibility``, ``club_visibility``, and
+    # ``search_visibility``, and does not read the area setting. ``ranking_visibility``
     # cannot be widened while the player is 13 to 17 (``update_privacy()``,
     # ADR 0097), so it keeps them out of every ranking; the area setting has
     # no effect while it is private, and has no lock. Leaving a ranking changes no rating

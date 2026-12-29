@@ -884,6 +884,89 @@
         "title": "ClubPictureReportReason",
         "type": "string"
       },
+      "ClubRankingOut": {
+        "description": "One page of a Club's ranking: the established ratings of its members\nin one rating format, best first. There is no total count.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date the latest replay of the ledger rated as of; null before any replay. Ratings are provisional between replays of the ledger: each entry's provisional says whether its rating holds live updates not yet replayed, and a page can shift while live updates and replays land. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. No OPEN rating is live yet, so every rating carries demonstration: true and can change.",
+            "title": "As Of"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: no OPEN rating is live yet. Where you show these numbers, say that they are not final and can change.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RankingEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "has_more": {
+            "description": "True when more entries follow this page within the ranking's depth.",
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating ranked: singles or doubles."
+          }
+        },
+        "required": [
+          "rating_format",
+          "demonstration",
+          "as_of",
+          "has_more",
+          "entries"
+        ],
+        "title": "ClubRankingOut",
+        "type": "object"
+      },
+      "ClubRankingQuery": {
+        "description": "Which rating to rank, and which page: what every ranking takes.",
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+            "title": "Limit"
+          },
+          "offset": {
+            "default": 0,
+            "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating to rank: singles or doubles. Only the two official OPEN ratings have rankings; mixed, men's, and women's doubles are category stats and have none. Ratings in different formats are not compared."
+          }
+        },
+        "required": [
+          "rating_format"
+        ],
+        "title": "ClubRankingQuery",
+        "type": "object"
+      },
       "ClubReportIn": {
         "additionalProperties": false,
         "description": "A report of a Club to OPEN Moderators.\n\n``reason`` is one of the listed reasons. There is no free text.",
@@ -11674,7 +11757,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area and in the rankings of their Clubs. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "anyOf": [
@@ -11696,7 +11779,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
+            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A Club's ranking (GET /api/v1/clubs/{code}/rankings) needs both of these and ranking_visibility. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
           },
           "gender_division_visibility": {
             "anyOf": [
@@ -11752,7 +11835,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings, and GET /api/v1/clubs/{code}/rankings for a Club's members, which needs club_visibility and search_visibility at signed_in too): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "anyOf": [
@@ -11763,7 +11846,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included, and of every Club's member list, member count, and ranking. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
           "stats_visibility": {
             "anyOf": [
@@ -11788,7 +11871,7 @@
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area and in the rankings of their Clubs. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. It covers rankings only: a player search by region or city follows search_visibility and city_region_visibility instead. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11796,7 +11879,7 @@
           },
           "club_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
+            "description": "Who may see which Clubs the player belongs to: signed_in for any signed-in player, private for only the player. It covers the home club on the player's profile, and whether a Club's member list and member count include the player. They include only a player whose search_visibility is signed_in too. A Club's ranking (GET /api/v1/clubs/{code}/rankings) needs both of these and ranking_visibility. A player who joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). The player's match history still names each match's Club."
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11817,11 +11900,11 @@
           },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings, and GET /api/v1/clubs/{code}/rankings for a Club's members, which needs club_visibility and search_visibility at signed_in too): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. It also decides the community stats: private leaves the player out of every community chart about players, such as the rating spread (GET /api/v1/insights/community), from its next release, and ends the player's own standing in their age group and division (GET /api/v1/me/insights/group-standing) at once. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in player search: signed_in to be found by any signed-in player, by name or, while city_region_visibility is signed_in too, by region and city; private to be left out of every search, the player's own included, and of every Club's member list, member count, and ranking. It hides nothing else: the display name still shows where it always does, and the player can still be named in a match by OPEN Code. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
           "stats_visibility": {
             "$ref": "#/components/schemas/Visibility"
@@ -16587,7 +16670,7 @@
     },
     "/api/v1/clubs/{code}/members": {
       "get": {
-        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. Limited per Account to 30 requests a minute and\n300 a day, with or without `q`; past that the answer is 429 with a\nRetry-After header.",
+        "description": "A Club's members: each one's OPEN Code and display name, by name and\nthen OPEN Code.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.club_visibility` and\n`privacy.search_visibility` are both `signed_in` and whose Account is\nactive, and `count` counts the same players. Every member said so\nthemselves: OPEN does not check it.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. Limited per Account to 30 requests a minute and\n300 a day, with or without `q`, counted together with requests for a\nClub's ranking (`GET /api/v1/clubs/{code}/rankings`); past that the answer\nis 429 with a Retry-After header.",
         "operationId": "list_club_members",
         "parameters": [
           {
@@ -17871,6 +17954,163 @@
           }
         ],
         "summary": "Get Club Picture",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/rankings": {
+      "get": {
+        "description": "A Club's members by their rating in one official rating, best first.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin included. It lists the members whose `privacy.ranking_visibility`,\n`privacy.club_visibility`, and `privacy.search_visibility` are all\n`signed_in`, whose Account is active, and whose rating the engine labels\nestablished. So it holds only players who are in the Club's member list\ntoo, and no player aged 13 to 17. `privacy.area_ranking_visibility` does\nnot matter here. A Club with nobody to list gets an empty `entries`.\n\nOnly `singles` and `doubles` have rankings: `mixed_doubles`,\n`doubles_men`, and `doubles_women` get 422. The order is rating, then\nreliability, then OPEN Code. Exactly equal ratings share a `rank`, and\nranks count only the players listed. There is no total count.\n\nEach entry says in `provisional` whether its rating holds live updates\nnot yet replayed. The OPEN standard requires any app that shows an OPEN\nrating to show its reliability next to it. No OPEN rating is live yet, so\nevery rating carries `demonstration: true` and can change.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. This operation and the Club's member list\n(`GET /api/v1/clubs/{code}/members`) share one limit per Account, 30\nrequests a minute and 300 a day together. Past that the answer is 429\nwith a Retry-After header. Not stored by clients: the answer is sent with\n`Cache-Control: no-store`.",
+        "operationId": "list_club_rankings",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The official rating to rank: singles or doubles. Only the two official OPEN ratings have rankings; mixed, men's, and women's doubles are category stats and have none. Ratings in different formats are not compared.",
+            "in": "query",
+            "name": "rating_format",
+            "required": true,
+            "schema": {
+              "description": "The official rating to rank: singles or doubles. Only the two official OPEN ratings have rankings; mixed, men's, and women's doubles are category stats and have none. Ratings in different formats are not compared.",
+              "enum": [
+                "singles",
+                "doubles"
+              ],
+              "title": "OfficialRatingFormat",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubRankingOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Club Rankings",
         "tags": [
           "clubs"
         ]
@@ -34287,6 +34527,38 @@
             }
           },
           {
+            "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. Leave it out for the ranking with no area.",
             "in": "query",
             "name": "region",
@@ -34324,38 +34596,6 @@
               "maxLength": 100,
               "minLength": 1,
               "title": "City"
-            }
-          },
-          {
-            "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
-              "title": "Limit"
-            }
-          },
-          {
-            "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
             }
           }
         ],
@@ -34772,7 +35012,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their pictures and members, joining and leaving one, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their pictures, members, and rankings, joining and leaving one, their admins and invites, the Organizers and partner applications they grant, and reports of a Club or its picture. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

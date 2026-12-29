@@ -5,11 +5,13 @@ right over a match, and it is not a Club Role. A home club is always one of
 the player's Clubs: choosing one joins it, and leaving it clears it.
 
 Every read and write of the table goes through this module (a test checks
-it). The Club's rankings (#886) and matches (#887) reuse its two rules:
+it). It has two rules for who is shown:
 
-- ``shows_clubs_q()``: this player shows their Clubs to other players.
 - ``visible_members()``: the Club's visible members. The member list, its
-  search, and the member count all come from it, so they always agree.
+  search, the member count, and the Club's ranking (#886, ADR 0175) all come
+  from it, so they always agree.
+- ``shows_clubs_q()``: this player shows their Clubs to other players. It is
+  the part without player search, for the Club's matches (#887) alone.
 
 Neither takes a viewer, on purpose: everyone gets the same answer, a Club
 admin and the player included, so no answer can say that somebody was left
