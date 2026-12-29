@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-28
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `CLUB_PICTURES_ENABLED` is gone and Club pictures are always on)
 
 This is the decision record for issue #885. It extends [ADR 0107](0107-profile-pictures-behind-a-setting.md) to Clubs. It amends [ADR 0009](0009-personal-data.md) (a Club's picture is treated as personal data), [ADR 0029](0029-moderator-review-in-the-admin.md) (the `Moderator` group also reviews Club pictures), [ADR 0030](0030-api-throttling.md) (two more day limits), [ADR 0048](0048-account-deletion.md) (deletion removes the Account's Club Picture Reports), [ADR 0051](0051-player-data-export.md) (the export lists them), [ADR 0055](0055-club-self-service.md) (a Club's profile has a picture), [ADR 0057](0057-organizer-and-club-admin-security.md) (two more security notices), and [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (what a take down does to the picture).
 

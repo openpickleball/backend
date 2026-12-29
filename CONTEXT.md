@@ -29,7 +29,7 @@ _Avoid_: birthdate, date of birth.
 _Avoid_: age band, age bracket.
 
 **Profile Picture**:
-A square picture of the player that the player chooses to show on their profile (ADR 0107). Only the player sets it, from 18, and only while pictures are turned on; the player removes it at any time, and a moderator removes it after a Picture Report. OPEN keeps two small WebP copies with no location or camera details, never the file as sent. Its Privacy Setting decides who sees it; it is never on match views, search, Rankings, or anything a Partner gets. Backend: `players.Player.picture_key`, `apps.players.pictures`.
+A square picture of the player that the player chooses to show on their profile (ADR 0107). Only the player sets it, from 18; the player removes it at any time, and a moderator removes it after a Picture Report. OPEN keeps two small WebP copies with no location or camera details, never the file as sent. Its Privacy Setting decides who sees it; it is never on match views, search, Rankings, or anything a Partner gets. Backend: `players.Player.picture_key`, `apps.players.pictures`.
 
 **Picture Report**:
 An Account's report of a player's Profile Picture to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0107). An Account has at most one open report per player. A moderator removes the picture (optionally blocking further uploads) or closes the report; a replace or the player's own removal leaves open reports open, so a moderator still acts on the new picture. The player never learns who reported them. Backend: `players.PictureReport`.
@@ -92,14 +92,14 @@ A place or group where players play, with a name and an optional city and region
 _Avoid_: venue, team.
 
 **Club Membership**:
-A Player's own word that they belong to a Club (ADR 0173). A Player is in at most 10, and their home club is always one of them. Nobody approves it, and it gives no right over a match. A **member** of a Club is a Player with one. The Club's member list, its search, and its member count hold only the members who show their Clubs, are in player search, and have an active Account, and are off until Club members are turned on. Backend: `players.ClubMembership`, `apps.players.memberships`.
+A Player's own word that they belong to a Club (ADR 0173). A Player is in at most 10, and their home club is always one of them. Nobody approves it, and it gives no right over a match. A **member** of a Club is a Player with one. The Club's member list, its search, and its member count hold only the members who show their Clubs, are in player search, and have an active Account. Backend: `players.ClubMembership`, `apps.players.memberships`.
 _Avoid_: Club Role (an Account that manages the Club), Organizer Member.
 
 **Club Report**:
 A player's report of a Club to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0171). An Account has at most one open report per Club. A moderator closes a report, or taking the Club down closes all of them. A report changes nothing by itself, and nothing tells the Club's admins about one. Backend: `clubs.ClubReport`.
 
 **Club Picture**:
-A square picture that a Club's admins choose for it: a logo or a photo of the place (ADR 0172). Only an admin with MFA sets it, and only while Club pictures are turned on; an admin removes it at any time, and a moderator removes it after a Club Picture Report. Every signed-in Account that can read the Club sees it. It belongs to the Club, so it stays when the admin who uploaded it leaves OPEN. It is never in anything a Partner gets. Backend: `clubs.Club.picture_key`, `apps.clubs.club_pictures`.
+A square picture that a Club's admins choose for it: a logo or a photo of the place (ADR 0172). Only an admin with MFA sets it; an admin removes it at any time, and a moderator removes it after a Club Picture Report. Every signed-in Account that can read the Club sees it. It belongs to the Club, so it stays when the admin who uploaded it leaves OPEN. It is never in anything a Partner gets. Backend: `clubs.Club.picture_key`, `apps.clubs.club_pictures`.
 _Avoid_: logo, banner, Profile Picture (that one is a player's).
 
 **Club Picture Report**:
@@ -192,7 +192,7 @@ The one email an Account gets each hour for its waiting match notices (#37, ADR 
 _Avoid_: newsletter, summary, batch email.
 
 **Rating Notice**:
-What a player has not been told yet about their ratings (#58, ADR 0145): for each official rating (singles, doubles), the first change from their own matches that no email has covered. Once a day it becomes one email, with the rating before the first change and after the last. Only a change in the number of matches behind a rating, or a first rating, makes one. A doubles category never does. Off until the Privacy Policy lists the email. Backend: `ratings.RatingNotice`, `apps.ratings.notices`.
+What a player has not been told yet about their ratings (#58, ADR 0145): for each official rating (singles, doubles), the first change from their own matches that no email has covered. Once a day it becomes one email, with the rating before the first change and after the last. Only a change in the number of matches behind a rating, or a first rating, makes one. A doubles category never does. Backend: `ratings.RatingNotice`, `apps.ratings.notices`.
 _Avoid_: rating alert, rating notification (a **Notification** is in-app).
 
 **Push Subscription**:
@@ -316,11 +316,11 @@ Where a signed-in player's own Rating in one Official Rating stands among the co
 _Avoid_: Percentile (that one is among all players in Rankings, and an exact number), rank, position.
 
 **Match Prediction**:
-The chance that a signed-in player's team wins a match they would play in, singles or doubles, side-out scoring, as a whole percent from 1 to 99 (ADR 0146). No Match record is involved: it is asked for with OPEN Codes and a game format. The engine works it out from the players' stored current Ratings, in a small engine that holds only those players, each time it is asked; the backend computes no rating and stores nothing. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. When a player has no Rating in the format, there is no percent and that player is named. When every player has a Rating but one of them comes from another engine or config than the loaded one, it answers 503. It is an estimate from ratings that are not final, not a promise. The setting `MATCH_PREDICTIONS_ENABLED` is off in production unless set; turn it on there only after a published Privacy Policy describes predictions. Engine: `RatingEngine.predict_win_probability`. Backend: `GET /api/v1/me/match-prediction`, `apps.ratings.predictions`.
+The chance that a signed-in player's team wins a match they would play in, singles or doubles, side-out scoring, as a whole percent from 1 to 99 (ADR 0146). No Match record is involved: it is asked for with OPEN Codes and a game format. The engine works it out from the players' stored current Ratings, in a small engine that holds only those players, each time it is asked; the backend computes no rating and stores nothing. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. When a player has no Rating in the format, there is no percent and that player is named. When every player has a Rating but one of them comes from another engine or config than the loaded one, it answers 503. It is an estimate from ratings that are not final, not a promise. Engine: `RatingEngine.predict_win_probability`. Backend: `GET /api/v1/me/match-prediction`, `apps.ratings.predictions`.
 _Avoid_: forecast.
 
 **Score Simulation**:
-What one finished score would do to a signed-in player's own singles or doubles Rating, side-out scoring, asked for with OPEN Codes, a Match Type, and the score of each game (ADR 0160). No Match record is involved. The engine records the made-up match on a copy of the Engine Snapshot that is thrown away; the backend computes no rating and stores nothing. It gives only that player's change, and a win can lower it. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. There is no change when a player has no Rating in the format, or when the match would not count. It is an estimate from ratings that are not final, not a promise. The setting `RATING_SIMULATIONS_ENABLED` is off in production unless set. Engine: `RatingEngine.from_snapshot`, `RatingEngine.record`. Backend: `GET /api/v1/me/rating-simulation`, `apps.ratings.simulations`.
+What one finished score would do to a signed-in player's own singles or doubles Rating, side-out scoring, asked for with OPEN Codes, a Match Type, and the score of each game (ADR 0160). No Match record is involved. The engine records the made-up match on a copy of the Engine Snapshot that is thrown away; the backend computes no rating and stores nothing. It gives only that player's change, and a win can lower it. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. There is no change when a player has no Rating in the format, or when the match would not count. It is an estimate from ratings that are not final, not a promise. Engine: `RatingEngine.from_snapshot`, `RatingEngine.record`. Backend: `GET /api/v1/me/rating-simulation`, `apps.ratings.simulations`.
 _Avoid_: what-if, projection.
 
 **Seed**:
