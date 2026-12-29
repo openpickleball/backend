@@ -1,10 +1,10 @@
 """The score simulation at /api/v1/me/rating-simulation (#736, ADR 0160).
 
-Signed-in Accounts only. The answer is the caller's own change for one finished score: exactly the change
-the same real match then stores. Every player must be one the caller can see,
-or the whole request gets the unknown-code 404 before any rating or engine
-state is read, since the change and the scores would let someone work out a
-hidden rating. Made-up data only.
+Signed-in Accounts only. The answer is the caller's own change for one finished
+score: exactly the change the same real match then stores. Every player must be
+one the caller can see, or the whole request gets the unknown-code 404 before
+any rating or engine state is read, since the change and the scores would let
+someone work out a hidden rating. Made-up data only.
 """
 
 import logging

@@ -95,8 +95,7 @@ _RATING_CHANGE_EMAILS = (
     "Whether OPEN emails the player when their singles or doubles rating "
     "changes after a match. The email is a summary, sent at most once a day. "
     "On for every player until they turn it off, at any age. It covers this "
-    "one email. OPEN starts sending it only after its Privacy Policy lists "
-    "it. Only true or false is accepted. No other player and no partner "
+    "one email. Only true or false is accepted. No other player and no partner "
     "application sees it."
 )
 

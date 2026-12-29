@@ -485,6 +485,30 @@ def test_only_the_rating_that_shows_a_change_is_listed() -> None:
 # The first run after the release.
 
 
+def test_the_first_run_sends_nothing_whatever_history_exists() -> None:
+    """Rating changes from before this email existed left no notice, so none
+    of them is news. The next change is, from the rating just before it."""
+    player = verified_player()
+    replayed(player, 3.1, matches_played=1)
+    replayed(player, 3.9, matches_played=5)
+    replayed(player, 2.8, matches_played=2, rating_format="singles")
+    # As the release before left it: the history, and no notice.
+    RatingNotice.objects.all().delete()
+
+    assert run_notices() == notices.RatingNoticeRun()
+    assert mail.outbox == []
+    assert _used() == 0
+
+    replayed(player, 4.2, matches_played=6)
+    assert run_notices().sent == 1
+
+    [message] = mail.outbox
+    assert "3.90" in message.body
+    assert "4.20" in message.body
+    assert "3.10" not in message.body
+    assert "Singles" not in message.body
+
+
 # The daily budget.
 
 
@@ -561,9 +585,12 @@ def test_one_failure_gives_its_send_back_and_the_rest_go_out(
     assert _used() == 1
     assert RatingNotice.objects.get(player=first).waiting_since is not None
     assert RatingNotice.objects.get(player=first).sent_on is None
-    assert caplog.messages == [
-        f"Could not send the rating notice for player {first.pk} (RuntimeError)."
-    ]
+    # Only this logger: the first task a process queues also makes kombu warn.
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "apps.ratings.notices"
+    ] == [f"Could not send the rating notice for player {first.pk} (RuntimeError)."]
 
 
 def test_the_soft_time_limit_stops_the_run_and_gives_the_send_back(
@@ -648,27 +675,3 @@ def test_a_change_that_arrives_during_the_send_waits_for_the_next_email(
     assert notice.sent_on == DAY
     assert notice.doubles_since is not None
     assert notice.doubles_since.matches_played == 3
-
-
-def test_the_first_run_sends_nothing_whatever_history_exists() -> None:
-    """Rating changes from before this email existed left no notice, so none
-    of them is news. The next change is, from the rating just before it."""
-    player = verified_player()
-    replayed(player, 3.1, matches_played=1)
-    replayed(player, 3.9, matches_played=5)
-    replayed(player, 2.8, matches_played=2, rating_format="singles")
-    # As the release before left it: the history, and no notice.
-    RatingNotice.objects.all().delete()
-
-    assert run_notices() == notices.RatingNoticeRun()
-    assert mail.outbox == []
-    assert _used() == 0
-
-    replayed(player, 4.2, matches_played=6)
-    assert run_notices().sent == 1
-
-    [message] = mail.outbox
-    assert "3.90" in message.body
-    assert "4.20" in message.body
-    assert "3.10" not in message.body
-    assert "Singles" not in message.body

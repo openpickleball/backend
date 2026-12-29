@@ -1,9 +1,9 @@
 """Setting, removing, and moderating profile pictures (#169, ADR 0107).
 
 Only the player sets their own picture, from 18, while no moderator blocked
-uploads. The player and a moderator remove it. Every change records one Audit Event that names the
-field ``picture`` and never the key, version, or URL, and the replaced or
-removed objects are deleted after commit. Made-up data only.
+uploads. The player and a moderator remove it. Every change records one Audit
+Event that names the field ``picture`` and never the key, version, or URL, and
+the replaced or removed objects are deleted after commit. Made-up data only.
 """
 
 import json

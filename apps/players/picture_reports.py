@@ -8,8 +8,9 @@ while that report is open. A moderator (an active Account with
 (``apps.players.pictures.moderator_remove_picture``) or closes the report
 with a reason. A replace and the player's own removal leave open
 reports open, and a moderator's removal through any of them takes the
-current picture, or, when there is none now, may still block uploads. Each create and close records one Audit Event in
-the same transaction. A report changes nothing else.
+current picture, or, when there is none now, may still block uploads. Each
+create and close records one Audit Event in the same transaction. A report
+changes nothing else.
 
 The reporter is stored on the report row and as the create event's actor,
 and nowhere else: never in an API response or an email.
@@ -80,8 +81,8 @@ def report_picture(player_id: int, *, actor: "_User", reason: str) -> PictureRep
     Raises ``ValueError`` for a reason that is not a
     ``PictureReportReason``, ``ReportRefused`` when the actor is not an
     active Account with a Player, the Player is the actor's own, or the
-    actor cannot see a picture of it now, and ``ReportExists`` when the actor already has an
-    open report on it. Records one ``picture_report.create`` event.
+    actor cannot see a picture of it now, and ``ReportExists`` when the actor
+    already has an open report on it. Records one ``picture_report.create`` event.
     """
     if not isinstance(reason, str) or reason not in PictureReportReason.values:
         raise ValueError(_UNKNOWN_REASON)

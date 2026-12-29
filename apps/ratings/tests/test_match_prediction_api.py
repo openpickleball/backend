@@ -1,9 +1,9 @@
 """The match prediction at /api/v1/me/match-prediction (#261, ADR 0146).
 
-Signed-in Accounts only. The caller's own Player is on ``team``. Every player must be one the caller
-can see (``PlayerPrivacy.shown_to_signed_in``), or the whole request gets
-the same 404 as an unknown or malformed code, after the same work. The
-answer is the engine's probability from the stored ratings, as a whole
+Signed-in Accounts only. The caller's own Player is on ``team``. Every player
+must be one the caller can see (``PlayerPrivacy.shown_to_signed_in``), or the
+whole request gets the same 404 as an unknown or malformed code, after the
+same work. The answer is the engine's probability from the stored ratings, as a whole
 percent from 1 to 99. Made-up data only.
 """
 

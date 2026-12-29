@@ -94,7 +94,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
         # Profile pictures in memory (#169): no Space, credential, or disk.
         "profile_pictures": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
     },
-    # Off whatever .env says: tests turn them on where they need them.
+    # Off and empty whatever .env says: a test that needs one sets it.
     "STATUS_CHECKS_ALERT_ENABLED": False,
     "ADMIN_WEBAUTHN_ORIGIN": "",
     "PASSWORD_HASHERS": [
