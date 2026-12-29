@@ -13,6 +13,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -23,7 +24,7 @@ from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
-from apps.operations.dashboard import Fact, Tab
+from apps.operations.dashboard import Fact, HistoryChart, Tab
 from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
@@ -303,6 +304,26 @@ def test_a_personal_cache_key_is_found(
 
 
 @pytest.mark.usefixtures("empty_registry")
+@pytest.mark.parametrize("address", IP_ADDRESSES)
+def test_an_ip_address_beside_a_colon_is_found(
+    collect: Callable[[], list[str]], address: str
+) -> None:
+    """A cache key and a log line often put one there."""
+
+    def read() -> float:
+        cache.add(f"login:{address}", 1)
+        logging.getLogger("apps.operations").info("%s: refused", address)
+        return 1.0
+
+    _collector(read)
+
+    assert collect() == [
+        f"the cache holds an IP address: {address}",
+        f"the log holds an IP address: {address}",
+    ]
+
+
+@pytest.mark.usefixtures("empty_registry")
 def test_a_collector_that_fails_was_not_tested(
     collect: Callable[[], list[str]],
 ) -> None:
@@ -461,6 +482,46 @@ def test_a_server_that_skips_the_permission_check_is_found(
     ]
 
 
+def test_a_title_that_the_page_escapes_is_checked(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    title = "Today's matches & more"
+    guarded = Fact(title, SUPERUSERS, lambda view: "1")
+    tabs = (replace(_tab(), facts=(*_tab().facts, guarded)),)
+    _use_tabs(monkeypatch, *tabs)
+    for role in ("superuser", "staff"):
+        account = _person(role)
+        client.force_login(account)
+        assert check_access(client, account, tabs) == []
+
+    monkeypatch.setattr("apps.operations.dashboard.may_see", lambda user, who: True)
+
+    [problem] = check_access(client, account, tabs)
+    assert problem.startswith("made-up shows ")
+    assert "matches &amp; more" in problem
+
+
+@pytest.mark.usefixtures("empty_registry")
+def test_a_guarded_chart_on_the_overview_is_found(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    register(make_metric(seen_by=SUPERUSERS))
+    chart = HistoryChart("made-up-chart", "Made up", "made_up", "Y", on_overview=True)
+    tabs = (replace(_tab(), charts=(chart,)),)
+    _use_tabs(monkeypatch, *tabs)
+    for role in ("superuser", "staff"):
+        account = _person(role)
+        client.force_login(account)
+        assert check_access(client, account, tabs) == []
+
+    monkeypatch.setattr("apps.operations.dashboard.may_see", lambda user, who: True)
+
+    assert sorted(check_access(client, account, tabs)) == [
+        'made-up shows id="made-up-chart"',
+        'the overview shows id="made-up-chart"',
+    ]
+
+
 def test_a_page_open_to_an_account_that_is_not_staff_is_found(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -492,7 +553,11 @@ def test_a_page_open_to_an_account_that_is_not_staff_is_found(
         '<form action="https://api.example.com/"></form>',
         '<p style="background: url(https://cdn.example.com/a.png)"></p>',
         '<style>@import "https://cdn.example.com/a.css";</style>',
+        '<style>@import url("https://cdn.example.com/a.css");</style>',
+        "<p style=\"background: image-set('//cdn.example.com/a.png' 1x)\"></p>",
         '<meta http-equiv="refresh" content="1; url=https://example.com/">',
+        '<meta http-equiv="Refresh" content="1; URL=https://example.com/">',
+        '<meta http-equiv="refresh" content="1;URL = \'https://example.com/\'">',
     ],
 )
 def test_a_page_that_loads_from_another_host_is_found(html: str) -> None:
@@ -501,6 +566,64 @@ def test_a_page_that_loads_from_another_host_is_found(html: str) -> None:
     )
 
     assert problem.startswith("the page loads ")
+
+
+LINKED = '<link rel="stylesheet" href="/static/made-up.css">'
+POLICY = {"Content-Security-Policy": "default-src 'self'"}
+
+
+@pytest.fixture
+def stylesheet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The file behind ``LINKED``."""
+    path = tmp_path / "made-up.css"
+    monkeypatch.setattr(
+        "django.contrib.staticfiles.finders.find", lambda name: str(path)
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        "p { background: url(https://cdn.example.com/a.png) }",
+        '@import "https://cdn.example.com/a.css";',
+        '@import url("https://cdn.example.com/a.css");',
+        "@import url(https://cdn.example.com/a.css);",
+        '@import"https://cdn.example.com/a.css";',
+        "@import/**/'//cdn.example.com/a.css';",
+        "p { background: image-set('https://cdn.example.com/a.png' 1x) }",
+        r'@import "https:\2f\2f cdn.example.com/a.css";',
+        'p::after { content: "/*" } @import "https://cdn.example.com/a.css"; /* */',
+    ],
+)
+def test_a_linked_stylesheet_that_loads_from_another_host_is_found(
+    stylesheet: Path, css: str
+) -> None:
+    stylesheet.write_text(css)
+
+    [problem] = check_no_other_host(LINKED, POLICY)
+
+    assert problem.startswith("/static/made-up.css loads ")
+    assert "//cdn.example.com/a." in problem
+
+
+def test_a_stylesheet_that_loads_only_from_open_is_fine(stylesheet: Path) -> None:
+    stylesheet.write_text(
+        "/* See https://example.com/ */\n"
+        '@import "other.css"; @import url(http://testserver/static/b.css);\n'
+        "p { background: url(../img/a.png) }\n"
+        "p { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org"
+        "/2000/svg'%3E\") }\n"
+        "p { background: url(data:image/svg+xml;base64,AA//example) }\n"
+    )
+
+    assert check_no_other_host(LINKED, POLICY) == []
+
+
+def test_a_policy_without_a_default_is_found() -> None:
+    policy = {"Content-Security-Policy": "script-src 'self'"}
+
+    assert check_no_other_host("", policy) == ["the policy has no default-src"]
 
 
 def test_a_policy_that_names_a_host_is_found() -> None:
