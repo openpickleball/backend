@@ -652,6 +652,8 @@ class _Loads(HTMLParser):
         super().__init__()
         self.urls: list[str] = []
         self.stylesheets: list[str] = []
+        # What each meta refresh says. The dashboard has none (OD27).
+        self.refreshes: list[str] = []
         # The text of each style element and attribute.
         self.css: list[str] = []
         self._in_style = False
@@ -673,9 +675,7 @@ class _Loads(HTMLParser):
         if tag == "link" and "stylesheet" in values.get("rel", ""):
             self.stylesheets.append(values.get("href", ""))
         if tag == "meta" and values.get("http-equiv", "").lower() == "refresh":
-            self.urls += re.findall(
-                r"url\s*=\s*['\"]?([^'\"]+)", values.get("content", ""), re.IGNORECASE
-            )
+            self.refreshes.append(values.get("content", ""))
 
     def handle_data(self, data: str) -> None:
         if self._in_style:
@@ -698,7 +698,10 @@ def check_no_other_host(html: str, headers: Mapping[str, str]) -> list[str]:
     page.feed(html)
     page.close()
     urls = [*page.urls, *(url for css in page.css for url in _css_urls(css))]
-    problems = [f"the page loads {url}" for url in urls if _is_elsewhere(url)]
+    problems = [
+        *(f"the page loads {url}" for url in urls if _is_elsewhere(url)),
+        *(f"the page loads by a meta refresh: {one}" for one in page.refreshes),
+    ]
     for href in page.stylesheets:
         path = finders.find(urlsplit(href).path.partition("/static/")[2])
         if path is None:

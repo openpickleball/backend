@@ -51,7 +51,7 @@ A judge must also respect this. It uses `view.may_see()` before it counts anythi
 
 ## The privacy test
 
-`apps/operations/tests/test_dashboard_privacy.py` (#818) makes records with marked, made-up personal data. Then it runs every collector and opens every tab in every range, as a superuser, a moderator, other staff, and an Account that is not staff. It looks for that data in the stored samples, the cache, the logs, and the pages. It reads the tabs and collectors from the code, so a new one is tested without more work.
+`apps/operations/tests/test_dashboard_privacy.py` (#818) makes records with marked, made-up personal data. Then it runs every collector. A superuser, a moderator, and other staff each open every tab they may, in every range. An Account that is not staff must get a 404. The test looks for that data in the stored samples, the cache, the logs, and the pages. It reads the tabs and collectors from the code, so a new one is tested without more work.
 
 A person has to look at two things, so they are listed with a reason in `apps/operations/tests/reviewed_dashboard.py`:
 
@@ -68,7 +68,7 @@ When the test fails, it names the place and what it found:
 | "is not reviewed", "other labels", "seen by others" | Check the rules, then add or change the entry with its reason |
 | "is reviewed but" | The metric or part is gone or needs a permission now. Remove the entry |
 | "answers", "shows", or "hides" | Somebody gets a page or part they should not, or does not get theirs. Fix the code |
-| "loads" or "the policy allows" | Serve the file from OPEN's own static files |
+| "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
 | "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
 
 A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
