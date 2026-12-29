@@ -168,7 +168,8 @@ share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer or a Club only its `OrganizerReportThrottle` or
 `ClubReportThrottle`, and so do the picture uploads and reports, and a
-Club's member list only its `ClubMembersThrottle`. A public
+Club's member list and its ranking only the one `ClubMembersThrottle` they
+share. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one

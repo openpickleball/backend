@@ -3,13 +3,13 @@
 - Status: Proposed
 - Date: 2026-12-29
 
-This is the decision record for issue #886. It amends [ADR 0030](0030-api-throttling.md) (two operations share one throttle), [ADR 0074](0074-player-rankings.md) (a second ranking operation), [ADR 0077](0077-leaving-rankings.md) (what leaving rankings covers), and [ADR 0173](0173-players-join-clubs.md) (a Club shows more than who its members are).
+This is the decision record for issue #886. It amends [ADR 0009](0009-personal-data.md) (a Club's ranking also shows who is in the Club), [ADR 0018](0018-player-search-by-display-name.md) (leaving search also leaves the rankings of the player's Clubs), [ADR 0030](0030-api-throttling.md) (two operations share one throttle), [ADR 0074](0074-player-rankings.md) (a second ranking operation), [ADR 0077](0077-leaving-rankings.md) (what leaving rankings covers, and its decision 5), and [ADR 0173](0173-players-join-clubs.md) (a Club shows more than who its members are).
 
 ## Context
 
 Players in a Club want to see who plays best there. The Club page (openpickleball/frontend#993) needs that list.
 
-Two things it needs exist already. ADR 0077 left Club rankings to a later issue and said that a new kind of ranking adds its filter in `ranking_candidates()`. ADR 0173 decided who a Club shows as its members: a player who shows their Clubs, is in player search, and has an active Account.
+Two things it needs exist already. ADR 0077 left Club rankings to a later issue and said that a new kind of ranking adds its own setting and its own filter in `ranking_candidates()`. ADR 0173 decided who a Club shows as its members: a player who shows their Clubs, is in player search, and has an active Account.
 
 Each fact in the list can already be read. The member list has the names, and the rating lookup shows any player's rating to every signed-in Account. What is new is having them together, in order.
 
@@ -22,7 +22,7 @@ Each fact in the list can already be read. The member list has the names, and th
 A player is listed only when every ranking may list them (ADR 0074, ADR 0077) and the Club's member list shows them (ADR 0173).
 
 - **Three settings must all be at signed-in players:** `ranking_visibility`, `club_visibility`, and `search_visibility`. Any one of them takes the player out. All three are locked before 18, so no player aged 13 to 17 is listed.
-- **No setting of its own.** A player who does not want to be ranked has left rankings, and a player who does not want to be tied to a Club has hidden their Clubs. A fourth setting would only repeat one of these.
+- **No setting of its own.** A player who does not want to be ranked has left rankings, and a player who does not want to be tied to a Club has hidden their Clubs. A fourth setting would only repeat one of these. This departs from ADR 0077 decision 5, which gives each new kind of ranking its own setting. Its own filter, in the one function, stays.
 - **Nobody is ranked and missing from the member list.** Both use `visible_members()`, so they cannot disagree.
 - **`area_ranking_visibility` and `city_region_visibility` are not read.** They cover the city on the player's profile. A Club is a group the player said they belong to, with a setting of its own.
 - The answer is the same for every viewer, a Club admin and the player included. Nothing says that somebody was left out: no count, no "your rank", and no gap in the ranks.
@@ -51,10 +51,10 @@ The ranking and the member list count in the same limits, 30 requests a minute a
 
 Each of these is accepted.
 
-- **A member left rankings.** A player in the member list whose established rating is in the rating lookup, but who is not in the Club's ranking, has left rankings. The ranking of everyone shows the same (ADR 0077). It tells that the player made a choice, and hides no value from anyone.
+- **A member left rankings.** A player in the member list whose established rating is in the rating lookup, but who is not in the Club's ranking, has left rankings. This holds only while the Club's ranking does not reach its depth (100 by default), since past it a player may just be rated lower. The ranking of everyone shows the same, but only for a player who would be in its top 100, so a Club's ranking shows it for more players. It tells that the player made a choice, and hides no value from anyone.
 - **A home player left player search.** A player whose profile shows the Club as home club, and who is in the ranking of everyone but not in the Club's, has left search. ADR 0173 accepts this for the member list.
 - **Changes over time.** Reading the ranking again and again shows who joined, left, or changed a setting, as the member list does (ADR 0173).
-- **A few more names in one request.** A page has up to 25 names, and a page of the member list up to 20. They are only ranked members, only the first 100 in each rating, and out of the same budget. Nobody gets a name that the member list does not have.
+- **A few more names in one request.** A page has up to 25 names, and a page of the member list up to 20. They are only ranked members, only the first 100 in each rating, and out of the same budget. 25 and 100 are the defaults of `RANKING_PAGE_SIZE` and `RANKING_DEPTH`, so raising the page size for the ranking of everyone raises this too. Nobody gets a name that the member list does not have.
 - **Ratings below the top 100 of everyone.** Such a player can now be found in a list with their rating. Every signed-in Account could already look that rating up.
 
 ## Consequences

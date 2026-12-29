@@ -141,7 +141,8 @@ def join_club(request: HttpRequest, code: ClubCode) -> MyClubOut:
 
     Other players see you in the Club's member list only while your
     `privacy.club_visibility` and `privacy.search_visibility` are both
-    `signed_in`.
+    `signed_in`. While `privacy.ranking_visibility` is `signed_in` too, they
+    also see you in the Club's ranking once you have an established rating.
     """
     account = request_account(request)
     club = get_by_public_code(shown_clubs(), code)

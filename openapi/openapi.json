@@ -16925,7 +16925,7 @@
         ]
       },
       "put": {
-        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`.",
+        "description": "Join a Club.\n\nYour own word that you belong to it: nobody approves it. It gives no\nright over any match and does not make you an admin of the Club. A player\ncan be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club\nyou are in already changes nothing and gets the same answer. 404 for an\nunknown Club, one that OPEN moderators took down, and an Account with no\nplayer.\n\nOther players see you in the Club's member list only while your\n`privacy.club_visibility` and `privacy.search_visibility` are both\n`signed_in`. While `privacy.ranking_visibility` is `signed_in` too, they\nalso see you in the Club's ranking once you have an established rating.",
         "operationId": "join_club",
         "parameters": [
           {

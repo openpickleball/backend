@@ -2117,10 +2117,12 @@ API_RATING_SIMULATION_THROTTLE_PER_MINUTE = _rate(
 API_RATING_SIMULATION_THROTTLE_PER_DAY = _rate(
     "API_RATING_SIMULATION_THROTTLE_PER_DAY", 100
 )
-# Player rankings (#259, ADR 0074): requests per Account to the ranking
-# operation, its own throttle in place of the Account throttle; the
+# Player rankings (#259, ADR 0074): requests per Account to
+# ``list_rankings``, its own throttle in place of the Account throttle; the
 # largest page; how deep any ranking goes (offset plus limit); and the
-# fewest entries an area ranking needs before it lists anyone.
+# fewest entries an area ranking needs before it lists anyone. The page and
+# the depth cover a Club's ranking too, which counts in the member list's
+# fixed limits instead of these (#886, ADR 0175).
 API_RANKING_THROTTLE_PER_MINUTE = _rate("API_RANKING_THROTTLE_PER_MINUTE", 30)
 API_RANKING_THROTTLE_PER_DAY = _rate("API_RANKING_THROTTLE_PER_DAY", 300)
 RANKING_PAGE_SIZE = _version("RANKING_PAGE_SIZE", 25)
