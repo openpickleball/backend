@@ -219,3 +219,4 @@ Add each record here when it merges.
 - [0170. No rating shown below 2.0: the backend keeps the real rating and sends a shown one](0170-shown-ratings-never-below-2.md) (issue #863; proposed, nothing built, and needs an engine release)
 - [0171. Players report Clubs, and moderators rename them or take them down](0171-players-report-clubs-and-moderators-act-on-them.md) (issue #888; built)
 - [0172. A Club has a picture](0172-a-club-has-a-picture.md) (issue #885; built)
+- [0173. Players join Clubs, and a Club lists its members](0173-players-join-clubs.md) (issue #884; built, off in production)

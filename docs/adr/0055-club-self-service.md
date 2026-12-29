@@ -10,6 +10,7 @@
 - Amended by: issue #776, 2026-12-23 (`list_organizer_club_grants` is for the Organizer's members with MFA, admin or match manager, with no New Member Hold in force, verified or not; everyone else still gets the one 404)
 - Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: players report a Club, and a moderator renames it, takes its page down, or puts it back; the admins of a Club that is taken down cannot change it, and a moderator's rename locks the name)
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club admin with MFA also sets and removes the Club's picture, with no recent two-factor step)
+- Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's members and home players no longer stop a rename; an Event, a match, or a moderator's rename still does)
 
 This applies [ADR 0054](0054-organizer-self-service.md)'s invite rules to Clubs, and amends [ADR 0030](0030-api-throttling.md) (inviting a Club admin has its own day throttle), [ADR 0048](0048-account-deletion.md) (deletion also removes Club Invites; the new events keep an Account row), and [ADR 0051](0051-player-data-export.md) (Club Invites are left out of the export).
 
