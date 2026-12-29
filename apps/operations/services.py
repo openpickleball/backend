@@ -112,6 +112,14 @@ def _due_collectors(now: datetime) -> list[Collector]:
     ]
 
 
+def first_known_step(now: datetime, step: timedelta) -> datetime:
+    """The oldest step that the counters still hold from its start. What is
+    left of an older one would look like a whole step with less in it."""
+    since = now - FINISHED_FOR
+    at = registry.floor(since, step)
+    return at if at == since else at + step
+
+
 def _finished_steps(now: datetime) -> list[tuple[Collector, list[datetime]]]:
     """Each collector of finished metrics with its steps that have no row.
     One query. A step that nothing was counted in is asked for again."""
@@ -127,11 +135,11 @@ def _finished_steps(now: datetime) -> list[tuple[Collector, list[datetime]]]:
     found = []
     for one in collectors:
         step = one.metrics[0].cadence.value
-        last = registry.floor(now, step)
-        steps = [last - n * step for n in range(FINISHED_FOR // step, 0, -1)]
+        first = first_known_step(now, step)
+        ended = (registry.floor(now, step) - first) // step
         missing = [
             at
-            for at in steps
+            for at in (first + n * step for n in range(ended))
             if not any((metric.name, at) in stored for metric in one.metrics)
         ]
         if missing:
@@ -519,7 +527,7 @@ def _samples_due(metric: Metric, at: datetime, step: timedelta, now: datetime) -
 
 
 def _may_come(metric: Metric, at: datetime, step: timedelta, now: datetime) -> bool:
-    """Whether a step with nothing stored is not a gap yet."""
+    """Whether a step at the end with nothing stored is not a gap yet."""
     end = at + step
     return now < end or (metric.finished and now < end + STORED_WITHIN)
 
@@ -532,12 +540,18 @@ def _series(
     slots: _Slots,
     now: datetime,
 ) -> Series:
+    # Only the end is left open. A step before a newer number is a gap, also
+    # when it ended just now.
+    until = len(times)
+    while until and (metric.name, label, times[until - 1]) not in slots:
+        if not _may_come(metric, times[until - 1], step, now):
+            break
+        until -= 1
     points = []
-    for at in times:
+    for at in times[:until]:
         slot = slots.get((metric.name, label, at))
         if slot is None:
-            if not _may_come(metric, at, step, now):
-                points.append(Point(at=at, value=None, incomplete=False))
+            points.append(Point(at=at, value=None, incomplete=False))
             continue
         points.append(
             Point(

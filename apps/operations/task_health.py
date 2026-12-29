@@ -78,12 +78,12 @@ class Counted:
 
 def counted(view: View) -> Counted:
     """The page's one read of the counters."""
+    from apps.operations import services
+
     if not view.cache_answers:
         raise Unavailable
-    first = registry.floor(view.now, _HOUR) - timedelta(
-        seconds=counters.KEEP_SECONDS - WINDOW_SECONDS
-    )
-    first = registry.floor(first, _HOUR)
+    # An older hour is stored already or stays a gap, here as in the charts.
+    first = services.first_known_step(view.now, _HOUR)
     stored = view.check("stored_task_hours", lambda: _stored_hours(first))
     starts = (
         []

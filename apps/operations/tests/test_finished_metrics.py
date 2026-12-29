@@ -69,7 +69,8 @@ def test_od22_a_finished_step_is_stored_at_its_own_time() -> None:
 
     take_samples(NOW)
 
-    hours = [NOON - n * HOUR for n in range(6, 0, -1)]
+    # 06:00 began more than 6 hours ago, and its first counts are gone.
+    hours = [NOON - n * HOUR for n in range(5, 0, -1)]
     assert asked == hours
     assert _times() == hours
     assert Sample.objects.get(at=NOON - HOUR).value == 11
