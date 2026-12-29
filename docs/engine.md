@@ -106,10 +106,10 @@ match between a new player and an established one (issue #51):
   uses the ratings held at each match. It does not judge an early match again
   from what later matches show about the new player.
 
-This section says "new player", not "provisional", because that word has two
-other meanings here: a rating from a live update between replays, and what
-the API tells apps to call a rating that is not established. OPEN's own
-rating card and emails do not use the word (ADR 0167).
+This section says "new player", not "provisional", because that word has one
+other meaning here: a rating from a live update between replays (the API's
+`provisional` field). OPEN's own rating card and emails do not use the word,
+and the API tells apps not to show it to players (ADR 0167).
 
 In the engine's code, the step is in
 [`_apply_update`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_engine.py#L1401)

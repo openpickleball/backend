@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-26
+- Updated: 2026-12-29 (#909: the API's descriptions no longer tell apps to show the word)
 - Amends: [ADR 0140](0140-public-rating-card.md) (the card no longer says whether a rating is provisional)
 - Amends: [ADR 0145](0145-rating-change-emails.md) (the email no longer calls a rating provisional)
 - Amends: [ADR 0141](0141-rating-card-script.md) (the full card also has room beside a scrollbar)
