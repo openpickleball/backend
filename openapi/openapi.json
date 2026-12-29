@@ -597,7 +597,7 @@
         "type": "object"
       },
       "ClubMatchOut": {
-        "description": "A match played at a Club, the same for everyone who may see it.\n\nNever add the Event's Organizer or OPEN Code, who sent the match, or\nanything about the viewer (ADR 0176).",
+        "description": "A match played at a Club, the same for everyone who may see it.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -16780,7 +16780,7 @@
     },
     "/api/v1/clubs/{code}/matches": {
       "get": {
-        "description": "The matches played at a Club, newest first.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin and the match's own players included. It lists the confirmed\nmatches that name the Club and in which every player shows their Clubs\n(`privacy.club_visibility` is `signed_in`), has an active Account, and is\n18 or older today. One player who does not takes the whole match out. A\nmatch on hold as a possible repeat is left out too, and of a corrected\nmatch only the correction is listed.\n\nThe players need not be members of the Club, and\n`privacy.search_visibility` does not matter here. `count` counts only the\nmatches listed. A Club with nothing to list gets an empty page.\n\nA row has the event's name and nothing else about the event. The order is\nthe date played, then the time OPEN recorded the match, both newest\nfirst.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. This operation, the Club's member list\n(`GET /api/v1/clubs/{code}/members`), and its ranking\n(`GET /api/v1/clubs/{code}/rankings`) share one limit per Account, 30\nrequests a minute and 300 a day together. Past that the answer is 429\nwith a Retry-After header. Not stored by clients: the answer is sent with\n`Cache-Control: no-store`.",
+        "description": "The matches played at a Club, newest first.\n\nFor any signed-in Account, with the same answer for everyone, a Club\nadmin and the match's own players included. It lists the confirmed\nmatches that name the Club and in which every player shows their Clubs\n(`privacy.club_visibility` is `signed_in`), has an active Account, and is\n18 or older today. One player who does not takes the whole match out. A\nmatch on hold as a possible repeat is left out too, and of a corrected\nmatch only the correction is listed. A match that names only an event at\nthe Club, and not the Club itself, is not listed.\n\nThe players need not be members of the Club, and\n`privacy.search_visibility` does not matter here. `count` counts only the\nmatches listed. A Club with nothing to list gets an empty page.\n\nA row has the event's name and nothing else about the event. The order is\nthe date played, then the time OPEN recorded the match, both newest\nfirst.\n\nAn unknown code gets 404, and so does a Club OPEN moderators took down,\nexcept for its own admins. This operation, the Club's member list\n(`GET /api/v1/clubs/{code}/members`), and its ranking\n(`GET /api/v1/clubs/{code}/rankings`) share one limit per Account, 30\nrequests a minute and 300 a day together. Past that the answer is 429\nwith a Retry-After header. Not stored by clients: the answer is sent with\n`Cache-Control: no-store`.",
         "operationId": "list_club_matches",
         "parameters": [
           {

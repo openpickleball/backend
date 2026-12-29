@@ -357,6 +357,18 @@ def test_a_match_that_does_not_name_the_club_is_not_listed(
     assert get(viewer, club).json() == EMPTY
 
 
+def test_a_match_that_names_only_an_event_at_the_club_is_not_listed(
+    viewer: Client, club: Club
+) -> None:
+    """As a results file records it: the Event has the Club, the match none."""
+    event = EventFactory.create(club=club)
+    played(None, event=event)
+    assert get(viewer, club).json() == EMPTY
+
+    names_the_club = played(club, event=event)
+    assert codes(get(viewer, club)) == [names_the_club.public_code]
+
+
 def test_a_held_match_is_left_out_until_its_flag_is_resolved(
     viewer: Client, club: Club
 ) -> None:

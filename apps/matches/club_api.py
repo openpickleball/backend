@@ -57,12 +57,11 @@ CLUB_MATCHES_PAGE_SIZE: Final = SEARCH_MAX_LIMIT // (
 )
 
 
+# Never add the Event's Organizer or OPEN Code, who sent the match, or
+# anything about the viewer (ADR 0176). The docstring is public: it is in the
+# OpenAPI document.
 class ClubMatchOut(Schema):
-    """A match played at a Club, the same for everyone who may see it.
-
-    Never add the Event's Organizer or OPEN Code, who sent the match, or
-    anything about the viewer (ADR 0176).
-    """
+    """A match played at a Club, the same for everyone who may see it."""
 
     code: str
     format: MatchFormat
@@ -184,7 +183,8 @@ def list_club_matches(request: HttpRequest, code: ClubCode) -> QuerySet[Match]:
     (`privacy.club_visibility` is `signed_in`), has an active Account, and is
     18 or older today. One player who does not takes the whole match out. A
     match on hold as a possible repeat is left out too, and of a corrected
-    match only the correction is listed.
+    match only the correction is listed. A match that names only an event at
+    the Club, and not the Club itself, is not listed.
 
     The players need not be members of the Club, and
     `privacy.search_visibility` does not matter here. `count` counts only the

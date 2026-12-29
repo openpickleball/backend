@@ -46,6 +46,10 @@ def club_matches(club_id: int) -> QuerySet[Match]:
     """The Club's matches that every signed-in Account may be shown, in no
     order.
 
+    Only by ``Match.club``: a match of an Event at the Club that names no
+    Club itself is not among them. Only an app's submission can name one, so
+    a results file's matches and those an Organizer adds never are.
+
     Runs two queries of its own, and the result names the matches by primary
     key. ``counted()`` is the costly part at a large Club, so it runs once
     here and not again for the count and the page.
