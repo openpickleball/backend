@@ -19,6 +19,7 @@ web pages and DNS lookups (#373), `push_service` for web push (#369), and
 The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
+`counter_store` stands in for the Valkey of the task counters (#807).
 `_throttle_clock_stands_still` fixes the API throttles' clock in every test,
 so no window edge falls between two requests (#616).
 `_totp_clock_stands_still` holds the TOTP clock in every test, so no 30-second
@@ -60,7 +61,9 @@ from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
 from apps.webhooks.tests.receiver import FakeReceiver
 from apps.webhooks.tests.resolver import FakeResolver
+from config import counters
 from config.api import api
+from config.tests.counter_store import CounterStore
 from config.tests.planner_statistics import turn_off_autovacuum, turn_off_jit
 from config.tests.sharding import parse_shard, shard_of
 from config.throttling import MINUTE, FixedWindowThrottle
@@ -166,6 +169,19 @@ def _empty_cache() -> None:
     ran before it in the same process.
     """
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def counter_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[CounterStore]:
+    """The counters' Valkey, replaced for every test (#807, ADR 0165).
+
+    No test reaches a developer's Valkey, and each starts with no counts.
+    """
+    store = CounterStore()
+    monkeypatch.setattr(counters, "_connect", lambda seconds: store)
+    counters.forget()
+    yield store
+    counters.forget()
 
 
 @pytest.fixture(autouse=True)
