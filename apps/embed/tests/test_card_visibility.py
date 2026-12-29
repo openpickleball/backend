@@ -369,15 +369,6 @@ def test_an_address_lasts_an_hour(monkeypatch: pytest.MonkeyPatch) -> None:
         assert card.expired is expired
 
 
-def test_while_cards_are_off_every_card_is_neutral() -> None:
-    url, unknown = _shown_url(), _unknown()
-    neutral, queries = _seen(unknown), _queries(unknown)
-
-    with override_settings(RATING_CARDS_ENABLED=False):
-        assert _seen(url) == neutral
-        assert _queries(url) == queries
-
-
 def _tampered() -> str:
     url = _shown_url()
     return url[:-1] + ("A" if url[-1] != "A" else "B")

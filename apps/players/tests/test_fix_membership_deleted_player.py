@@ -6,7 +6,6 @@ data only.
 """
 
 from collections.abc import Callable
-from typing import Any
 
 import pytest
 from django.test import Client
@@ -21,11 +20,6 @@ from apps.players.services import update_privacy, update_profile
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def _on(settings: Any) -> None:
-    settings.CLUB_MEMBERS_ENABLED = True
 
 
 @pytest.fixture

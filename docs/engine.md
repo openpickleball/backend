@@ -209,9 +209,7 @@ until a full replay runs (ADR 0161). Until then:
 - Stored ratings and reliability stay the old release's values. So does each
   rating's reliability path (ADR 0163), whose `engine_version` names the old
   release.
-- When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
-  0146). When it is off, they answer 404 as always. Score simulations do the
-  same under `RATING_SIMULATIONS_ENABLED` (ADR 0160).
+- Match predictions (ADR 0146) and score simulations (ADR 0160) answer 503.
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
   release's too, and so is every answer that reads them, such as the rating
   change on a player's own matches (ADR 0166), a player's results against what their rating
@@ -254,14 +252,12 @@ The recompute moves every rating without waiting for a match. Run it by hand:
    still counts as changed if a match was rated since step 4, or if the date
    in UTC is a new one, because each rating stores its replay's date.
 6. Open the status again. The recompute worked when
-   `last_replay_config_version` names the new version. When
-   `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer again too, and
-   so do score simulations when `RATING_SIMULATIONS_ENABLED` is on.
+   `last_replay_config_version` names the new version. Match predictions and
+   score simulations answer again too.
 
 Each rating gets one history row and one Audit Event from the first replay.
-When rating change emails are on, none goes out for a rating the player
-already had (ADR 0145). A `rating.updated` webhook
-goes out only where a value it shows changed.
+No rating change email goes out for a rating the player already had (ADR
+0145). A `rating.updated` webhook goes out only where a value it shows changed.
 
 Running the recompute again is safe. If you go back to the old release, the
 same gap opens the other way, so run these steps on it too. Going back from

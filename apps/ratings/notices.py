@@ -14,10 +14,9 @@ current rating, and checks the player's setting and login address again.
 Each email reserves a send as a match notice digest does
 (``budget.reserve_digest_send``), so account emails never wait for it.
 
-Nothing is stored or sent while ``RATING_CHANGE_EMAILS_ENABLED`` is off:
-the Privacy Policy must list the email first. Nothing here computes a
-rating (hard rule 2). Log lines hold row ids, counts, and error classes
-only.
+Only a rating change marks a notice, so stored history alone never makes an
+email. Nothing here computes a rating (hard rule 2). Log lines hold row ids,
+counts, and error classes only.
 
 Lock order: a rating change holds the Player, then takes the notice row.
 The sender takes the Account, then the notice row, and no Player or rating
@@ -83,8 +82,6 @@ def note_rating_change(
     checks that need no query come first, so a replay that changed no
     player's matches runs none for this.
     """
-    if not settings.RATING_CHANGE_EMAILS_ENABLED:
-        return
     if history.rating_format not in OFFICIAL_RATING_FORMATS or state is None:
         return
     if previous is not None and not _from_own_matches(history, previous, state):
@@ -195,15 +192,8 @@ def send_rating_notices() -> RatingNoticeRun:
     Players go in the order they began to wait. Safe to run twice and from
     two workers at once: each player is checked again under the notice
     row's lock. Once the share is used up, or the budget cannot be read,
-    the run stops and the rest wait for another day. With the flag off it
-    sends nothing and forgets what waits, so old news does not go out when
-    the flag comes back on.
+    the run stops and the rest wait for another day.
     """
-    if not settings.RATING_CHANGE_EMAILS_ENABLED:
-        forgotten = RatingNotice.objects.filter(waiting_since__isnull=False).update(
-            singles_since=None, doubles_since=None, waiting_since=None
-        )
-        return RatingNoticeRun(dropped=forgotten)
     waiting = _waiting()
     counts = dict.fromkeys(_Outcome, 0)
     failed = deferred = 0

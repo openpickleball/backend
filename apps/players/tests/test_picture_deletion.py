@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 from django.contrib.auth.models import Group
 from django.core.files.storage import InMemoryStorage
-from pytest_django.fixtures import Settings
 
 from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
@@ -59,14 +58,11 @@ def _closes(rule: str) -> list[AuditEvent]:
 
 def test_deletion_removes_the_picture_and_closes_reports_on_it(
     pictures_on: InMemoryStorage,
-    settings: Settings,
     django_capture_on_commit_callbacks: Any,
 ) -> None:
     player = _with_picture()
     report = _report(player, PlayerFactory.create().account)
     _keep(player)
-    # Deletion works with the setting off too.
-    settings.PROFILE_PICTURES_ENABLED = False
 
     with django_capture_on_commit_callbacks(execute=True):
         result = delete_account(player.account, actor=player.account)

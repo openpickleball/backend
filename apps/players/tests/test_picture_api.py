@@ -20,7 +20,6 @@ from apps.players.pictures import (
     NOT_A_PICTURE_MESSAGE,
     PICTURE_TOO_LARGE_MESSAGE,
     UPLOAD_BLOCKED_MESSAGE,
-    UPLOAD_DISABLED_MESSAGE,
     UPLOAD_NOT_ALLOWED_MESSAGE,
 )
 from apps.players.tests.factories import PlayerFactory
@@ -156,17 +155,6 @@ def test_an_oversized_file_is_413(pictures_on: InMemoryStorage) -> None:
     assert stored_names(pictures_on) == set()
 
 
-def test_upload_is_403_while_the_setting_is_off(
-    picture_storage: InMemoryStorage,
-) -> None:
-    player = PlayerFactory.create()
-
-    response = _upload(_client(player.account))
-
-    assert response.status_code == 403
-    assert response.json()["message"] == UPLOAD_DISABLED_MESSAGE
-
-
 def test_a_minor_gets_403(pictures_on: InMemoryStorage) -> None:
     player = PlayerFactory.create(minor=True)
     client = _client(player.account)
@@ -290,22 +278,6 @@ def test_a_minor_cannot_widen_picture_visibility(pictures_on: InMemoryStorage) -
     assert player.privacy.picture_visibility == Visibility.PRIVATE
 
 
-def test_the_setting_off_hides_everything(
-    pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    player, client = _with_picture()
-    url = client.get("/api/v1/me/player").json()["picture"]["small"]
-    settings.PROFILE_PICTURES_ENABLED = False
-    other = _client(PlayerFactory.create().account)
-
-    me = client.get("/api/v1/me/player").json()
-    assert me["picture"] is None
-    assert me["picture_upload_allowed"] is False
-    assert other.get(f"/api/v1/players/{player.public_code}").json()["picture"] is None
-    assert client.get(url).status_code == 404
-    assert other.get(url).status_code == 404
-
-
 def test_the_picture_route_needs_sign_in(pictures_on: InMemoryStorage) -> None:
     _player, client = _with_picture()
     url = client.get("/api/v1/me/player").json()["picture"]["small"]
@@ -397,17 +369,6 @@ def test_an_unknown_reason_is_422(pictures_on: InMemoryStorage) -> None:
     response = _report(_client(PlayerFactory.create().account), player.public_code, "x")
 
     assert response.status_code == 422
-
-
-def test_reports_are_403_while_the_setting_is_off(
-    pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    player, _ = _with_picture()
-    settings.PROFILE_PICTURES_ENABLED = False
-
-    response = _report(_client(PlayerFactory.create().account), player.public_code)
-
-    assert response.status_code == 403
 
 
 def test_reports_have_their_own_day_limit(

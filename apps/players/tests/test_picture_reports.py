@@ -9,7 +9,6 @@ Made-up data only.
 import pytest
 from django.contrib.auth.models import Group
 from django.core.files.storage import InMemoryStorage
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -28,7 +27,7 @@ from apps.players.picture_reports import (
     delete_reporter_reports,
     report_picture,
 )
-from apps.players.pictures import NotAllowedToRemove, PicturesDisabled, set_picture
+from apps.players.pictures import NotAllowedToRemove, set_picture
 from apps.players.tests.factories import PlayerFactory
 from apps.players.tests.picture_support import (
     jpeg_upload,
@@ -88,16 +87,6 @@ def test_one_open_report_per_reporter(pictures_on: InMemoryStorage) -> None:
 def test_an_unknown_reason_is_refused(pictures_on: InMemoryStorage) -> None:
     with pytest.raises(ValueError, match=r"^Choose one of the listed reasons\.$"):
         report_picture(_with_picture().pk, actor=_reporter(), reason="made_up")
-
-
-def test_reports_are_refused_while_the_setting_is_off(
-    pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    player = _with_picture()
-    settings.PROFILE_PICTURES_ENABLED = False
-
-    with pytest.raises(PicturesDisabled):
-        report_picture(player.pk, actor=_reporter(), reason=REASON)
 
 
 def test_a_player_cannot_report_their_own(pictures_on: InMemoryStorage) -> None:

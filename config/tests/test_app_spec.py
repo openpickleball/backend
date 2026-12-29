@@ -175,8 +175,7 @@ LITERALS = {
     "DEFAULT_FROM_EMAIL": "OPEN <noreply@mail.openpb.org>",
     # The two hosts (#183, ADR 0063), never ${APP_DOMAIN}.
     "DJANGO_ALLOWED_HOSTS": "api.openpb.org,app.openpb.org",
-    # Profile pictures on, in the private Space (ADR 0107).
-    "PROFILE_PICTURES_ENABLED": "true",
+    # Pictures, in the private Space (ADR 0107).
     "PROFILE_PICTURES_BUCKET": "open-storage",
     "PROFILE_PICTURES_REGION": "sfo3",
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",

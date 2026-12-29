@@ -4,6 +4,7 @@
 - Date: 2026-12-19
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no rating carries `imported_reliability`)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each player's rating carries `reliability_path`)
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `MATCH_PREDICTIONS_ENABLED` is gone and predictions are always on)
 
 This answers the questions in issue #261. The operation is built (see As built).
 

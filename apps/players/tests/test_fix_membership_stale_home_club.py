@@ -5,8 +5,6 @@ Real transactions on two connections, as in ``test_membership_races``.
 Made-up data only.
 """
 
-from typing import Any
-
 import pytest
 
 from apps.audit.models import AuditEvent
@@ -43,12 +41,6 @@ def player(earlier: Club | None) -> Player:
     return made
 
 
-@pytest.fixture(params=[True, False], ids=["switch on", "switch off"])
-def enabled(request: pytest.FixtureRequest, settings: Any) -> bool:
-    settings.CLUB_MEMBERS_ENABLED = request.param
-    return bool(request.param)
-
-
 def _state(player: Player) -> tuple[int | None, set[int]]:
     clubs = ClubMembership.objects.filter(player=player)
     return (
@@ -58,22 +50,22 @@ def _state(player: Player) -> tuple[int | None, set[int]]:
 
 
 def test_leaving_the_new_home_club_clears_it(
-    player: Player, earlier: Club | None, enabled: bool
+    player: Player, earlier: Club | None
 ) -> None:
     club = ClubFactory.create()
 
     assert _in_turn(_set_home(player, club), _leave(player, club)) is True
 
-    kept = {earlier.pk} if earlier is not None and enabled else set()
+    kept = {earlier.pk} if earlier is not None else set()
     assert _state(player) == (None, kept)
 
 
 def test_removing_the_new_home_club_is_not_dropped(
-    player: Player, earlier: Club | None, enabled: bool
+    player: Player, earlier: Club | None
 ) -> None:
     club = ClubFactory.create()
 
     _in_turn(_set_home(player, club), _set_home(player, None))
 
     kept = {club.pk} | ({earlier.pk} if earlier is not None else set())
-    assert _state(player) == (None, kept if enabled else set())
+    assert _state(player) == (None, kept)

@@ -158,8 +158,7 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
         "they are and still name the club."
     ),
     NoticeKind.CLUB_PICTURE_REMOVED: (
-        # Not that they can upload another: the Club may be taken down, or
-        # Club pictures off.
+        # Not that they can upload another: the Club may be taken down.
         "An OPEN moderator removed the picture of club {code}."
     ),
     NoticeKind.CLUB_PICTURE_BLOCKED: (

@@ -11,8 +11,6 @@ ADR 0173), through ``apps.players.memberships``.
   members, for any signed-in Account, with a search by name and a throttle of
   its own.
 
-While ``CLUB_MEMBERS_ENABLED`` is off, joining and the member list get one
-fixed 403 before any lookup; leaving and the player's own Clubs still work.
 The answers never say that a member was left out. ``get_club``
 (``apps.clubs.club_api``) has the member count, from the same rule.
 
@@ -25,7 +23,6 @@ import contextlib
 from django.db.models.functions import Lower
 from django.http import Http404, HttpRequest
 from ninja import Field, Query, Router, Schema, Status
-from ninja.errors import HttpError
 
 from apps.clubs.club_api import ClubCode
 from apps.clubs.models import Club
@@ -117,17 +114,10 @@ def _my_club_out(club: Club, home_club_id: int | None) -> MyClubOut:
     )
 
 
-def _refuse_while_off() -> None:
-    """Before any lookup, so the answer is the same for every code."""
-    if not memberships.club_members_enabled():
-        raise HttpError(403, memberships.CLUB_MEMBERS_OFF_MESSAGE)
-
-
 @club_router.put(
     "/{code}/membership",
     response={
         200: MyClubOut,
-        403: ErrorResponse,
         404: ErrorResponse,
         409: ErrorResponse,
     },
@@ -142,13 +132,12 @@ def join_club(request: HttpRequest, code: ClubCode) -> MyClubOut:
     can be in at most 10 Clubs, 409 `club_limit` past that. Joining a Club
     you are in already changes nothing and gets the same answer. 404 for an
     unknown Club, one that OPEN moderators took down, and an Account with no
-    player. 403 while Club members are off on this server.
+    player.
 
     Other players see you in the Club's member list only while your
     `privacy.club_visibility` and `privacy.search_visibility` are both
     `signed_in`.
     """
-    _refuse_while_off()
     account = request_account(request)
     club = get_by_public_code(shown_clubs(), code)
     player = _own_player(request)
@@ -156,8 +145,6 @@ def join_club(request: HttpRequest, code: ClubCode) -> MyClubOut:
         raise Http404
     try:
         memberships.join_club(player=player, actor=account, club=club)
-    except memberships.ClubMembersOff as error:
-        raise HttpError(403, str(error)) from None
     except memberships.ClubLimitReached as error:
         raise Conflict(ConflictCode.CLUB_LIMIT, str(error)) from None
     except (memberships.ClubNotShown, NotOwnPlayer):
@@ -176,8 +163,7 @@ def leave_club(request: HttpRequest, code: ClubCode) -> Status[None]:
 
     Always 204 for a well-formed OPEN Code, whether or not you were in the
     Club, so a repeat is safe. Leaving your home club clears it too. Works
-    for a Club that OPEN moderators took down, and while Club members are
-    off. 404 only for a malformed code.
+    for a Club that OPEN moderators took down. 404 only for a malformed code.
     """
     player = _own_player(request)
     if player is not None:
@@ -198,7 +184,7 @@ def list_my_memberships(request: HttpRequest) -> list[MyClubOut]:
     """The Clubs you are in, your home club first, then by name.
 
     Only for you. Empty with no player. The Clubs you manage are in
-    `list_my_clubs`. Works while Club members are off.
+    `list_my_clubs`.
     """
     player = _own_player(request)
     if player is None:
@@ -213,7 +199,6 @@ def list_my_memberships(request: HttpRequest) -> list[MyClubOut]:
     "/{code}/members",
     response={
         200: ClubMembersOut,
-        403: ErrorResponse,
         404: ErrorResponse,
         429: ErrorResponse,
     },
@@ -233,11 +218,10 @@ def list_club_members(
     themselves: OPEN does not check it.
 
     An unknown code gets 404, and so does a Club OPEN moderators took down,
-    except for its own admins. 403 while Club members are off on this server.
-    Limited per Account to 30 requests a minute and 300 a day, with or without
-    `q`; past that the answer is 429 with a Retry-After header.
+    except for its own admins. Limited per Account to 30 requests a minute and
+    300 a day, with or without `q`; past that the answer is 429 with a
+    Retry-After header.
     """
-    _refuse_while_off()
     readable = clubs_readable_by(request_account(request))
     club = get_by_public_code(readable.only("pk"), code)
     members = memberships.visible_members(club.pk)

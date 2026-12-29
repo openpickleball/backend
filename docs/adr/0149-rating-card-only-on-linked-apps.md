@@ -15,6 +15,7 @@
 - Amends: [ADR 0115](0115-log-in-with-open.md) (the consent text for `ratings:read` says the app can show the player's rating card on the websites it registered with OPEN)
 - Amends: [ADR 0116](0116-remembered-link-consent.md) (a Link Consent that holds `ratings:read` also allows the app's rating cards of that player)
 - Amends: [ADR 0117](0117-player-removes-a-linked-app.md) (removing a Linked App also stops its rating cards of that player)
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `RATING_CARDS_ENABLED` is gone and the cards are always on)
 
 This answers the first task of issue #717. It records the project owner's decision of 2026-12-19 (openpickleball/frontend#754, #95). It was built in #717, with `RATING_CARDS_ENABLED` off.
 

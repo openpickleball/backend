@@ -6,7 +6,6 @@ ADR 0173), in ``apps.players.memberships`` and the home club's part of
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
@@ -22,7 +21,6 @@ from apps.players.memberships import (
     CLUB_LIMIT_MESSAGE,
     CLUBS_PER_PLAYER,
     ClubLimitReached,
-    ClubMembersOff,
     ClubNotShown,
     join_club,
     leave_club,
@@ -41,11 +39,6 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture
-def club_members_on(settings: Any) -> None:
-    settings.CLUB_MEMBERS_ENABLED = True
-
-
-@pytest.fixture
 def player() -> Player:
     made: Player = PlayerFactory.create()
     return made
@@ -55,10 +48,6 @@ def player() -> Player:
 def club() -> Club:
     made: Club = ClubFactory.create()
     return made
-
-
-on = pytest.mark.usefixtures("club_members_on")
-in_both_states = pytest.mark.parametrize("enabled", [True, False])
 
 
 def _join(player: Player, club: Club) -> bool:
@@ -111,7 +100,6 @@ def _changed(player: Player) -> list[list[str]]:
 # Joining
 
 
-@on
 def test_a_player_joins_up_to_ten_clubs(player: Player) -> None:
     clubs = ClubFactory.create_batch(CLUBS_PER_PLAYER + 1)
 
@@ -125,7 +113,6 @@ def test_a_player_joins_up_to_ten_clubs(player: Player) -> None:
     assert _changed(player) == [["clubs"]] * 10
 
 
-@on
 def test_joining_again_changes_nothing_at_the_limit_too(player: Player) -> None:
     clubs = _fill(player, CLUBS_PER_PLAYER)
 
@@ -135,7 +122,6 @@ def test_joining_again_changes_nothing_at_the_limit_too(player: Player) -> None:
     assert _changed(player) == []
 
 
-@on
 def test_nobody_else_joins_or_leaves_for_the_player(player: Player, club: Club) -> None:
     ClubMembership.objects.create(player=player, club=club)
     other = UserFactory.create()
@@ -148,7 +134,6 @@ def test_nobody_else_joins_or_leaves_for_the_player(player: Player, club: Club) 
     assert _clubs(player) == {club.pk}
 
 
-@on
 def test_a_club_taken_down_or_deleted_meanwhile_is_refused(player: Player) -> None:
     down, gone = ClubFactory.create(), ClubFactory.create()
     _take_down(down)
@@ -161,14 +146,6 @@ def test_a_club_taken_down_or_deleted_meanwhile_is_refused(player: Player) -> No
     assert _clubs(player) == set()
 
 
-def test_nobody_joins_while_it_is_off(player: Player, club: Club) -> None:
-    with pytest.raises(ClubMembersOff):
-        _join(player, club)
-
-    assert _clubs(player) == set()
-
-
-@on
 def test_an_event_never_holds_the_club(player: Player, club: Club) -> None:
     _join(player, club)
     _set_home(player, club)
@@ -184,11 +161,7 @@ def test_an_event_never_holds_the_club(player: Player, club: Club) -> None:
 # Leaving
 
 
-@in_both_states
-def test_leaving_twice_is_safe(
-    player: Player, club: Club, enabled: bool, settings: Any
-) -> None:
-    settings.CLUB_MEMBERS_ENABLED = enabled
+def test_leaving_twice_is_safe(player: Player, club: Club) -> None:
     ClubMembership.objects.create(player=player, club=club)
 
     assert _leave(player, club) is True
@@ -198,11 +171,7 @@ def test_leaving_twice_is_safe(
     assert _changed(player) == [["clubs"]]
 
 
-@in_both_states
-def test_leaving_the_home_club_clears_it(
-    player: Player, club: Club, enabled: bool, settings: Any
-) -> None:
-    settings.CLUB_MEMBERS_ENABLED = enabled
+def test_leaving_the_home_club_clears_it(player: Player, club: Club) -> None:
     _set_home(player, club)
 
     _leave(player, club)
@@ -211,7 +180,6 @@ def test_leaving_the_home_club_clears_it(
     assert _clubs(player) == set()
 
 
-@on
 def test_leaving_another_club_keeps_the_home_club(player: Player, club: Club) -> None:
     other = ClubFactory.create()
     _set_home(player, club)
@@ -223,7 +191,6 @@ def test_leaving_another_club_keeps_the_home_club(player: Player, club: Club) ->
     assert _clubs(player) == {club.pk}
 
 
-@on
 def test_leaving_a_home_club_with_no_membership_clears_it(
     player: Player, club: Club
 ) -> None:
@@ -239,11 +206,7 @@ def test_leaving_a_home_club_with_no_membership_clears_it(
 # The home club
 
 
-@in_both_states
-def test_a_home_club_is_joined(
-    player: Player, club: Club, enabled: bool, settings: Any
-) -> None:
-    settings.CLUB_MEMBERS_ENABLED = enabled
+def test_a_home_club_is_joined(player: Player, club: Club) -> None:
 
     _set_home(player, club)
 
@@ -266,7 +229,6 @@ def test_a_new_players_home_club_is_joined(club: Club) -> None:
     assert _changed(player) == []
 
 
-@on
 def test_a_home_club_past_the_limit_changes_nothing(player: Player) -> None:
     clubs = _fill(player, CLUBS_PER_PLAYER)
     _set_home(player, clubs[0])
@@ -285,7 +247,6 @@ def test_a_home_club_past_the_limit_changes_nothing(player: Player) -> None:
     assert _clubs(player) == {club.pk for club in clubs}
 
 
-@on
 def test_a_resent_home_club_is_never_refused_at_the_limit(
     player: Player, club: Club
 ) -> None:
@@ -315,7 +276,6 @@ def test_a_joined_club_becomes_the_home_club_at_the_limit(player: Player) -> Non
     assert _changed(player) == [["home_club"]]
 
 
-@on
 def test_changing_and_removing_the_home_club_keeps_the_memberships(
     player: Player, club: Club
 ) -> None:
@@ -329,36 +289,10 @@ def test_changing_and_removing_the_home_club_keeps_the_memberships(
     assert _changed(player)[-1] == ["home_club"]
 
 
-def test_while_off_the_earlier_home_club_is_left(player: Player, club: Club) -> None:
-    """The player can neither see nor leave it then, so it would be listed
-    the day the switch is turned on."""
-    other = ClubFactory.create()
-    _set_home(player, club)
-
-    _set_home(player, other)
-    assert _clubs(player) == {other.pk}
-    _set_home(player, None)
-
-    assert _clubs(player) == set()
-    assert _changed(player) == [["clubs", "home_club"]] * 3
-
-
-def test_while_off_a_full_player_can_change_their_home_club(player: Player) -> None:
-    clubs = _fill(player, CLUBS_PER_PLAYER)
-    Player.objects.filter(pk=player.pk).update(home_club=clubs[0])
-    other = ClubFactory.create()
-
-    _set_home(player, other)
-
-    assert _clubs(player) == {club.pk for club in clubs[1:]} | {other.pk}
-
-
-@in_both_states
 def test_a_resent_home_club_gets_its_missing_membership(
-    player: Player, club: Club, enabled: bool, settings: Any
+    player: Player, club: Club
 ) -> None:
     # As after a rollback to the release before this one.
-    settings.CLUB_MEMBERS_ENABLED = enabled
     Player.objects.filter(pk=player.pk).update(home_club=club)
 
     _set_home(player, club)
@@ -371,7 +305,6 @@ def test_a_resent_home_club_gets_its_missing_membership(
 # A Club that is taken down
 
 
-@on
 def test_a_taken_down_club_does_not_count_until_it_is_put_back(
     player: Player,
 ) -> None:
@@ -393,7 +326,6 @@ def test_a_taken_down_club_does_not_count_until_it_is_put_back(
     assert _join(player, extra) is True
 
 
-@on
 def test_a_player_leaves_a_taken_down_club(player: Player, club: Club) -> None:
     _set_home(player, club)
     _take_down(club)
@@ -408,11 +340,7 @@ def test_a_player_leaves_a_taken_down_club(player: Player, club: Club) -> None:
 # The player's own Clubs
 
 
-@in_both_states
-def test_own_clubs_come_home_first_then_by_name(
-    player: Player, enabled: bool, settings: Any
-) -> None:
-    settings.CLUB_MEMBERS_ENABLED = enabled
+def test_own_clubs_come_home_first_then_by_name(player: Player) -> None:
     names = ["beta Courts", "Alpha Courts", "Zulu Courts", "alpha courts"]
     clubs = [ClubFactory.create(name=name) for name in names]
     for club in clubs:
@@ -428,7 +356,6 @@ def test_own_clubs_come_home_first_then_by_name(
 # Who is shown
 
 
-@on
 def test_visible_members_follow_both_settings(club: Club) -> None:
     shown = PlayerFactory.create()
     club_hidden, search_hidden, inactive, no_row, minor = (
@@ -464,12 +391,6 @@ def test_visible_members_follow_both_settings(club: Club) -> None:
         shown,
         search_hidden,
     }
-
-
-def test_nobody_is_visible_while_it_is_off(player: Player, club: Club) -> None:
-    _set_home(player, club)
-
-    assert not visible_members(club.pk).exists()
 
 
 def test_shows_clubs_takes_a_path_to_the_player() -> None:

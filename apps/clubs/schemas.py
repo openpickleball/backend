@@ -602,9 +602,7 @@ class ClubOut(Schema):
         )
     )
     picture: ClubPictureOut | None = Field(
-        description=(
-            "The club's picture; null when it has none or Club pictures are off."
-        )
+        description="The club's picture; null when it has none."
     )
 
 
@@ -612,11 +610,9 @@ class ClubPageOut(ClubOut):
     """A Club's page: its public profile, how many members its list has, and
     whether the viewer is one (#884)."""
 
-    member_count: int | None = Field(
+    member_count: int = Field(
         description=(
-            "How many players the club's member list has, the same for every "
-            "viewer. Null while Club members are off on this server: then "
-            "there is no member list, and nobody can join."
+            "How many players the club's member list has, the same for every viewer."
         )
     )
     is_member: bool = Field(

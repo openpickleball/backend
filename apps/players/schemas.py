@@ -49,7 +49,6 @@ from apps.players.pictures import (
     may_upload,
     picture_shown_to,
     picture_url,
-    pictures_enabled,
 )
 from apps.players.services import is_name_format_locked
 
@@ -96,8 +95,7 @@ _RATING_CHANGE_EMAILS = (
     "Whether OPEN emails the player when their singles or doubles rating "
     "changes after a match. The email is a summary, sent at most once a day. "
     "On for every player until they turn it off, at any age. It covers this "
-    "one email. OPEN starts sending it only after its Privacy Policy lists "
-    "it. Only true or false is accepted. No other player and no partner "
+    "one email. Only true or false is accepted. No other player and no partner "
     "application sees it."
 )
 
@@ -464,7 +462,7 @@ _PICTURE_OUT = (
 )
 _PICTURE_UPLOAD_ALLOWED = (
     "Whether the player may upload a profile picture now "
-    "(POST /api/v1/me/player/picture): false while pictures are off, while "
+    "(POST /api/v1/me/player/picture): false while "
     "the player is 13 to 17 or their birth year and month are not known, "
     "and after a moderator blocked uploads. Judged at the time of the "
     "request, so the app never works out an age."
@@ -495,7 +493,7 @@ class MyClubOut(Schema):
     city: str
     region: str
     picture: ClubPictureOut | None = Field(
-        description="The Club's picture; null when it has none or pictures are off."
+        description="The Club's picture; null when it has none."
     )
     home_club: bool = Field(description="Whether it is the player's home club.")
 
@@ -571,10 +569,7 @@ class MyPlayerOut(Schema):
     privacy: PrivacyOut
     name_format_locked: bool = Field(description=_NAME_FORMAT_LOCKED)
     picture: PlayerPictureOut | None = Field(
-        description=(
-            "The player's own profile picture; null when they have none or "
-            "pictures are off."
-        )
+        description="The player's own profile picture; null when they have none."
     )
     picture_upload_allowed: bool = Field(description=_PICTURE_UPLOAD_ALLOWED)
 
@@ -609,7 +604,7 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
 
 def _own_picture(player: Player) -> PlayerPictureOut | None:
     """The player's own picture URLs, for its own Account."""
-    if not pictures_enabled() or not player.picture_version:
+    if not player.picture_version:
         return None
     return PlayerPictureOut(
         small=picture_url(player, SIZES[0]), large=picture_url(player, SIZES[1])

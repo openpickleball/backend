@@ -146,16 +146,43 @@ A rollback to a release before #884 (ADR 0173) has these effects, until a releas
 - The Account deletion of a player whom a match keeps succeeds, but leaves the player's memberships behind.
 - A home club that changes does not change the memberships, and a player aged 13 to 17 can show their home club again.
 
-Rolling forward fixes the failures, but not the rows. Then run one of these, first with `--dry-run`:
+Rolling forward fixes the failures, but not the rows. Then run `manage.py repair_club_members --dry-run`, and `manage.py repair_club_members`. It removes the memberships of deleted players and hides the Clubs of players aged 13 to 17. It keeps every other membership, because players may have joined those Clubs on purpose. A player can leave an earlier home club themselves, and joins the new one when they save their home club again.
 
-- `CLUB_MEMBERS_ENABLED` was never on: `manage.py prepare_club_members`. It repairs all of them.
-- It was on at any time: `manage.py prepare_club_members --after-launch`, with the switch on or off. It removes the memberships of deleted players and hides the Clubs of players aged 13 to 17. It keeps every other membership, because players may have joined those Clubs on purpose. A player can leave an earlier home club themselves, and gets a missing membership when they save their home club again.
+A rollback to a release before #900 (ADR 0174) also reads the feature switches again, until a release with #900 runs again:
+
+- Match predictions, score simulations, rating cards, and rating change emails go off, because their variables were never set. No stored rating or setting is lost.
+- Its daily rating email run forgets the rating notices that wait. The players who had one get no email about those changes.
+- Pictures stay on only while the app still has `PROFILE_PICTURES_ENABLED=true`.
+- On v0.3.0, which is before #885, the daily sweep at 04:50 UTC deletes every Club picture that is more than a day old, because that release does not know them (ADR 0172). They cannot be restored: their Clubs' admins upload them again. Roll forward before 04:50 UTC to keep them.
+- v0.3.0 is before #884 too, so the effects above apply, and `repair_club_members` runs after rolling forward.
 
 A rollback to a release before #717 (ADR 0149) breaks each player's own profile until a release with #717 runs again. The old release still expects a column that the players migration `0032_remove_public_card` dropped, so every query that loads a player's privacy settings fails: the player's own profile and its changes, sign-up, other players' profiles and search, a data export (tried again about hourly), and an Account deletion (nothing is deleted, so it can be tried again). Roll forward to recover, rather than reverse the migration.
 
 A rollback to a release before #746 (ADR 0150), v0.2.0 included, also breaks ratings until a release with #746 runs again. The ratings migration `0010_remove_imported_reliability` dropped a column that the old release still reads, so every query that loads a rating or its history fails: a player's ratings and rating history, rankings, and `recompute_ratings` and the replays (they write nothing). `GET /api/v1/status/ratings` still answers 200, so it does not show the problem. v0.2.0 is also before #717, so rolling back to it breaks the profiles above at the same time. Do not roll back to it: fix forward with a new tag.
 
 The same errors show for a short time while the first release with these two migrations deploys. `migrate` runs before the new version goes live, so the old one serves on the new schema until then.
+
+### The first release without the feature switches (#900)
+
+Match predictions, score simulations, rating cards, rating change emails, pictures, Club pictures, and Club members are on as soon as this release is live (ADR 0174). No variable holds them back. This is the one list of what it needs.
+
+Before the release:
+
+1. The backend change that asks players for the new Privacy Policy and Terms versions (#880) is merged just before the tag, so it is in this release. The change that publishes both pages (openpickleball/frontend#986, whose policy has Club members and Club pictures) is ready to merge, but waits until the release is live. The four policy passages that are still worded as conditional become true with the release.
+2. Players were told what `club_visibility` now covers (ADR 0173), with time to change it. The member lists show as soon as the release is live.
+3. The live app has all five picture storage variables: `PROFILE_PICTURES_BUCKET`, `PROFILE_PICTURES_ENDPOINT_URL`, `PROFILE_PICTURES_REGION`, `PROFILE_PICTURES_ACCESS_KEY_ID`, and `PROFILE_PICTURES_SECRET_ACCESS_KEY`. With none of them the app starts, but every upload answers 503. With only some of them it does not start, and the deploy fails, except that a missing region alone is not noticed.
+4. The deploy does not run around 23:20 UTC. The earlier release's worker can still be running then, and its daily rating email run forgets the rating notices that the new release stored in those minutes.
+
+The app's own screens can come later. Nothing breaks without them.
+
+After it is live:
+
+1. Run `manage.py repair_club_members --dry-run`, then `manage.py repair_club_members`. For some minutes of the deploy the earlier release ran on the new database. It could delete an Account and leave its memberships, and let a player aged 13 to 17 show their home club. Until this command runs, that player's profile shows the home club to other signed-in players, so run it first. The player is in no member list meanwhile, because players that age are never in player search. A home club changed in those minutes is not repaired: the player keeps the earlier Club, can leave it, and joins the new one when they save their home club again.
+2. Merge openpickleball/frontend#986 right away, which publishes the Privacy Policy and the Terms. Once openpb.org shows both new pages, run the "Agreement versions" workflow on `main`.
+3. Check one picture, one match prediction, and the next rating email run (23:20 UTC).
+4. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (README, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
+
+To undo it, see "Roll back a deploy" above.
 
 ### A bulk void stopped partway
 

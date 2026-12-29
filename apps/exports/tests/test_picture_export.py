@@ -9,7 +9,6 @@ import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import InMemoryStorage
 from PIL import Image
-from pytest_django.fixtures import Settings
 
 from apps.audit.models import AuditEvent
 from apps.exports.builder import build_export
@@ -25,12 +24,10 @@ pytestmark = pytest.mark.django_db
 
 
 def test_the_export_holds_the_512_picture(
-    pictures_on: InMemoryStorage, settings: Settings
+    pictures_on: InMemoryStorage,
 ) -> None:
     player = PlayerFactory.create()
     set_picture(player=player, actor=player.account, file=jpeg_upload())
-    # The player's own data, whatever the setting.
-    settings.PROFILE_PICTURES_ENABLED = False
 
     export = build_export(player.account)
 

@@ -10,7 +10,6 @@ from django.core.files.storage import InMemoryStorage
 from django.core.mail import EmailMultiAlternatives
 from django.test import Client
 from django.urls import reverse
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -37,21 +36,15 @@ def _client(account: User) -> Client:
     return client
 
 
-@pytest.mark.parametrize("why", ["taken down", "switch off"])
 def test_a_removal_notice_does_not_promise_an_upload(
     club_pictures_on: InMemoryStorage,
-    settings: Settings,
     mailoutbox: list[EmailMultiAlternatives],
     django_capture_on_commit_callbacks: Any,
-    why: str,
 ) -> None:
     club = club_with_picture()
     report = picture_report(club)
     actor = moderator()
-    if why == "taken down":
-        take_down_club(club.pk, actor=actor, reason=REASON)
-    else:
-        settings.CLUB_PICTURES_ENABLED = False
+    take_down_club(club.pk, actor=actor, reason=REASON)
 
     with django_capture_on_commit_callbacks(execute=True):
         moderator_remove_club_picture(report=report, moderator=actor)

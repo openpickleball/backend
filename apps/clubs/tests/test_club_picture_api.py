@@ -19,7 +19,6 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.clubs.club_pictures import (
     PICTURE_UPLOAD_BLOCKED_MESSAGE,
-    PICTURES_DISABLED_MESSAGE,
 )
 from apps.clubs.club_self_service import CLUB_TAKEN_DOWN_MESSAGE
 from apps.clubs.models import Club, ClubPictureReport
@@ -31,11 +30,13 @@ from apps.clubs.tests.picture_support import (
     picture_objects,
 )
 from apps.players import pictures
+from apps.players.models import PictureDeletion
 from apps.players.pictures import (
     NOT_A_PICTURE_MESSAGE,
     PICTURE_TOO_LARGE_MESSAGE,
     STORAGE_FAILED_MESSAGE,
 )
+from apps.players.storage import UnavailableStorage
 from apps.players.tests.factories import PlayerFactory
 from apps.players.tests.picture_support import (
     jpeg_bytes,
@@ -312,12 +313,27 @@ def test_a_storage_failure_is_503(
         assert club.picture_key not in response.content.decode()
 
 
+def test_an_upload_without_a_bucket_is_503_and_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As production runs with no bucket set: never local files."""
+    monkeypatch.setattr(pictures, "picture_storage", UnavailableStorage)
+    club = ClubFactory.create()
+
+    response = _upload(_client(club_admin(club)), club.public_code)
+
+    assert response.status_code == 503
+    assert response.json()["message"] == STORAGE_FAILED_MESSAGE
+    club.refresh_from_db()
+    assert (club.picture_key, club.picture_version) == ("", "")
+    assert not PictureDeletion.objects.exists()
+
+
 def test_uploads_have_their_own_day_limit(
     club_pictures_on: InMemoryStorage, settings: Settings
 ) -> None:
     settings.API_CLUB_PICTURE_THROTTLE_PER_DAY = 1
     settings.API_PROFILE_PICTURE_THROTTLE_PER_DAY = 1
-    settings.PROFILE_PICTURES_ENABLED = True
     club = ClubFactory.create()
     client = _client(club_admin(club))
     own = SimpleUploadedFile("a.jpg", jpeg_bytes())
@@ -476,35 +492,10 @@ def test_reports_have_their_own_day_limit(
     assert _report(client, club_with_picture().public_code).status_code == 429
 
 
-# The switch
+# A Club that is taken down
 
 
-def test_the_switch_off_hides_and_refuses_and_still_removes(
-    club_pictures_on: InMemoryStorage,
-    settings: Settings,
-    django_capture_on_commit_callbacks: Any,
-) -> None:
-    club = club_with_picture()
-    admin = _client(club_admin(club))
-    settings.CLUB_PICTURES_ENABLED = False
-    # Profile pictures are on in production, and turn on nothing here.
-    settings.PROFILE_PICTURES_ENABLED = True
-
-    assert admin.get(f"{BASE}/{club.public_code}").json()["picture"] is None
-    assert admin.get(BASE).json()[0]["picture"] is None
-    assert admin.get(_url(club)).status_code == 404
-    for response in (
-        _upload(admin, club.public_code),
-        _report(_player_client(), club.public_code),
-    ):
-        assert response.status_code == 403
-        assert response.json()["message"] == PICTURES_DISABLED_MESSAGE
-    with django_capture_on_commit_callbacks(execute=True):
-        assert admin.delete(f"{BASE}/{club.public_code}/picture").status_code == 204
-    assert stored_names(club_pictures_on) == set()
-
-
-def test_the_switch_off_says_nothing_about_a_taken_down_club(
+def test_a_refusal_never_tells_a_taken_down_club_from_an_unknown_one(
     picture_storage: InMemoryStorage,
 ) -> None:
     club = ClubFactory.create()
@@ -517,15 +508,3 @@ def test_the_switch_off_says_nothing_about_a_taken_down_club(
         hidden, unknown = send(client, club.public_code), send(client, UNKNOWN)
         assert hidden.status_code == unknown.status_code
         assert hidden.json() == unknown.json()
-
-
-def test_club_pictures_work_with_profile_pictures_off(
-    club_pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    assert settings.PROFILE_PICTURES_ENABLED is False
-    club = club_with_picture()
-    client = _player_client()
-
-    assert client.get(_url(club)).status_code == 200
-    own = SimpleUploadedFile("a.jpg", jpeg_bytes())
-    assert client.post("/api/v1/me/player/picture", {"file": own}).status_code == 403

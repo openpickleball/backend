@@ -16,11 +16,6 @@ admin and the player included, so no answer can say that somebody was left
 out. Neither looks at a take down: find the Club first with
 ``apps.clubs.visibility.clubs_readable_by``.
 
-``CLUB_MEMBERS_ENABLED`` is off in production until players are told. While
-it is off nobody joins a Club except by choosing a home club, and
-``visible_members()`` is empty. A player still sees and leaves their own
-Clubs.
-
 Lock order: the Club (``hold_shown_club``, ``FOR KEY SHARE``), then the
 Player (``FOR UPDATE``), then membership rows, as ``update_profile`` takes
 them. Joins of one player run in turn under the Player lock, so two at once
@@ -33,9 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
-from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q, QuerySet
+from django.db.models import Q, QuerySet
 from django.db.models.functions import Lower
 
 from apps.audit.models import AuditAction
@@ -56,25 +50,6 @@ CLUBS_PER_PLAYER: Final = 10
 CLUB_LIMIT_MESSAGE: Final = (
     f"You can be in at most {CLUBS_PER_PLAYER} clubs. Leave one first."
 )
-CLUB_MEMBERS_OFF_MESSAGE: Final = "Club members are not available yet."
-CLUB_MEMBERS_ON_MESSAGE: Final = (
-    "Club members are on, so players may have joined Clubs on purpose, and this "
-    "would remove those. Only --after-launch is safe now."
-)
-
-
-class ClubMembersOff(Exception):
-    """``CLUB_MEMBERS_ENABLED`` is off. Fixed text."""
-
-    def __init__(self) -> None:
-        super().__init__(CLUB_MEMBERS_OFF_MESSAGE)
-
-
-class ClubMembersOn(Exception):
-    """``CLUB_MEMBERS_ENABLED`` is on. Fixed text."""
-
-    def __init__(self) -> None:
-        super().__init__(CLUB_MEMBERS_ON_MESSAGE)
 
 
 class ClubLimitReached(Exception):
@@ -88,11 +63,6 @@ class ClubNotShown(Exception):
     """The Club is gone or taken down (#888)."""
 
 
-def club_members_enabled() -> bool:
-    """Whether Club members are on (``CLUB_MEMBERS_ENABLED``)."""
-    return bool(settings.CLUB_MEMBERS_ENABLED)
-
-
 # The two shared rules
 
 
@@ -103,8 +73,7 @@ def shows_clubs_q(prefix: str = "") -> Q:
     ``prefix`` is the lookup path to the Player (``"player__"`` on a row that
     names one), empty on Players. A Player with no privacy row never matches.
     A match names several players, and a filter through its participants
-    matches when one of them does, so check that every one does. This does
-    not read ``CLUB_MEMBERS_ENABLED``: check ``club_members_enabled()`` first.
+    matches when one of them does, so check that every one does.
     """
     return Q(
         **{
@@ -117,9 +86,7 @@ def shows_clubs_q(prefix: str = "") -> Q:
 def visible_members(club_id: int) -> QuerySet[Player]:
     """The Club's visible members: the players in it who show their Clubs
     and are in player search (``search_visibility``), since the list can be
-    searched by name. Nobody while ``CLUB_MEMBERS_ENABLED`` is off."""
-    if not club_members_enabled():
-        return Player.objects.none()
+    searched by name."""
     return Player.objects.filter(
         shows_clubs_q(),
         privacy__search_visibility=Visibility.SIGNED_IN,
@@ -147,15 +114,6 @@ def ensure_member(locked_player: Player, club: Club) -> bool:
     return True
 
 
-def remove_member(locked_player: Player, club_id: int) -> bool:
-    """End the player's membership of the Club; True when there was one.
-    Call with the Player locked. The home club is the caller's to clear."""
-    deleted, _ = ClubMembership.objects.filter(
-        player=locked_player, club_id=club_id
-    ).delete()
-    return bool(deleted)
-
-
 def _record(player: Player, actor: "_User", changed: list[str]) -> None:
     # Names only: which Club a player joined is identifying (ADR 0009).
     record_event(
@@ -169,12 +127,10 @@ def _record(player: Player, actor: "_User", changed: list[str]) -> None:
 def join_club(*, player: Player, actor: "_User", club: Club) -> bool:
     """Make the player a member of ``club``; False when they already were.
 
-    ``ClubMembersOff`` while the switch is off, ``NotOwnPlayer`` for any
-    actor but the Player's own active Account, ``ClubNotShown`` for a Club
-    deleted or taken down meanwhile, and ``ClubLimitReached`` past the limit.
+    ``NotOwnPlayer`` for any actor but the Player's own active Account,
+    ``ClubNotShown`` for a Club deleted or taken down meanwhile, and
+    ``ClubLimitReached`` past the limit.
     """
-    if not club_members_enabled():
-        raise ClubMembersOff
     refuse_unless_owner(player, actor)
     with transaction.atomic():
         if not hold_shown_club(club.pk):
@@ -190,7 +146,7 @@ def leave_club(*, player: Player, actor: "_User", club_code: str) -> bool:
     """End the player's membership of the Club with this OPEN Code, and clear
     it as their home club; False when it was neither.
 
-    Works while the switch is off and for a Club that is taken down.
+    Works for a Club that is taken down.
     ``NotOwnPlayer`` for any actor but the Player's own active Account.
     """
     refuse_unless_owner(player, actor)
@@ -286,48 +242,38 @@ def hold_players_of(club_ids: "Iterable[int]") -> None:
     )
 
 
-# Before the switch is first turned on, and after a rollback
+# After a release that does not know memberships
 
 
 @dataclass(frozen=True)
-class PreparedClubMembers:
-    """What ``prepare_club_members`` changed, in rows."""
+class RepairedClubMembers:
+    """What ``repair_club_members`` changed, in rows."""
 
     removed: int = 0
-    added: int = 0
     hidden: int = 0
 
 
-def prepare_club_members(
-    *, after_launch: bool = False, dry_run: bool = False
-) -> PreparedClubMembers:
-    """Put the stored rows in the state migration 0035 left them in.
+def repair_club_members(*, dry_run: bool = False) -> RepairedClubMembers:
+    """Put right what the release before Club members can leave on this
+    schema, during a deploy that replaces it or after a rollback to it.
 
-    The release before Club members can run on this schema, during a deploy
-    or after a rollback. It changes home clubs and deletes Accounts without
-    touching memberships, and lets players aged 13 to 17 show their home
-    club. So this removes every membership but the home club's, adds a
-    missing one for a home club, and hides the Clubs of each player under 18.
-    Like the migration, it records no Audit Event.
-
-    ``ClubMembersOn`` while the switch is on: players may have joined Clubs
-    on purpose since. ``after_launch`` does only what is right at any time:
-    it removes the memberships of deleted Players, and hides the Clubs of
-    players under 18.
+    That release deletes Accounts without touching memberships, and lets
+    players aged 13 to 17 show their home club. So this removes the
+    memberships of deleted Players, and hides the Clubs of players under 18.
+    Both are right at any time. A home club changed there is left alone: it
+    cannot be told from a player's own choice, and the player settles it by
+    leaving the earlier Club and saving the new one. Like migration 0035, it
+    records no Audit Event.
 
     Each player is one small transaction, which reads the rows again under
-    the usual locks, so a change made meanwhile wins. ``dry_run`` rolls each
+    the Player lock, so a change made meanwhile wins. ``dry_run`` rolls each
     one back and returns the same counts.
     """
-    if club_members_enabled() and not after_launch:
-        raise ClubMembersOn
     changes = [
-        _prepare_player(player_id, after_launch=after_launch, dry_run=dry_run)
-        for player_id in _players_to_prepare(after_launch=after_launch)
+        _repair_player(player_id, dry_run=dry_run) for player_id in _players_to_repair()
     ]
-    return PreparedClubMembers(
+    return RepairedClubMembers(
         removed=sum(change.removed for change in changes),
-        added=sum(change.added for change in changes),
         hidden=sum(change.hidden for change in changes),
     )
 
@@ -338,57 +284,30 @@ def _shows_clubs_before_18(player: Player) -> bool:
     return not is_adult(player.birth_year, player.birth_month)
 
 
-def _players_to_prepare(*, after_launch: bool) -> list[int]:
+def _players_to_repair() -> list[int]:
     """The players who may need a change, by primary key. Read unlocked."""
     shown = Player.objects.filter(privacy__club_visibility=Visibility.SIGNED_IN).only(
         "birth_year", "birth_month"
     )
     found = {player.pk for player in shown if _shows_clubs_before_18(player)}
-    if after_launch:
-        # Only a deleted Player has no birth year (ADR 0048).
-        wrong = ClubMembership.objects.filter(player__birth_year__isnull=True)
-    else:
-        wrong = ClubMembership.objects.exclude(club=F("player__home_club"))
-        home = ClubMembership.objects.filter(
-            player=OuterRef("pk"), club=OuterRef("home_club")
-        )
-        missing = Player.objects.filter(~Exists(home), home_club__isnull=False)
-        found.update(missing.values_list("pk", flat=True))
+    # Only a deleted Player has no birth year (ADR 0048).
+    wrong = ClubMembership.objects.filter(player__birth_year__isnull=True)
     found.update(wrong.values_list("player_id", flat=True))
     return sorted(found)
 
 
 @transaction.atomic
-def _prepare_player(
-    player_id: int, *, after_launch: bool, dry_run: bool
-) -> PreparedClubMembers:
-    held = None
-    if not after_launch:
-        # The Club before the Player, taken down or not, as everywhere.
-        held = (
-            Club.objects.select_for_update(no_key=True)
-            .filter(home_players=player_id)
-            .values_list("pk", flat=True)
-            .first()
-        )
+def _repair_player(player_id: int, *, dry_run: bool) -> RepairedClubMembers:
     player = Player.objects.select_for_update().filter(pk=player_id).first()
     if player is None:
-        return PreparedClubMembers()
-    removed, added, hidden = 0, False, 0
-    memberships = ClubMembership.objects.filter(player=player)
-    if not after_launch:
-        home = player.home_club_id
-        wrong = memberships if home is None else memberships.exclude(club_id=home)
-        removed, _ = wrong.delete()
-        # A home club set meanwhile was joined by the change that set it.
-        if held is not None and held == home:
-            _, added = memberships.get_or_create(player=player, club_id=held)
-    elif player.birth_year is None:
-        removed, _ = memberships.delete()
+        return RepairedClubMembers()
+    removed = hidden = 0
+    if player.birth_year is None:
+        removed, _ = ClubMembership.objects.filter(player=player).delete()
     if _shows_clubs_before_18(player):
         hidden = PlayerPrivacy.objects.filter(
             player=player, club_visibility=Visibility.SIGNED_IN
         ).update(club_visibility=Visibility.PRIVATE)
     if dry_run:
         transaction.set_rollback(True)
-    return PreparedClubMembers(removed=removed, added=int(added), hidden=hidden)
+    return RepairedClubMembers(removed=removed, hidden=hidden)

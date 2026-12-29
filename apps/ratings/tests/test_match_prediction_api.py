@@ -1,10 +1,9 @@
 """The match prediction at /api/v1/me/match-prediction (#261, ADR 0146).
 
-Signed-in Accounts only, while ``MATCH_PREDICTIONS_ENABLED`` is on. The
-caller's own Player is on ``team``. Every player must be one the caller
-can see (``PlayerPrivacy.shown_to_signed_in``), or the whole request gets
-the same 404 as an unknown or malformed code, after the same work. The
-answer is the engine's probability from the stored ratings, as a whole
+Signed-in Accounts only. The caller's own Player is on ``team``. Every player
+must be one the caller can see (``PlayerPrivacy.shown_to_signed_in``), or the
+whole request gets the same 404 as an unknown or malformed code, after the
+same work. The answer is the engine's probability from the stored ratings, as a whole
 percent from 1 to 99. Made-up data only.
 """
 
@@ -17,7 +16,7 @@ import pytest
 from django.core.cache import cache
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection
-from django.test import Client, override_settings
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.deletion import delete_account
@@ -48,11 +47,10 @@ UNAVAILABLE = {
 
 
 @pytest.fixture(autouse=True)
-def _enabled_and_clear_cache() -> Iterator[None]:
+def _clear_cache() -> Iterator[None]:
     # The throttles' counters live in the cache.
     cache.clear()
-    with override_settings(MATCH_PREDICTIONS_ENABLED=True):
-        yield
+    yield
     cache.clear()
 
 
@@ -718,7 +716,7 @@ def test_a_hidden_player_comes_before_an_unrated_one(
     assert response.json() == NOT_FOUND
 
 
-# Sign-in and the flag
+# Sign-in
 
 
 def test_a_signed_out_request_gets_401(
@@ -727,34 +725,3 @@ def test_a_signed_out_request_gets_401(
     response = ask(Client(), **singles_params(me, rivals[0]))
 
     assert response.status_code == 401
-
-
-@override_settings(MATCH_PREDICTIONS_ENABLED=False)
-@pytest.mark.parametrize(
-    "signed",
-    [True, False],
-    ids=["signed-in", "signed-out"],
-)
-def test_with_the_flag_off_every_request_gets_the_same_404(
-    me: Player, rivals: list[Player], rated: dict[str, float], signed: bool
-) -> None:
-    client = signed_in(me.account) if signed else Client()
-    requests = [
-        singles_params(me, rivals[0]),
-        {"format": "mixed_doubles"},
-        {**singles_params(me, rivals[0]), "opponents": ["P-1234"]},
-        {},
-    ]
-
-    for params in requests:
-        with CaptureQueriesContext(connection) as queries:
-            response = ask(client, **params)
-        assert response.status_code == 404
-        assert response.json() == NOT_FOUND
-        # The session middleware reads the session for every request; the
-        # operation itself runs no query.
-        assert [
-            q["sql"]
-            for q in queries.captured_queries
-            if '"django_session"' not in q["sql"]
-        ] == []

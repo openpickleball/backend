@@ -2,7 +2,7 @@
 
 Show a player's rating from OPEN on your own website. OPEN hosts the card, so it always has the current rating with its reliability. It shows a rating only for a player who linked your app with OPEN and let it see their ratings, and only on the websites you register.
 
-On production, every card says "Rating not available" until OPEN turns rating cards on. You can build and try yours in the partner sandbox now.
+You can build and try yours in the partner sandbox first.
 
 ## What you need
 
@@ -133,8 +133,7 @@ The card says this whenever it cannot show a rating. It is the same card every t
 - the player has not linked your app, did not allow `ratings:read`, or removed your app;
 - the card token is more than an hour old;
 - your application is suspended, or lost its approval for Log in with OPEN. After a suspension, each player must link your app again;
-- the OPEN Code is wrong;
-- OPEN has not turned rating cards on yet.
+- the OPEN Code is wrong.
 
 Players aged 13 to 17 can link your app, and their cards show like an adult's. There is no setting for the card in OPEN: linking your app shows it, and removing your app stops it.
 

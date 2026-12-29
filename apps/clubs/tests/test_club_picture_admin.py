@@ -17,7 +17,6 @@ from django.core.files.storage import InMemoryStorage
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -103,13 +102,10 @@ def _picture(client: Client, report: ClubPictureReport) -> Any:
     return client.get(reverse(PICTURE, args=[report.pk]))
 
 
-@pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("taken_down", [True, False])
 def test_a_moderator_sees_the_report_and_the_current_picture(
     club_pictures_on: InMemoryStorage,
-    settings: Settings,
     client: Client,
-    enabled: bool,
     taken_down: bool,
 ) -> None:
     club = club_with_picture(name="Made-up Rude Club")
@@ -118,7 +114,6 @@ def test_a_moderator_sees_the_report_and_the_current_picture(
     upload(club, "blue")
     if taken_down:
         Club.objects.filter(pk=club.pk).update(taken_down_at=timezone.now())
-    settings.CLUB_PICTURES_ENABLED = enabled
 
     page = client.get(reverse(CHANGE, args=[report.pk])).content.decode()
     listing = client.get(reverse(REPORTS)).content.decode()

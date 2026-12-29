@@ -29,7 +29,7 @@ def _setup() -> str:
 @pytest.fixture
 def seeded() -> Iterator[str]:
     # As sandbox/compose.yaml runs it.
-    with override_settings(OPEN_SANDBOX=True, DEBUG=True, RATING_CARDS_ENABLED=True):
+    with override_settings(OPEN_SANDBOX=True, DEBUG=True):
         yield _setup()
 
 

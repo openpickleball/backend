@@ -26,9 +26,7 @@ from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.club_pictures import (
-    ClubPicturesDisabled,
     close_locked_report,
-    club_pictures_enabled,
     picture_shown,
 )
 from apps.clubs.club_reports import NotAllowedToModerate, may_moderate_club
@@ -74,16 +72,14 @@ def report_club_picture(
     """Store ``actor``'s report of the picture of the Club with this row id.
 
     Raises ``ValueError`` for a reason that is not a
-    ``ClubPictureReportReason``, ``ClubPicturesDisabled`` while the switch is
-    off, ``ClubPictureReportRefused`` when the actor is not an active Account
-    with a Player or cannot see a picture of the Club now, and
-    ``ClubPictureReportExists`` when it already has an open report on it.
+    ``ClubPictureReportReason``, ``ClubPictureReportRefused`` when the actor
+    is not an active Account with a Player or cannot see a picture of the
+    Club now, and ``ClubPictureReportExists`` when it already has an open
+    report on it.
     Records one ``club_picture_report.create`` Audit Event.
     """
     if not isinstance(reason, str) or reason not in ClubPictureReportReason.values:
         raise ValueError(_UNKNOWN_REASON)
-    if not club_pictures_enabled():
-        raise ClubPicturesDisabled
     if actor.pk is None or not (
         Player.objects.filter(account_id=actor.pk, account__is_active=True).exists()
     ):

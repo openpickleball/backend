@@ -71,6 +71,8 @@ Serve the folder with `python3 -m http.server 8081` and open `http://localhost:8
 
 With the code of any other seeded player, the card says "Rating not available" until you link that player ("Log in with OPEN" below). On another address, `http://127.0.0.1:8081` included, the browser refuses to show the card. The card's profile link opens the OPEN app, so it works only while you run the app locally.
 
+With the current `compose.yaml`, an image of release v0.3.0 or older says "Rating not available" for every player. Use the `compose.yaml` of that release's tag, or a newer image.
+
 ## Get a token and make a request
 
 ```bash

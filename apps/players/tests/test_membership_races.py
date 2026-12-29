@@ -8,7 +8,6 @@ Real transactions on two connections, each order certain, as in
 
 import threading
 from collections.abc import Callable
-from typing import Any
 
 import pytest
 from django.contrib import admin
@@ -44,9 +43,8 @@ Change = Callable[[], object]
 
 
 @pytest.fixture(autouse=True)
-def _on_with_no_audit_rows(monkeypatch: pytest.MonkeyPatch, settings: Any) -> None:
+def _no_audit_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """The audit table refuses the teardown's flush once it has a row."""
-    settings.CLUB_MEMBERS_ENABLED = True
     monkeypatch.setattr(AuditEvent.objects, "create", lambda **values: None)
 
 

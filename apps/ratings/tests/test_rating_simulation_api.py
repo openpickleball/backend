@@ -1,11 +1,10 @@
 """The score simulation at /api/v1/me/rating-simulation (#736, ADR 0160).
 
-Signed-in Accounts only, while ``RATING_SIMULATIONS_ENABLED`` is on. The
-answer is the caller's own change for one finished score: exactly the change
-the same real match then stores. Every player must be one the caller can see,
-or the whole request gets the unknown-code 404 before any rating or engine
-state is read, since the change and the scores would let someone work out a
-hidden rating. Made-up data only.
+Signed-in Accounts only. The answer is the caller's own change for one finished
+score: exactly the change the same real match then stores. Every player must be
+one the caller can see, or the whole request gets the unknown-code 404 before
+any rating or engine state is read, since the change and the scores would let
+someone work out a hidden rating. Made-up data only.
 """
 
 import logging
@@ -69,11 +68,10 @@ PINNED_NOW = 1_800_000_000.0
 
 
 @pytest.fixture(autouse=True)
-def _enabled_and_clear_cache() -> Iterator[None]:
+def _clear_cache() -> Iterator[None]:
     # The throttles' counters live in the cache.
     cache.clear()
-    with override_settings(RATING_SIMULATIONS_ENABLED=True):
-        yield
+    yield
     cache.clear()
 
 
@@ -749,38 +747,11 @@ def test_a_second_simulation_is_refused_at_once(
         assert simulations.simulate_score(account, query).outcome == "estimated"
 
 
-# Sign-in, the switch, and the throttle
+# Sign-in and the throttle
 
 
 def test_a_signed_out_request_gets_401(four: list[Player]) -> None:
     assert ask(Client(), params([four[0]], [four[2]])).status_code == 401
-
-
-@override_settings(
-    RATING_SIMULATIONS_ENABLED=False, API_RATING_SIMULATION_THROTTLE_PER_MINUTE=1
-)
-@pytest.mark.parametrize("signed", [True, False], ids=["signed-in", "signed-out"])
-def test_with_the_switch_off_every_request_gets_the_same_404(
-    four: list[Player], signed: bool
-) -> None:
-    client = signed_in(four[0].account) if signed else Client()
-
-    for values in (
-        params([four[0]], [four[2]]),
-        {"format": "mixed_doubles"},
-        params([four[0]], ("P-1234",)),
-        {},
-    ):
-        with CaptureQueriesContext(connection) as queries:
-            response = ask(client, values)
-        assert response.status_code == 404
-        assert response.json() == NOT_FOUND
-        # The session middleware reads the session for every request.
-        assert [
-            q["sql"]
-            for q in queries.captured_queries
-            if '"django_session"' not in q["sql"]
-        ] == []
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,6 @@ only.
 """
 
 import pytest
-from django.test import override_settings
 
 from apps.matches.models import RatingFormat
 from apps.players.tests.factories import PlayerFactory
@@ -24,7 +23,6 @@ from config.error_codes import NOT_PARTNER_CODES
 pytestmark = pytest.mark.django_db
 
 
-@override_settings(MATCH_PREDICTIONS_ENABLED=True)
 @pytest.mark.parametrize(
     "field", ["engine_version", "config_version", "parameter_fingerprint"]
 )

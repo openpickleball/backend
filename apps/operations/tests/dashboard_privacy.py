@@ -372,7 +372,10 @@ def _make_account_records(
     RatingPercentile.objects.create(
         player=player, rating_format=RatingFormat.SINGLES, percentile=50
     )
-    RatingNotice.objects.create(player=player, waiting_since=now)
+    # The match above stored one already when it changed the player's rating.
+    RatingNotice.objects.update_or_create(
+        player=player, defaults={"waiting_since": now}
+    )
     LinkConsent.objects.create(
         account=account,
         application=application,

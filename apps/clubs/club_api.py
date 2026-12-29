@@ -95,7 +95,6 @@ from apps.clubs.self_service import AddressNotVerified, NotFound
 from apps.clubs.visibility import clubs_readable_by, shown_clubs
 from apps.matches.api import request_account
 from apps.players.memberships import (
-    club_members_enabled,
     is_member,
     visible_members,
 )
@@ -306,9 +305,7 @@ def get_club(request: HttpRequest, code: ClubCode) -> ClubPageOut:
     club = get_by_public_code(clubs_readable_by(account), code)
     return ClubPageOut(
         **dict(_out(club)),
-        member_count=(
-            visible_members(club.pk).count() if club_members_enabled() else None
-        ),
+        member_count=visible_members(club.pk).count(),
         is_member=is_member(account, club.pk),
     )
 
@@ -416,17 +413,13 @@ def upload_club_picture(
     with no metadata (no location or camera details), never the file as
     sent.
 
-    Anyone else, and an unknown code, gets the same 404. 403 while Club
-    pictures are off. 409 `club_taken_down` while OPEN moderators have the
-    Club taken down, and 409 `picture_upload_blocked` after they blocked its
-    uploads. 503 when the picture storage fails; nothing is kept then.
-    Limited per Account to a few uploads a day; past that the answer is 429
-    with a Retry-After header.
+    Anyone else, and an unknown code, gets the same 404. 409
+    `club_taken_down` while OPEN moderators have the Club taken down, and 409
+    `picture_upload_blocked` after they blocked its uploads. 503 when the
+    picture storage fails; nothing is kept then. Limited per Account to a few
+    uploads a day; past that the answer is 429 with a Retry-After header.
     """
     account = _mfa_admin(request)
-    if not club_pictures.club_pictures_enabled():
-        # Before the lookup, so the answer is the same for every code.
-        raise HttpError(403, club_pictures.PICTURES_DISABLED_MESSAGE)
     club_id = _club_id(code)
     try:
         with upload_errors():
@@ -446,9 +439,9 @@ def upload_club_picture(
 def delete_club_picture(request: HttpRequest, code: ClubCode) -> Status[None]:
     """Remove the Club's picture. For a Club admin with MFA.
 
-    204 whether or not there was one. Works too while Club pictures are off
-    and while OPEN moderators have the Club taken down. The stored picture is
-    deleted. Anyone else, and an unknown code, gets the same 404.
+    204 whether or not there was one. Works too while OPEN moderators have
+    the Club taken down. The stored picture is deleted. Anyone else, and an
+    unknown code, gets the same 404.
     """
     account = _mfa_admin(request)
     club_id = _club_id(code)
@@ -472,11 +465,11 @@ def get_club_picture(
 
     Use the addresses in a Club's ``picture``. For any signed-in Account that
     can read the Club. The same 404 answers an unknown Club, one OPEN
-    moderators took down (but for its own admins), a version that is not the
-    current picture's (replaced or removed), and Club pictures being off. The
-    answer may be kept only by the viewer's own browser, which must check it
-    again each time: send its ETag back in ``If-None-Match`` to get 304. 503
-    when the picture storage fails.
+    moderators took down (but for its own admins), and a version that is not
+    the current picture's (replaced or removed). The answer may be kept only
+    by the viewer's own browser, which must check it again each time: send its
+    ETag back in ``If-None-Match`` to get 304. 503 when the picture storage
+    fails.
     """
     club = get_by_public_code(clubs_readable_by(request_account(request)), code)
     if not club_pictures.picture_shown(club) or not constant_time_compare(
@@ -492,7 +485,6 @@ def get_club_picture(
     "/{code}/picture/reports",
     response={
         201: ClubPictureReportOut,
-        403: ErrorResponse,
         404: ErrorResponse,
         409: ErrorResponse,
     },
@@ -509,9 +501,9 @@ def report_club_picture_operation(
     The same 404 answers an unknown Club, one OPEN moderators took down (but
     for its own admins), one with no picture, and an Account with no Player.
     409 while the Account's earlier report on this Club's picture is open.
-    403 while Club pictures are off. Limited per Account to a few reports a
-    day; past that the answer is 429 with a Retry-After header. The Club's
-    admins never learn that its picture was reported, or by whom.
+    Limited per Account to a few reports a day; past that the answer is 429
+    with a Retry-After header. The Club's admins never learn that its picture
+    was reported, or by whom.
     """
     account = request_account(request)
     club = get_by_public_code(clubs_readable_by(account).only("public_code"), code)
@@ -519,8 +511,6 @@ def report_club_picture_operation(
         report = report_club_picture(
             club.pk, actor=account, reason=ClubPictureReportReason(payload.reason)
         )
-    except club_pictures.ClubPicturesDisabled as error:
-        raise HttpError(403, str(error)) from None
     except ClubPictureReportRefused:
         raise Http404 from None
     except ClubPictureReportExists as error:

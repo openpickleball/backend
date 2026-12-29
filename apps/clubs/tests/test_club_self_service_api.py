@@ -254,10 +254,9 @@ def test_any_signed_in_account_reads_a_club() -> None:
     )
 
     assert response.status_code == 200
-    # Club members are off in tests (#884).
     assert response.json() == {
         **_club_out(club),
-        "member_count": None,
+        "member_count": 0,
         "is_member": False,
     }
 

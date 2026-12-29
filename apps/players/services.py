@@ -32,9 +32,7 @@ from apps.players.age import is_minor
 from apps.players.estimate import REMOVE_ONLY_MESSAGE
 from apps.players.memberships import (
     ClubLimitReached,
-    club_members_enabled,
     ensure_member,
-    remove_member,
 )
 from apps.players.models import (
     DEPRECATED_PRIVACY_SETTINGS,
@@ -332,32 +330,21 @@ def _join_home_club(locked: Player, club: object) -> bool:
     memberships changed (#884, ADR 0173).
 
     Call with the Club held and the Player locked, before the new home club
-    is set. None removes only the home club. While ``CLUB_MEMBERS_ENABLED``
-    is off, the membership of the home club it replaces ends too: the player
-    cannot see or manage their Clubs in the app then, so earlier home clubs
-    would pile up, fill the limit, and list the player there the day the
-    switch is turned on.
+    is set. None removes only the home club, and the earlier home club stays
+    one of the player's Clubs.
     """
-    changed = False
-    earlier = locked.home_club_id
-    if (
-        not club_members_enabled()
-        and earlier is not None
-        and not (isinstance(club, Club) and club.pk == earlier)
-    ):
-        changed = remove_member(locked, earlier)
-    if isinstance(club, Club):
-        try:
-            changed = ensure_member(locked, club) or changed
-        except ClubLimitReached as error:
-            if club.pk == earlier:
-                # Resent unchanged, with its membership missing (the release
-                # before #884 set it). It must not block the other changes.
-                return changed
-            raise ValidationError(
-                {"home_club": [ValidationError(str(error), code="club_limit")]}
-            ) from None
-    return changed
+    if not isinstance(club, Club):
+        return False
+    try:
+        return ensure_member(locked, club)
+    except ClubLimitReached as error:
+        if club.pk == locked.home_club_id:
+            # Resent unchanged, with its membership missing (the release
+            # before #884 set it). It must not block the other changes.
+            return False
+        raise ValidationError(
+            {"home_club": [ValidationError(str(error), code="club_limit")]}
+        ) from None
 
 
 def update_profile(

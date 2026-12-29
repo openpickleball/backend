@@ -7,7 +7,6 @@ import pytest
 from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
-from pytest_django.fixtures import Settings
 
 from apps.players import pictures
 
@@ -31,11 +30,8 @@ def picture_storage(monkeypatch: pytest.MonkeyPatch) -> InMemoryStorage:
 
 
 @pytest.fixture
-def pictures_on(
-    settings: Settings, picture_storage: InMemoryStorage
-) -> InMemoryStorage:
-    """Profile pictures on, with a fresh storage."""
-    settings.PROFILE_PICTURES_ENABLED = True
+def pictures_on(picture_storage: InMemoryStorage) -> InMemoryStorage:
+    """A new, empty picture storage, as the profile picture tests name it."""
     return picture_storage
 
 

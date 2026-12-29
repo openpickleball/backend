@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 from django.core.files.storage import InMemoryStorage
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
@@ -20,12 +19,8 @@ from apps.players.tests.picture_support import jpeg_upload
 
 
 @pytest.fixture
-def club_pictures_on(
-    settings: Settings, picture_storage: InMemoryStorage
-) -> InMemoryStorage:
-    """Club pictures on, profile pictures off, with a fresh storage."""
-    settings.CLUB_PICTURES_ENABLED = True
-    settings.PROFILE_PICTURES_ENABLED = False
+def club_pictures_on(picture_storage: InMemoryStorage) -> InMemoryStorage:
+    """A new, empty picture storage, as the Club picture tests name it."""
     return picture_storage
 
 

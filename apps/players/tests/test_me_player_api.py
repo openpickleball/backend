@@ -717,9 +717,8 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
             "name_format": "full",
         },
         "name_format_locked": False,
-        # Pictures are off in tests (#169).
         "picture": None,
-        "picture_upload_allowed": False,
+        "picture_upload_allowed": True,
     }
 
 

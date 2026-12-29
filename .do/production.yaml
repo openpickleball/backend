@@ -113,13 +113,10 @@ envs:
     value: https://github.com/openpickleball/backend/blob/main/docs/runbook.md
     scope: RUN_TIME
   # Player profile pictures (#169, ADR 0107), in the private Space
-  # open-storage. Keep all five storage variables set even if pictures are
-  # turned off again: removed pictures are deleted only while the Space is
-  # reachable. The two keys, a Spaces key limited to this bucket, are set
-  # in the console.
-  - key: PROFILE_PICTURES_ENABLED
-    value: "true"
-    scope: RUN_TIME
+  # open-storage, and Club pictures (#885, ADR 0172). Keep all five variables
+  # set: without the Space every upload fails, and removed pictures are
+  # deleted only while it is reachable. The two keys, a Spaces key limited to
+  # this bucket, are set in the console.
   - key: PROFILE_PICTURES_BUCKET
     value: open-storage
     scope: RUN_TIME

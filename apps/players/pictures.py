@@ -3,10 +3,9 @@ deletion, and sweep that Club pictures share (#885, ADR 0172,
 ``apps.clubs.club_pictures``).
 
 Only the player sets their own picture (``set_picture``), never before 18
-or with no birth year and month, never while a moderator blocked uploads,
-and only while ``PROFILE_PICTURES_ENABLED`` is on. The player removes it
-(``remove_picture``) and a moderator removes it from a Picture Report
-(``moderator_remove_picture``), whatever the setting. Each records one
+or with no birth year and month, and never while a moderator blocked
+uploads. The player removes it (``remove_picture``) and a moderator removes
+it from a Picture Report (``moderator_remove_picture``). Each records one
 Audit Event naming the field ``picture`` and who acted, never the key,
 version, or URL. Only a moderator's removal (or block) closes the open
 Picture Reports on the player: a replace, and the player's own removal,
@@ -52,7 +51,6 @@ from datetime import datetime, timedelta
 from typing import IO, TYPE_CHECKING, Final
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.files.base import ContentFile
 from django.core.files.storage import Storage, storages
@@ -382,18 +380,10 @@ def read_object(key: str, size: int) -> bytes:
 
 # Who may upload and see.
 
-UPLOAD_DISABLED_MESSAGE: Final = "Profile pictures are not available."
 UPLOAD_NOT_ALLOWED_MESSAGE: Final = (
     "You can't upload a profile picture. Pictures are available from age 18."
 )
 UPLOAD_BLOCKED_MESSAGE: Final = "You can't upload a profile picture."
-
-
-class PicturesDisabled(PermissionError):
-    """``PROFILE_PICTURES_ENABLED`` is off. Fixed text."""
-
-    def __init__(self) -> None:
-        super().__init__(UPLOAD_DISABLED_MESSAGE)
 
 
 class UploadNotAllowed(PermissionError):
@@ -421,18 +411,11 @@ class NotAllowedToRemove(PermissionError):
         super().__init__("Only a moderator can remove a player's picture.")
 
 
-def pictures_enabled() -> bool:
-    """Whether profile pictures are on (``PROFILE_PICTURES_ENABLED``)."""
-    return bool(settings.PROFILE_PICTURES_ENABLED)
-
-
 def upload_refusal(player: Player) -> str | None:
     """The fixed refusal for an upload by ``player`` now, or None.
 
     Judged at the time of the call, so the app never judges an age.
     """
-    if not pictures_enabled():
-        return UPLOAD_DISABLED_MESSAGE
     if player.picture_upload_blocked:
         return UPLOAD_BLOCKED_MESSAGE
     if is_name_format_locked(player):
@@ -449,12 +432,12 @@ def may_upload(player: Player) -> bool:
 def picture_shown_to(player: Player, viewer: "_User | AnonymousUser | None") -> bool:
     """Whether ``viewer`` may see ``player``'s picture.
 
-    Load ``player`` with its ``privacy`` and ``account``. False while the
-    setting is off, when there is no picture, and when
-    ``picture_visibility`` hides it (which also needs the player's Account
-    active for any other viewer). A hidden picture and none look alike.
+    Load ``player`` with its ``privacy`` and ``account``. False when
+    there is no picture, and when ``picture_visibility`` hides it (which
+    also needs the player's Account active for any other viewer). A hidden
+    picture and none look alike.
     """
-    if not pictures_enabled() or not player.picture_version:
+    if not player.picture_version:
         return False
     return bool(player.privacy.visible_to("picture_visibility", viewer))
 
@@ -505,24 +488,19 @@ def set_picture(
     """Set ``player``'s picture from ``file``, as the player.
 
     Raises ``NotOwnPlayer`` unless ``actor`` is the Player's own active
-    Account, ``PicturesDisabled`` while the setting is off,
-    ``UploadNotAllowed`` (fixed text) for a player aged 13 to 17, with no
-    birth year and month, or blocked by a moderator, and
+    Account, ``UploadNotAllowed`` (fixed text) for a player aged 13 to 17,
+    with no birth year and month, or blocked by a moderator, and
     ``PictureRefused`` for a file that is not an accepted picture. Each
     check comes before anything is stored. Replaces any earlier picture,
     whose objects are deleted after commit.
     """
     refuse_unless_owner(player, actor)
     refusal = upload_refusal(player)
-    if refusal == UPLOAD_DISABLED_MESSAGE:
-        raise PicturesDisabled
     if refusal is not None:
         raise UploadNotAllowed(refusal)
     with new_picture(process_upload(file)) as key:
         locked = _hold_and_lock(player, actor)
         refusal = upload_refusal(locked)
-        if refusal == UPLOAD_DISABLED_MESSAGE:
-            raise PicturesDisabled
         if refusal is not None:
             raise UploadNotAllowed(refusal)
         old_key = locked.picture_key
@@ -548,8 +526,7 @@ def remove_picture(*, player: Player, actor: "_User | AnonymousUser | None") -> 
     """Remove ``player``'s picture, as the player. True when one was removed.
 
     Raises ``NotOwnPlayer`` unless ``actor`` is the Player's own active
-    Account. Works whatever the setting, so turning it off never strands
-    a stored face. No picture: nothing written, False.
+    Account. No picture: nothing written, False.
     """
     refuse_unless_owner(player, actor)
     with transaction.atomic():

@@ -16,7 +16,7 @@ from io import StringIO
 import pytest
 from django.core.cache import cache
 from django.core.management import call_command
-from django.test import Client, override_settings
+from django.test import Client
 from open_engine import RatingEngine, SnapshotError
 
 from apps.events.models import EventKind
@@ -226,15 +226,14 @@ def test_a_path_keeps_its_ratings_engine_version_until_the_recompute() -> None:
 
 
 @pytest.fixture
-def _predictions() -> Iterator[None]:
+def _clear_throttles() -> Iterator[None]:
     # The throttles' counters live in the cache.
     cache.clear()
-    with override_settings(MATCH_PREDICTIONS_ENABLED=True):
-        yield
+    yield
     cache.clear()
 
 
-@pytest.mark.usefixtures("_predictions")
+@pytest.mark.usefixtures("_clear_throttles")
 def test_predictions_answer_again_after_the_recompute() -> None:
     me, rival = _pair()
     _rate(_tournament_match((me, rival), 0))
@@ -260,16 +259,7 @@ def test_predictions_answer_again_after_the_recompute() -> None:
     assert status() == 200
 
 
-@pytest.fixture
-def _simulations() -> Iterator[None]:
-    # The throttles' counters live in the cache.
-    cache.clear()
-    with override_settings(RATING_SIMULATIONS_ENABLED=True):
-        yield
-    cache.clear()
-
-
-@pytest.mark.usefixtures("_simulations")
+@pytest.mark.usefixtures("_clear_throttles")
 def test_simulations_answer_again_after_the_recompute() -> None:
     """The recompute moves the ratings and the engine's saved state at once
     (ADR 0160)."""

@@ -16,7 +16,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import InMemoryStorage
 from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
-from pytest_django.fixtures import Settings
 
 from apps.accounts.deletion import delete_account
 from apps.accounts.locks import hold_active_account
@@ -33,7 +32,6 @@ from apps.clubs.club_picture_reports import (
     report_club_picture,
 )
 from apps.clubs.club_pictures import (
-    ClubPicturesDisabled,
     moderator_remove_club_picture,
     remove_club_picture,
     set_club_picture,
@@ -166,16 +164,6 @@ def test_an_admin_of_a_taken_down_club_can_still_report_its_picture(
     assert report_club_picture(club.pk, actor=admin, reason=OTHER).is_open
 
 
-def test_reports_are_refused_while_the_switch_is_off(
-    club_pictures_on: InMemoryStorage, settings: Settings
-) -> None:
-    club = club_with_picture()
-    settings.CLUB_PICTURES_ENABLED = False
-
-    with pytest.raises(ClubPicturesDisabled):
-        picture_report(club)
-
-
 # Closing
 
 
@@ -252,13 +240,10 @@ def test_nobody_else_acts_on_a_report(
 
 
 @pytest.mark.parametrize("taken_down", [False, True])
-@pytest.mark.parametrize("enabled", [True, False])
 def test_a_moderator_removes_the_current_picture(
     club_pictures_on: InMemoryStorage,
-    settings: Settings,
     django_capture_on_commit_callbacks: Any,
     taken_down: bool,
-    enabled: bool,
 ) -> None:
     club = club_with_picture()
     report, other = picture_report(club), picture_report(club)
@@ -268,7 +253,6 @@ def test_a_moderator_removes_the_current_picture(
     key, version = club.picture_key, club.picture_version
     if taken_down:
         _take_down(club)
-    settings.CLUB_PICTURES_ENABLED = enabled
     actor = moderator()
 
     with django_capture_on_commit_callbacks(execute=True):

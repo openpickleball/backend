@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-25
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `RATING_SIMULATIONS_ENABLED` is gone and simulations are always on)
 
 This answers issue #736. The feature is built and off by default (see As built). A player asks "if we win 11 to 7, what happens to my rating?" and sees their own change.
 
