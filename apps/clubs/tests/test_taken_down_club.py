@@ -838,9 +838,9 @@ KNOWN_USES: dict[str, int] = {
     "apps/clubs/club_picture_reports.py": 1,
     # The sweep must keep a taken-down Club's picture.
     "apps/players/pictures.py": 1,
-    # The player's own Clubs, with ``shown_club_q``, and the lock a Club's
-    # delete takes.
-    "apps/players/memberships.py": 2,
+    # The player's own Clubs, with ``shown_club_q``, and the locks a Club's
+    # delete and ``prepare_club_members`` take.
+    "apps/players/memberships.py": 3,
     # The row a notice of a moved grant is about.
     "apps/clubs/models.py": 1,
     "apps/partners/models.py": 1,
