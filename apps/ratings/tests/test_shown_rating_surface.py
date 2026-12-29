@@ -178,7 +178,9 @@ def _ledger(
 
 @pytest.fixture
 def world() -> World:
-    four = [verified_player(), *PlayerFactory.create_batch(3)]
+    # One division, so that every doubles match has a category rating too.
+    division = {"gender_division": "womens"}
+    four = [verified_player(**division), *PlayerFactory.create_batch(3, **division)]
     me, partner, rival, other = four
     application = approved_application()
     endpoint_for(application)
