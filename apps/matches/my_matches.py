@@ -37,10 +37,10 @@ class MyMatchOut(MatchOut):
     """A match you played in, with the change it made to your rating.
 
     ``rating_change`` is the change from OPEN's newest calculation of this
-    match, in singles or in overall doubles, with its provisional label and
+    match, in singles or in overall doubles, with its ``provisional`` field and
     ``demonstration: true``. It is null when no change can be shown, which does
-    not mean that your rating stayed the same: a match that left it the same has
-    a delta of 0.
+    not mean that your rating stayed the same: a match that left it the same
+    has a delta of 0.
     """
 
     rating_change: MatchRatingChangeOut | None = Field(

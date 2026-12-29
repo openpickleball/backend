@@ -670,14 +670,16 @@ def search_players(
     category stats). A player who joined at 13 to 17 shows no city or
     region, at 18 too, until they change that setting. Each rating comes
     with its reliability: the OPEN standard requires any app that shows an
-    OPEN rating to show its reliability next to it. A rating that is not
-    established is shown as provisional. Confirmed self-reported matches
-    count, but less than matches from an organized event. Reliability for a
-    player with only self-reported matches stays below 60, however many they
-    play: 60 or more needs at least 3 matches from a tournament, a league,
-    or verified rec play in the same rating format. A value stored before
-    this rule started can show more. No OPEN rating is live yet, so every rating
-    carries ``demonstration: true`` and can change.
+    OPEN rating to show its reliability next to it. While no OPEN rating is
+    live, label it "Pilot rating". Do not show players the word "provisional":
+    for a rating that is not established, the reliability level already says
+    so. Confirmed self-reported matches count, but less than matches from an
+    organized event. Reliability for a player with only self-reported matches
+    stays below 60, however many they play: 60 or more needs at least 3 matches
+    from a tournament, a league, or verified rec play in the same rating
+    format. A value stored before this rule started can show more. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change.
     """
     viewer = request_account(request)
     players, has_more = find_players(
