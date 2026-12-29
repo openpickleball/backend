@@ -6,19 +6,19 @@ of process:
 - **A child process** runs the tasks. It counts each start, each outcome,
   and the run time, by the task's name, in the hash of the current 5
   minutes. While a run goes on, one field in ``RUNNING`` names the task and
-  its start. The field belongs to the child's slot, which a replacement
-  child takes over. So a child that finds an older run there knows that it
-  never finished.
+  its start. The field belongs to the child's slot. A replacement child
+  takes the slot over, and empties it first.
 - **The main process** starts the children and never runs a task. It goes
   on while a long task holds a child, so it marks each 5 minutes as counted
   (``ticks``), measures how many children are busy, and tells that the
-  worker is alive (``WORKERS``). It also looks for runs that no child will
-  find: those of a worker that is gone, and those past their time limit.
+  worker is alive (``WORKERS``). It counts the runs that never finish:
+  Celery tells it when one of its own is stopped at the hard time limit or
+  loses its process, and it finds the runs of other workers that are gone.
 
-A run that is stopped at its hard time limit, or whose process is killed,
-counts as "unfinished" and not as failed. Celery reports it in the main
-process, and that report is left out here, or it would count twice. A
-message that expired before it ran counts as nothing: it is no failure.
+A run that never finishes counts as "unfinished" and not as failed. A field
+in ``RUNNING`` alone never proves one, because the end of a run may not have
+been written (see ``config/counters.py``). A message that expired before it
+ran counts as nothing: it is no failure.
 
 Everything stored is a task's or entry's name from code, a number, a time,
 or a random token that stands for one start of a worker. Never an argument,
@@ -29,13 +29,18 @@ not in ``LABELS`` counts as ``other`` (OD2).
 import logging
 import secrets
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from enum import Enum
 from functools import wraps
 from typing import Any, Final
 
 from billiard.process import current_process
-from celery.exceptions import SoftTimeLimitExceeded
+from celery.exceptions import (
+    SoftTimeLimitExceeded,
+    TimeLimitExceeded,
+    WorkerLostError,
+)
 from celery.worker import state as worker_state
 from django.conf import settings
 
@@ -79,14 +84,16 @@ RUNNING: Final = "open-counters:running"
 WORKERS: Final = "open-counters:workers"
 # "<beat entry>" -> the start of the latest run that beat sent
 LAST_START: Final = "open-counters:last-start"
-# "<task>" -> the start of the latest run that never finished
+# "<task>" -> when its latest run that never finished was lost, as far as
+# known
 LAST_UNFINISHED: Final = "open-counters:last-unfinished"
 STATE_SECONDS: Final = 7 * 24 * 60 * 60
 
 FLUSH_SECONDS: Final = 30
 # A worker without a sign of life for this long is gone: six missed ones.
 GONE_AFTER: Final = 180
-# Celery stops a run at its hard time limit. This much later it is lost.
+# Celery stops a run at its hard time limit. This much later it has ended,
+# also when nothing was written about it.
 LIMIT_MARGIN: Final = 120
 FORGET_WORKER_AFTER: Final = 24 * 60 * 60
 
@@ -155,31 +162,41 @@ def times(stored: Mapping[str, str]) -> dict[str, float]:
     return {name: float(value) for name, value in stored.items()}
 
 
-def is_lost(entry: Entry, workers: Mapping[str, float], now: float) -> bool:
-    """Whether a run can no longer end: its worker is gone, or it is past
-    its hard time limit. The worker's clean-up and the page both ask this."""
+class EntryState(Enum):
+    RUNNING = "running"
+    # Its worker is gone, and took the run with it.
+    LOST = "lost"
+    # The run ended, and its end could not be written.
+    LEFT_BEHIND = "left behind"
+
+
+def _is_gone(entry: Entry, workers: Mapping[str, float], now: float) -> bool:
+    # A new worker may run a task before its first sign of life.
+    return now - workers.get(entry.worker, entry.started) > GONE_AFTER
+
+
+def entry_state(entry: Entry, workers: Mapping[str, float], now: float) -> EntryState:
+    """What an entry says. The worker's clean-up and the page both ask this."""
+    gone = _is_gone(entry, workers, now)
     limit = (
         settings.CELERY_TASK_TIME_LIMIT
         if entry.label == OTHER
         else scheduled_jobs.hard_limit(entry.label)
     )
-    if now - entry.started > limit + LIMIT_MARGIN:
-        return True
-    # A new worker may run a task before its first sign of life.
-    return now - workers.get(entry.worker, entry.started) > GONE_AFTER
+    # The last time that the worker is known to have lived.
+    alive = workers.get(entry.worker, entry.started) if gone else now
+    if alive - entry.started > limit + LIMIT_MARGIN:
+        return EntryState.LEFT_BEHIND
+    return EntryState.LOST if gone else EntryState.RUNNING
 
 
-def _unfinished(runs: Sequence[Entry]) -> list[Command]:
+def _unfinished(label: str, lost: float) -> list[Command]:
     window = counters.window_key("worker", _time())
     return [
-        command
-        for run in runs
-        for command in (
-            ("HINCRBY", window, f"unfinished:{run.label}", 1),
-            ("EXPIRE", window, counters.KEEP_SECONDS),
-            ("HSET", LAST_UNFINISHED, run.label, int(run.started)),
-            ("EXPIRE", LAST_UNFINISHED, STATE_SECONDS),
-        )
+        ("HINCRBY", window, f"unfinished:{label}", 1),
+        ("EXPIRE", window, counters.KEEP_SECONDS),
+        ("HSET", LAST_UNFINISHED, label, int(lost)),
+        ("EXPIRE", LAST_UNFINISHED, STATE_SECONDS),
     ]
 
 
@@ -196,8 +213,6 @@ class _Run:
 @dataclass(slots=True)
 class _Child:
     field: str
-    # When this process took its slot. An older run there was another's.
-    since: float
     run: _Run | None = None
 
 
@@ -232,7 +247,9 @@ def child_started(slot: int | None = None) -> None:
     if slot is None:
         # billiard sets it on each pool process. A solo worker has none.
         slot = getattr(current_process(), "index", 0)
-    _child = _Child(field=f"{token}:{slot}", since=_time())
+    _child = _Child(field=f"{token}:{slot}")
+    # The process that had this slot is gone, and so is its run.
+    counters.write([("HDEL", RUNNING, _child.field)])
 
 
 @_quietly
@@ -244,7 +261,6 @@ def run_started(task: Any) -> None:
     _child.run = _Run(label, _clock())
     window = counters.window_key("worker", now)
     commands: list[Command] = [
-        ("HGET", RUNNING, _child.field),
         ("HSET", RUNNING, _child.field, f"{label}|{int(now * 1000)}"),
         ("HINCRBY", window, f"started:{label}", 1),
         ("EXPIRE", window, counters.KEEP_SECONDS),
@@ -255,14 +271,7 @@ def run_started(task: Any) -> None:
             ("HSET", LAST_START, entry, int(now)),
             ("EXPIRE", LAST_START, scheduled_jobs.STATE_SECONDS),
         ]
-    replies = counters.write(commands)
-    if not replies or replies[0] is None:
-        return
-    before = _entry(_child.field, replies[0])
-    # This process has ended every run of its own, also one whose end it
-    # could not write. So only an older one never finished.
-    if before is not None and before.started < _child.since:
-        counters.write(_unfinished([before]))
+    counters.write(commands)
 
 
 @_quietly
@@ -276,7 +285,7 @@ def run_outcome(request: Any, outcome: str) -> None:
 @_quietly
 def run_ended(task: Any, state: str | None) -> None:
     """Count the run. Celery gives no ``state`` when the process is about to
-    exit: then the run stays, and the next child finds it."""
+    exit: then the run is lost, and the main process counts it."""
     if _child is None or _child.run is None or task.request.is_eager:
         return
     run, _child.run = _child.run, None
@@ -330,6 +339,21 @@ def main_tick() -> None:
 
 
 @_quietly
+def run_lost(task: Any, task_id: str | None, error: object) -> None:
+    """Count a run of this worker that Celery stopped at its hard time limit,
+    or that lost its process.
+
+    For a hard time limit Celery sends the signal twice, and only one of the
+    two has the run's request. So the run counts once.
+    """
+    if _main is None or not isinstance(error, TimeLimitExceeded | WorkerLostError):
+        return
+    if task_id is None or task.request.id != task_id:
+        return
+    counters.write(_unfinished(_label(task.name), _time()), helper=False)
+
+
+@_quietly
 def main_stopped() -> None:
     """The worker stops as it should. It leaves no token, so nobody waits
     for its next sign of life."""
@@ -337,10 +361,15 @@ def main_stopped() -> None:
     if _main is None:
         return
     main, _main = _main, None
-    counters.write(
-        [*_marks(main), ("HDEL", WORKERS, main.token)],
-        helper=False,
-    )
+    commands = [*_marks(main), ("HDEL", WORKERS, main.token)]
+    # After a cold stop Celery forgets the runs that it cut off, so none is
+    # active then either. Those stay, for another worker to count.
+    if not worker_state.active_requests and not worker_state.should_terminate:
+        commands += [
+            ("HDEL", RUNNING, f"{main.token}:{slot}")
+            for slot in range(main.concurrency)
+        ]
+    counters.write(commands, helper=False)
 
 
 def _marks(main: _Main) -> list[Command]:
@@ -374,31 +403,32 @@ def _flush(main: _Main, now: float) -> None:
 
 
 def _sweep(now: float) -> None:
-    """Count the runs that no child will find, and forget old workers."""
+    """Count the runs of workers that are gone, and forget old workers.
+
+    An entry of a worker that lives stays, whatever its age. Its child may
+    start the next run in that slot at any moment.
+    """
     replies = counters.write([("HGETALL", RUNNING), ("HGETALL", WORKERS)], helper=False)
     if replies is None:
         return
-    running, workers = replies[0], times(replies[1])
-    lost = [entry for entry in entries(running) if is_lost(entry, workers, now)]
-    commands: list[Command] = [
-        ("HDEL", WORKERS, token)
-        for token, seen in workers.items()
-        if now - seen > FORGET_WORKER_AFTER
-    ]
-    # Asked again as it goes: only one worker gets it, and a child that has
-    # just started its next run in this slot counts the lost one itself.
-    taken = len(commands)
-    for entry in lost:
-        commands += [("HGET", RUNNING, entry.field), ("HDEL", RUNNING, entry.field)]
+    workers = times(replies[1])
+    gone = [entry for entry in entries(replies[0]) if _is_gone(entry, workers, now)]
+    old = [token for token, seen in workers.items() if now - seen > FORGET_WORKER_AFTER]
+    commands: list[Command] = [("HDEL", RUNNING, entry.field) for entry in gone]
+    commands += [("HDEL", WORKERS, token) for token in old]
     if not commands:
         return
     replies = counters.write(commands, helper=False)
     if replies is None:
         return
-    mine = [
-        entry
-        for entry, value in zip(lost, replies[taken::2], strict=True)
-        if value == running[entry.field]
+    # Another worker may look at the same time. Only one of them removes it.
+    lost = [
+        command
+        for entry, removed in zip(gone, replies, strict=False)
+        if removed and entry_state(entry, workers, now) is EntryState.LOST
+        for command in _unfinished(
+            entry.label, workers.get(entry.worker, entry.started)
+        )
     ]
-    if mine:
-        counters.write(_unfinished(mine), helper=False)
+    if lost:
+        counters.write(lost, helper=False)

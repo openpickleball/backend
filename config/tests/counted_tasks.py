@@ -8,13 +8,14 @@ from typing import Any
 
 import pytest
 from billiard.exceptions import SoftTimeLimitExceeded
-from celery import Task, shared_task
+from celery import Task, shared_task, signals
 from celery.app.trace import build_tracer
 from celery.exceptions import Ignore, Reject
 
 from config import celery_app, task_counters
 
 NAME = "config.tests.made_up_counted_task"
+TASK_ID = "made-up-task-id"
 
 
 @shared_task(bind=True, name=NAME, time_limit=300, max_retries=5)
@@ -44,7 +45,7 @@ def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
     empty ``outcome`` is for a task without arguments."""
     task = task or made_up_counted_task
     request: dict[str, Any] = {
-        "id": "made-up-task-id",
+        "id": TASK_ID,
         "delivery_info": {"routing_key": "default"},
         "hostname": "celery@made-up-host",
         "is_eager": False,
@@ -52,7 +53,7 @@ def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
     if entry:
         request["periodic_task_name"] = entry
     trace = build_tracer(task.name, task, app=celery_app)
-    trace("made-up-task-id", [outcome] if outcome else [], {}, request)
+    trace(TASK_ID, [outcome] if outcome else [], {}, request)
 
 
 @contextmanager
@@ -66,12 +67,34 @@ def child_process(slot: int = 0) -> Iterator[None]:
         task_counters.forget()
 
 
-def replace_child(slot: int = 0) -> None:
-    """The worker starts a new child in the slot of one that is gone."""
+@contextmanager
+def main_process(slot: int = 0) -> Iterator[None]:
+    """The main process of the child that this process was. After it, this
+    process is a new child in ``slot``, as when the old one is gone."""
     assert task_counters._child is not None
     token, _, _ = task_counters._child.field.partition(":")
-    task_counters._main = task_counters._Main(token)
+    task_counters._child = None
+    task_counters._main = task_counters._Main(token, concurrency=1)
+    yield
     task_counters.child_started(slot)
+
+
+def replace_child(slot: int = 0) -> None:
+    """The worker starts a new child in the slot of one that is gone."""
+    with main_process(slot):
+        pass
+
+
+def report_lost(error: Exception, task_id: str = TASK_ID) -> None:
+    """The signal that Celery's main process sends for a run that was lost,
+    with the request of the run ``TASK_ID``."""
+    made_up_counted_task.push_request(id=TASK_ID)
+    try:
+        signals.task_failure.send(
+            sender=made_up_counted_task, task_id=task_id, exception=error
+        )
+    finally:
+        made_up_counted_task.pop_request()
 
 
 @pytest.fixture

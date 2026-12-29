@@ -178,10 +178,17 @@ def count_success(sender: Any = None, **kwargs: Any) -> None:
 
 
 @task_failure.connect
-def count_failure(sender: Any = None, **kwargs: Any) -> None:
+def count_failure(
+    sender: Any = None,
+    task_id: str | None = None,
+    exception: BaseException | None = None,
+    **kwargs: Any,
+) -> None:
+    """In a child, a run that failed. In the main process, one that was lost."""
     from config import task_counters
 
     task_counters.run_outcome(sender.request, "failed")
+    task_counters.run_lost(sender, task_id, exception)
 
 
 @task_retry.connect

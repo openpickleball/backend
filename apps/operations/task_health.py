@@ -50,6 +50,7 @@ from apps.operations.dashboard import (
 from config import counters, operations, scheduled_jobs, task_counters
 from config.counters import WINDOW_SECONDS
 from config.scheduled_jobs import JobState, JobStatus
+from config.task_counters import EntryState
 
 if TYPE_CHECKING:
     from apps.operations.services import TimeRange
@@ -329,14 +330,16 @@ def running_now(view: View) -> dict[str, Any]:
     now = view.now.timestamp()
     rows = []
     for entry in sorted(found.running, key=lambda entry: entry.started):
+        state = task_counters.entry_state(entry, found.workers, now)
+        if state is EntryState.LEFT_BEHIND:
+            continue
         started = datetime.fromtimestamp(entry.started, UTC)
-        lost = task_counters.is_lost(entry, found.workers, now)
         rows.append(
             RunningRow(
                 entry.label,
                 f"{started:%Y-%m-%d %H:%M} UTC",
                 "Never finished"
-                if lost
+                if state is EntryState.LOST
                 else f"Running for {timesince(started, view.now)}",
             )
         )
@@ -351,7 +354,7 @@ def running_now(view: View) -> dict[str, Any]:
     return {
         "rows": rows,
         "unfinished": [
-            f"{task} (started {at:%Y-%m-%d %H:%M} UTC)" for task, at in unfinished
+            f"{task} (lost around {at:%Y-%m-%d %H:%M} UTC)" for task, at in unfinished
         ],
     }
 

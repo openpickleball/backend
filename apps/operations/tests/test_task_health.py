@@ -350,7 +350,7 @@ def test_the_runs_that_never_finished_stay_for_a_week(
 
     text = _html(_view(staff), "Running now")
 
-    assert f"{PING} (started 2026-03-09 10:02 UTC)" in text
+    assert f"{PING} (lost around 2026-03-09 10:02 UTC)" in text
     assert REPLAY not in text
     assert "made up" not in text
 

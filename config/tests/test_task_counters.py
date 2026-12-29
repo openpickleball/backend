@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from billiard.einfo import ExceptionInfo
 from celery import signals
-from celery.exceptions import TimeLimitExceeded, WorkerLostError
+from celery.exceptions import Reject, TimeLimitExceeded, WorkerLostError
 from celery.worker import state as worker_state
 from celery.worker.request import Request
 from django.conf import settings as django_settings
@@ -20,10 +20,12 @@ from django.conf import settings as django_settings
 from config import celery_app, counters, task_counters
 from config.tests.counted_tasks import (  # noqa: F401 - child is a fixture
     NAME,
+    TASK_ID,
     child,
     child_process,
     made_up_counted_task,
     replace_child,
+    report_lost,
     run,
 )
 from config.tests.counter_store import CounterStore
@@ -140,9 +142,11 @@ def test_od2_a_task_that_is_not_listed_counts_as_other(
 
 @pytest.mark.usefixtures("child")
 def test_each_task_run_costs_two_calls(counter_store: CounterStore) -> None:
+    before = counter_store.calls
+
     run(entry=ENTRY)
 
-    assert counter_store.calls == 2
+    assert counter_store.calls - before == 2
 
 
 @pytest.mark.usefixtures("child")
@@ -169,7 +173,7 @@ def test_nothing_outside_a_worker_child_counts(counter_store: CounterStore) -> N
 def test_an_eager_run_does_not_count(counter_store: CounterStore) -> None:
     made_up_counted_task.apply()
 
-    assert counter_store.calls == 0
+    assert counter_store.hashes == {}
 
 
 @pytest.mark.usefixtures("child")
@@ -214,24 +218,19 @@ def _dies(outcome: str = "exit") -> None:
         run(outcome)
 
 
-def test_a_run_whose_process_died_is_counted_by_the_next_process(
+def test_a_child_empties_the_slot_of_the_one_before_it(
     counter_store: CounterStore, clock: Clock
 ) -> None:
+    """The run in it is over. The main process counts it, not this one."""
     with child_process():
         _dies()
+        assert counter_store.hashes[task_counters.RUNNING]
         clock.move(400)
-        replace_child()
-        clock.move(1)
-        run()
-        run()
 
-    window = counters.window_key("worker", clock.now)
-    assert _counts(counter_store, window) == {
-        f"started:{NAME}": 2,
-        f"succeeded:{NAME}": 2,
-        f"unfinished:{NAME}": 1,
-    }
-    assert counter_store.hashes[task_counters.LAST_UNFINISHED] == {NAME: str(int(NOW))}
+        replace_child()
+
+    assert task_counters.RUNNING not in counter_store.hashes
+    assert task_counters.LAST_UNFINISHED not in counter_store.hashes
 
 
 @pytest.mark.usefixtures("child")
@@ -257,21 +256,37 @@ def test_a_run_whose_end_was_not_written_did_finish(
     assert task_counters.LAST_UNFINISHED not in counter_store.hashes
 
 
-@pytest.mark.usefixtures("child")
-def test_a_failure_that_the_main_process_reports_is_not_counted_too(
-    counter_store: CounterStore, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("error", "task_id", "count"),
+    [
+        (TimeLimitExceeded(300), TASK_ID, 1),
+        (WorkerLostError("made up"), TASK_ID, 1),
+        # The other signal of a hard time limit has no request of the run.
+        (TimeLimitExceeded(300), "another", 0),
+        # A message that is rejected ran to its end.
+        (Reject("made up"), TASK_ID, 0),
+    ],
+)
+def test_the_main_process_counts_the_runs_that_celery_lost(
+    counter_store: CounterStore,
+    main: list[int],
+    error: Exception,
+    task_id: str,
+    count: int,
 ) -> None:
-    """A hard time limit and a lost child are "never finished", found
-    through their slot."""
-    task_counters.forget()
-    task_counters.main_started()
+    report_lost(error, task_id)
 
-    for error in (TimeLimitExceeded(300), WorkerLostError("made up")):
-        signals.task_failure.send(
-            sender=made_up_counted_task, task_id="made-up", exception=error
-        )
+    assert _counts(counter_store) == ({f"unfinished:{NAME}": 1} if count else {})
+    assert counter_store.hashes.get(task_counters.LAST_UNFINISHED) == (
+        {NAME: str(int(NOW))} if count else None
+    )
 
-    assert counter_store.calls == 0
+
+@pytest.mark.usefixtures("child")
+def test_a_child_counts_no_lost_run(counter_store: CounterStore) -> None:
+    report_lost(WorkerLostError("made up"))
+
+    assert counter_store.hashes == {}
 
 
 @pytest.mark.usefixtures("child")
@@ -302,11 +317,13 @@ def test_an_expired_message_counts_as_nothing(counter_store: CounterStore) -> No
         message, app=celery_app, hostname="made-up", eventer=None, connection_errors=()
     )
 
+    before = counter_store.calls
+
     assert request.revoked()
 
     signals.task_revoked.disconnect(on_revoked)
     assert revoked == [True]
-    assert counter_store.calls == 0
+    assert counter_store.calls == before
 
 
 # The main process
@@ -400,7 +417,11 @@ def test_a_run_of_a_worker_that_is_gone_is_counted_once(
     _set_running(counter_store, "gone:0", NOW - 60)
     counter_store.hashes[task_counters.WORKERS] = {"gone": str(int(NOW - 30))}
 
-    _beats(clock, 20 * 60)
+    _beats(clock, 10 * 60)
+    # Another worker looks too.
+    task_counters.main_started()
+    task_counters.main_ready(1)
+    _beats(clock, 10 * 60)
 
     unfinished = [
         window[f"unfinished:{NAME}"]
@@ -410,7 +431,7 @@ def test_a_run_of_a_worker_that_is_gone_is_counted_once(
     assert unfinished == ["1"]
     assert task_counters.RUNNING not in counter_store.hashes
     assert counter_store.hashes[task_counters.LAST_UNFINISHED] == {
-        NAME: str(int(NOW - 60))
+        NAME: str(int(NOW - 30))
     }
 
 
@@ -462,25 +483,59 @@ def test_a_token_that_is_a_day_old_goes(
     assert len(workers) == 2
 
 
+def test_a_worker_that_is_stopped_cold_leaves_its_runs_to_be_counted(
+    counter_store: CounterStore,
+    clock: Clock,
+    main: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _beats(clock, 2)
+    [token] = counter_store.hashes[task_counters.WORKERS]
+    _set_running(counter_store, f"{token}:0", clock.now)
+    # Celery has already forgotten the runs that it cut off.
+    monkeypatch.setattr(worker_state, "should_terminate", True)
+
+    signals.worker_shutdown.send(sender=None)
+
+    assert counter_store.hashes[task_counters.RUNNING]
+    assert task_counters.WORKERS not in counter_store.hashes
+
+
+def test_a_run_that_goes_on_after_the_stop_stays(
+    counter_store: CounterStore, clock: Clock, main: list[int]
+) -> None:
+    _beats(clock, 2)
+    [token] = counter_store.hashes[task_counters.WORKERS]
+    _set_running(counter_store, f"{token}:0", clock.now)
+    main.append(1)
+
+    signals.worker_shutdown.send(sender=None)
+
+    assert counter_store.hashes[task_counters.RUNNING]
+
+
 @pytest.mark.parametrize(
-    ("started", "seen", "lost"),
+    ("started", "seen", "state"),
     [
-        (NOW - 60, NOW - 10, False),
-        (NOW - 170, NOW - 170, False),
-        (NOW - 190, NOW - 190, True),
+        (NOW - 60, NOW - 10, "running"),
+        (NOW - 170, NOW - 170, "running"),
+        (NOW - 190, NOW - 190, "lost"),
         # The first run of a new worker, before its first sign of life.
-        (NOW - 100, None, False),
-        (NOW - 190, None, True),
+        (NOW - 100, None, "running"),
+        (NOW - 190, None, "lost"),
         # The hard time limit is 300 seconds, and 2 minutes are added.
-        (NOW - 419, NOW, False),
-        (NOW - 421, NOW, True),
+        (NOW - 419, NOW, "running"),
+        (NOW - 421, NOW, "left behind"),
+        # The worker is gone, and lived for so long after the start.
+        (NOW - 1419, NOW - 1000, "lost"),
+        (NOW - 1421, NOW - 1000, "left behind"),
     ],
 )
-def test_when_a_run_is_lost(started: float, seen: float | None, lost: bool) -> None:
+def test_what_an_entry_says(started: float, seen: float | None, state: str) -> None:
     entry = task_counters.Entry("w", "w:0", NAME, started)
     workers = {} if seen is None else {"w": seen}
 
-    assert task_counters.is_lost(entry, workers, NOW) is lost
+    assert task_counters.entry_state(entry, workers, NOW).value == state
 
 
 def test_a_stored_run_that_cannot_be_read_is_left_out() -> None:

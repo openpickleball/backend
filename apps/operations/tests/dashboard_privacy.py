@@ -33,6 +33,7 @@ from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
+from celery.exceptions import WorkerLostError
 from django.apps import apps
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth import get_user_model
@@ -145,7 +146,8 @@ from config.logging import JsonFormatter
 from config.tests.counted_tasks import (
     child_process,
     made_up_counted_task,
-    replace_child,
+    main_process,
+    report_lost,
 )
 from config.tests.counted_tasks import run as run_task
 from config.tests.counter_store import CounterStore
@@ -790,7 +792,8 @@ def run_marked_tasks(at: datetime) -> None:
         with pytest.raises(SystemExit):
             run_task("exit")
         patch.setattr(task_counters, "_time", lambda: at.timestamp() + 1)
-        replace_child()
+        with main_process():
+            report_lost(WorkerLostError(MARK))
         run_task(MARK)
         with pytest.raises(SystemExit):
             run_task("exit")
