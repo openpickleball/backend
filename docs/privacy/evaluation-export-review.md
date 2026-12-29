@@ -219,7 +219,7 @@ If the key is lost, new exports get new `S-` codes, and only the check by submit
 
 **Decided: A** (2026-12-24).
 
-**Note, 2026-12-29:** the reset that option A names is withdrawn (#711), and Accounts stay. So the order of the steps no longer rules this out. The refusal still holds: the export does not run while a player or a submitter in it has not accepted the version (`MIN_PRIVACY_VERSION`).
+**Note, 2026-12-29:** the reset that option A names is withdrawn (#711), and Accounts stay. So the order of the steps no longer rules this out. The refusal still holds for Accounts that are not deleted: the export does not run while such a player or submitter in it has not accepted the version (`MIN_PRIVACY_VERSION`). It cannot check a deleted Account, whose acceptance is gone. What to do about those matches is open, in condition 4 of the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever).
 
 METHOD.md wants every counted match. ADR 0144 leaves these players' matches out of the volunteers' copies.
 

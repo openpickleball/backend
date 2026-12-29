@@ -6,7 +6,7 @@
 
 This answers the privacy review that issue #789 asks for. It records the project owner's answers of 2026-12-24 and nothing more. The export is built (`manage.py export_evaluation_data`), and the Privacy Policy version of answer 1 is 29, published on 2026-12-24 (`MIN_PRIVACY_VERSION`). No export may run yet: the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever) lists what is still open.
 
-Amended in place on 2026-12-29, by the owner's decision on #711: the pilot reset is withdrawn ([ADR 0152](0152-pilot-reset-recreates-the-database.md)) and Accounts stay. The order of the steps for question 9 counted on it, so an Account can now be older than the policy version. The refusal in that answer is what holds: the export does not run while a player or a submitter in it has not accepted the version.
+Amended in place on 2026-12-29, by the owner's decision on #711: the pilot reset is withdrawn ([ADR 0152](0152-pilot-reset-recreates-the-database.md)) and Accounts stay. The order of the steps for question 9 counted on it, so an Account can now be older than the policy version. The refusal in that answer still holds, but only for Accounts that are not deleted: the export does not run while such a player or submitter in it has not accepted the version. A deleted Account's acceptance is gone, so it cannot be checked. What to do about those matches is an open question, tracked in condition 4 of the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever).
 
 ## Context
 

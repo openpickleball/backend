@@ -119,7 +119,7 @@ Everyone else gets the neutral card of ADR 0140, "Rating not available". This re
 **9. The player is told on the consent screen.**
 
 - The consent text for `ratings:read` (`CONSENT_DESCRIPTIONS` in `apps/partners/scopes.py`) changes from "See OPEN ratings, yours included, as any partner can." to "See OPEN ratings, yours included, and show your rating card on the websites it registered with OPEN."
-- A player who linked an app before this change keeps their Link Consent, and is not asked again. No player consented to the old text: v0.3.0, tagged on 2026-12-27, has the new one, and the owner said on 2026-12-28 that production had no users (#711). And `RATING_CARDS_ENABLED` stays off until a Privacy Policy version that describes the card is live (point 10).
+- A player who linked an app before this change keeps their Link Consent, and is not asked again. No player consented to the old text: v0.3.0, tagged on 2026-12-27, has the new one, and the owner said on 2026-12-28 that production had no users (#711).
 - If real players exist when the build ships, this point must be decided again before it ships. The plain option then is to count only Link Consents given after the new consent text.
 
 ### Off until the Privacy Policy lists it
