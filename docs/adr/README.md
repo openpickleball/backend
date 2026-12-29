@@ -221,3 +221,4 @@ Add each record here when it merges.
 - [0172. A Club has a picture](0172-a-club-has-a-picture.md) (issue #885; built)
 - [0173. Players join Clubs, and a Club lists its members](0173-players-join-clubs.md) (issue #884; built)
 - [0174. A finished feature has no switch](0174-finished-features-have-no-switch.md) (issue #900; built)
+- [0175. A Club ranks its members](0175-a-club-ranks-its-members.md) (issue #886; built)

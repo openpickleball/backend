@@ -169,9 +169,10 @@ Match predictions, score simulations, rating cards, rating change emails, pictur
 Before the release:
 
 1. The backend change that asks players for the new Privacy Policy and Terms versions (#880) is merged just before the tag, so it is in this release. The change that publishes both pages (openpickleball/frontend#986, whose policy has Club members and Club pictures) is ready to merge, but waits until the release is live. The four policy passages that are still worded as conditional become true with the release.
-2. Players were told what `club_visibility` now covers (ADR 0173), with time to change it. The member lists show as soon as the release is live.
-3. The live app has all five picture storage variables: `PROFILE_PICTURES_BUCKET`, `PROFILE_PICTURES_ENDPOINT_URL`, `PROFILE_PICTURES_REGION`, `PROFILE_PICTURES_ACCESS_KEY_ID`, and `PROFILE_PICTURES_SECRET_ACCESS_KEY`. With none of them the app starts, but every upload answers 503. With only some of them it does not start, and the deploy fails, except that a missing region alone is not noticed.
-4. The deploy does not run around 23:20 UTC. The earlier release's worker can still be running then, and its daily rating email run forgets the rating notices that the new release stored in those minutes.
+2. Players were told what `club_visibility` now covers (ADR 0173), with time to change it, and that a Club ranks its members by rating (ADR 0175). They were told that `ranking_visibility`, `club_visibility`, or `search_visibility` each takes them out of a Club's ranking. The member lists and the rankings show as soon as the release is live.
+3. The Privacy Policy published with the release says that a Club ranks its members, with the names and ratings it shows and the settings that take a player out. The wording is on openpickleball/frontend#778. The drafted version 32 does not have it yet, so add it before openpickleball/frontend#986 is merged.
+4. The live app has all five picture storage variables: `PROFILE_PICTURES_BUCKET`, `PROFILE_PICTURES_ENDPOINT_URL`, `PROFILE_PICTURES_REGION`, `PROFILE_PICTURES_ACCESS_KEY_ID`, and `PROFILE_PICTURES_SECRET_ACCESS_KEY`. With none of them the app starts, but every upload answers 503. With only some of them it does not start, and the deploy fails, except that a missing region alone is not noticed.
+5. The deploy does not run around 23:20 UTC. The earlier release's worker can still be running then, and its daily rating email run forgets the rating notices that the new release stored in those minutes.
 
 The app's own screens can come later. Nothing breaks without them.
 
