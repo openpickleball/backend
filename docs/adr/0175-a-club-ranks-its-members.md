@@ -39,7 +39,7 @@ A player is listed only when every ranking may list them (ADR 0074, ADR 0077) an
 
 It is not a `club` filter on `list_rankings`:
 
-- The record a request is about is named by its OPEN Code in the path. The only OPEN Codes in a query are the players of a match prediction or a score simulation (ADR 0146, ADR 0160).
+- The request is about one Club, so the Club is in the path, as in every other operation on a Club.
 - An unknown Club has to be a 404, as in every other read of a Club.
 - `region`, `city`, and `area_too_small` mean nothing for a Club.
 
