@@ -158,6 +158,24 @@ from apps.ratings.year_ratings import YearRating
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
 
+# What a rating and a change are in every answer (issue #863, ADR 0170).
+SHOWN_RATING: Final = (
+    "It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, "
+    "so it can differ from the number OPEN calculates with."
+)
+SHOWN_CHANGE: Final = (
+    "It is the difference between the ratings before and after as they are "
+    "shown, at two decimals. A change from before OPEN did this has more "
+    "decimals."
+)
+_RATING: Final = f"The rating. {SHOWN_RATING}"
+_RATING_AFTER: Final = f"The rating after the change. {SHOWN_RATING}"
+_DELTA: Final = (
+    f"The change the live update made to the rating. {SHOWN_CHANGE} Null for a "
+    "replay or removed row, and when the rating before it was calculated in "
+    "another way."
+)
+
 # How much each kind of match counts, and what to show players, for every
 # rating's description (openpickleball/.github#14 as amended, issue #418,
 # ADR 0167).
@@ -349,7 +367,7 @@ class RatingOut(Schema):
     ``demonstration: true`` and can change.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     reliability_path: ReliabilityPathOut | None = Field(description=_RELIABILITY_PATH)
@@ -540,7 +558,7 @@ class PeakRatingOut(Schema):
     ``demonstration: true`` and can change.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_PEAK_RELIABILITY)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -645,7 +663,7 @@ class RatingHistoryItemOut(Schema):
 
     rating_format: RatingFormat
     kind: RatingChangeKind
-    rating: float = Field(description="The rating after the change.")
+    rating: float = Field(description=_RATING_AFTER)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -665,12 +683,7 @@ class RatingHistoryItemOut(Schema):
             "anyone else."
         )
     )
-    delta: float | None = Field(
-        description=(
-            "The change the live update made to the rating, as the engine gave "
-            "it. Null for a replay or removed row."
-        )
-    )
+    delta: float | None = Field(description=_DELTA)
 
 
 def reliability_path_out(state: RatingState) -> ReliabilityPathOut | None:
@@ -849,7 +862,7 @@ class PartnerPeakRatingOut(Schema):
     ``demonstration: true`` and can change.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_PEAK_RELIABILITY)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -996,7 +1009,7 @@ class PartnerRatingHistoryItemOut(Schema):
 
     rating_format: RatingFormat
     kind: RatingChangeKind
-    rating: float = Field(description="The rating after the change.")
+    rating: float = Field(description=_RATING_AFTER)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -1005,12 +1018,7 @@ class PartnerRatingHistoryItemOut(Schema):
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     official: bool = Field(description=_PARTNER_OFFICIAL)
     recorded_at: datetime = Field(description="When the change was recorded.")
-    delta: float | None = Field(
-        description=(
-            "The change the live update made to the rating, as the engine gave "
-            "it. Null for a replay or removed row."
-        )
-    )
+    delta: float | None = Field(description=_DELTA)
 
 
 def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryItemOut:
@@ -1065,7 +1073,7 @@ class StoredRatingOut(Schema):
     its reliability next to it.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -1082,7 +1090,8 @@ class StoredRatingOut(Schema):
 class YearRatingOut(Schema):
     """Your rating before and after one year, in one official rating.
 
-    Both are ratings as stored. OPEN gives no difference between them.
+    Both are the ratings stored then, as they are shown. OPEN gives no
+    difference between them.
     """
 
     rating_format: OfficialRatingFormat = Field(
@@ -1108,7 +1117,8 @@ class YearRatingOut(Schema):
 class MonthRatingOut(Schema):
     """Your rating before and after one month, in one official rating.
 
-    Both are ratings as stored. OPEN gives no difference between them.
+    Both are the ratings stored then, as they are shown. OPEN gives no
+    difference between them.
     """
 
     rating_format: OfficialRatingFormat = Field(
@@ -1170,9 +1180,8 @@ class MatchRatingChangeOut(Schema):
     """The change one match made to a player's rating (issue #465).
 
     On a player's match list it is the listed player's change, and on the
-    signed-in player's own matches it is theirs. It is the engine's stored
-    ``delta`` in ``singles`` or overall ``doubles``, never computed here
-    (hard rule 2). The player gets the one from OPEN's newest calculation of
+    signed-in player's own matches it is theirs. It is the change in
+    ``singles`` or overall ``doubles``. The player gets the one from OPEN's newest calculation of
     the match. Anyone else gets the one from the live update that first
     rated it, as the rating history shows it, so the two can see different
     numbers for one match. No OPEN rating is live yet, so every change carries
@@ -1182,13 +1191,13 @@ class MatchRatingChangeOut(Schema):
     delta: float = Field(
         description=(
             "The change the match made to the player's rating, in singles or "
-            "overall doubles, as the engine gave it. For the player it is from "
+            f"overall doubles. {SHOWN_CHANGE} For the player it is from "
             "the newest calculation of the match, so it can move when OPEN "
             "recalculates ratings, for example after a late match, a "
             "correction, or a void. For anyone else it is the delta in the "
             "player's rating history, from when the match was first rated, "
             "which does not move, so the two can differ. 0 when the match "
-            "left the rating the same."
+            "left the shown rating the same."
         )
     )
     provisional: bool = Field(
@@ -1212,7 +1221,7 @@ def match_rating_change_out(change: MatchRatingChange) -> MatchRatingChangeOut:
 
 
 _AVERAGE_RATING = (
-    "The plain mean of the current ratings, in this rating format, of the "
+    "The plain mean of the current ratings, as shown, in this rating format, of the "
     "{who} in the player's counted matches, one value per match and player. "
     "Only ratings the viewer may see count. Null when none counts, and "
     "always null for singles."
@@ -1762,7 +1771,7 @@ class RankingEntryOut(Schema):
     )
     code: str = Field(description="The player's OPEN Code.")
     display_name: str = Field(description="The player's display name.")
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     established: bool = Field(description=_ESTABLISHED)
@@ -2050,9 +2059,8 @@ class RatingSimulationOut(Schema):
         "count for another reason."
     )
     change: float | None = Field(
-        description="The change to your rating in the format, up or down, as "
-        "the rating engine gives it and not rounded for display. Null unless "
-        "outcome is estimated."
+        description="The change to your rating in the format, up or down. "
+        f"{SHOWN_CHANGE} Null unless outcome is estimated."
     )
     explanation: str | None = Field(
         description="Plain words to show with the outcome: why a win would "

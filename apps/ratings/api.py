@@ -53,7 +53,7 @@ player's current ratings and rating history are shown to the viewer
 (``apps.ratings.stats.rating_shown_to``: their Account is active; the
 delta, the scores, and the public engine config would let it solve for
 their rating at the match date). Otherwise
-``match`` is null; the stored ``delta`` is still shown. A doubles Match's
+``match`` is null; the change is still shown. A doubles Match's
 code stays out although the match list, which shows each Match's rating
 change, now lets a viewer work its category out in some cases (ADR 0156,
 accepted by the owner).

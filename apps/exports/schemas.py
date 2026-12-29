@@ -36,7 +36,7 @@ from apps.matches.models import (
 from apps.matches.schemas import MatchOut
 from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
-from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
+from apps.ratings.schemas import SHOWN_CHANGE, RatingHistoryItemOut, RatingOut
 
 FORMAT_VERSION: Final = "7"
 EXPORT_FILENAME: Final = "open-data-export.json"
@@ -468,7 +468,9 @@ class ExportRatingHistoryItemOut(RatingHistoryItemOut, _RatingDetail):
     names the causing match, whatever its format or status."""
 
     match: str | None = Field(description="The causing match's OPEN Code.")
-    delta: float | None = Field(description="The change a live update made.")
+    delta: float | None = Field(
+        description=f"The change a live update made. {SHOWN_CHANGE}"
+    )
 
 
 class ExportNotificationOut(Schema):
@@ -505,7 +507,8 @@ class ExportAuditEventOut(Schema):
 
     ``before`` and ``after`` appear only when the target is one of the
     Account's own records (the Account, its Player and privacy row, its
-    ratings, and its agreement rows), without row ids. The reason is
+    ratings, and its agreement rows), without row ids. The rating in a
+    ``rating.change`` event is the one shown to you. The reason is
     never included.
     """
 

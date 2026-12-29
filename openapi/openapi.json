@@ -2525,7 +2525,7 @@
         "type": "object"
       },
       "ExportAuditEventOut": {
-        "description": "One Audit Event about the Account's own records, or that it made.\n\n``before`` and ``after`` appear only when the target is one of the\nAccount's own records (the Account, its Player and privacy row, its\nratings, and its agreement rows), without row ids. The reason is\nnever included.",
+        "description": "One Audit Event about the Account's own records, or that it made.\n\n``before`` and ``after`` appear only when the target is one of the\nAccount's own records (the Account, its Player and privacy row, its\nratings, and its agreement rows), without row ids. The rating in a\n``rating.change`` event is the one shown to you. The reason is\nnever included.",
         "properties": {
           "action": {
             "title": "Action",
@@ -3699,7 +3699,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change a live update made.",
+            "description": "The change a live update made. It is the difference between the ratings before and after as they are shown, at two decimals. A change from before OPEN did this has more decimals.",
             "title": "Delta"
           },
           "demonstration": {
@@ -3779,7 +3779,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating after the change.",
+            "description": "The rating after the change. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -3919,7 +3919,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -4505,7 +4505,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, as shown, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
             "title": "Average Opponent Rating"
           },
           "average_opponent_reliability": {
@@ -4529,7 +4529,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, as shown, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
             "title": "Average Partner Rating"
           },
           "average_partner_reliability": {
@@ -4917,7 +4917,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -5599,7 +5599,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -5942,7 +5942,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -6477,10 +6477,10 @@
         "type": "object"
       },
       "MatchRatingChangeOut": {
-        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the engine's stored\n``delta`` in ``singles`` or overall ``doubles``, never computed here\n(hard rule 2). The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. No OPEN rating is live yet, so every change carries\n``demonstration: true`` and is not final.",
+        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the change in\n``singles`` or overall ``doubles``. The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. No OPEN rating is live yet, so every change carries\n``demonstration: true`` and is not final.",
         "properties": {
           "delta": {
-            "description": "The change the match made to the player's rating, in singles or overall doubles, as the engine gave it. For the player it is from the newest calculation of the match, so it can move when OPEN recalculates ratings, for example after a late match, a correction, or a void. For anyone else it is the delta in the player's rating history, from when the match was first rated, which does not move, so the two can differ. 0 when the match left the rating the same.",
+            "description": "The change the match made to the player's rating, in singles or overall doubles. It is the difference between the ratings before and after as they are shown, at two decimals. A change from before OPEN did this has more decimals. For the player it is from the newest calculation of the match, so it can move when OPEN recalculates ratings, for example after a late match, a correction, or a void. For anyone else it is the delta in the player's rating history, from when the match was first rated, which does not move, so the two can differ. 0 when the match left the shown rating the same.",
             "title": "Delta",
             "type": "number"
           },
@@ -6921,7 +6921,7 @@
         "type": "object"
       },
       "MonthRatingOut": {
-        "description": "Your rating before and after one month, in one official rating.\n\nBoth are ratings as stored. OPEN gives no difference between them.",
+        "description": "Your rating before and after one month, in one official rating.\n\nBoth are the ratings stored then, as they are shown. OPEN gives no\ndifference between them.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/StoredRatingOut",
@@ -9779,7 +9779,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -9875,7 +9875,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change the live update made to the rating, as the engine gave it. Null for a replay or removed row.",
+            "description": "The change the live update made to the rating. It is the difference between the ratings before and after as they are shown, at two decimals. A change from before OPEN did this has more decimals. Null for a replay or removed row, and when the rating before it was calculated in another way.",
             "title": "Delta"
           },
           "demonstration": {
@@ -9903,7 +9903,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating after the change.",
+            "description": "The rating after the change. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -10229,7 +10229,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12182,7 +12182,7 @@
             "type": "integer"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12448,7 +12448,7 @@
         "type": "string"
       },
       "RatingGapOut": {
-        "description": "Your results against teams rated about this much above or below yours.\n\nThe gap is the other team's rating minus your team's, both just before\nthe match. In doubles a team's rating is the plain mean of its players'.",
+        "description": "Your results against teams rated about this much above or below yours.\n\nThe gap is the other team's rating minus your team's, both just before\nthe match. In doubles a team's rating is the plain mean of its players'.\nIt is the gap OPEN calculates with, so near or below 2.5 it can differ\nfrom the gap between the ratings shown.",
         "properties": {
           "gap_from": {
             "anyOf": [
@@ -12567,7 +12567,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change the live update made to the rating, as the engine gave it. Null for a replay or removed row.",
+            "description": "The change the live update made to the rating. It is the difference between the ratings before and after as they are shown, at two decimals. A change from before OPEN did this has more decimals. Null for a replay or removed row, and when the rating before it was calculated in another way.",
             "title": "Delta"
           },
           "demonstration": {
@@ -12607,7 +12607,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating after the change.",
+            "description": "The rating after the change. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12703,7 +12703,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12772,7 +12772,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change to your rating in the format, up or down, as the rating engine gives it and not rounded for display. Null unless outcome is estimated.",
+            "description": "The change to your rating in the format, up or down. It is the difference between the ratings before and after as they are shown, at two decimals. A change from before OPEN did this has more decimals. Null unless outcome is estimated.",
             "title": "Change"
           },
           "demonstration": {
@@ -14023,7 +14023,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -14979,7 +14979,7 @@
         "type": "integer"
       },
       "YearRatingOut": {
-        "description": "Your rating before and after one year, in one official rating.\n\nBoth are ratings as stored. OPEN gives no difference between them.",
+        "description": "Your rating before and after one year, in one official rating.\n\nBoth are the ratings stored then, as they are shown. OPEN gives no\ndifference between them.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/StoredRatingOut",

@@ -42,8 +42,8 @@ inactive is only counted as left out. The frequent opponents and the
 highlights are the only personal insights that name other players.
 
 The match map (``get_my_match_map``, #786) gives the newest matches in one
-format, each with the opposing team's rating just before it, as the engine
-stored it, for a chart. It leaves out the same matches as the highlights,
+format, each with the opposing team's shown rating just before it (ADR
+0170), for a chart. It leaves out the same matches as the highlights,
 and names nobody.
 
 The group standing (``get_my_group_standing``, #738, ADR 0168) says where the

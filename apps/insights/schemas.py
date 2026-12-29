@@ -44,6 +44,7 @@ from apps.matches.schemas import ParticipantOut
 from apps.ratings.own_matches import RatedMatch
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    SHOWN_RATING,
     MonthRatingOut,
     RecordOut,
     YearRatingOut,
@@ -570,7 +571,7 @@ class HighlightMatchOut(Schema):
     )
     opponent_rating: float = Field(
         description="The other team's rating just before the match: "
-        "in doubles, the plain mean of the two players' ratings."
+        f"in doubles, the plain mean of the two players' ratings. {SHOWN_RATING}"
     )
     opponent_reliability: float = Field(
         description="The reliability of that rating as of just after the match, "
@@ -637,6 +638,8 @@ class RatingGapOut(Schema):
 
     The gap is the other team's rating minus your team's, both just before
     the match. In doubles a team's rating is the plain mean of its players'.
+    It is the gap OPEN calculates with, so near or below 2.5 it can differ
+    from the gap between the ratings shown.
     """
 
     name: Literal["much_lower", "lower", "even", "higher", "much_higher"] = Field(
@@ -770,7 +773,7 @@ class MatchMapItemOut(Schema):
     )
     opponent_rating: float = Field(
         description="The other team's rating just before the match: "
-        "in doubles, the plain mean of the two players' ratings."
+        f"in doubles, the plain mean of the two players' ratings. {SHOWN_RATING}"
     )
     opponent_reliability: float = Field(
         description="The reliability of opponent_rating as of just after the "
