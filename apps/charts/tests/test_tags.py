@@ -12,6 +12,7 @@ import pytest
 from django.template import Context, Template
 
 from apps.charts.components import (
+    CategoryHeatmap,
     ChartKind,
     ChartSeries,
     Heatmap,
@@ -32,6 +33,7 @@ from apps.charts.components import (
 
 START = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 HOUR = timedelta(hours=1)
+MIDNIGHT = datetime(2026, 12, 1, tzinfo=UTC)
 EVIL = "</script><img src=x onerror=alert(1)>\"'&<!--"
 
 
@@ -72,6 +74,14 @@ def every_component(text: str = "Some text", **fields: Any) -> dict[str, Any]:
         "heatmap": Heatmap(
             "heatmap", text, Unit.COUNT, points(1, None, 3), **available
         ),
+        "category_heatmap": CategoryHeatmap(
+            "category-heatmap",
+            text,
+            Unit.COUNT,
+            text,
+            [ChartSeries(text, (Point(MIDNIGHT, 1), Point(MIDNIGHT + 24 * HOUR, 3)))],
+            **available,
+        ),
         "timeline": Timeline(
             "timeline", text, [TimelineEvent(START, text, text)], **available
         ),
@@ -80,7 +90,7 @@ def every_component(text: str = "Some text", **fields: Any) -> dict[str, Any]:
 
 TAGS = tuple(every_component())
 CANVAS_TAGS = ("time_chart", "ranking_chart", "number_tile")
-TABLE_TAGS = (*CANVAS_TAGS, "heatmap")
+TABLE_TAGS = (*CANVAS_TAGS, "heatmap", "category_heatmap")
 
 
 def render(tag: str, component: Any) -> str:

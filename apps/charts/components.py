@@ -705,7 +705,7 @@ class Meter:
 
 @dataclass(frozen=True, slots=True)
 class HeatCell:
-    """One hour. ``level`` is 1 to 4, or zero, gap, or outside."""
+    """One hour or day. ``level`` is 1 to 4, or zero, gap, or outside."""
 
     level: str
     text: str = ""
@@ -713,9 +713,42 @@ class HeatCell:
 
 
 @dataclass(frozen=True, slots=True)
-class HeatDay:
+class HeatLine:
+    """One row: a day, or a name."""
+
     text: str
     cells: tuple[HeatCell, ...]
+
+
+def _highest(points: Iterable[PointLike]) -> float:
+    return max((abs(point.value or 0) for point in points), default=0)
+
+
+def _heat_cell(
+    point: PointLike, highest: float, display: _Display, where: str
+) -> HeatCell:
+    """The cell of a point, on the scale from zero to ``highest``."""
+    text = _point_text(point, display)
+    if point.value is None:
+        level = "gap"
+    elif not point.value:
+        level = "zero"
+    else:
+        level = str(math.ceil(abs(point.value) / highest * HEAT_LEVELS))
+    return HeatCell(level, text, f"{where}: {text}")
+
+
+def _heat_legend(highest: float, display: _Display) -> tuple[HeatCell, ...]:
+    """The key: what each level means, from no data to the highest."""
+    return (
+        HeatCell("gap", NO_DATA),
+        HeatCell("zero", display.text(0)),
+        *(
+            HeatCell(str(level), f"up to {display.text(highest * level / HEAT_LEVELS)}")
+            for level in range(1, HEAT_LEVELS + 1)
+            if highest
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -727,7 +760,7 @@ class Heatmap:
     unit: str
     points: Sequence[PointLike]
     available: bool = True
-    days: tuple[HeatDay, ...] = field(init=False)
+    days: tuple[HeatLine, ...] = field(init=False)
 
     def __post_init__(self) -> None:
         _check_id(self.id)
@@ -743,23 +776,16 @@ class Heatmap:
             raise ValueError("Each point of a heatmap must start on the hour.")
         object.__setattr__(self, "days", self._build_days())
 
-    def _build_days(self) -> tuple[HeatDay, ...]:
+    def _build_days(self) -> tuple[HeatLine, ...]:
         display = self._display
-        highest = max((abs(point.value or 0) for point in self.points), default=0)
+        highest = _highest(self.points)
         days: dict[date, list[HeatCell]] = {}
         for point in self.points:
             at = point.at.astimezone(UTC)
-            text = _point_text(point, display)
-            if point.value is None:
-                level = "gap"
-            elif not point.value:
-                level = "zero"
-            else:
-                level = str(math.ceil(abs(point.value) / highest * HEAT_LEVELS))
             cells = days.setdefault(at.date(), [HeatCell("outside")] * 24)
-            cells[at.hour] = HeatCell(level, text, f"{_time_text(at)}: {text}")
+            cells[at.hour] = _heat_cell(point, highest, display, _time_text(at))
         return tuple(
-            HeatDay(day.isoformat(), tuple(cells)) for day, cells in days.items()
+            HeatLine(day.isoformat(), tuple(cells)) for day, cells in days.items()
         )
 
     @property
@@ -775,20 +801,7 @@ class Heatmap:
 
     @property
     def legend(self) -> tuple[HeatCell, ...]:
-        """The key: what each level means, from no data to the highest."""
-        display = self._display
-        highest = max((abs(point.value or 0) for point in self.points), default=0)
-        return (
-            HeatCell("gap", NO_DATA),
-            HeatCell("zero", display.text(0)),
-            *(
-                HeatCell(
-                    str(level), f"up to {display.text(highest * level / HEAT_LEVELS)}"
-                )
-                for level in range(1, HEAT_LEVELS + 1)
-                if highest
-            ),
-        )
+        return _heat_legend(_highest(self.points), self._display)
 
     @property
     def hours(self) -> tuple[str, ...]:
@@ -825,6 +838,122 @@ class Heatmap:
         return tuple(
             Row(day.text, tuple(cell.text for cell in day.cells))
             for day in reversed(self.days)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryHeatmap:
+    """Daily points of several series: a row for each, a column for each day.
+
+    Every series has the same UTC days, and all rows share one scale. The
+    caller picks which rows to show and in which order. ``name_label`` says
+    what a row is, such as "Task".
+    """
+
+    id: str
+    title: str
+    unit: str
+    name_label: str
+    series: Sequence[ChartSeries]
+    available: bool = True
+
+    def __post_init__(self) -> None:
+        _check_id(self.id)
+        _check_text("title", self.title)
+        _check_text("name label", self.name_label)
+        object.__setattr__(self, "unit", Unit(self.unit))
+        object.__setattr__(self, "series", tuple(self.series))
+        if len({series.label for series in self.series}) != len(self.series):
+            raise ValueError("Each series needs a label of its own.")
+        for series in self.series:
+            _check_points(series.points, DAY)
+            if [point.at for point in series.points] != self._times:
+                raise ValueError("Every series needs the same times.")
+        if any(at.astimezone(UTC).time() != time(0) for at in self._times):
+            raise ValueError("Each point must be at midnight in UTC.")
+
+    @property
+    def _times(self) -> list[datetime]:
+        return [point.at for point in self.series[0].points] if self.series else []
+
+    @property
+    def _points(self) -> list[PointLike]:
+        return [point for series in self.series for point in series.points]
+
+    @property
+    def _dates(self) -> list[str]:
+        return [f"{at.astimezone(UTC):%Y-%m-%d}" for at in self._times]
+
+    @property
+    def _display(self) -> _Display:
+        return _display(self.unit, [point.value for point in self._points])
+
+    @property
+    def message(self) -> str:
+        """What shows instead of the heatmap, or an empty string."""
+        if not self.available:
+            return UNAVAILABLE
+        return "" if _has_values(self._points) else NO_DATA_YET
+
+    @property
+    def days(self) -> tuple[str, ...]:
+        """The month and day of each column."""
+        return tuple(day[5:] for day in self._dates)
+
+    @property
+    def lines(self) -> tuple[HeatLine, ...]:
+        display, highest, dates = self._display, _highest(self._points), self._dates
+        return tuple(
+            HeatLine(
+                series.label,
+                tuple(
+                    _heat_cell(point, highest, display, f"{series.label}, {day}")
+                    for point, day in zip(series.points, dates, strict=True)
+                ),
+            )
+            for series in self.series
+        )
+
+    @property
+    def legend(self) -> tuple[HeatCell, ...]:
+        return _heat_legend(_highest(self._points), self._display)
+
+    @property
+    def summary(self) -> tuple[str, ...]:
+        """The highest day, what each row adds up to, and the gaps."""
+        known = [
+            (point.value, series.label, day)
+            for series in self.series
+            for point, day in zip(series.points, self._dates, strict=True)
+            if point.value is not None
+        ]
+        if not known:
+            return ()
+        display = self._display
+        value, label, day = max(known, key=lambda cell: cell[0])
+        gaps = sum(
+            all(point.value is None for point in column)
+            for column in zip(*(series.points for series in self.series), strict=True)
+        )
+        totals = [
+            (series.label, sum(point.value or 0 for point in series.points))
+            for series in self.series
+        ]
+        return (
+            f"Highest {display.text(value)}: {label}, {day}.",
+            *(f"{name}: {display.text(total)} in all." for name, total in totals),
+            *([f"{_counted(gaps, 'day has', 'days have')} no data."] if gaps else []),
+        )
+
+    @property
+    def headers(self) -> tuple[str, ...]:
+        return (self.name_label, *self._dates)
+
+    @property
+    def rows(self) -> tuple[Row, ...]:
+        return tuple(
+            Row(line.text, tuple(cell.text for cell in line.cells))
+            for line in self.lines
         )
 
 
