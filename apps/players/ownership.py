@@ -37,13 +37,13 @@ def lock_own_player(player: Player, actor: "_User | AnonymousUser | None") -> Pl
     Call inside the transaction. The check uses the stored rows, so an
     instance changed in memory or loaded before a deactivation cannot pass.
     """
-    # The home club comes with it, unlocked (``of``), so reading it costs
-    # no query of its own.
-    locked = (
-        Player.objects.select_for_update(of=("self",))
-        .select_related("home_club")
-        .get(pk=player.pk)
-    )
+    # The Player alone: a row joined here would be the one from before a wait
+    # for the lock, so ``locked.home_club`` is read after it, with a query of
+    # its own.
+    locked = Player.objects.select_for_update().filter(pk=player.pk).first()
+    if locked is None:
+        # Hard-deleted meanwhile.
+        raise NotOwnPlayer(_NOT_OWN_PLAYER)
     if actor is None or actor.pk != locked.account_id:
         raise NotOwnPlayer(_NOT_OWN_PLAYER)
     owner_active = (
