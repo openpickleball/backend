@@ -48,7 +48,7 @@ Rules:
 
 ## The Tasks tab
 
-The tab (#807) has three sources. They answer different questions, so do not mix them up.
+What the tab (#807) says about schedules and runs has three sources. They answer different questions, so do not mix them up. The heartbeat, the workers, and the queues are live checks in `config/operations.py`.
 
 | Source | Answers | Lives |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ The tab (#807) has three sources. They answer different questions, so do not mix
 
 - A row of "Scheduled tasks" is one entry of the schedule. A row of "Task runs" is one task, whoever sent it, so its numbers also hold the runs that a request or a person started.
 - **Late:** no run succeeded for the grace time after one was due. **Failing:** runs failed since the last success. It is a warning at first, and a problem once the entry is also overdue, which is when the alert is sent. **Never ran:** OPEN knows of no success yet, and none is overdue.
-- While beat is stopped, the page shows entries as late, though no alert can say so: beat also sends the check that alerts. Once beat is back, the next run of `check-scheduled-jobs` gives each entry its grace time again. That takes up to 15 minutes, and until then the page still shows the entries as late.
+- While beat or the worker is stopped, the page shows entries as late, though no alert can say so: beat sends the check that alerts, and the worker runs it. Once they are back, the next run of `check-scheduled-jobs` gives each entry its grace time again. That takes up to 15 minutes, and until then the page still shows the entries as late.
 - **Never finished:** the run started, and its process was killed or stopped at the hard time limit. A long run is not that. The worker's main process counts such a run when Celery reports it. When the whole worker is gone, which means no sign of life for 3 minutes, another worker counts its runs, or the same one after it starts again. A worker does this only once its own writes to Valkey have worked for 3 minutes, and then once in each 5 minutes. So after a restart it takes about 4 minutes, and otherwise up to about 9. After an outage of Valkey, this wait gives every worker the time to say that it lives. Until the run is counted, "Running now" shows it as "Never finished". While Valkey stays slow, the wait starts again after each pause, so the runs of a worker that is gone are shown but not counted.
 - An entry in "Running now" alone proves nothing, because the end of a run may not have been written. An entry that is 2 minutes past its time limit, on a worker that lived that long, was left behind. The page leaves it out, and nothing counts it. One case remains where a run that ended counts as lost: its end was not written, neither a new child process nor a later run took its place, and the worker was killed before those 2 minutes were over.
 - The list of runs that never finished shows when each was lost, not when it started. For a worker that is gone, that is its last sign of life.
@@ -78,7 +78,7 @@ How long a write may take depends on the process:
 
 Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
 
-A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one have partly expired, so it stays a gap.
+A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one may have partly expired, so it stays a gap.
 
 ## Who sees what
 
