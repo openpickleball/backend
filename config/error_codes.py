@@ -163,7 +163,8 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "`external_id`. It is refused again, and that ends the hold. When the error "
         "item has `existing_code`, that is the earlier match's OPEN Code. A "
         "repeated `external_id` after a timeout means your first request "
-        "was recorded.",
+        "was recorded, but that match may be voided now: see "
+        "`duplicate_external_id` below.",
     ),
     _conflict(
         ConflictCode.PLATFORM_LINK_TAKEN,
@@ -236,8 +237,15 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         409,
         "On field `external_id`: your application already used this `external_id`.",
         Retry.NO,
-        "The earlier match is recorded. Use a new `external_id` only for a "
-        "different match: a retry with a new one counts the match twice.",
+        "Do not assume that the earlier match counts: it may be voided, and a "
+        "voided match keeps its `external_id`. Read the match that "
+        "`existing_code` names and check its `status`. If it is not voided, do "
+        "not send it again: a retry with a new `external_id` counts the match "
+        "twice. If you voided it by mistake or to move it to another Event, and "
+        "no player was disputing it then, a person can decide to send it again "
+        "once with a new `external_id`. Use that ID for every retry. Otherwise "
+        "do not send it again. A different match always needs its own "
+        "`external_id`.",
     ),
     ErrorCode(
         "missing",
