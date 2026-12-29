@@ -49,6 +49,30 @@ Each part has a `seen_by`: `ALL_STAFF`, `SUPERUSERS`, or a permission such as `m
 
 A judge must also respect this. It uses `view.may_see()` before it counts anything that is not for all staff, because its sentence is on the overview.
 
+## The privacy test
+
+`apps/operations/tests/test_dashboard_privacy.py` (#818) makes records with marked, made-up personal data. Then it runs every collector. A superuser, a moderator, and other staff each open every tab they may, in every range. An Account that is not staff must get a 404. The test looks for that data in the stored samples, the cache, the logs, and the pages. It reads the tabs and collectors from the code, so a new one is tested without more work.
+
+A person has to look at two things, so they are listed with a reason in `apps/operations/tests/reviewed_dashboard.py`:
+
+- **Every metric,** with its labels and who may see it.
+- **Every fact and section for all staff.** If your part should need a permission, set its `seen_by` and add nothing to the list. A tab that forgot its permission fails here.
+
+Read OD1 to OD10, OD26, and OD32 in ADR 0165 before you add an entry.
+
+When the test fails, it names the place and what it found:
+
+| Message | What to do |
+| --- | --- |
+| "holds" or a page name, with a kind such as "an OPEN Code" or "a row id" | Take the value out of the sample, cache, log line, or page. Never loosen the search |
+| "is not reviewed", "other labels", "seen by others" | Check the rules, then add or change the entry with its reason |
+| "is reviewed but" | The metric or part is gone or needs a permission now. Remove the entry |
+| "answers", "shows", or "hides" | Somebody gets a page or part they should not, or does not get theirs. Fix the code |
+| "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
+| "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
+
+A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
+
 ## Addresses
 
 Each tab has its own address, `operations/<tab>/`, with `?range=` for the time range. All of it works without JavaScript. The server sends the whole page, or only the panel (`fragment.html`) when HTMX asks for it.

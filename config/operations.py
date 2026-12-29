@@ -40,7 +40,7 @@ from kombu import Connection
 from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
-from apps.matches.models import Match, RatingFormat
+from apps.matches.models import OFFICIAL_RATING_FORMATS, Match, RatingFormat
 from apps.operations.thresholds import HEARTBEAT_LATE_AFTER
 from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
@@ -164,9 +164,13 @@ def _oldest_unrated_match() -> datetime | None:
 
 
 def _provisional_ratings() -> tuple[FormatCount, ...]:
+    """In singles and in doubles only. A count in a doubles category would
+    split players by gender division (ADR 0165, OD6)."""
     rows = (
         RatingState.objects.filter(
-            Q(calculated_as_of__isnull=True) | Q(live_updates_since_recalculation__gt=0)
+            Q(calculated_as_of__isnull=True)
+            | Q(live_updates_since_recalculation__gt=0),
+            rating_format__in=OFFICIAL_RATING_FORMATS,
         )
         .values("rating_format")
         .annotate(count=Count("pk"))
