@@ -688,7 +688,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     )
     # Who sees the player's Clubs (#884, ADR 0173): their home club on their
     # profile, and the player in each Club's member list and ranking (#886,
-    # ADR 0175). It replaces
+    # ADR 0175). It also keeps a match out of its Club's match list, whether
+    # or not the player is a member (#887, ADR 0176). It replaces
     # ``home_club_visibility`` and keeps its column, so every stored choice
     # stays and the previous release works on the same value; a later
     # release may rename the column. A player aged 13 to 17 cannot widen it
@@ -740,8 +741,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # ``SIGNED_IN`` for found, ``PRIVATE`` for left out, to every viewer,
     # the player included. A Club's member list, member count, and ranking
     # leave the player out too (#884, #886). It hides nothing else: the
-    # player can still be
-    # named in a match by OPEN Code. A player aged 13 to 17 cannot widen it
+    # player can still be named in a match by OPEN Code, and in the matches a
+    # Club lists (#887). A player aged 13 to 17 cannot widen it
     # (``update_privacy()``), and nothing changes it at 18. Its model
     # default is private, so a row made outside ``create_player()`` fails
     # closed; ``create_player()`` sets it for an adult.

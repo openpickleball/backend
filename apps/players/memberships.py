@@ -11,7 +11,8 @@ it). It has two rules for who is shown:
   search, the member count, and the Club's ranking (#886, ADR 0175) all come
   from it, so they always agree.
 - ``shows_clubs_q()``: this player shows their Clubs to other players. It is
-  the part without player search, for the Club's matches (#887) alone.
+  the part without player search, for the Club's matches (#887, ADR 0176)
+  alone, which also read each player's age (``apps.matches.club_matches``).
 
 Neither takes a viewer, on purpose: everyone gets the same answer, a Club
 admin and the player included, so no answer can say that somebody was left
@@ -76,6 +77,14 @@ def shows_clubs_q(prefix: str = "") -> Q:
     names one), empty on Players. A Player with no privacy row never matches.
     A match names several players, and a filter through its participants
     matches when one of them does, so check that every one does.
+
+    It reads the stored setting, not the age. The setting is locked before
+    18, but a release before Club members can store ``SIGNED_IN`` for such a
+    player, and the birth year and month are encrypted, so no SQL condition
+    can check them. ``visible_members()`` is safe, since it also needs
+    ``search_visibility``, which every release locks before 18. A caller
+    without that setting must read the age itself, as
+    ``apps.matches.club_matches`` does.
     """
     return Q(
         **{

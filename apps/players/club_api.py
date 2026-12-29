@@ -10,7 +10,8 @@ ADR 0173), through ``apps.players.memberships``.
 - ``GET /clubs/{code}/members`` (``list_club_members``): a Club's visible
   members, for any signed-in Account, with a search by name. It shares
   ``club_members_throttle`` with the Club's ranking (``list_club_rankings``,
-  ``apps.ratings.club_api``, #886).
+  ``apps.ratings.club_api``, #886) and its matches (``list_club_matches``,
+  ``apps.matches.club_api``, #887).
 
 The answers never say that a member was left out. ``get_club``
 (``apps.clubs.club_api``) has the member count, from the same rule.
@@ -65,8 +66,9 @@ class ClubMembersThrottle(FixedWindowThrottle):
     """Per-Account limits on who is in a Club: player search's fixed minute
     and day limits (ADR 0018), in counters of their own.
 
-    The member list, its search, and the Club's ranking share them, since
-    each gives the same names. Counted by the Account's primary key.
+    The member list, its search, the Club's ranking, and its matches share
+    them, since each gives names of players at the Club. Counted by the
+    Account's primary key.
     """
 
     def bucket(self, request: HttpRequest) -> str | None:
@@ -79,7 +81,7 @@ class ClubMembersThrottle(FixedWindowThrottle):
         )
 
 
-# One instance for both operations, so asking the two in turn gains nothing.
+# One instance for the three operations, so asking them in turn gains nothing.
 club_members_throttle = ClubMembersThrottle("club_members")
 
 
@@ -143,6 +145,7 @@ def join_club(request: HttpRequest, code: ClubCode) -> MyClubOut:
     `privacy.club_visibility` and `privacy.search_visibility` are both
     `signed_in`. While `privacy.ranking_visibility` is `signed_in` too, they
     also see you in the Club's ranking once you have an established rating.
+    The matches a Club lists do not depend on joining it (`list_club_matches`).
     """
     account = request_account(request)
     club = get_by_public_code(shown_clubs(), code)
@@ -226,8 +229,9 @@ def list_club_members(
     An unknown code gets 404, and so does a Club OPEN moderators took down,
     except for its own admins. Limited per Account to 30 requests a minute and
     300 a day, with or without `q`, counted together with requests for a
-    Club's ranking (`GET /api/v1/clubs/{code}/rankings`); past that the answer
-    is 429 with a Retry-After header.
+    Club's ranking (`GET /api/v1/clubs/{code}/rankings`) and its matches
+    (`GET /api/v1/clubs/{code}/matches`); past that the answer is 429 with a
+    Retry-After header.
     """
     readable = clubs_readable_by(request_account(request))
     club = get_by_public_code(readable.only("pk"), code)

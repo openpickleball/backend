@@ -10,8 +10,9 @@ Organizer member, which keeps only its own ``OrganizerInviteThrottle``
 ``ClubInviteThrottle`` (#230), and reporting a Club, which keeps only its
 own ``ClubReportThrottle`` (#888), and uploading and reporting a Club's
 picture, which keep only ``ClubPictureThrottle`` and
-``ClubPictureReportThrottle`` (#885), and a Club's member list and its
-ranking, which share one ``ClubMembersThrottle`` (#884, #886). Every partner operation (one with a
+``ClubPictureReportThrottle`` (#885), and a Club's member list, its
+ranking, and its matches, which share one ``ClubMembersThrottle`` (#884,
+#886, #887). Every partner operation (one with a
 ``PartnerAuth``) has only the per-application ``partner_throttle``
 (#119). The public operations (the rating status,
 #140) need no sign-in and have only a client IP throttle. The health
@@ -90,6 +91,7 @@ OWN_THROTTLE_OPERATIONS = {
     "report_club_picture",
     "list_club_members",
     "list_club_rankings",
+    "list_club_matches",
 }
 # Signed in by the browser session only (Log in with OPEN consent, #75):
 # the app client's session token must not answer a link request.
@@ -278,6 +280,7 @@ def test_club_report_has_only_its_own_throttle() -> None:
         ("report_club_picture", ClubPictureReportThrottle),
         ("list_club_members", ClubMembersThrottle),
         ("list_club_rankings", ClubMembersThrottle),
+        ("list_club_matches", ClubMembersThrottle),
     ],
 )
 def test_a_club_operation_has_only_its_own_throttle(
@@ -290,13 +293,15 @@ def test_a_club_operation_has_only_its_own_throttle(
     assert isinstance(only, throttle)
 
 
-def test_a_clubs_member_list_and_ranking_share_one_throttle() -> None:
+def test_a_clubs_members_ranking_and_matches_share_one_throttle() -> None:
     operations = _by_id()
 
     [members] = operations["list_club_members"].throttle_objects
     [ranking] = operations["list_club_rankings"].throttle_objects
+    [matches] = operations["list_club_matches"].throttle_objects
 
     assert members is ranking
+    assert members is matches
 
 
 def test_organizer_invite_has_only_its_own_throttle() -> None:
