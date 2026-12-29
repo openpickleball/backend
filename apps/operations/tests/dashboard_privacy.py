@@ -1,0 +1,692 @@
+"""Made-up records and the checks that the Operations dashboard shows none
+of them (#818, ADR 0165).
+
+``test_dashboard_privacy.py`` runs the checks on the real dashboard, and then
+with one rule broken at a time, when they must report it. Each check returns
+its problems as text, so an empty list means that it passed.
+
+What the checks do not cover:
+
+- A judge that counts guarded records without asking ``view.may_see``. Its
+  sentence is a plain number. ``test_tabs.py`` tests the judges.
+- Counters that OPEN writes to Valkey on a connection of its own (OD18). The
+  issue that adds them has to add them to ``recorded_cache``.
+"""
+
+import hashlib
+import ipaddress
+import json
+import logging
+import pickletools
+import re
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import timedelta
+from html import unescape
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urljoin, urlsplit
+
+import pytest
+from allauth.account.models import EmailAddress
+from allauth.socialaccount.models import SocialAccount
+from allauth.usersessions.models import UserSession
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.contrib.staticfiles import finders
+from django.core.cache import cache
+from django.core.cache.backends.locmem import LocMemCache
+from django.db import connection, models
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.text import slugify
+
+from apps.accounts.tests.factories import UserFactory
+from apps.clubs.models import (
+    OrganizerReport,
+    OrganizerReportReason,
+    OrganizerRereview,
+    OrganizerVerificationQuestion,
+    RereviewTrigger,
+)
+from apps.clubs.tests.factories import (
+    ClubFactory,
+    OrganizerFactory,
+    verification_request,
+)
+from apps.emails.models import QueuedEmail
+from apps.events.models import EventKind
+from apps.events.tests.factories import EventFactory
+from apps.exports.models import DataExport
+from apps.matches.models import MatchFormat, MatchStatus, RatingFormat, Team
+from apps.operations import registry, services
+from apps.operations.dashboard import Fact, Section, Tab
+from apps.operations.models import DailySample, Sample
+from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from apps.operations.services import TimeRange
+from apps.operations.tests.reviewed_dashboard import ReviewedMetric
+from apps.partners.models import ApplicationReview
+from apps.partners.tests.factories import approved_application
+from apps.platform_links.models import LinkSource, PlatformPlayerLink
+from apps.players.models import GenderDivision, Player
+from apps.players.tests.factories import PlayerFactory
+from apps.public_ids.codes import CodeType, normalize
+from apps.public_ids.models import IssuedCode
+from apps.ratings.models import RatingReplayRequest, ReplayReason
+from apps.ratings.services import replay_ratings
+from apps.ratings.tests.builders import PLAYED_ON, saved_match
+from apps.ratings.tests.factories import make_state
+from apps.webhooks.models import WebhookEventType
+from apps.webhooks.tests.factories import (
+    WebhookDeliveryFactory,
+    WebhookEndpointFactory,
+    WebhookEventFactory,
+)
+from config import operations
+from config.celery import HEARTBEAT_CACHE_KEY
+from config.logging import JsonFormatter
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+# In every text of the made-up records. No real text holds it.
+MARK: Final = "zqmark"
+IP_ADDRESSES: Final = ("203.0.113.77", "2001:db8::77")
+BIRTH_YEAR: Final = 1937
+# Each new row id is this or a little more, so an id is easy to find.
+FIRST_ROW_ID: Final = 1_918_270_001
+
+FRAGMENT: Final = {"HX-Request": "true"}
+REFRESH: Final = {**FRAGMENT, "X-Operations-Refresh": "true"}
+
+
+# The made-up records
+
+
+def start_row_ids_high() -> None:
+    """Postgres undoes this with the test's transaction."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT quote_ident(sequencename) FROM pg_sequences"
+            " WHERE schemaname = current_schema() AND max_value > %s",
+            [FIRST_ROW_ID],
+        )
+        for (sequence,) in cursor.fetchall():
+            cursor.execute(f"ALTER SEQUENCE {sequence} RESTART WITH {FIRST_ROW_ID}")
+
+
+def _player(number: int, division: str, **values: Any) -> Player:
+    player: Player = PlayerFactory.create(
+        account=UserFactory.create(email=f"{MARK}.player{number}@example.com"),
+        first_name=f"{MARK}first",
+        last_name=f"{MARK}last",
+        birth_year=BIRTH_YEAR,
+        gender_division=division,
+        city=f"{MARK} city",
+        region=f"{MARK} region",
+        **values,
+    )
+    return player
+
+
+def make_marked_records() -> None:
+    """Records of each kind the dashboard counts or could name."""
+    start_row_ids_high()
+    club = ClubFactory.create(
+        name=f"{MARK} club", city=f"{MARK} city", region=f"{MARK} region"
+    )
+    organizer = OrganizerFactory.create(name=f"{MARK} organizer")
+    event = EventFactory.create(
+        name=f"{MARK} event",
+        organizer=organizer,
+        club=club,
+        kind=EventKind.TOURNAMENT,
+    )
+    mens, womens = GenderDivision.MENS, GenderDivision.WOMENS
+    men = [_player(number, mens) for number in range(4)]
+    women = [_player(number, womens) for number in range(4, 8)]
+    player = men[0]
+    Player.objects.filter(pk=player.pk).update(
+        home_club=club, picture_key=MARK, picture_version=MARK
+    )
+    account = player.account
+    assert account is not None
+    EmailAddress.objects.create(user=account, email=account.email, verified=True)
+    SocialAccount.objects.create(user=account, provider="google", uid=f"{MARK}-uid")
+    for number, address in enumerate(IP_ADDRESSES):
+        UserSession.objects.create(
+            user=account,
+            ip=address,
+            session_key=f"{MARK}{number}",
+            user_agent=f"{MARK} browser",
+        )
+    DataExport.objects.create(account=account, content=f"{MARK} export")
+
+    application = approved_application(
+        name=f"{MARK} app",
+        client_id=f"{MARK}-client",
+        user=account,
+        purpose=f"{MARK} purpose",
+        security_contact_email=f"{MARK}.security@example.com",
+    )
+    PlatformPlayerLink.objects.create(
+        application=application,
+        platform_player_id=f"{MARK}-player",
+        player=player,
+        source=LinkSource.OAUTH_LINKED,
+        confirmed_by=account,
+        confirmed_at=timezone.now(),
+    )
+
+    # Rated matches of each rating format, then one that waits for a rating
+    # and one that is disputed.
+    for number, teams in enumerate((men, women, [men[0], women[0], men[1], women[1]])):
+        saved_match(
+            players={Team.A: teams[:2], Team.B: teams[2:]},
+            event=event,
+            external_id=f"{MARK}-doubles-{number}",
+            submitted_by_user=None,
+            submitted_by_application=application,
+        )
+    singles = {Team.A: men[:1], Team.B: men[1:2]}
+    saved_match(match_format=MatchFormat.SINGLES, players=singles, event=event)
+    RatingReplayRequest.objects.create(
+        earliest_date=PLAYED_ON, reason=ReplayReason.SCHEDULED
+    )
+    replay_ratings()
+    saved_match(match_format=MatchFormat.SINGLES, players=singles, event=event)
+    disputed, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players=singles,
+        event=event,
+        status=MatchStatus.DISPUTED,
+    )
+    newcomer = _player(8, womens)
+    for rating_format in RatingFormat.values:
+        make_state(newcomer, rating_format=rating_format)
+
+    request = verification_request(
+        organizer, clubs=[club], website=f"https://{MARK}.example.com", note=MARK
+    )
+    question = OrganizerVerificationQuestion.objects.create(
+        request=request, note=f"{MARK} question"
+    )
+    OrganizerVerificationQuestion.objects.filter(pk=question.pk).update(
+        asked_at=timezone.now() - timedelta(days=365)
+    )
+    OrganizerRereview.objects.create(
+        organizer=organizer, trigger=RereviewTrigger.ADMIN_ADDED
+    )
+    OrganizerReport.objects.create(
+        organizer=organizer, reporter=account, reason=OrganizerReportReason.OTHER
+    )
+    ApplicationReview.objects.create(application=application, flag_count=3)
+
+    endpoint = WebhookEndpointFactory.create(
+        application=application, url=f"https://{MARK}.example.com/hook"
+    )
+    WebhookDeliveryFactory.create(
+        webhook_event=WebhookEventFactory.create(
+            endpoint=endpoint,
+            event_type=WebhookEventType.MATCH_CONFIRMED,
+            match=disputed,
+            payload={"match": str(disputed.public_code), "name": MARK},
+        )
+    )
+    QueuedEmail.objects.create(
+        template="account/email/made_up",
+        from_email="noreply@example.com",
+        to=account.email,
+        subject=f"{MARK} subject",
+        body=f"{MARK} body",
+    )
+    cache.set(HEARTBEAT_CACHE_KEY, timezone.now())
+
+
+# CLAUDE.md, "Personal data": each identifying field, but the birth month,
+# which no search can tell from another number.
+IDENTIFYING_FIELDS: Final = (
+    "accounts.User.email",
+    "players.Player.display_name",
+    "players.Player.first_name",
+    "players.Player.last_name",
+    "players.Player.birth_year",
+    "players.Player.gender_division",
+    "players.Player.city",
+    "players.Player.region",
+    "players.Player.home_club",
+    "players.Player.picture_key",
+    "clubs.Organizer.name",
+    "platform_links.PlatformPlayerLink.platform_player_id",
+    "socialaccount.SocialAccount.uid",
+)
+# What else the dashboard must never name (OD3).
+OTHER_FIELDS: Final = (
+    "accounts.User.id",
+    "clubs.Club.name",
+    "clubs.Club.public_code",
+    "clubs.OrganizerVerificationQuestion.note",
+    "emails.QueuedEmail.to",
+    "emails.QueuedEmail.subject",
+    "events.Event.name",
+    "events.Event.public_code",
+    "matches.Match.external_id",
+    "matches.Match.public_code",
+    "partners.PartnerApplication.client_id",
+    "partners.PartnerApplication.name",
+    "players.Player.public_code",
+    "usersessions.UserSession.ip",
+    "usersessions.UserSession.user_agent",
+    "webhooks.WebhookEndpoint.url",
+    "webhooks.WebhookEvent.payload",
+)
+
+
+def field_is_marked(path: str) -> bool:
+    """Whether a stored value of this field would be found on a page."""
+    label, name = path.rsplit(".", 1)
+    values = apps.get_model(label)._default_manager.values_list(name, flat=True)
+    return any(find_personal_data(_text(value)) for value in values)
+
+
+# Finding personal data in a text
+
+_EMAIL: Final = re.compile(r"[^\s@\"'<>]+@[^\s@\"'<>]+\.\w+")
+_IP_V4: Final = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+_IP_V6: Final = re.compile(r"(?<![\w:.])[0-9a-f:]*:[0-9a-f:.]*[0-9a-f](?![\w:])", re.I)
+_DIVISION: Final = re.compile(
+    r"(?<![a-z])(?:wo)?men(?:['\u2019]?s)?(?![a-z])|mixed[ _-]doubles", re.I
+)
+_CODES: Final = {
+    kind: re.compile(
+        rf"(?<![a-z0-9]){kind.prefix}(?:-[a-z0-9]{{4}}){{{kind.length // 4}}}"
+        r"(?![a-z0-9])",
+        re.I,
+    )
+    for kind in CodeType
+}
+_ROW_ID: Final = re.compile(rf"(?<!\d)(?<!\d\.){str(FIRST_ROW_ID)[:5]}\d{{5}}(?!\d)")
+_BIRTH_YEAR: Final = re.compile(
+    rf"(?<![a-z0-9])(?<!\d\.){BIRTH_YEAR}(?![a-z0-9]|\.\d)", re.I
+)
+_THOUSANDS: Final = re.compile(r"(?<=\d)[,_\u00a0\u202f](?=\d{3}(?!\d))")
+
+
+def _is_ip_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _hashes() -> set[str]:
+    """The start of each usual hash of each address and OPEN Code."""
+    texts = {
+        *get_user_model()._default_manager.values_list("email", flat=True),
+        *IssuedCode.objects.values_list("code", flat=True),
+    }
+    return {
+        hashlib.new(name, text.encode(), usedforsecurity=False).hexdigest()[:16]
+        for text in texts
+        for name in ("md5", "sha1", "sha256")
+    }
+
+
+def find_personal_data(text: str) -> list[str]:
+    """The kinds of personal data in ``text``, each with what was found."""
+    text = unescape(text)
+    lower = text.lower()
+    plain_numbers = _THOUSANDS.sub("", text)
+    # An OPEN Code in any case, and with any separator or none.
+    compact = re.sub(r"[\W_]", "", text).upper()
+    codes = {
+        code
+        for code in IssuedCode.objects.values_list("code", flat=True)
+        if code.replace("-", "") in compact
+    }
+    for kind, pattern in _CODES.items():
+        codes |= {
+            found for raw in pattern.findall(text) if (found := normalize(raw, kind))
+        }
+    addresses = [
+        found
+        for pattern in (_IP_V4, _IP_V6)
+        for found in pattern.findall(text)
+        if _is_ip_address(found)
+    ]
+    kinds: dict[str, Iterable[str]] = {
+        "marked text": re.findall(rf"\S*{MARK}\S*", lower),
+        "an email address": _EMAIL.findall(text),
+        "an OPEN Code": codes,
+        "an IP address": addresses,
+        "a row id": _ROW_ID.findall(plain_numbers),
+        "a birth year": _BIRTH_YEAR.findall(plain_numbers),
+        "a gender division": _DIVISION.findall(text),
+        "a hash": [start for start in _hashes() if start in lower],
+    }
+    return [
+        f"{kind}: {', '.join(sorted(set(values))[:3])}"
+        for kind, values in kinds.items()
+        if values
+    ]
+
+
+def _text(value: object) -> str:
+    """A whole number without ".0", so that 1937.0 reads as a year."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, bytes):
+        return value.decode("latin-1")
+    if isinstance(value, dict | list):
+        return json.dumps(value)
+    return str(value)
+
+
+# What the dashboard stores, caches, and logs
+
+
+@contextmanager
+def recorded_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """The key and the content of each cache write made inside.
+
+    Every cache of the tests is a ``LocMemCache``, and ``set`` and ``add``
+    both end in ``_set``. Its value is pickled, so the texts and numbers in
+    an object are read too, such as the fields of a model instance.
+    """
+    written: list[str] = []
+    store = LocMemCache._set  # type: ignore[attr-defined]
+
+    def record(self: LocMemCache, key: str, value: bytes, *args: Any) -> None:
+        parts = [_text(arg) for _, arg, _ in pickletools.genops(value) if arg]
+        written.append(" ".join([key, *parts]))
+        store(self, key, value, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LocMemCache, "_set", record)
+        yield written
+
+
+def log_text(records: Iterable[logging.LogRecord]) -> str:
+    """Each line as it was logged, and as production writes it. The second
+    one is scrubbed, so the first one shows more."""
+    formatter = JsonFormatter()
+    return "\n".join(
+        f"{record.getMessage()}\n{formatter.format(record)}" for record in records
+    )
+
+
+def _found(place: str, text: str) -> list[str]:
+    return [f"{place} holds {kind}" for kind in find_personal_data(text)]
+
+
+def check_written(
+    cached: Iterable[str], records: Iterable[logging.LogRecord]
+) -> list[str]:
+    """The cache writes and the log lines. A check that failed was not
+    tested, so its log line is a problem of its own."""
+    records = list(records)
+    failed = [
+        f"not tested: {message}"
+        for message in dict.fromkeys(record.getMessage() for record in records)
+        if re.match(r"Operations (collector|check) .* failed: ", message)
+    ]
+    return [
+        *failed,
+        *_found("the cache", "\n".join(cached)),
+        *_found("the log", log_text(records)),
+    ]
+
+
+def run_collectors() -> None:
+    """Every collector, twice, and the daily roll-up between the days."""
+    now = timezone.now()
+    services.take_samples(now - timedelta(days=1))
+    services.take_samples(now)
+    services.roll_up(now)
+
+
+def check_samples() -> list[str]:
+    """Every column of every stored row but its own id."""
+    problems = []
+    stored: set[str] = set()
+    tables: tuple[type[models.Model], ...] = (Sample, DailySample)
+    for table in tables:
+        columns = [f.name for f in table._meta.concrete_fields if not f.primary_key]
+        for row in table._default_manager.values(*columns):
+            stored.add(row["metric"])
+            text = " ".join(_text(value) for value in row.values())
+            problems += _found(f"a sample of {row['metric']}", text)
+    return [
+        *dict.fromkeys(problems),
+        *(
+            f"not tested: {metric.name} stored nothing"
+            for metric in registry.metrics()
+            if metric.name not in stored
+        ),
+    ]
+
+
+# The reviewed lists
+
+
+def check_metrics(reviewed: Mapping[str, ReviewedMetric]) -> list[str]:
+    metrics = {metric.name: metric for metric in registry.metrics()}
+    problems = [f"{name} is not reviewed" for name in metrics.keys() - reviewed.keys()]
+    for name, entry in reviewed.items():
+        metric = metrics.get(name)
+        if metric is None:
+            problems.append(f"{name} is reviewed but does not exist")
+            continue
+        if set(metric.labels) != set(entry.labels):
+            problems.append(f"{name} has other labels than reviewed")
+        if metric.seen_by != entry.seen_by:
+            problems.append(f"{name} is seen by others than reviewed")
+        if not entry.why.strip():
+            problems.append(f"{name} has no reason")
+    return problems
+
+
+def facts_and_sections(tab: Tab) -> tuple[Fact | Section, ...]:
+    return (*tab.facts, *tab.sections)
+
+
+def check_open_parts(
+    tabs: Iterable[Tab], reviewed: Mapping[tuple[str, str], str]
+) -> list[str]:
+    """Each fact and section for all staff. This is what finds a new tab
+    without a permission: the server does what the part declares."""
+    parts = {
+        (tab.slug, part.title)
+        for tab in tabs
+        for part in facts_and_sections(tab)
+        if part.seen_by == ALL_STAFF
+    }
+    return [
+        *(
+            f"{tab}: {title!r} is open to all staff and not reviewed"
+            for tab, title in sorted(parts - reviewed.keys())
+        ),
+        *(
+            f"{tab}: {title!r} is reviewed but not open to all staff"
+            for tab, title in sorted(reviewed.keys() - parts)
+        ),
+        *(
+            f"{tab}: {title!r} has no reason"
+            for (tab, title), why in reviewed.items()
+            if not why.strip()
+        ),
+    ]
+
+
+# The pages
+
+
+def page_url(slug: str = "", time_range: TimeRange = TimeRange.DAY) -> str:
+    path = (
+        reverse("admin:operations_tab", args=[slug])
+        if slug
+        else reverse("admin:operations")
+    )
+    return f"{path}?range={time_range.slug}"
+
+
+def check_page(html: str) -> list[str]:
+    """The whole page, but the admin's header, which shows staff their own
+    address on every admin page."""
+    return find_personal_data(
+        re.sub(r'<div id="user-tools">.*?</div>', "", html, count=1, flags=re.DOTALL)
+    )
+
+
+def _may_see(account: "_User", seen_by: str) -> bool:
+    """OD26, worked out here and never with ``dashboard.may_see``."""
+    if seen_by == ALL_STAFF:
+        return True
+    if seen_by == SUPERUSERS:
+        return account.is_superuser
+    return seen_by in account.get_all_permissions()
+
+
+def check_access(client: Client, account: "_User", tabs: Iterable[Tab]) -> list[str]:
+    """What this person gets for each tab, in each form of the page.
+
+    ``client`` is signed in as ``account``.
+    """
+    problems = []
+    for headers in ({}, FRAGMENT, REFRESH):
+        response = client.get(page_url(), headers=headers)
+        expected = 200 if account.is_staff else 404
+        if response.status_code != expected:
+            problems.append(
+                f"the overview answers {response.status_code}, not {expected}"
+            )
+    overview = client.get(page_url()).content.decode()
+    for tab in tabs:
+        parts = {
+            **{
+                f'<th scope="row">{part.title}</th>': part.seen_by for part in tab.facts
+            },
+            **{f'id="ops-{slugify(p.title)}"': p.seen_by for p in tab.sections},
+            **{f'id="{part.id}"': part.seen_by for part in tab.charts},
+        }
+        visible = [mark for mark, who in parts.items() if _may_see(account, who)]
+        opens = account.is_staff and bool(visible)
+        expected = 200 if opens else 403 if account.is_staff else 404
+        for headers in ({}, FRAGMENT, REFRESH):
+            response = client.get(page_url(tab.slug), headers=headers)
+            if response.status_code != expected:
+                problems.append(
+                    f"{tab.slug} answers {response.status_code}, not {expected}"
+                )
+                continue
+            html = response.content.decode()
+            problems += [
+                f"{tab.slug} {'hides' if mark in visible else 'shows'} {mark}"
+                for mark in parts
+                if opens and (mark in html) != (mark in visible)
+            ]
+        for mark in (f'id="tile-{tab.slug}"', f'id="operations-tab-{tab.slug}"'):
+            if (mark in overview) != opens:
+                problems.append(f"the overview {'hides' if opens else 'shows'} {mark}")
+    return list(dict.fromkeys(problems))
+
+
+# Nothing from another host
+
+_LOADS: Final = frozenset(
+    {
+        *("src", "srcset", "poster", "data", "action", "formaction", "background"),
+        *("hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "data-url"),
+    }
+)
+_HREF_LOADS: Final = frozenset({"link", "use", "image", "base"})
+_CSS_URL: Final = re.compile(
+    r"(?:url\(|@import\s)\s*[\"']?([^\"')\s;]+)", re.IGNORECASE
+)
+_HOST: Final = "http://testserver"
+
+
+class _Loads(HTMLParser):
+    """Each address that the browser loads or sends to without a click on a
+    plain link. A plain link may lead out of OPEN."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: list[str] = []
+        self.stylesheets: list[str] = []
+        self._in_style = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {name: value or "" for name, value in attrs}
+        self._in_style = tag == "style"
+        for name, value in values.items():
+            if name == "srcset":
+                self.urls += [one.split()[0] for one in value.split(",") if one.strip()]
+            elif name in _LOADS or (
+                name in ("href", "xlink:href") and tag in _HREF_LOADS
+            ):
+                self.urls.append(value)
+            elif name == "style":
+                self.urls += _CSS_URL.findall(value)
+        if tag == "link" and "stylesheet" in values.get("rel", ""):
+            self.stylesheets.append(values.get("href", ""))
+        if tag == "meta" and values.get("http-equiv", "").lower() == "refresh":
+            self.urls += re.findall(r"url=['\"]?([^'\"]+)", values.get("content", ""))
+
+    def handle_data(self, data: str) -> None:
+        if self._in_style:
+            self.urls += _CSS_URL.findall(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        self._in_style = False
+
+
+def _is_elsewhere(url: str) -> bool:
+    if url.startswith("data:"):
+        return False
+    target = urlsplit(urljoin(f"{_HOST}/", url.strip()))
+    return f"{target.scheme}://{target.netloc}" != _HOST
+
+
+def check_no_other_host(html: str, headers: Mapping[str, str]) -> list[str]:
+    """The page, our stylesheets, and what the policy would let it load."""
+    page = _Loads()
+    page.feed(html)
+    problems = [f"the page loads {url}" for url in page.urls if _is_elsewhere(url)]
+    for href in page.stylesheets:
+        path = finders.find(urlsplit(href).path.partition("/static/")[2])
+        if path is None:
+            problems.append(f"not tested: the stylesheet {href}")
+            continue
+        problems += [
+            f"{href} loads {url}"
+            for url in _CSS_URL.findall(Path(path).read_text())
+            if _is_elsewhere(url)
+        ]
+    policy = headers.get("Content-Security-Policy") or headers.get(
+        "Content-Security-Policy-Report-Only", ""
+    )
+    if not policy:
+        problems.append("the page has no Content Security Policy")
+    problems += [
+        f"the policy allows {source}"
+        for directive in policy.split(";")
+        for source in directive.split()[1:]
+        if source not in ("'self'", "'none'", "data:")
+    ]
+    return problems
+
+
+# The broker
+
+
+def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The one made-up part of the dashboard: no test asks Valkey."""
+    names = operations._queue_names()
+    monkeypatch.setattr(
+        operations, "broker_queue_sizes", lambda: dict.fromkeys(names, 2)
+    )
+    monkeypatch.setattr(operations, "_consuming_queues", lambda: frozenset(names))
