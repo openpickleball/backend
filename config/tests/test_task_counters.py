@@ -380,12 +380,13 @@ def test_the_main_process_measures_how_busy_the_children_are(
 def test_the_main_process_writes_at_most_twice_a_minute(
     counter_store: CounterStore, clock: Clock, main: list[int]
 ) -> None:
-    clock.move(152)
-    _beats(clock, 2)
+    """And looks for lost runs once in each 5 minutes."""
+    _beats(clock, 60 * 5)
     before = counter_store.calls
-    _beats(clock, 60 * 4)
+    _beats(clock, 60 * 10)
 
-    assert counter_store.calls - before <= 8
+    # Each window may end between two of them.
+    assert counter_store.calls - before <= 2 * 10 + 2 + 2
 
 
 def test_the_main_process_starts_no_thread(
@@ -478,7 +479,7 @@ def test_a_token_that_is_a_day_old_goes(
         "recent": str(int(NOW - 3600)),
     }
 
-    _beats(clock, 2)
+    _beats(clock, 5 * 60)
 
     workers = counter_store.hashes[task_counters.WORKERS]
     assert "old" not in workers

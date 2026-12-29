@@ -225,6 +225,8 @@ class _Main:
     busy: int = 0
     flushed: float | None = None
     swept: int = 0
+    # Since when every write of this process has worked.
+    working_since: float | None = None
 
 
 _child: _Child | None = None
@@ -350,7 +352,7 @@ def run_lost(task: Any, task_id: str | None, error: object) -> None:
         return
     if task_id is None or task.request.id != task_id:
         return
-    counters.write(_unfinished(_label(task.name), _time()), helper=False)
+    _write_from(_main, _unfinished(_label(task.name), _time()))
 
 
 @_quietly
@@ -370,6 +372,17 @@ def main_stopped() -> None:
             for slot in range(main.concurrency)
         ]
     counters.write(commands, helper=False)
+
+
+def _write_from(
+    main: _Main, commands: list[Command], *, completes: bool = False
+) -> list[Any] | None:
+    replies = counters.write(commands, helper=False, completes=completes)
+    if replies is None:
+        main.working_since = None
+    elif main.working_since is None:
+        main.working_since = _clock()
+    return replies
 
 
 def _marks(main: _Main) -> list[Command]:
@@ -394,33 +407,36 @@ def _flush(main: _Main, now: float) -> None:
     # not look like a quiet one later (OD23).
     main.ticks = main.busy = 0
     main.flushed = _clock()
-    if counters.write(commands, helper=False) is None:
+    if _write_from(main, commands) is None or main.working_since is None:
         return
     window = counters.window_start(now)
-    if main.swept != window:
+    # After a failure of Valkey no worker could say that it lives. Give the
+    # others as long as it takes to look gone.
+    waited = _clock() - main.working_since >= GONE_AFTER
+    if waited and main.swept != window and _sweep(main, now):
         main.swept = window
-        _sweep(now)
 
 
-def _sweep(now: float) -> None:
+def _sweep(main: _Main, now: float) -> bool:
     """Count the runs of workers that are gone, and forget old workers.
 
     An entry of a worker that lives stays, whatever its age. Its child may
-    start the next run in that slot at any moment.
+    start the next run in that slot at any moment. False means that it could
+    not look, so it is worth another try.
     """
-    replies = counters.write([("HGETALL", RUNNING), ("HGETALL", WORKERS)], helper=False)
+    replies = _write_from(main, [("HGETALL", RUNNING), ("HGETALL", WORKERS)])
     if replies is None:
-        return
+        return False
     workers = times(replies[1])
     gone = [entry for entry in entries(replies[0]) if _is_gone(entry, workers, now)]
     old = [token for token, seen in workers.items() if now - seen > FORGET_WORKER_AFTER]
     commands: list[Command] = [("HDEL", RUNNING, entry.field) for entry in gone]
     commands += [("HDEL", WORKERS, token) for token in old]
     if not commands:
-        return
-    replies = counters.write(commands, helper=False)
+        return True
+    replies = _write_from(main, commands, completes=True)
     if replies is None:
-        return
+        return False
     # Another worker may look at the same time. Only one of them removes it.
     lost = [
         command
@@ -431,4 +447,6 @@ def _sweep(now: float) -> None:
         )
     ]
     if lost:
-        counters.write(lost, helper=False)
+        # What was removed is found by nobody else.
+        _write_from(main, lost, completes=True)
+    return True

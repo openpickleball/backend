@@ -78,7 +78,10 @@ def main_process(slot: int = 0) -> Iterator[None]:
     assert task_counters._child is not None
     token, _, _ = task_counters._child.field.partition(":")
     task_counters._child = None
-    task_counters._main = task_counters._Main(token, concurrency=1)
+    # Its writes have worked for long, so it looks for lost runs at once.
+    task_counters._main = task_counters._Main(
+        token, concurrency=1, working_since=float("-inf")
+    )
     yield
     task_counters.child_started(slot)
 

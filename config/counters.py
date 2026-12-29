@@ -23,8 +23,9 @@ What a caller of ``write()`` can rely on:
 A count may be lost, or counted twice when Valkey did the work and its
 answer was lost. Both are accepted (OD23).
 
-The caller must not write from two threads at once. A worker process has
-one that does.
+Writes of one process run one after the other. The worker's main process may
+have two threads that write: as it stops, Celery fires its timers on a thread
+of their own, and one of them can report a hard time limit.
 """
 
 import logging
@@ -130,6 +131,9 @@ class _Writer:
 
     def __init__(self) -> None:
         self.pid = os.getpid()
+        # A thread waits for the one that writes. A signal handler may write
+        # in the middle of a write of its own thread.
+        self.lock = threading.RLock()
         self.paused_until = 0.0
         self.client: redis.Redis | None = None
         self.jobs: queue.SimpleQueue[_Job | None] = queue.SimpleQueue()
@@ -137,13 +141,10 @@ class _Writer:
         # The queue that the helper thread reads.
         self.helped: queue.SimpleQueue[_Job | None] | None = None
 
-    def pause(self) -> None:
-        """Start again later, with a new connection."""
+    def give_up(self, error: str) -> None:
+        """Pause, and start again later with a new connection."""
         self.paused_until = _clock() + PAUSE_SECONDS
         self.drop()
-
-    def give_up(self, error: str) -> None:
-        self.pause()
         logger.warning(
             "The counters were not written: %s. This process counts nothing "
             "for %d seconds.",
@@ -152,10 +153,11 @@ class _Writer:
         )
 
     def judge(self, began: float) -> None:
-        """Pause after a write that worked but was slow."""
+        """Pause after a write that worked but was slow. The connection
+        stays: opening it may have been the slow part."""
         if time.monotonic() - began <= SLOW_SECONDS:
             return
-        self.pause()
+        self.paused_until = _clock() + PAUSE_SECONDS
         logger.warning(
             "The counters were slow: a write took more than %s seconds. This "
             "process counts nothing for %d seconds.",
@@ -221,7 +223,9 @@ def forget() -> None:
     _writer = _reader = None
 
 
-def write(commands: Sequence[Command], *, helper: bool = True) -> list[Any] | None:
+def write(
+    commands: Sequence[Command], *, helper: bool = True, completes: bool = False
+) -> list[Any] | None:
     """Run ``commands`` in one transaction, and return their replies.
 
     None means that nothing is known: this process is paused, or Valkey
@@ -230,15 +234,21 @@ def write(commands: Sequence[Command], *, helper: bool = True) -> list[Any] | No
     ``helper`` False starts no thread, for the worker's main process: it
     forks children, and a fork beside a second thread can hang the child.
     There the socket timeouts bound each step of the wait, not all of it.
+
+    ``completes`` is for the rest of a write that worked. It ignores the
+    pause, which that write may have started by being slow. Never use it in a
+    process that runs tasks, because it adds to their wait.
     """
     global _writer
     if _writer is None or _writer.pid != os.getpid():
         _writer = _Writer()
-    if _clock() < _writer.paused_until:
-        return None
-    if helper:
-        return _writer.write_with_helper(commands)
-    return _writer.write_here(commands)
+    writer = _writer
+    with writer.lock:
+        if _clock() < writer.paused_until and not completes:
+            return None
+        if helper:
+            return writer.write_with_helper(commands)
+        return writer.write_here(commands)
 
 
 def read(commands: Sequence[Command]) -> list[Any]:

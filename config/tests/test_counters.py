@@ -129,6 +129,30 @@ def test_od18_a_failure_is_logged_by_class_and_stops_counting_for_30_seconds(
     assert SECRET not in caplog.text
 
 
+@pytest.mark.parametrize("helper", [True, False])
+def test_a_failure_opens_a_new_connection_after_the_pause(
+    counter_store: CounterStore, monkeypatch: pytest.MonkeyPatch, helper: bool
+) -> None:
+    now = [1000.0]
+    opened: list[float] = []
+
+    def connect(seconds: float) -> CounterStore:
+        opened.append(seconds)
+        return counter_store
+
+    monkeypatch.setattr(counters, "_clock", lambda: now[0])
+    monkeypatch.setattr(counters, "_connect", connect)
+    counters.write(COUNT, helper=helper)
+    counter_store.error = ConnectionError(SECRET)
+    counters.write(COUNT, helper=helper)
+    counter_store.error = None
+    _wait_for_the_helpers()
+    now[0] += 31
+    counters.write(COUNT, helper=helper)
+
+    assert len(opened) == 2
+
+
 def _helpers() -> set[threading.Thread]:
     return {t for t in threading.enumerate() if t.name == counters.HELPER}
 
