@@ -68,7 +68,7 @@ def _counts(store: CounterStore, window: str = WINDOW) -> dict[str, int]:
 
 
 def test_od2_every_task_of_open_is_named() -> None:
-    celery_app.loader.import_default_modules()
+    celery_app.autodiscover_tasks(force=True)
     registered = {
         name
         for name, task in celery_app.tasks.items()
