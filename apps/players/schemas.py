@@ -28,6 +28,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
+from apps.clubs.schemas import ClubPictureOut
 from apps.players.age import age_group, age_limit_date, shown_age
 from apps.players.estimate import (
     REMOVE_ONLY_MESSAGE,
@@ -484,6 +485,33 @@ def home_club_out(player: Player) -> HomeClubOut | None:
     if club is None or club.taken_down_at is not None:
         return None
     return HomeClubOut(code=club.public_code, name=club.name)
+
+
+class MyClubOut(Schema):
+    """One of the player's own Clubs (#884), for the player alone."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    name: str
+    city: str
+    region: str
+    picture: ClubPictureOut | None = Field(
+        description="The Club's picture; null when it has none or pictures are off."
+    )
+    home_club: bool = Field(description="Whether it is the player's home club.")
+
+
+class ClubMemberOut(Schema):
+    """A member of a Club, as every signed-in Account sees one (#884)."""
+
+    code: str
+    display_name: str
+
+
+class ClubMembersOut(Schema):
+    """One page of a Club's members, and how many the list has in all."""
+
+    items: list[ClubMemberOut]
+    count: int
 
 
 class SignupDetailsOut(Schema):

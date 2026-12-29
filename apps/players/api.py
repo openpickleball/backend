@@ -498,6 +498,18 @@ class PlayerSearchOut(Schema):
     )
 
 
+def name_match_q(text: str) -> Q:
+    """Players whose display name, or a word in it after a space or a hyphen,
+    starts with ``text``, case insensitive. Django escapes LIKE wildcards, so
+    ``%``, ``_``, and ``\\`` match literally. For player search and a Club's
+    member list (#884)."""
+    return (
+        Q(display_name__istartswith=text)
+        | Q(display_name__icontains=f" {text}")
+        | Q(display_name__icontains=f"-{text}")
+    )
+
+
 def find_players(
     text: str | None, area: Area | None, *, offset: int, limit: int
 ) -> tuple[list[Player], bool | None]:
@@ -508,9 +520,7 @@ def find_players(
     aged 13 to 17 by default, and a Player with no privacy row never appear,
     to any viewer.
 
-    With ``text``, players whose display name, or a word in it, starts with
-    it, case insensitive. Django escapes LIKE wildcards, so ``%``, ``_``, and
-    ``\\`` match literally. With ``area``, players whose region (and city)
+    With ``text``, players whose name matches it (``name_match_q``). With ``area``, players whose region (and city)
     equals it, ignoring case, as ``ranking_candidates`` matches it (ADR
     0074), whose ``city_region_visibility`` is ``SIGNED_IN``, and who have a
     birth year and month (``isnull``, which decrypts nothing). The viewer's
@@ -529,11 +539,7 @@ def find_players(
     )
     order: list[str | Lower] = [Lower("display_name"), "public_code"]
     if text is not None:
-        players = players.filter(
-            Q(display_name__istartswith=text)
-            | Q(display_name__icontains=f" {text}")
-            | Q(display_name__icontains=f"-{text}")
-        ).annotate(
+        players = players.filter(name_match_q(text)).annotate(
             later_word=Case(
                 When(display_name__istartswith=text, then=Value(0)),
                 default=Value(1),

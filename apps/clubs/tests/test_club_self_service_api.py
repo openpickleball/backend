@@ -254,7 +254,12 @@ def test_any_signed_in_account_reads_a_club() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json() == _club_out(club)
+    # Club members are off in tests (#884).
+    assert response.json() == {
+        **_club_out(club),
+        "member_count": None,
+        "is_member": False,
+    }
 
 
 def test_reading_an_unknown_or_malformed_club_is_404_and_signed_out_401() -> None:

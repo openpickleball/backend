@@ -28,8 +28,9 @@ Organizer memberships (/api/v1/organizer/organizers), and at
 self-service (`apps.clubs.club_api.club_router`, #230): creating and
 reading a Club, reporting one to OPEN Moderators (#888), its profile, admins, invites,
 and Club Organizer Grants, the Club's application grants
-(`apps.partners.club_api.club_router`, #556), and the Club's Events
-(`apps.events.club_api.club_events_router`, #260). The
+(`apps.partners.club_api.club_router`, #556), the Club's Events
+(`apps.events.club_api.club_events_router`, #260), and joining a Club and
+its member list (`apps.players.club_api.club_router`, #884). The
 public rating status (`apps.ratings.api.status_router`, #140) is at
 /api/v1/status/ratings, and the public email and webhook status
 (`config.status.status_router`, #605) at /api/v1/status/email and
@@ -109,7 +110,8 @@ monthly community charts (#722, #723, #733) are at /api/v1/insights/community.
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
 signed-in player's own match lists and is mounted at `me/`.
-`apps.players.api.me_router`, the Account's own Player, is mounted at
+`apps.players.api.me_router`, the Account's own Player, and
+`apps.players.club_api.me_router`, the player's own Clubs, are mounted at
 `me/` too: ninja accepts several routers under one prefix. `players/` is
 shared the same way, by the players router and the ratings router
 (`apps.ratings.api.router`), and `organizer/` by the events router,
@@ -164,7 +166,8 @@ Throttles (ADR 0030): a router whose operations need sign-in passes
 share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer or a Club only its `OrganizerReportThrottle` or
-`ClubReportThrottle`, and so do the picture uploads and reports. A public
+`ClubReportThrottle`, and so do the picture uploads and reports, and a
+Club's member list only its `ClubMembersThrottle`. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
@@ -224,6 +227,8 @@ from apps.platform_links.api import organizer_router as platform_links_router
 from apps.platform_links.player_api import linked_player_router
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
+from apps.players.club_api import club_router as players_club_router
+from apps.players.club_api import me_router as players_me_clubs_router
 from apps.ratings.api import me_router as ratings_me_router
 from apps.ratings.api import partner_router as ratings_partner_router
 from apps.ratings.api import rankings_router
@@ -826,6 +831,7 @@ api.add_router("players/", players_router)
 api.add_router("players/", ratings_router)
 api.add_router("me/", me_router)
 api.add_router("me/", players_me_router)
+api.add_router("me/", players_me_clubs_router)
 api.add_router("me/", exports_me_router)
 api.add_router("me/", notifications_me_router)
 api.add_router("me/", partners_me_router)
@@ -850,6 +856,7 @@ api.add_router("partner/", webhooks_partner_router)
 api.add_router("clubs", club_router)
 api.add_router("clubs", partners_club_router)
 api.add_router("clubs", club_events_router)
+api.add_router("clubs", players_club_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
 api.add_router("rating-cards", rating_cards_router)

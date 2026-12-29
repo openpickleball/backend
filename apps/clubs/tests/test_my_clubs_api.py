@@ -1,7 +1,7 @@
 """The signed-in Account's own Clubs at GET /api/v1/clubs (#643).
 
 ``list_my_clubs`` lists the Clubs the Account is an admin of, each with
-what ``get_club`` returns, ordered by OPEN Code. Made-up data only.
+its public profile, ordered by OPEN Code. Made-up data only.
 """
 
 import json
@@ -225,7 +225,13 @@ def test_get_club_still_reads_one_club() -> None:
 
     response = _send(_account(), "get", f"{BASE}/{club.public_code}")
 
-    assert (response.status_code, response.json()) == (200, _club_out(club))
+    assert response.status_code == 200
+    # Club members are off in tests (#884).
+    assert response.json() == {
+        **_club_out(club),
+        "member_count": None,
+        "is_member": False,
+    }
 
 
 def test_the_operation_is_in_the_api_document() -> None:
