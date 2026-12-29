@@ -37,6 +37,7 @@ from typing import Any, Final, Literal
 
 import redis
 from django.conf import settings
+from sentry_sdk.scope import Scope, ScopeType, use_isolation_scope, use_scope
 
 from config.valkey_transport import connection_retry
 
@@ -103,15 +104,23 @@ class _Job:
 
 def _help(jobs: "queue.SimpleQueue[_Job | None]") -> None:
     """The helper thread. It writes to its job only, so an answer that comes
-    too late changes nothing."""
+    too late changes nothing.
+
+    sentry-sdk gives a new thread the scopes of the one that starts it, here
+    those of one task. With new ones, no write joins that task's trace.
+    """
     client: redis.Redis | None = None
-    while (job := jobs.get()) is not None:
-        try:
-            client = client or _connect(WAIT_SECONDS)
-            job.replies = _run(client, job.commands, atomic=True)
-        except Exception as exc:  # Counting must never change the work.
-            job.error = type(exc).__name__
-        job.done.set()
+    with (
+        use_isolation_scope(Scope(ty=ScopeType.ISOLATION)),
+        use_scope(Scope(ty=ScopeType.CURRENT)),
+    ):
+        while (job := jobs.get()) is not None:
+            try:
+                client = client or _connect(WAIT_SECONDS)
+                job.replies = _run(client, job.commands, atomic=True)
+            except Exception as exc:  # Counting must never change the work.
+                job.error = type(exc).__name__
+            job.done.set()
     if client is not None:
         client.close()
 
