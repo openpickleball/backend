@@ -21,9 +21,10 @@ PARTNER = "partner.openpb.org"
 
 SITE = {
     "name": "site",
-    "git": {
-        "repo_clone_url": "https://github.com/openpickleball/frontend.git",
+    "github": {
+        "repo": "openpickleball/frontend",
         "branch": "main",
+        "deploy_on_push": True,
     },
     "source_dir": "site",
     "environment_slug": "node-js",
@@ -36,9 +37,10 @@ SITE = {
 }
 DEVELOPERS = {
     "name": "developers",
-    "git": {
-        "repo_clone_url": "https://github.com/openpickleball/developers.git",
+    "github": {
+        "repo": "openpickleball/developers",
         "branch": "main",
+        "deploy_on_push": True,
     },
     "environment_slug": "python",
     "build_command": "zensical build --strict",
@@ -47,9 +49,10 @@ DEVELOPERS = {
 }
 PARTNER_DOCS = {
     "name": "partner",
-    "git": {
-        "repo_clone_url": "https://github.com/openpickleball/partner-docs.git",
+    "github": {
+        "repo": "openpickleball/partner-docs",
         "branch": "main",
+        "deploy_on_push": True,
     },
     "environment_slug": "python",
     "build_command": "uv run --locked python -m builder",
