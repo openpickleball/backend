@@ -9,6 +9,8 @@ This answers the decision issue #74 asks for, and records the owner's decisions 
 
 This amends [ADR 0064](0064-organizer-and-application-vetting.md) (the sandbox check gate is deferred until the sandbox is hosted), [ADR 0010](0010-partner-application-model.md) (what `is_sandbox` means in production), [ADR 0067](0067-partner-bearer-authentication.md) (it left the token endpoint's sandbox rules to #74), and [ADR 0012](0012-match-submission-permissions.md) (match permissions now check sandbox status, see Implementation).
 
+Amended in place on 2026-12-29, by the owner's decision on #711: production's database is not recreated ([ADR 0152](0152-pilot-reset-recreates-the-database.md), superseded). This record said that it would be, to remove made-up matches from #62. Production held 0 matches on 2026-12-29. The argument that rests on the append-only Ledger is unchanged.
+
 ## Context
 
 Partners need to test an integration against made-up data without touching anything real. The plan put the sandbox in staging, but there is no staging environment: OPEN runs local development and production only (decision of 2026-11-25 in #1). So where the sandbox runs had to be decided first.
@@ -23,7 +25,7 @@ Much already depends on the sandbox:
 What exists today:
 
 - `PartnerApplication.is_sandbox` is true by default, and approval sets it to false. The token endpoint refuses any application that is not approved (`validate_grant_type` in `apps/partners/oauth.py`), so a sandbox application gets no token in production.
-- The Ledger is append-only (hard rule 3), and nothing deletes a counted Match. Because of that, #68 recreates the production database before players arrive, so the made-up data from #62 cannot remain.
+- The Ledger is append-only (hard rule 3), and nothing deletes a counted Match. So a made-up Match that counted in production would stay there for good. Production held no matches on 2026-12-29 (#711).
 - `seed_dev_data` runs only with DEBUG on. factory_boy and Faker are development dependencies, and CI checks that the production image holds no development package.
 - Production costs $45.15 a month at the smallest sizes (#61, README "Monthly cost").
 
