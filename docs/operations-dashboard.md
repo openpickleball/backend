@@ -19,6 +19,7 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The counters of the web | `config/request_counters.py`, over `config/counters.py`, with the hooks in `gunicorn.conf.py` |
 | The operation ids and error codes that may be counted | `config/request_labels.py` |
 | The Services tab | `apps/operations/service_health.py` |
+| The Ratings tab | `apps/operations/rating_health.py` |
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
 | The Security tab | `apps/operations/security_tab.py` |
 | What OPEN refused | `config/security_counts.py`, over `config/counters.py` |
@@ -37,7 +38,7 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 Everything is in the `TABS` list. The overview is built from it, so a new tab gets its tile without more work.
 
 - **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
-- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. `drawn=Drawn(unit, lines)` works out other lines from the stored series, such as p50 and p95 from counts in ranges. `Drawn(..., seen_by=ALL_STAFF)` shows those lines to people who may not see the metric. Use it only when the lines do not tell the numbers behind them, and give the reason in `reviewed_dashboard.py`. `usual=True` adds what is usual at each hour of the day (see "The usual range"). All charts of a page are read with one call.
+- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. `drawn=Drawn(unit, lines)` works out other lines from the stored series, such as p50 and p95 from counts in ranges. `Drawn(..., seen_by=ALL_STAFF)` shows those lines to people who may not see the metric. Use it only when the lines do not tell the numbers behind them, and give the reason in `reviewed_dashboard.py`. `usual=True` adds what is usual at each hour of the day (see "The usual range"). `markers=function` adds lines at a time beside the releases, such as a new engine version (see "The Ratings tab"). All charts of a page are read with one call.
 - **One chart of several metrics:** `also=((metric, line name), ...)` adds more metrics without labels to a chart, with the same unit and cadence. Each keeps its own permission. A person gets the lines they may see, and nothing says that there are others, so the title must name none of them. `hides` takes out a line for one more reason than the permission. It must not raise.
 - **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs. `uses_range=True` says that it follows the time range, so the page shows the ranges even when a person sees no chart.
 - **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every warning, problem, and unavailable result needs one. OK, "Off", and "No recent calls" need none. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
@@ -180,6 +181,20 @@ To add a review queue: add a `ReviewQueue` to `QUEUES` with the permission of it
 
 A metric with `finished=True` and a daily cadence counts whole UTC days, as the Audit Events do. The collector gets the start of a day. Its charts and sums end with the last day that is counted.
 
+## The Ratings tab
+
+The tab (#812) shows whether live updates and replays keep up. All ratings are demonstration ratings, and the tab says so. It shows no rating, no player, and no number in rating points: a sum of points under one parameter set says nothing beside one under another (OD9).
+
+- **No page loads the engine snapshot (OD19).** The `take_samples` task loads it, at most once an hour, also when the last load failed. That one read gives the unrated matches, the age of the oldest one, and the size of the snapshot. The page shows the newest sample of the last 3 hours, and "not known" without one. The status of the tab comes from the check behind the public rating status, which reads no snapshot.
+- **The time from a match counting to its live rating update** is measured by the worker. The web adds the time to the message when it sends `update_ratings_for_match`, which is just after the match counted. The worker counts the wait in ranges when that run rated the match. A match that a replay rates is not in the chart. Its wait shows in "Age of the oldest change not in the ratings". p50 and p95 are estimates (OD30), and a wait over the last range reads as the end of that range.
+- **Provisional and settled ratings** are counted in singles and doubles only (OD6). A rating is settled when a replay has confirmed it and no live update has changed it since.
+- **Matches the engine refused** are counted for each UTC day that is over, so the chart ends with yesterday.
+- **The replays come from their rows** (OD12): the versions, the run times, and the reasons. A day is a UTC day. The shorter ranges show 7 days.
+- **Replays by reason and size** needs `matches.view_match`, because a reason can be a dispute, and the size tells how many matches were counted (OD26). One replay can have several reasons, and counts under each. Replays from before #812 have no reason, and the page says how many there are. Everybody else on the staff sees the run times and the versions.
+- **A new reason** of `ReplayReason` needs a place in `REASON_GROUPS`. A test fails until it has one.
+- **Every chart of the tab marks a change of version:** a replay that ran under another engine, spec, config, parameter set, or config fingerprint than the replay before it. The label says what changed. The Activity tab lists the changes of the engine from the same query, `version_changes()`.
+- **When to redesign rating updates (#703)** compares OPEN with the points at which that work starts: 5,000 players, 25,000 counted matches, live updates that take a second on average over 7 days, or late ratings. The numbers are in `thresholds.py`. The totals of players and of counted matches each need their own permission. Without it the row is not read, and nothing says that it is missing. The memory of the worker is not measured here.
+
 ## Counters
 
 `config/counters.py` writes to Valkey for any process that wants to count (OD18). `write()` never raises. After a failure the process counts nothing for 30 seconds. A write that took more than 0.1 seconds still counts, and then starts the same pause, so a slow Valkey does not delay every task. Only a failure closes the connection. `read()` is for the pages and the sampler, and does raise.
@@ -191,6 +206,8 @@ How long a write may take depends on the process:
 - **The worker's main process** passes `helper=False`. It starts new child processes with a fork, and a fork beside a thread can hang, so it has no helper. There the 0.25 seconds are the limit of each step on the socket, not of the whole write. It runs no task, so no task waits for it.
 
 Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
+
+A live rating update that rated its match also adds one to `rating_wait:<range>`, such as `rating_wait:to_5000ms`, in the same write as the end of its run. The ranges are `WAIT_BOUNDS` in `config/task_counters.py`. They are stored, so changed ranges need a new metric name.
 
 The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read two more hashes. `open-counters:service-state` is kept for 30 days after the last call. The password check has its own, `open-counters:password-check-state`, which expires 30 days after the day of the last check. In a shared hash, or with a time to live that starts again at each check, Valkey would show when somebody set a password. No call is normal for a service, so an hour without one is zero when the worker's hash shows that OPEN was counting, and a gap when it does not. An hour in which only the web failed to count therefore reads as zero, not as a gap.
 
