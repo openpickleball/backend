@@ -25,7 +25,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - `seen_by` has no default: `ALL_STAFF`, `SUPERUSERS`, or the one admin permission that guards the records a metric counts (OD26). A test checks that the permission exists. `typical` is read only by the seed.
 - **Privacy:** a sample is a number, never text. Names and labels come from code, never from a request, a row, or another service's answer (OD2). Never a name, an email address, an OPEN Code, a row id, an IP address, a path, a host, or a partner application (OD3). Nothing that follows or counts different people (OD4). Counts of records are hourly, daily, or weekly at the finest, as OD8 says. When in doubt, leave it out (OD10).
 - A collector returns its readings or raises. When it raises, or returns a series that is not its own, a repeated one, or a number that is not finite, nothing of it is stored, and the log gets its metric names and the exception's class only. Return 0 for a real zero, and leave a reading out when it is not known: a missing row is a gap (OD21). A `ranking` stores no zeros, and a ranking whose values are all zero is read again on each run.
-- `database=True` (the default) reads in a transaction under the 2 second statement timeout of `config.operations.db_check`. Use `database=False` for a collector that waits on Valkey or another service, so no transaction stays open meanwhile.
+- `database=True` (the default) reads in a transaction under the 2 second statement timeout of `config.operations.db_check`, with the JIT compiler of Postgres off. Use `database=False` for a collector that waits on Valkey or another service, so no transaction stays open meanwhile.
 - `registry.py` and `collectors.py` load in every process: import models and `config.operations` inside a function. The one exception at the top of `collectors.py` is `audit_groups.py`, which imports `AuditAction` for its labels. It works because `OperationsConfig.ready()` runs after every model is loaded, so never import `collectors.py` before that, such as from a `models.py`.
 - Write samples and daily rows only through `apps/operations/services.py` (and the seed). Release markers have their own module (see Releases). `save()` and `bulk_create()` refuse a series outside the registry, and check constraints refuse text that is not shaped like a name. `QuerySet.update` and raw SQL skip the first check.
 - `take_samples` lets `SoftTimeLimitExceeded` through: it is an `Exception`, and catching it would run into the hard limit, which kills the worker process. Keep that `except` first.
@@ -65,6 +65,16 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - The wait of a match is measured from the header `open_queued_at`, which `before_task_publish` adds to the live update task only. It holds a time, nothing else. The receiver must never raise or stop a message. The worker counts the wait only when that run rated the match.
 - `WAIT_BOUNDS` are stored in the labels, so changed ranges need a new metric name.
 - The rows of the #703 section check `view.may_see()` before they read. Never say that a row is missing.
+
+### Matches (#813, OD3, OD6, OD7, OD8, OD26)
+
+- `match_records.py` counts and `match_health.py` shows. Never count a match, a flag, or a file while a page opens: a test reads the SQL of the tab.
+- Never select a report, a file's content, or a typed reason, and never split a number by player, organizer, club, event, or application. Count the rows of a report in the database.
+- The labels are written out, because `collectors.py` loads no model. Tests compare them with the enums and the error codes. A label is stored, so never rename one. `CONFIRM_BOUNDS` are in the labels, so changed ranges need a new metric name.
+- A query over a range of `created_at` goes through `recorded()`, which names every state so that the index `matches_status_created_idx` serves it.
+- Held matches use `holding_flag_q`. A test compares the count with `held_condition()`. Never write the hold rule again.
+- "How matches ended" needs `audit.view_auditevent`, and every other part `matches.view_match`. The judge says nothing of the matches to somebody without the second.
+- Disputes and holds are never a warning (ADR 0034). Only a bulk void unfinished after an hour is.
 
 ### Releases (#817, OD12)
 

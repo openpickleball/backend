@@ -20,6 +20,7 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The operation ids and error codes that may be counted | `config/request_labels.py` |
 | The Services tab | `apps/operations/service_health.py` |
 | The Ratings tab | `apps/operations/rating_health.py` |
+| The Matches tab, and what its samples count | `apps/operations/match_health.py`, `apps/operations/match_records.py` |
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
 | The Security tab | `apps/operations/security_tab.py` |
 | What OPEN refused | `config/security_counts.py`, over `config/counters.py` |
@@ -199,6 +200,31 @@ The tab (#812) shows whether live updates and replays keep up. All ratings are d
 - **Every chart of the tab marks a change of version:** a replay that ran under another engine, spec, config, parameter set, or config fingerprint than the replay before it. The label says what changed. The Activity tab lists the changes of the engine from the same query, `version_changes()`.
 - **When to redesign rating updates (#703)** compares OPEN with the points at which that work starts: 5,000 players, 25,000 counted matches, live updates that take a second on average over 7 days, or late ratings. The numbers are in `thresholds.py`. The average includes quick runs that change nothing, such as a second delivery. Late ratings count only when the load of the updates can be the cause. So the row is "not known" while the last worker heartbeat is late or missing, and while the loaded parameters have no snapshot because their replay has not run. A replay that takes longer than the limit of the heartbeat (`HEARTBEAT_LATE_AFTER`, 15 minutes) makes it "not known" too. The row cannot always tell the cause. It can still say "reached" for a short time while the worker is down, after that until the worker has caught up, and while the replay under new parameters has not run but a live update has left a snapshot row. The totals of players and of counted matches each need their own permission. Without it the row is not read, and nothing says that it is missing. The memory of the worker is not measured here.
 
+## The Matches tab
+
+The tab (#813) shows where matches come from, what waits for somebody, and what results files and bulk voids did. It names no match, person, organizer, club, event, or application (OD3, OD6). Moderators review no single match (ADR 0034), so disputes and holds are never a warning.
+
+| Part | Comes from | Seen by |
+| --- | --- | --- |
+| Open disputes, held matches, open void disputes, bulk voids, and the matches in each state | Hourly samples | `matches.view_match` |
+| Matches recorded by day and hour | An hourly count, for the past 30 days | `matches.view_match` |
+| Matches recorded and counted, the time to confirm, unusual flags, and results files | A count for each UTC day | `matches.view_match` |
+| How matches ended | The daily counts of the Audit Events (`audit_actions`) | `audit.view_auditevent` |
+
+- **No match is counted while the page is open.** A sample older than 2 hours reads "unavailable", never zero.
+- **The source of a match** is the first that fits: a partner application sent it ("Partner apps"), it came in a results file ("Results files"), it belongs to an Event ("Organizers"), or a player entered it ("Players"). A match of a Club without an Event is under "Players".
+- **A match counts as recorded on the day OPEN stored it,** in whatever state it is now. A correction, or a match that restores a voided one, is not recorded again. It is the one that counts, so it is in "Counted matches".
+- **"Counted matches by source" adds up to the total** of #812 (`counted_matches`). One query gives both.
+- **The time to confirm** runs from the recording until a player on each team has confirmed. It covers only the matches that wait for their players: the reports of players, and trial matches. The confirmations give the time, because an Audit Event is read by its action and its time only (OD7). A match is counted on the day of the second team's confirmation, also when it is held or disputed. p50 and p95 need 5 matches (`LEAST_CONFIRMED`). With fewer, they would describe one match and its players.
+- **The age of the oldest dispute** is that of the first dispute that its player did not withdraw, of a match that is disputed now. A match that was settled and then disputed again can look older than its dispute is.
+- **Held matches** are those that an open flag keeps from counting (`holding_flag_q`), in any state but voided. A pair of matches that hold each other counts as two.
+- **How matches ended** counts Audit Events, so one match can be in more than one part. A dispute that the players or the Organizer settled (`dispute.outcome`) and a correction (`match.edit`) are not in it. A day is zero once the Audit Events of that day are counted, and a gap until then.
+- **Results files** counts a file as received on the day of its upload, and as processed or failed on the day when that ended. The rows are counted in the database, and no report is read. A file that was voided or that expired keeps the rows it had recorded. The time to process covers processed files only.
+- **Bulk voids** are late when they are unfinished after an hour (`BULK_VOID_LATE_AFTER`). That is the only warning of the tab. The time of the last progress cannot tell it, because `sweep-bulk-void-runs` moves that every 15 minutes.
+- **Matches recorded by day and hour** starts empty after the first deploy: an hour is counted once it ended, and at most 6 hours are made up. The daily numbers fill 397 days at the first run.
+
+To add a source of matches: add it to `SOURCES` and to `_by_kind()` in `match_records.py`, and give it a title in `match_health.py`. To add a `FlagRule`, or an error code of a results file: add it to `FLAG_RULES` or `FILE_ERRORS`, and give an error code a title in `_ERROR_TITLES`. A code that is not in the list counts as "other". Then add the label to `reviewed_dashboard.py`. Tests compare the lists with the code. The labels are stored, so never rename one, and give changed ranges (`CONFIRM_BOUNDS`) a new metric.
+
 ## The Totals tab
 
 The tab (#815) shows how many records there are and how that changed. Totals only: nothing says who came back or was active (OD4), and nothing is split by age, gender division, place, or Club (OD6). It has no status of its own, because a number of records is neither good nor bad. The page reads stored rows and counts nothing.
@@ -289,7 +315,7 @@ TimeChart(..., markers=page_markers(view))  # on a page: read once, never fails
 TimeChart(..., markers=release_markers(since))  # anywhere else
 ```
 
-They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is" and most charts of the Requests tab, up to a little over an hour for "Task runs by how they ended", the charts of the Services tab, the hourly ones of the Requests tab (sign-in, server errors, 429 answers, and restarts), and the wait for a live rating update on the Ratings tab, and up to about 25 hours for "Audit Events by group" and "Matches the engine refused in a live update", which get a day after it ended.
+They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is" and most charts of the Requests tab, up to a little over an hour for "Task runs by how they ended", the charts of the Services tab, the hourly ones of the Requests tab (sign-in, server errors, 429 answers, and restarts), and the wait for a live rating update on the Ratings tab, and up to about 25 hours for "Audit Events by group", "Matches the engine refused in a live update", and most charts of the Matches tab, which get a day after it ended.
 
 ## The Data stores tab
 
