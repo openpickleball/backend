@@ -128,7 +128,9 @@ def test_a_failed_call_is_counted_and_raises_the_same_error(
     assert raised.value.__suppress_context__
 
 
-@pytest.mark.parametrize("error", [FileNotFoundError(), _client_error(404)], ids=repr)
+@pytest.mark.parametrize(
+    "error", [FileNotFoundError(), _client_error(404, "NoSuchKey")], ids=repr
+)
 def test_a_missing_picture_is_a_normal_answer(
     storage: _Storage, recorded: Recorded, error: Exception
 ) -> None:

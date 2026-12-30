@@ -300,6 +300,10 @@ _RATE_LIMIT_CODES: Final = frozenset(
     }
 )
 
+# What S3 calls an object that does not exist. A HEAD answer has no body, so
+# botocore uses the status. Any other 404, such as NoSuchBucket, is a fault.
+_NO_OBJECT_CODES: Final = frozenset({"404", "NoSuchKey", "NotFound"})
+
 STORAGE_FAILED_MESSAGE: Final = "The picture storage is not available."
 
 
@@ -331,6 +335,7 @@ def is_key(value: str) -> bool:
 def _result(failure: Exception | None) -> Result | None:
     """How a storage call went, for the Services tab (#820)."""
     from botocore import exceptions as botocore
+    from s3transfer.exceptions import RetriesExceededError
 
     match failure:
         case None | FileNotFoundError():
@@ -343,12 +348,26 @@ def _result(failure: Exception | None) -> Result | None:
             if not isinstance(status, int):
                 return None
             # A missing object is a normal answer.
-            if status == 404:
+            if status == 404 and code in _NO_OBJECT_CODES:
                 return Result.SUCCESS
             return service_calls.result_of_status(status, failed=True)
-        case botocore.ConnectTimeoutError() | botocore.ReadTimeoutError():
+        # A download that stalled or broke.
+        case RetriesExceededError(last_exception=Exception() as cause):
+            return _result(cause)
+        # Timeouts come first: botocore's are also its HTTPClientError. Never
+        # match OSError, which FileNotFoundError and PictureStorageError are.
+        case (
+            botocore.ConnectTimeoutError()
+            | botocore.ReadTimeoutError()
+            | TimeoutError()
+        ):
             return Result.TIMEOUT
-        case botocore.HTTPClientError() | botocore.ConnectionError():
+        case (
+            botocore.HTTPClientError()
+            | botocore.ConnectionError()
+            | botocore.IncompleteReadError()
+            | ConnectionError()
+        ):
             return Result.NO_CONNECTION
     return None
 
