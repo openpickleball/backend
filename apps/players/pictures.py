@@ -402,16 +402,16 @@ def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwarg
 
 
 def _cleanup_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Run one storage ``call`` without counting it; any error but a missing object becomes
-    ``PictureStorageError``.
+    """Run one storage ``call`` without counting it; any error but a missing
+    object becomes ``PictureStorageError``.
 
     A storage error's text can hold the object URL and key (botocore's
     does), so it is dropped (``from None``) and only its class is
     logged. Celery's soft time limit passes through.
 
-    On its own it is for tidying up after an upload that failed. The failure
-    is counted already, and a storage that refuses uploads may still answer a
-    delete, which would count as a success and hide it.
+    On its own it is for tidying up after an upload that failed. The upload's
+    own calls are counted already, and a storage that refuses uploads may
+    still answer a delete, which would count as a success and hide that.
     """
     try:
         return call(*args, **kwargs)
