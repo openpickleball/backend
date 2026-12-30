@@ -1,14 +1,16 @@
-"""The stored samples and daily rows (#804, ADR 0165).
+"""The stored samples, daily rows, and release markers (#804, #817, ADR 0165).
 
-Each row is a metric's name, at most one label, a time, and numbers. The
+A sample or a daily row is a metric's name, at most one label, a time, and numbers. The
 models refuse a series outside the registry (OD2), and the database
 refuses a name or label that is not shaped like one, so neither table can
-hold an email address or typed text. The tables have no foreign key
+hold an email address or typed text. A release marker holds a commit or a
+version, and both refuse any other text (OD12). The tables have no foreign key
 (OD11) and no admin. Write them only through ``apps.operations.services``.
 """
 
+import re
 from collections.abc import Iterable
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Final, Self
 
 from django.db import models
 from django.db.models import Q
@@ -101,3 +103,80 @@ class DailySample(SeriesRow):
 
     def __str__(self) -> str:
         return f"{super().__str__()} {self.day.isoformat()}"
+
+
+RELEASE_MAX_LENGTH: Final = 40
+# A commit hash, or a version of two or three numbers. Four would let an IP
+# address in (OD3).
+RELEASE_PATTERN: Final = r"^([0-9a-f]{7,40}|v?[0-9]+(\.[0-9]+){1,2}((a|b|rc)[0-9]+)?)$"
+
+
+class BadRelease(ValueError):
+    """A release that is neither a commit hash nor a version number."""
+
+
+def is_release(value: str) -> bool:
+    """Whether ``value`` is shaped like a commit hash or a version."""
+    # fullmatch, because ``$`` alone lets a line break at the end through.
+    return (
+        len(value) <= RELEASE_MAX_LENGTH
+        and re.fullmatch(RELEASE_PATTERN, value) is not None
+    )
+
+
+def _check_release(value: str) -> None:
+    if not is_release(value):
+        raise BadRelease("a release must be a commit hash or a version number")
+
+
+class ReleaseKind(models.TextChoices):
+    """The process that reports the release it runs."""
+
+    WEB = "web", "Web"
+    WORKER = "worker", "Worker"
+
+
+class ReleaseMarkerQuerySet(models.QuerySet["ReleaseMarker"]):
+    def bulk_create(
+        self, objs: Iterable["ReleaseMarker"], *args: Any, **kwargs: Any
+    ) -> list["ReleaseMarker"]:
+        rows = list(objs)
+        for row in rows:
+            _check_release(row.value)
+        return super().bulk_create(rows, *args, **kwargs)
+
+
+class ReleaseMarker(models.Model):
+    """A change of the running release, kept for 397 days (OD12, OD13).
+
+    ``at`` is when a process with this release first reported it. Write it
+    only through ``apps.operations.releases``.
+    """
+
+    kind = models.CharField(max_length=10, choices=ReleaseKind.choices)
+    value = models.CharField(max_length=RELEASE_MAX_LENGTH)
+    at = models.DateTimeField()
+
+    objects: ClassVar[models.Manager[Self]] = ReleaseMarkerQuerySet.as_manager()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(kind__in=ReleaseKind.values),
+                name="operations_release_kind",
+            ),
+            models.CheckConstraint(
+                condition=Q(value__regex=RELEASE_PATTERN),
+                name="operations_release_value_shape",
+            ),
+            models.UniqueConstraint(
+                fields=["kind", "at"], name="operations_release_one_each"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.value} {self.at.isoformat()}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        _check_release(self.value)
+        super().save(*args, **kwargs)
