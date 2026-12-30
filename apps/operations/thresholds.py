@@ -110,6 +110,11 @@ def email_delay() -> timedelta:
     return timedelta(seconds=settings.OPEN_EMAIL_DELAY_THRESHOLD_SECONDS)
 
 
+def webhook_delay() -> timedelta:
+    """How long an event may wait on OPEN before the public status says delayed."""
+    return timedelta(seconds=settings.OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS)
+
+
 def postgres_disk_bytes() -> int | None:
     """The size of the Postgres disk, or None when it is not set."""
     size: int | None = settings.OPERATIONS_POSTGRES_DISK_GIB
