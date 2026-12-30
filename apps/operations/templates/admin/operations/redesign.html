@@ -1,0 +1,9 @@
+<table>
+<thead>
+<tr><th scope="col">What</th><th scope="col">Now</th><th scope="col">Starts at</th><th scope="col">Result</th></tr>
+</thead>
+<tbody>
+{% for row in section.rows %}<tr><th scope="row">{{ row.title }}</th><td>{{ row.now }}</td><td>{{ row.point }}</td><td>{{ row.word }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<p>The work of issue #703 starts when one of these is reached. Late ratings count only while the worker heartbeat is recent and the loaded parameters have a snapshot. Else the row says "not known". A long replay holds back the heartbeat too. The row cannot always tell why ratings are late. It can still say "reached" when the load of the updates is not the cause: for a short time while the worker is down, after that until it has caught up, or when a replay under new parameters has not run. So check the facts above first. Another sign is that the worker runs short of memory, which is not measured here.</p>

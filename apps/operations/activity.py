@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 
-from django.db.models import Count, F, Max, Window
-from django.db.models.functions import Lag, TruncDate
+from django.db.models import Count, Max
+from django.db.models.functions import TruncDate
 from django.urls import reverse
 from django.utils.timesince import timesince
 
@@ -54,6 +54,7 @@ from apps.operations.dashboard import (
     Value,
     View,
 )
+from apps.operations.rating_health import version_changes
 from apps.operations.registry import ALL_STAFF, Metric, Unit
 from apps.operations.releases import release_markers
 from apps.operations.review_queues import (
@@ -458,17 +459,15 @@ def _replays(since: datetime) -> list[TimelineEvent]:
 
 def _engine_changes(since: datetime) -> list[TimelineEvent]:
     """The first replay with each other engine version than the one before."""
-    replays = RatingReplay.objects.order_by("created_at", "id").annotate(
-        before=Window(Lag("engine_version"), order_by=["created_at", "id"])
-    )
-    # The time is compared here. In the query it would hide the last replay from
-    # before the range, which the first one in it is compared with.
     return [
-        TimelineEvent(at, f"Engine {version}, before {before}", "Ratings")
-        for at, version, before in replays.exclude(before=None)
-        .exclude(before=F("engine_version"))
-        .values_list("created_at", "engine_version", "before")
-        if at >= since
+        TimelineEvent(
+            row["created_at"],
+            f"Engine {row['now_engine_version']}, before {row['before_engine_version']}",
+            "Ratings",
+        )
+        for row in version_changes()
+        if row["created_at"] >= since
+        and row["now_engine_version"] != row["before_engine_version"]
     ]
 
 

@@ -81,6 +81,7 @@ from apps.ratings.engine_adapter import (
     snapshot_holds_match,
 )
 from apps.ratings.models import (
+    RECOMPUTE,
     EngineSnapshot,
     LiveUpdateRefusal,
     MatchUpdate,
@@ -198,13 +199,16 @@ def record_replay(
     *,
     spec_version: str | None = None,
     duration: timedelta | None = None,
+    reasons: Iterable[str] | None = None,
 ) -> RatingReplay:
     """Store one replay's provenance (hard rule 4) and return it.
 
     The spec version is ``spec_version`` when given (the recompute, #48,
     passes the version it replays under), otherwise
     ``settings.OPEN_RATING_SPEC_VERSION``. ``duration`` is how long the
-    replay took (#141), stored as given; None stores no duration. Raises ``ValidationError`` for a
+    replay took (#141), stored as given; None stores no duration.
+    ``reasons`` is why it ran (#812), each stored once and sorted; None
+    stores none. Raises ``ValidationError`` for a
     value the model refuses, before any write. No Audit
     Event: a replay itself changes no rating, and each rating it changes
     records its own through ``apply_rating()``.
@@ -229,6 +233,7 @@ def record_replay(
             settings.OPEN_RATING_SPEC_VERSION if spec_version is None else spec_version
         ),
         duration=duration,
+        reasons=None if reasons is None else sorted(set(reasons)),
     )
     replay.full_clean()
     replay.save()
@@ -527,15 +532,16 @@ def schedule_replay(
     players: Iterable[Player],
     earliest_date: date,
     *,
-    reason: ReplayReason = ReplayReason.LATE,
+    reason: ReplayReason,
 ) -> None:
     """Hand a match's players to a replay from ``earliest_date``.
 
     Where a live update sends a late match or one the stored snapshot
     cannot continue. Logs the players' OPEN Codes and the date, never a
     name or other personal data, then stores a replay request through
-    ``request_replay()`` with ``reason``. The live update passes no
-    reason, so its requests carry ``late``. Every replay is a full
+    ``request_replay()`` with ``reason``: ``late`` for a late match, and
+    ``replay_needed`` for one the snapshot cannot continue. The replay keeps
+    the reason (``RatingReplay.reasons``, #812). Every replay is a full
     replay; the players and date are for the log only.
     """
     codes = sorted(str(player.public_code) for player in players)
@@ -657,7 +663,9 @@ def _record_and_apply(
         LiveUpdateRefusal.objects.get_or_create(snapshot=row, match=match)
         return LiveUpdateOutcome.REJECTED
     if update.late:
-        schedule_replay(players, earliest_date=match.played_on)
+        schedule_replay(
+            players, earliest_date=match.played_on, reason=ReplayReason.LATE
+        )
         return LiveUpdateOutcome.LATE
 
     by_code = {str(player.public_code): player for player in players}
@@ -761,7 +769,11 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
         # yet, #647), so the engine reserved its id and a live record is a
         # duplicate id. Only a replay can count it now.
         if str(match.public_code) in snapshot_considered_match_ids(row.snapshot):
-            schedule_replay(players, earliest_date=match.played_on)
+            schedule_replay(
+                players,
+                earliest_date=match.played_on,
+                reason=ReplayReason.REPLAY_NEEDED,
+            )
             return LiveUpdateOutcome.REPLAY_NEEDED
         # A Match rated live that the snapshot no longer holds: a replay
         # dropped it (a dispute, or a hold) and it counts again. Only a
@@ -769,7 +781,11 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
         if RatingHistory.objects.filter(
             match=match, kind=RatingChangeKind.LIVE_UPDATE
         ).exists():
-            schedule_replay(players, earliest_date=match.played_on)
+            schedule_replay(
+                players,
+                earliest_date=match.played_on,
+                reason=ReplayReason.REPLAY_NEEDED,
+            )
             return LiveUpdateOutcome.REPLAY_NEEDED
         # A correction of a Match that was rated live: the old Match's
         # effect is still in the ratings and the snapshot, so only a replay
@@ -785,6 +801,7 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
                     ).values("player_id")
                 ).order_by("pk"),
                 earliest_date=min(m.played_on for m in [match, *chain]),
+                reason=ReplayReason.REPLAY_NEEDED,
             )
             return LiveUpdateOutcome.REPLAY_NEEDED
         # A snapshot taken under another config (an engine upgrade) cannot
@@ -793,7 +810,11 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
             row.config_fingerprint != labels.config_fingerprint
             or row.config_version != labels.config_version
         ):
-            schedule_replay(players, earliest_date=match.played_on)
+            schedule_replay(
+                players,
+                earliest_date=match.played_on,
+                reason=ReplayReason.REPLAY_NEEDED,
+            )
             return LiveUpdateOutcome.REPLAY_NEEDED
         formats = _rating_formats(match)
         states = RatingState.objects.filter(
@@ -805,14 +826,20 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
         if states.exclude(
             parameter_fingerprint=labels.parameter_fingerprint
         ).exists() or (not row.snapshot and states.exists()):
-            schedule_replay(players, earliest_date=match.played_on)
+            schedule_replay(
+                players,
+                earliest_date=match.played_on,
+                reason=ReplayReason.REPLAY_NEEDED,
+            )
             return LiveUpdateOutcome.REPLAY_NEEDED
         if RatingState.objects.filter(
             player__in=players,
             rating_format__in=formats,
             last_played__gt=match.played_on,
         ).exists():
-            schedule_replay(players, earliest_date=match.played_on)
+            schedule_replay(
+                players, earliest_date=match.played_on, reason=ReplayReason.LATE
+            )
             return LiveUpdateOutcome.LATE
 
         try:
@@ -1040,6 +1067,8 @@ def _replay_and_write(
     requests: list[RatingReplayRequest],
     replay_date: date,
     spec_version: str | None,
+    *,
+    by_hand: bool = False,
 ) -> _ReplayWrite:
     """Replay the counted ledger and store the result, under ``row``'s lock.
 
@@ -1052,11 +1081,22 @@ def _replay_and_write(
     The replay's ``duration`` (#141) runs from just before the ledger read
     to just after the engine returns: the row is insert-only, so the
     rating writes after it cannot be counted.
+
+    Its ``reasons`` (#812) are those of ``requests``, and ``recompute`` when
+    ``by_hand``.
     """
     started = monotonic()
     run = run_replay(counted_engine_matches(), replay_date)
     duration = timedelta(seconds=monotonic() - started)
-    replay = record_replay(run.provenance, spec_version=spec_version, duration=duration)
+    replay = record_replay(
+        run.provenance,
+        spec_version=spec_version,
+        duration=duration,
+        reasons=[
+            *(str(request.reason) for request in requests),
+            *([RECOMPUTE] if by_hand else []),
+        ],
+    )
     changes = _apply_replay(run, replay)
     _replace_match_updates(run, replay)
     _save_engine_snapshot(row, run)
@@ -1291,7 +1331,9 @@ def recompute_ratings(
                         "in a dry run."
                     )
                 replay_date = default_date if as_of is None else as_of
-                written = _replay_and_write(row, requests, replay_date, spec)
+                written = _replay_and_write(
+                    row, requests, replay_date, spec, by_hand=True
+                )
                 run = written.run
                 changes = written.changes
                 requests_cleared = len(requests)

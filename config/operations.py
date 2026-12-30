@@ -23,6 +23,7 @@ The worker heartbeat (#66) is read from the cache, where the
 ``config.heartbeat`` task stores it every 5 minutes.
 """
 
+import json
 import logging
 import re
 from collections.abc import Callable, Mapping
@@ -35,7 +36,8 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Count, Max, Min, Q, TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 from kombu import Connection
 
@@ -74,10 +76,31 @@ class FormatCount:
 
 
 @dataclass(frozen=True)
+class RatingCounts:
+    provisional: int
+    settled: int
+
+
+@dataclass(frozen=True)
+class UnratedMatches:
+    # None while the number would tell the total of counted matches.
+    count: int | None
+    # When the oldest one was recorded.
+    oldest: datetime | None
+    # Of the engine snapshot, as text. The exact size tells how many players
+    # it holds, so it is stored rounded (OD8).
+    snapshot_bytes: int
+
+
+@dataclass(frozen=True)
 class ReplayRow:
     created_at: datetime
     as_of: Any
+    engine_version: str
+    spec_version: str
     config_version: str
+    # None as the engine reports it.
+    params_version: str | None
     config_fingerprint: str
     duration: timedelta | None
 
@@ -141,49 +164,84 @@ def _latest_rating_change() -> datetime | None:
     return latest
 
 
-def _oldest_unrated_match() -> datetime | None:
-    """When the oldest counted Match the stored snapshot has not considered
-    was recorded, or None when it has considered every one.
+def unrated_matches() -> UnratedMatches:
+    """How many counted Matches the stored snapshot has not considered.
 
     A Match counts as considered once the engine snapshot for the loaded
     config processed or reserved it. With no row for that config (a new
-    config after an engine upgrade), no counted Match is considered yet.
+    config after an engine upgrade), no counted Match is considered yet, and
+    the size is 0.
+
+    All staff see the count, but the total of counted Matches needs
+    ``matches.view_match`` (OD26). So there is no count while Matches wait and
+    the snapshot has considered none, or a stored rating is still under other
+    parameters: a live update between new players can then have started the
+    snapshot, and nearly every counted Match is still unrated. A replay ends
+    both.
+
+    It loads the whole snapshot, so only the sampling task calls it, at most
+    once an hour (ADR 0165, OD19). The text gives the size too, so the
+    snapshot is read once.
     """
-    row = EngineSnapshot.objects.filter(
-        parameter_fingerprint=live_config().parameter_fingerprint
-    ).first()
-    considered = snapshot_considered_match_ids(None if row is None else row.snapshot)
-    oldest: datetime | None = (
-        Match.objects.counted()
-        .exclude(public_code__in=considered)
-        .order_by("created_at", "pk")
-        .values_list("created_at", flat=True)
+    loaded = live_config().parameter_fingerprint
+    text: str | None = (
+        EngineSnapshot.objects.filter(parameter_fingerprint=loaded)
+        .annotate(text=Cast("snapshot", TextField()))
+        .values_list("text", flat=True)
         .first()
     )
-    return oldest
+    snapshot = None if text is None else json.loads(text)
+    considered = snapshot_considered_match_ids(snapshot)
+    found = (
+        Match.objects.counted()
+        .exclude(public_code__in=considered)
+        .aggregate(count=Count("pk"), oldest=Min("created_at"))
+    )
+    tells_the_total = found["count"] > 0 and (
+        not considered
+        or RatingState.objects.exclude(parameter_fingerprint=loaded).exists()
+    )
+    return UnratedMatches(
+        count=None if tells_the_total else found["count"],
+        oldest=found["oldest"],
+        snapshot_bytes=len(text.encode()) if text and snapshot else 0,
+    )
+
+
+def official_rating_counts() -> dict[str, RatingCounts]:
+    """The provisional and the settled ratings in singles and in doubles. No
+    other format: a count in a doubles category would split players by gender
+    division (ADR 0165, OD6)."""
+    rows = {
+        row["rating_format"]: row
+        for row in RatingState.objects.filter(rating_format__in=OFFICIAL_RATING_FORMATS)
+        .values("rating_format")
+        .annotate(
+            count=Count("pk"),
+            not_settled=Count(
+                "pk",
+                filter=Q(calculated_as_of__isnull=True)
+                | Q(live_updates_since_recalculation__gt=0),
+            ),
+        )
+        .order_by()
+    }
+    found = {}
+    for name in sorted(OFFICIAL_RATING_FORMATS):
+        row = rows.get(name, {"count": 0, "not_settled": 0})
+        found[name] = RatingCounts(
+            provisional=row["not_settled"],
+            settled=row["count"] - row["not_settled"],
+        )
+    return found
 
 
 def _provisional_ratings() -> tuple[FormatCount, ...]:
-    """In singles and in doubles only. A count in a doubles category would
-    split players by gender division (ADR 0165, OD6)."""
-    rows = (
-        RatingState.objects.filter(
-            Q(calculated_as_of__isnull=True)
-            | Q(live_updates_since_recalculation__gt=0),
-            rating_format__in=OFFICIAL_RATING_FORMATS,
-        )
-        .values("rating_format")
-        .annotate(count=Count("pk"))
-        .order_by("rating_format")
-    )
-    labels = dict(RatingFormat.choices)
+    """In singles and in doubles, without a format that has none."""
     return tuple(
-        FormatCount(
-            label=str(labels.get(row["rating_format"], row["rating_format"])),
-            count=row["count"],
-        )
-        for row in rows
-        if row["count"]
+        FormatCount(label=str(RatingFormat(name).label), count=counts.provisional)
+        for name, counts in official_rating_counts().items()
+        if counts.provisional
     )
 
 
@@ -195,7 +253,10 @@ def _recent_replays() -> tuple[ReplayRow, ...]:
         ReplayRow(
             created_at=replay.created_at,
             as_of=replay.as_of,
+            engine_version=replay.engine_version,
+            spec_version=replay.spec_version,
             config_version=replay.config_version,
+            params_version=replay.params_version,
             config_fingerprint=replay.config_fingerprint,
             duration=replay.duration,
         )

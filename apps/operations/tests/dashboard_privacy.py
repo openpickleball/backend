@@ -147,6 +147,8 @@ from apps.players.models import (
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, normalize
 from apps.public_ids.models import IssuedCode
+from apps.ratings import services as rating_services
+from apps.ratings.engine_adapter import live_config
 from apps.ratings.models import (
     EngineSnapshot,
     LiveUpdateRefusal,
@@ -156,6 +158,7 @@ from apps.ratings.models import (
     ReplayReason,
 )
 from apps.ratings.services import replay_ratings
+from apps.ratings.tasks import update_ratings_for_match
 from apps.ratings.tests.builders import PLAYED_ON, saved_match
 from apps.ratings.tests.factories import make_state
 from apps.webhooks.models import WebhookEventType
@@ -329,7 +332,12 @@ def make_marked_records() -> None:
     )
     newcomer = _player(8, womens)
     for rating_format in RatingFormat.values:
-        make_state(newcomer, rating_format=rating_format)
+        # Under the loaded parameters, or the unrated matches get no count.
+        make_state(
+            newcomer,
+            rating_format=rating_format,
+            parameter_fingerprint=live_config().parameter_fingerprint,
+        )
 
     request = verification_request(
         organizer,
@@ -872,6 +880,15 @@ def run_marked_tasks(at: datetime) -> None:
             run_task("", task=ping, entry="worker-heartbeat")
             for outcome in ("ok", MARK, "retry"):
                 run_task(outcome, entry="worker-heartbeat")
+            # A live rating update, which counts how long its match waited.
+            patch.setattr(
+                rating_services, "update_ratings_for_match", lambda match_id: "updated"
+            )
+            run_task(
+                MARK,
+                task=update_ratings_for_match,
+                headers={task_counters.QUEUED_AT: at.timestamp() - 20},
+            )
             _run_and_die()
             with main_process():
                 report_lost(WorkerLostError(MARK))

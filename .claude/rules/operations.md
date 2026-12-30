@@ -57,11 +57,20 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Tests get no watcher thread (`_no_request_counter_thread` in the root `conftest.py`).
 - A test that seeds a history of the whole registry has the marker `operations_history`, which empties the tables afterwards. Its dead rows would slow down the first read of a later test (`apps/operations/tests/history.py`). Tests in `apps/devdata/tests` seed one metric of each kind without it.
 
+### Ratings (#812, OD6, OD9, OD12, OD19, OD26)
+
+- Only the `read_unrated_matches` collector loads the engine snapshot, through `operations.unrated_matches()`. It sets a cache key for the hour before the load, so a failed load is not tried again in that hour. Never load the snapshot from `rating_health.py` or any page: a test reads the SQL of every page.
+- `unrated_matches()` gives no count while it would tell the total of counted matches, and the size is stored rounded up to 100 KB, because the exact one counts players. Keep both: all staff see these two (OD8, OD26).
+- `rating_health.py` shows no rating, no OPEN Code, and no number in rating points. Replays come from their rows, so never add a sample that copies one. How many matches a replay read and why it ran need `matches.view_match`.
+- The wait of a match is measured from the header `open_queued_at`, which `before_task_publish` adds to the live update task only. It holds a time, nothing else. The receiver must never raise or stop a message. The worker counts the wait only when that run rated the match.
+- `WAIT_BOUNDS` are stored in the labels, so changed ranges need a new metric name.
+- The rows of the #703 section check `view.may_see()` before they read. Never say that a row is missing.
+
 ### Releases (#817, OD12)
 
 - `releases.py` is the only place that writes `ReleaseMarker`. `report_release()` never raises, except `SoftTimeLimitExceeded`, and is cheap to call again: a process compares every 4 minutes. After its first comparison it replaces only a marker that is 15 minutes old, so the two releases of a deploy do not take turns. It tries the lock and never waits for it, and each query has half a second. The web calls it from the readiness check and the worker from the `take_samples` task. It must never change the answer of the check, or stop the samples.
 - A marker holds a commit or a version of two or three numbers, never other text. Four numbers could be an IP address (OD3). Show the running release only through `running_release()`, which checks its shape.
-- A chart gets the releases from `page_markers(view)` or `release_markers(since)`.
+- A chart gets the releases from `page_markers(view)` or `release_markers(since)`. `HistoryChart.markers` adds others, such as the version changes on the Ratings tab.
 - `release_tab.py` tells of a setting only through `SWITCHES` and `SERVICES`, whose functions return a bool. Never put a setting's value on a page. The exception is the spec version and the parameter set of the engine, which are fixed in code. A new setting whose name says that it may hold a secret goes in one of the two lists in `test_release_tab.py`.
 
 ### Calls to outside services (#820, OD30 to OD32)

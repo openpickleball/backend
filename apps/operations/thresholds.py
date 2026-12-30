@@ -79,6 +79,17 @@ QUEUE_CLOSED_KNOWN_FOR: Final = timedelta(days=1)
 # moderator.
 LEAST_CLOSED: Final = 5
 
+# Where the work on lighter rating updates starts (#703): about this many
+# players or counted matches, or live updates that often take this long.
+REDESIGN_PLAYERS: Final = 5000
+REDESIGN_COUNTED_MATCHES: Final = 25_000
+REDESIGN_UPDATE_TIME: Final = timedelta(seconds=1)
+
+
+def rating_delay() -> timedelta:
+    """How long a change may wait before the public status says delayed."""
+    return timedelta(seconds=settings.OPEN_RATING_DELAY_THRESHOLD_SECONDS)
+
 
 def email_delay() -> timedelta:
     """How long an email may wait before the public status says delayed."""

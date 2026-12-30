@@ -217,7 +217,7 @@ def test_schedule_replay_stores_a_request(
     _, a, b = _singles()
 
     with django_capture_on_commit_callbacks(execute=True):
-        schedule_replay([a, b], date(2026, 2, 14))
+        schedule_replay([a, b], date(2026, 2, 14), reason=ReplayReason.LATE)
 
     request = RatingReplayRequest.objects.get()
     assert request.reason == ReplayReason.LATE
@@ -231,8 +231,8 @@ def test_schedule_replay_twice_causes_one_replay(
     _, a, b = _singles()
 
     with django_capture_on_commit_callbacks(execute=False) as callbacks:
-        schedule_replay([a, b], date(2026, 3, 1))
-        schedule_replay([a, b], date(2026, 3, 1))
+        schedule_replay([a, b], date(2026, 3, 1), reason=ReplayReason.LATE)
+        schedule_replay([a, b], date(2026, 3, 1), reason=ReplayReason.LATE)
     for callback in callbacks:
         callback()
 

@@ -34,6 +34,7 @@ from apps.ratings.models import (
     RatingHistory,
     RatingReplayRequest,
     RatingState,
+    ReplayReason,
 )
 from apps.ratings.services import (
     LiveUpdateOutcome,
@@ -225,12 +226,12 @@ def test_a_match_the_engine_finds_late_writes_nothing(
         engine_version="9.9.9",
         snapshot=seeded.snapshot,
     )
-    calls: list[tuple[list[str], date]] = []
+    calls: list[tuple[list[str], date, ReplayReason]] = []
     monkeypatch.setattr(
         services,
         "schedule_replay",
-        lambda found, earliest_date: calls.append(
-            (sorted(str(p.public_code) for p in found), earliest_date)
+        lambda found, earliest_date, *, reason: calls.append(
+            (sorted(str(p.public_code) for p in found), earliest_date, reason)
         ),
     )
 
@@ -242,6 +243,7 @@ def test_a_match_the_engine_finds_late_writes_nothing(
         (
             sorted(str(p.public_code) for p in _players(players)),
             PLAYED_ON - timedelta(days=3),
+            ReplayReason.LATE,
         )
     ]
 
@@ -405,7 +407,7 @@ def test_schedule_replay_logs_codes_and_the_date_only(
     found = _players(players)
 
     with caplog.at_level(logging.INFO, logger="apps.ratings.services"):
-        schedule_replay(found, date(2026, 2, 14))
+        schedule_replay(found, date(2026, 2, 14), reason=ReplayReason.LATE)
 
     assert len(caplog.records) == 1
     message = caplog.records[0].getMessage()

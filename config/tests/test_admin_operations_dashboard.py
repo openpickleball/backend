@@ -24,6 +24,7 @@ from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.operations.tests.queue_records import store_empty_queues
+from apps.ratings.services import recompute_ratings
 from config import data_stores, operations
 from config.celery import HEARTBEAT_CACHE_KEY
 
@@ -286,21 +287,27 @@ def test_only_a_page_load_of_tasks_asks_the_workers(
         assert "default 0 yes" in text
 
 
-def test_od19_only_a_page_load_of_ratings_loads_the_snapshot(
-    superuser_client: Client, monkeypatch: pytest.MonkeyPatch
+def test_od19_no_page_and_no_refresh_loads_the_snapshot(
+    superuser_client: Client,
 ) -> None:
-    calls: list[int] = []
-    monkeypatch.setattr(operations, "_oldest_unrated_match", lambda: calls.append(1))
+    """Only the sampling task does. The status of the ratings reads the row of
+    the snapshot, but never the column that holds it."""
+    recompute_ratings()
 
-    _html(superuser_client, _url())
-    first = _html(superuser_client, _url("ratings"), REFRESH)
-    assert not calls
-    assert "Load the page again to check" in first
-    _html(superuser_client, _url("ratings"))
-    again = _html(superuser_client, _url("ratings"), REFRESH)
-
-    assert len(calls) == 1
-    assert re.search(r"none, checked \d\d:\d\d UTC", again)
+    for name in PAGES:
+        for time_range in RANGES:
+            for headers in ({}, REFRESH):
+                with CaptureQueriesContext(connection) as queries:
+                    _html(superuser_client, _url(name, time_range), headers)
+                sql = [query["sql"] for query in queries]
+                if name in ("", "ratings"):
+                    assert any("ratings_enginesnapshot" in one for one in sql)
+                assert not [
+                    one
+                    for one in sql
+                    if '"ratings_enginesnapshot"."snapshot"' in one
+                    or ('FROM "ratings_enginesnapshot"' in one and "*" in one)
+                ], (name, time_range)
 
 
 @pytest.mark.operations_history

@@ -144,6 +144,14 @@ def _average(totals: Mapping[tuple[str, str], float], task: str) -> float | None
     return totals.get((TASK_SECONDS.name, task), 0) / ended if ended else None
 
 
+def average_of_a_week(view: View, task: str) -> float | None:
+    """The run time of a run of one task that ended in the past 7 days. The
+    Ratings tab asks too."""
+    from apps.operations.services import TimeRange
+
+    return _average(_totals(view, TimeRange.WEEK), task)
+
+
 # Scheduled tasks
 
 

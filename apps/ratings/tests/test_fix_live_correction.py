@@ -50,7 +50,7 @@ def test_a_correction_of_a_live_rated_match_needs_a_replay(
     monkeypatch.setattr(
         services,
         "schedule_replay",
-        lambda found, earliest_date: calls.append(
+        lambda found, earliest_date, **kwargs: calls.append(
             (sorted(str(p.public_code) for p in found), earliest_date)
         ),
     )

@@ -85,3 +85,30 @@ def test_od32_the_end_of_the_range_tells_no_number_of_calls(
     for factor in (1, 7):
         more = {label: factor * count for label, count in counts.items()}
         assert response_times.percentile_at_most(more, share) == seconds
+
+
+# Other ranges (#812)
+
+BOUNDS = (1000, 10_000)
+
+
+def test_other_bounds_have_their_own_labels() -> None:
+    assert response_times.labels(BOUNDS) == ("to_1000ms", "to_10000ms", "over_10000ms")
+    assert response_times.labels(response_times.BOUNDS) == response_times.LABELS
+
+
+@pytest.mark.parametrize(
+    ("seconds", "label"),
+    [(0.0, "to_1000ms"), (1.0, "to_1000ms"), (1.1, "to_10000ms"), (11, "over_10000ms")],
+)
+def test_a_time_falls_in_one_of_the_other_ranges(seconds: float, label: str) -> None:
+    assert response_times.label_for(seconds, BOUNDS) == label
+
+
+def test_od30_percentiles_are_worked_out_in_other_ranges() -> None:
+    counts = {"to_1000ms": 5, "to_10000ms": 5}
+
+    assert response_times.percentile(counts, 0.5, BOUNDS) == pytest.approx(1)
+    assert response_times.percentile(counts, 0.75, BOUNDS) == pytest.approx(5.5)
+    assert response_times.percentile_at_most(counts, 0.75, BOUNDS) == 10
+    assert response_times.percentile({"over_10000ms": 1}, 0.5, BOUNDS) == 10

@@ -1,9 +1,9 @@
 {% if section.replays %}<table>
 <thead>
-<tr><th scope="col">Created</th><th scope="col">As of</th><th scope="col">Config version</th><th scope="col">Config fingerprint</th><th scope="col">Duration</th></tr>
+<tr><th scope="col">Created</th><th scope="col">As of</th><th scope="col">Engine</th><th scope="col">Spec</th><th scope="col">Config</th><th scope="col">Parameters</th><th scope="col">Config fingerprint</th><th scope="col">Run time</th></tr>
 </thead>
 <tbody>
-{% for replay in section.replays %}<tr><td>{{ replay.created_at|date:"Y-m-d H:i" }} UTC</td><td>{{ replay.as_of|date:"Y-m-d" }}</td><td>{{ replay.config_version }}</td><td>{{ replay.config_fingerprint }}</td><td>{{ replay.duration_text }}</td></tr>
+{% for replay in section.replays %}<tr><td>{{ replay.created_at|date:"Y-m-d H:i" }} UTC</td><td>{{ replay.as_of|date:"Y-m-d" }}</td><td>{{ replay.engine_version }}</td><td>{{ replay.spec_version }}</td><td>{{ replay.config_version }}</td><td>{{ replay.params_version|default:"not named" }}</td><td>{{ replay.config_fingerprint }}</td><td>{{ replay.duration_text }}</td></tr>
 {% endfor %}</tbody>
 </table>
 {% else %}<p>No replays yet</p>{% endif %}

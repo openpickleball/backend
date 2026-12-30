@@ -36,13 +36,10 @@ from apps.emails.models import QueuedEmail
 from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat, Team
-from apps.matches.tests.factories import raw_update
 from apps.operations.tabs import TABS
 from apps.operations.tests.queue_records import store_empty_queues
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.models import RatingReplayRequest, ReplayReason
-from apps.ratings.services import replay_ratings, update_ratings_for_match
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_history, make_replay, make_state
 from config import operations
@@ -330,7 +327,10 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
 
     ratings = _section(pages["ratings"], "facts")
     assert "No ratings yet" in ratings
-    assert "Oldest unrated match none" in ratings
+    assert "Unrated matches not known" in ratings
+    assert "Engine snapshot none yet" in ratings
+    assert "Replay requests waiting 0" in ratings
+    assert "Last percentile refresh none known" in ratings
     assert "Provisional ratings none" in ratings
     assert "No replays yet" in _section(pages["ratings"], "replays")
     assert "Disputed or held matches 0" in _section(pages["matches"], "facts")
@@ -356,41 +356,6 @@ def test_the_latest_rating_change_is_shown(staff_client: Client) -> None:
     ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Latest rating change 2026-03-09 14:05 UTC" in ratings
-
-
-def test_the_oldest_unrated_match_is_the_oldest_counted_match_not_considered(
-    staff_client: Client,
-) -> None:
-    rated = _singles(played_on=date(2026, 3, 1))
-    assert update_ratings_for_match(rated.pk).value == "updated"
-    waiting = _singles(played_on=date(2026, 3, 2))
-    newer = _singles(played_on=date(2026, 3, 3))
-    _singles(status=MatchStatus.VOIDED, played_on=date(2026, 3, 4))
-    for match, when in (
-        (rated, datetime(2026, 3, 1, 8, 0, tzinfo=UTC)),
-        (waiting, datetime(2026, 3, 2, 10, 30, tzinfo=UTC)),
-        (newer, datetime(2026, 3, 3, 11, 0, tzinfo=UTC)),
-    ):
-        raw_update(match, created_at=when)
-
-    ratings = _section(_html(staff_client, "ratings"), "facts")
-
-    assert "Oldest unrated match 2026-03-02 10:30 UTC" in ratings
-
-
-def test_no_unrated_match_once_a_replay_considered_every_counted_match(
-    staff_client: Client,
-) -> None:
-    _singles(played_on=date(2026, 3, 1))
-    _singles(played_on=date(2026, 3, 2))
-    RatingReplayRequest.objects.create(
-        earliest_date=date(2026, 3, 1), reason=ReplayReason.VOID
-    )
-    replay_ratings(as_of=date(2026, 3, 31))
-
-    ratings = _section(_html(staff_client, "ratings"), "facts")
-
-    assert "Oldest unrated match none" in ratings
 
 
 def test_provisional_ratings_are_counted_in_singles_and_doubles(
