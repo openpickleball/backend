@@ -362,6 +362,9 @@ class HistoryChart:
     drawn: Drawn | None = None
     usual: bool = False
     also: tuple[tuple[str, str], ...] = ()
+    # Whether one more reason than the permission hides a metric from this
+    # person. It must never raise: every page asks it, for its links.
+    hides: Callable[[str, View], bool] | None = None
 
     @property
     def metrics(self) -> tuple[str, ...]:
@@ -387,6 +390,7 @@ class HistoryChart:
             (name, label)
             for name, label in lines
             if view.may_see(self.line_seen_by(name))
+            and not (self.hides and self.hides(name, view))
         ]
         if not mine:
             return None

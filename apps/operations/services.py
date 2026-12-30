@@ -660,6 +660,9 @@ def read_totals(
     end = _newest_step(metrics[0], step, now) + step
     end -= periods_back * time_range.length
     start = end - time_range.length
+    if _counts_whole_days(metrics[0]):
+        # As ``shown_days``: the next roll-up deletes the day before it.
+        start = max(start, _first_kept_day(now))
     totals: dict[tuple[str, str], float] = {}
     for (name, label, _), slot in _read_slots(metrics, step, start, end, now).items():
         totals[name, label] = totals.get((name, label), 0) + (slot.total or 0)

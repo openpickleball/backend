@@ -68,6 +68,12 @@ SECURITY_SPIKE_FACTOR: Final = 3
 # How long a spike stays a warning.
 SECURITY_SPIKE_HOURS: Final = 3
 
+# How old the stored numbers of a review queue may be (#814). An older hourly
+# sample is not the queue as it is now. The closed items are counted once a day,
+# so yesterday's row still tells, until today's is stored.
+QUEUE_WAITING_KNOWN_FOR: Final = timedelta(hours=2)
+QUEUE_CLOSED_KNOWN_FOR: Final = timedelta(days=1)
+
 # The fewest closed items of a review queue that get a median time to close
 # (#814). A median of one or two describes one item, or the work of one
 # moderator.

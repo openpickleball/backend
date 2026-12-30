@@ -11,12 +11,13 @@ def test_od7_every_action_has_a_group_or_is_left_out() -> None:
     assert not set(GROUPS) & set(LEFT_OUT)
 
 
-def test_od7_these_four_are_left_out() -> None:
+def test_od7_these_five_are_left_out() -> None:
     assert set(LEFT_OUT) == {
         AuditAction.PLAYER_UNDERAGE_REMOVE,
         AuditAction.SESSION_END,
         AuditAction.ACCOUNT_DELETE,
         AuditAction.SOCIAL_SIGNUP,
+        AuditAction.ORGANIZER_NAME_REMOVE,
     }
     assert all(reason.strip() for reason in LEFT_OUT.values())
 

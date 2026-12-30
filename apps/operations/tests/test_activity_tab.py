@@ -31,7 +31,7 @@ from apps.operations.collectors import (
 )
 from apps.operations.dashboard import Finding, Page, Runbook, View, build_page
 from apps.operations.models import DailySample, ReleaseKind, ReleaseMarker, Sample
-from apps.operations.review_queues import QUEUES
+from apps.operations.review_queues import MODERATOR_QUESTIONS, QUEUES
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.operations.tests.dashboard_privacy import FRAGMENT, REFRESH, page_url
@@ -158,8 +158,13 @@ def test_od26_each_permission_shows_its_own_queues_alone(
         _daily(QUEUE_CLOSE_TIME[slug].name, 86400)
     mine = {queue.title for queue in QUEUES if queue.seen_by == permission}
     others = set(TITLES.values()) - mine
-    # The numbers waiting are 11 to 18, one for each queue.
-    my_numbers = [11 + n for n, one in enumerate(QUEUES) if one.title in mine]
+    # The numbers waiting are 11 to 18, one for each queue. A question is not in
+    # the sum, because its request is.
+    my_numbers = [
+        11 + n
+        for n, one in enumerate(QUEUES)
+        if one.title in mine and one is not MODERATOR_QUESTIONS
+    ]
     user = _staff(permission)
 
     page = _page(user)
@@ -607,6 +612,26 @@ def test_od8_a_bulk_void_of_today_waits_for_the_end_of_the_day() -> None:
     _daily(AUDIT_ACTIONS.name, 2, TODAY, "match.bulk_void")
 
     assert _events(_staff(AUDIT)) == []
+
+
+def test_the_system_events_say_which_days_they_cover(client: Client) -> None:
+    def text(user: User, time_range: TimeRange = TimeRange.WEEK) -> str:
+        client.force_login(user)
+        html = client.get(page_url("activity", time_range)).content.decode()
+        start = html.index('id="ops-system-events"')
+        return html[start : html.index("</div>\n", start)]
+
+    superuser = _superuser()
+    assert "Whole days in UTC, from 2026-12-20 on." in text(superuser)
+    assert "None of these days is counted yet." in text(superuser)
+    # Yesterday is not counted yet, as in the first hour of a day.
+    for ago in (2, 3):
+        _daily(AUDIT_EVENTS.name, 0, TODAY - ago * DAY, "matches")
+    assert "They are counted up to 2026-12-25." in text(superuser)
+    assert "counted" not in text(_staff())
+    # OD13: a release is kept for exactly 397 days.
+    assert "may be gone" not in text(_staff())
+    assert "may be gone" in text(_staff(), TimeRange.YEAR)
 
 
 def test_only_the_newest_events_show(

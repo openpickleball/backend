@@ -2,7 +2,9 @@
 
 ``OperationsConfig.ready()`` imports this module, which registers them.
 Beat and the web processes load it too, so import models and
-``config.operations`` inside a function, never at the top.
+``config.operations`` inside a function, never at the top. The one exception is
+``audit_groups``, which needs ``AuditAction`` for its labels: every model is loaded
+when ``ready()`` runs. So never import this module before that.
 
 A collector takes the time of the run and returns its readings. It leaves
 out what it cannot know, which shows as a gap, and returns 0 for a real

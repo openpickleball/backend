@@ -6,6 +6,9 @@
 - the system's own events: releases, engine versions, replays, bulk voids, and
   webhook endpoints that OPEN turned off.
 
+The admin lists of reports leave out those about the viewer. So a number of such a
+queue would tell them of one, and it is hidden from everybody who may have one.
+
 No queue is counted while someone looks, because the time of a report could
 tell who sent it. Nothing here names a person or a record (OD3).
 """
@@ -53,23 +56,31 @@ from apps.operations.dashboard import (
 )
 from apps.operations.registry import ALL_STAFF, Metric, Unit
 from apps.operations.releases import release_markers
-from apps.operations.review_queues import MODERATOR_QUESTIONS, QUEUES, ReviewQueue
+from apps.operations.review_queues import (
+    MODERATOR_QUESTIONS,
+    QUEUES,
+    OwnTie,
+    QueueChart,
+    ReviewQueue,
+    own_ties,
+)
 from apps.operations.services import Point, Series, TimeRange
-from apps.operations.thresholds import LEAST_CLOSED
+from apps.operations.thresholds import (
+    LEAST_CLOSED,
+    QUEUE_CLOSED_KNOWN_FOR,
+    QUEUE_WAITING_KNOWN_FOR,
+)
 from apps.ratings.models import RatingReplay
 
 _DAY: Final = timedelta(days=1)
 
 NOTE: Final = (
-    "The review queues are counted each hour, and Audit Events after each day "
-    "ends, so neither is live."
+    "What waits in a review queue is counted each hour, what was closed once a day, "
+    "and Audit Events after each day ends."
 )
 
 # The review queues
 
-# An older hourly sample is not the queue as it is now, and neither is an older
-# daily row than yesterday's.
-_RECENT_HOURS: Final = timedelta(hours=2)
 _UNAVAILABLE: Final = "unavailable"
 
 
@@ -85,22 +96,44 @@ class _Queue:
     close_time: float | None
 
 
+def _hidden(queue: ReviewQueue, view: View) -> bool:
+    """Whether the queue may hold a report about the viewer. Also when that
+    cannot be read. It never raises, because each page asks it for its links."""
+    if queue.hidden_by is None:
+        return False
+    ties = _own_ties(view)
+    return ties is None or queue.hidden_by in ties
+
+
+def _own_ties(view: View) -> frozenset[OwnTie] | None:
+    check = view.check("own_ties", lambda: own_ties(view.user))
+    return check.value if check.ok else None
+
+
+def _shown_queues(view: View) -> list[ReviewQueue]:
+    """The queues of which this person may know the numbers."""
+    return [
+        queue
+        for queue in QUEUES
+        if view.may_see(queue.seen_by) and not _hidden(queue, view)
+    ]
+
+
 def _hourly(view: View) -> dict[tuple[str, str], tuple[datetime, float]]:
     """The recent hourly samples of the queues this person may see."""
-    metrics = [*QUEUE_WAITING.values(), *QUEUE_OLDEST.values(), QUESTIONS_OVERDUE]
-    names = _visible(metrics, view)
-    since = view.now - _RECENT_HOURS
+    shown = _shown_queues(view)
+    names = [by[q.slug].name for by in (QUEUE_WAITING, QUEUE_OLDEST) for q in shown]
+    if MODERATOR_QUESTIONS in shown:
+        names.append(QUESTIONS_OVERDUE.name)
+    since = view.now - QUEUE_WAITING_KNOWN_FOR
     return view.need("queue_samples", lambda: services.read_latest(names, since))
 
 
 def _daily(view: View) -> dict[tuple[str, str], tuple[date, float]]:
-    names = _visible([*QUEUE_CLOSED.values(), *QUEUE_CLOSE_TIME.values()], view)
-    since = (view.now.astimezone(UTC) - _DAY).date()
+    shown = _shown_queues(view)
+    names = [by[q.slug].name for by in (QUEUE_CLOSED, QUEUE_CLOSE_TIME) for q in shown]
+    since = (view.now.astimezone(UTC) - QUEUE_CLOSED_KNOWN_FOR).date()
     return view.need("queue_days", lambda: services.read_latest_days(names, since))
-
-
-def _visible(metrics: Sequence[Metric], view: View) -> list[str]:
-    return [metric.name for metric in metrics if view.may_see(metric.seen_by)]
 
 
 def _now(metric: Metric, view: View) -> float | None:
@@ -123,6 +156,8 @@ def _read_queue(queue: ReviewQueue, view: View) -> _Queue:
 
 
 def _length(seconds: float, view: View) -> str:
+    if seconds < 60:
+        return "less than a minute"
     return timesince(view.now - timedelta(seconds=seconds), view.now, depth=1)
 
 
@@ -151,8 +186,16 @@ def _review(queue: ReviewQueue, text: str) -> Value:
     return Value(text, href=f"{reverse(queue.changelist)}?open=yes", link="Review")
 
 
+def _hidden_text(queue: ReviewQueue, view: View) -> str:
+    if _own_ties(view) is None:
+        return "Not shown, because OPEN could not check whether one may be about you"
+    return f"Not shown, because {queue.hidden_by}"
+
+
 def _queue_fact(queue: ReviewQueue) -> Fact:
     def read(view: View) -> Value:
+        if _hidden(queue, view):
+            return _review(queue, _hidden_text(queue, view))
         found = _read_queue(queue, view)
         if found.waiting is None and found.closed is None:
             return _review(queue, _UNAVAILABLE)
@@ -176,8 +219,12 @@ FACTS: Final = (
 
 def judge(view: View) -> Finding:
     """Only from the queues this person may see, and it never tells that
-    another one could not be read (OD26)."""
-    queues = [queue for queue in QUEUES if view.may_see(queue.seen_by)]
+    another one could not be read (OD26).
+
+    A Moderator Question waits for the Organizer, and its request is in the sum
+    already. So questions only count when they are overdue.
+    """
+    queues = _shown_queues(view)
     if not queues:
         return Finding(Status.OK, "Nothing is checked here.")
     waiting = {queue: _now(QUEUE_WAITING[queue.slug], view) for queue in queues}
@@ -200,15 +247,22 @@ def judge(view: View) -> Finding:
             else f"No recent count of: {', '.join(unknown)}.",
             Runbook.OPERATIONS_PAGE,
         )
-    total = sum(count or 0 for count in waiting.values())
+    total = sum(
+        count or 0
+        for queue, count in waiting.items()
+        if queue is not MODERATOR_QUESTIONS
+    )
     return Finding(Status.OK, f"Waiting for review: {total:,.0f}.")
 
 
 # The charts. Eight lines are too many for one, so what OPEN checks and what
 # people report have one each. No title names a queue: some may be hidden.
 
-_REVIEWS: Final = QUEUES[:4]
-_REPORTS: Final = QUEUES[4:]
+_QUEUE_OF: Final[Mapping[str, ReviewQueue]] = {
+    by_slug[queue.slug].name: queue
+    for queue in QUEUES
+    for by_slug in (QUEUE_WAITING, QUEUE_OLDEST)
+}
 
 
 def _queue_chart(
@@ -216,9 +270,9 @@ def _queue_chart(
     title: str,
     y_label: str,
     metrics: Mapping[str, Metric],
-    queues: Sequence[ReviewQueue],
+    lines: QueueChart,
 ) -> HistoryChart:
-    first, *others = queues
+    first, *others = (queue for queue in QUEUES if queue.chart is lines)
     return HistoryChart(
         chart_id,
         title,
@@ -226,6 +280,7 @@ def _queue_chart(
         y_label,
         series_label=first.title,
         also=tuple((metrics[queue.slug].name, queue.title) for queue in others),
+        hides=lambda metric, view: _hidden(_QUEUE_OF[metric], view),
     )
 
 
@@ -256,16 +311,24 @@ def _group_lines(found: Sequence[Series]) -> list[ChartSeries]:
 
 CHARTS: Final = (
     _queue_chart(
-        "reviews-waiting", "Reviews waiting", "Items", QUEUE_WAITING, _REVIEWS
+        "reviews-waiting", "Reviews waiting", "Items", QUEUE_WAITING, QueueChart.REVIEWS
     ),
     _queue_chart(
-        "reviews-oldest", "Age of the oldest review", "Age", QUEUE_OLDEST, _REVIEWS
+        "reviews-oldest",
+        "Age of the oldest review",
+        "Age",
+        QUEUE_OLDEST,
+        QueueChart.REVIEWS,
     ),
     _queue_chart(
-        "reports-waiting", "Reports waiting", "Items", QUEUE_WAITING, _REPORTS
+        "reports-waiting", "Reports waiting", "Items", QUEUE_WAITING, QueueChart.REPORTS
     ),
     _queue_chart(
-        "reports-oldest", "Age of the oldest report", "Age", QUEUE_OLDEST, _REPORTS
+        "reports-oldest",
+        "Age of the oldest report",
+        "Age",
+        QUEUE_OLDEST,
+        QueueChart.REPORTS,
     ),
     HistoryChart(
         "audit-events",
@@ -409,12 +472,18 @@ def _engine_changes(since: datetime) -> list[TimelineEvent]:
     ]
 
 
-def _audited(days: int) -> list[TimelineEvent]:
-    """A day and a count, never a time (OD8)."""
+def _audited(first: date, last: date) -> tuple[list[TimelineEvent], date | None]:
+    """A day and a count, never a time (OD8), and the last day that is counted.
+    After midnight that is not yet yesterday."""
+    days = (last - first).days + 1
+    if days < 1:
+        return [], None
     found = services.read_days(AUDIT_ACTIONS.name, days, labels=_SYSTEM_ACTIONS)
-    return [
+    # The groups have a row for each counted day, also with nothing in it.
+    counted = [day for _, day in services.read_days(AUDIT_EVENTS.name, days)]
+    events = [
         TimelineEvent(
-            datetime.combine(day, time(), UTC),
+            _start_of(day),
             f"{_SYSTEM_ACTIONS[action][1]}: {count:,.0f}",
             _SYSTEM_ACTIONS[action][0],
             whole_day=True,
@@ -422,24 +491,40 @@ def _audited(days: int) -> list[TimelineEvent]:
         for (action, day), count in found.items()
         if count
     ]
+    return events, max(counted, default=None)
+
+
+def _start_of(day: date) -> datetime:
+    return datetime.combine(day, time(), UTC)
 
 
 def _system_events(view: View) -> dict[str, Any]:
-    since = view.now - view.time_range.length
+    """Whole UTC days for every kind, because some have a day and no time."""
+    first = (view.now - view.time_range.length).astimezone(UTC).date()
+    since = _start_of(first)
     reads: dict[str, Callable[[], list[TimelineEvent]]] = {
         "deploys": lambda: _releases(since),
         "replays_by_day": lambda: _replays(since),
         "engine_changes": lambda: _engine_changes(since),
     }
-    audited = view.may_see(VIEW_AUDIT_EVENTS)
-    if audited:
-        reads["audited_system_events"] = lambda: _audited(_days_of(view.time_range))
     events = [event for name, read in reads.items() for event in view.need(name, read)]
+    audited = view.may_see(VIEW_AUDIT_EVENTS)
+    counted_to = None
+    if audited:
+        last = services.last_shown_day(view.now)
+        more, counted_to = view.need(
+            "audited_system_events", lambda: _audited(first, last)
+        )
+        events += more
     events.sort(key=lambda event: event.at, reverse=True)
     return {
         "chart": Timeline("system-events", "Newest first", events[:EVENTS_SHOWN]),
         "more_than": EVENTS_SHOWN if len(events) > EVENTS_SHOWN else None,
+        "first": str(first),
+        # Releases are kept for exactly this long, so part of that day is gone.
+        "first_is_cut": view.time_range is TimeRange.YEAR,
         "audited": audited,
+        "counted_to": None if counted_to is None else str(counted_to),
     }
 
 

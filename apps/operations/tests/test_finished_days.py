@@ -251,8 +251,6 @@ def test_every_range_ends_with_the_last_day_that_is_counted(
     assert len(series.points) == LENGTHS[time_range] - lost
     assert read_totals(["made_up"], time_range) == {
         ("made_up", ""): sum(point.at.day for point in series.points)
-        # At 00:03 the oldest day is still there.
-        + (series.points[0].at - DAY).day * (lost and minutes < 27)
     }
 
 

@@ -102,7 +102,7 @@ _URL_REASONS: Final = (
     *("address", "dns", "other"),
 )
 # What an Audit Event says was done, never by whom or to what (#814). A new
-# action needs its name here: read OD6 to OD8 first, and think of the four that
+# action needs its name here: read OD6 to OD8 first, and think of the five that
 # are left out.
 _AUDIT_ACTIONS: Final = (
     *("rating.change", "match.confirm", "match.trial_record", "match.dispute"),
@@ -114,7 +114,7 @@ _AUDIT_ACTIONS: Final = (
     *("data_export.request", "data_export.download", "privacy.change"),
     *("player.profile_change", "player.picture_set", "player.picture_remove"),
     *("event.create", "event.change", "event.delete", "organizer.trial_end"),
-    *("organizer.name_remove", "organizer.create", "organizer.change"),
+    *("organizer.create", "organizer.change"),
     *("organizer.close", "organizer_invite.create"),
     *("organizer_verification_request.create", "organizer_verification_request.change"),
     *("organizer_member.add", "organizer_member.change", "organizer_member.remove"),
@@ -383,7 +383,7 @@ REVIEWED_METRICS: Final = {
     # (OD8). Nothing but the action and the time is read (OD7).
     "audit_events": ReviewedMetric(
         seen_by="audit.view_auditevent",
-        why="Totals of seven wide groups. The four actions that count children, "
+        why="Totals of seven wide groups. The five actions that tell of children, "
         "sessions, or Accounts that come and go are in none of them.",
         labels=(
             *("matches", "accounts", "organizers", "partner_apps", "webhooks"),

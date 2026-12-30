@@ -1,7 +1,8 @@
 """Which group each Audit Event action belongs to (#814, ADR 0165, OD7).
 
 The Activity tab counts Audit Events by action, and adds them up by group. A
-few actions are in no count and in no group total. A test fails when a new
+few actions are in no count and in no group total. An action that is written only
+while something left out happens is left out too. A test fails when a new
 ``AuditAction`` is in neither list.
 
 ``collectors.py`` builds labels from this. It loads when every model is
@@ -44,6 +45,8 @@ LEFT_OUT: Final[Mapping[AuditAction, str]] = {
     AuditAction.SESSION_END: "It is about sessions (OD4).",
     AuditAction.ACCOUNT_DELETE: "Account deletions are weekly at the finest (OD8).",
     AuditAction.SOCIAL_SIGNUP: "New Accounts are weekly at the finest (OD8).",
+    AuditAction.ORGANIZER_NAME_REMOVE: "Only an Account deletion and the removal of "
+    "an under-13 player write it, so it would count those (OD6, OD8).",
 }
 
 GROUPS: Final[Mapping[AuditAction, AuditGroup]] = {
@@ -78,7 +81,6 @@ GROUPS: Final[Mapping[AuditAction, AuditGroup]] = {
     AuditAction.EVENT_CHANGE: AuditGroup.ORGANIZERS,
     AuditAction.EVENT_DELETE: AuditGroup.ORGANIZERS,
     AuditAction.ORGANIZER_TRIAL_END: AuditGroup.ORGANIZERS,
-    AuditAction.ORGANIZER_NAME_REMOVE: AuditGroup.ORGANIZERS,
     AuditAction.ORGANIZER_CREATE: AuditGroup.ORGANIZERS,
     AuditAction.ORGANIZER_CHANGE: AuditGroup.ORGANIZERS,
     AuditAction.ORGANIZER_CLOSE: AuditGroup.ORGANIZERS,
