@@ -263,6 +263,9 @@ The recompute moves every rating without waiting for a match. Run it by hand:
    1.1.0, removed can be above 0: the same two teams now share one limit
    across the doubles formats, so a player loses a category rating when every
    match behind it is over that limit.
+   In the move to 1.2.0 with `v1` still loaded, no rating or prediction
+   changes: only the version labels do. It needs the recompute all the same,
+   because 1.2.0 refuses a snapshot that 1.1.0 saved.
 4. Run the recompute:
 
    `python manage.py recompute_ratings`
