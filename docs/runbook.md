@@ -47,6 +47,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
   - **Running now** shows how long each run has lasted. A rating replay may take 30 minutes. "Never finished" means that its process was killed, for example by a deploy or for lack of memory, or was stopped at its time limit. The section also lists the latest such run of each task in the last 7 days, with the time when it was lost. "Task runs" shows how many there were.
   - **Task runs** and **Failures by task and day** count every run, not only the scheduled ones. They show no error text: look for the task's name in Sentry or in the worker's log.
 - **Data stores:** whether Valkey answers. If Postgres is down, the admin does not open at all.
+- **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
 - **Ratings:** the latest rating change, the oldest match not rated yet, the provisional ratings in singles and in doubles, and the ten most recent replays, with their versions and durations.
 - **Matches:** disputed or held matches. Only for staff who may view matches.
@@ -340,9 +341,32 @@ One stoppage adds one event a day to its issue. A later stoppage opens its own. 
 
 The check cannot report a stopped worker or beat, or its own entry turned off. The `worker-heartbeat` cron monitor covers the first two.
 
+### A release is not complete
+
+The Release tab of the staff Operations page (step 4) says "Migrations not applied", or that the web and the worker run different releases, or that the worker has not reported its release (#817).
+
+For migrations that are not applied:
+
+A failed `migrate` job is not the cause. It stops the deploy, so the old web still serves, and the old code counts 0. A count above 0 means that the code that serves now runs on a database without its migrations.
+
+1. Load the page again. The count is kept for up to an hour, and a refresh shows the old one with its time.
+2. Look at the last deployment on the app's Activity tab in App Platform. If it has no `migrate` job, the live spec lost the job: put it back (`.do/production.yaml`) and deploy again.
+3. If the job ran and passed, it migrated another database than the one `web` uses. Compare the database that `DIRECT_DATABASE_URL` names on the job with the one that `DATABASE_URL` names on `web`. Correct the wrong one and deploy again.
+4. If an older database was restored, deploy again. The deploy runs `migrate` on it.
+5. Never run `migrate` from the `web` component. It has no rights to change tables.
+
+For different releases, or a worker that has not reported:
+
+1. Wait 5 minutes after a deploy. The worker reports with the task that takes the samples, every 5 minutes. A long task, such as a rating replay, delays it by up to 30 minutes. After a deploy that was abandoned, the warning clears itself within about 20 minutes: a process that still runs replaces another release's report once that is 15 minutes old.
+2. Look at the last worker heartbeat on the Tasks tab. A late one means that the worker or beat is down: see step 2.
+3. If the heartbeat is recent, compare the deployment of the `worker` component with the one of `web` on the Activity tab. Deploy the release again if the worker still has the old image.
+4. If both have the same image, search the worker's log for "The release of the worker was not stored". It names the kind of error.
+
+A release appears on every history chart of the Operations page as a line, at the time when the first web process reported it. It can take a little over an hour to appear on "Task runs by how they ended", a few minutes on "How busy the worker is", and until the next day in the 13-month range. A rollback is a release too.
+
 ### The status page checks stopped
 
-The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of three things:
+The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. The Release tab of the staff Operations page links here too (see below). The issue means one of three things:
 
 - There was no successful check of the public status page for over an hour, so the page may show old results.
 - OPEN could not read GitHub's public API for over an hour, so it does not know.
@@ -356,6 +380,12 @@ The end of the message says how the last read went. `ok` means the first of the 
 4. Resolve the issue in Sentry once a new check has succeeded. One stoppage can open two issues (see below): resolve both.
 
 Each run of the task that names the same last check adds an event to the same issue, and a later stoppage opens its own. One stoppage can open two issues when OPEN could not read GitHub for part of it: the first names the last check OPEN knew of (or says "may have stopped" when it knew of none), and the second, once a read works, names the real last check. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
+
+The Release tab warns when the last successful check that OPEN knows of is over 90 minutes old, or when OPEN knows of none. It reads the time that the task keeps, for 2 hours after the task's last run. So it also warns when OPEN's own task did not run, and then Sentry has no issue from it. If Sentry has an issue, follow the steps above. If not:
+
+1. Look at when `check-status-page-runs` last succeeded, on the Tasks tab. If that is over 15 minutes ago, see to the worker and beat (step 2 of the checks at the top).
+2. If the alert was just switched on, the cache was just cleared, or the worker or beat has just come back, wait 15 minutes for the next run.
+3. If the task runs and the warning stays, search the worker's log for "Status page alert: the runs could not be read". It gives the reason. The Sentry issue follows after about an hour.
 
 ### Common causes
 

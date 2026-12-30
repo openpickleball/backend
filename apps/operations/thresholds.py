@@ -34,3 +34,16 @@ QUEUE_PROBLEM: Final = 1000
 def email_delay() -> timedelta:
     """How long an email may wait before the public status says delayed."""
     return timedelta(seconds=settings.OPEN_EMAIL_DELAY_THRESHOLD_SECONDS)
+
+
+def status_check_delay() -> timedelta:
+    """How old the last known status page check may be on the page.
+
+    The alert's own limit (#544), and two runs of its task: the task renews
+    the time it keeps only every 15 minutes, and one run may be missed. The
+    alert stays the first alarm, because it reads GitHub when it judges.
+    """
+    # Not at the top: it loads the outbound client and the cache.
+    from config.status_page_alert import LATE_AFTER
+
+    return LATE_AFTER + timedelta(minutes=30)

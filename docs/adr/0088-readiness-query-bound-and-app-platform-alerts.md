@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
-- Amended by: issue #66, 2026-12-08 (the owner settled log retention by amending ADR 0009: runtime logs are kept at most 30 days and not forwarded; and added DigitalOcean Insights alert rules for the database clusters, listed in the runbook's Alerts section); issue #604, 2026-12-15 (the public readiness response says only `ok` or `unavailable`, never which check failed; ADR 0112)
+- Amended by: issue #66, 2026-12-08 (the owner settled log retention by amending ADR 0009: runtime logs are kept at most 30 days and not forwarded; and added DigitalOcean Insights alert rules for the database clusters, listed in the runbook's Alerts section); issue #604, 2026-12-15 (the public readiness response says only `ok` or `unavailable`, never which check failed; ADR 0112); issue #817, 2026-12-29 (after both checks pass, the web stores its running release if it changed; ADR 0165)
 
 This answers the rest of issue #66.
 
@@ -27,7 +27,7 @@ Production also had no alerts. A failed deploy, a component near its memory limi
 
 - A slow Postgres now fails readiness within about 2 seconds after connect, and App Platform stops traffic to the container until it recovers, instead of holding workers.
 - A full pool still holds the probe up to `query_wait_timeout`. With PgBouncer's default that is longer than gunicorn's worker timeout, so probes can still hold workers and the liveness check can fail in that case, as ADR 0042 describes.
-- Inside an outer transaction (a test, or `ATOMIC_REQUESTS`, which is off), `atomic()` is a savepoint and `SET LOCAL` lasts until the outer transaction ends. The health view runs no other query, so this does no harm.
+- Inside an outer transaction (a test, or `ATOMIC_REQUESTS`, which is off), `atomic()` is a savepoint and `SET LOCAL` lasts until the outer transaction ends. The health view's one other piece of database work is the report of the running release (#817), which runs after both checks pass, in its own transaction with its own `SET LOCAL` of 500 ms for each query. It never waits for a lock of another report, and a failure does not change the answer. It has at most four such queries, so on a slow database it can add about 2 seconds to the answer. As for the check itself, nothing here bounds a wait in the pool's queue or on a server that goes silent.
 - Until the owner sets destinations, where alerts go is unchecked (DigitalOcean documents the team's default address).
 - The Deploy workflow pins the live spec, not `.do/production.yaml`, so once the app exists an alert change in the file reaches production only when a maintainer applies it by hand (README, "Releases and deploys"). A new component needs its own alerts in the spec, and the test lists the components that must have them.
 - `doctl apps spec validate` needs an authenticated doctl, so the alert shape follows DigitalOcean's app spec reference and the owner validates it before applying.

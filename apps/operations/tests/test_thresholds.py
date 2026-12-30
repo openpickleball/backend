@@ -3,11 +3,13 @@
 import subprocess
 import sys
 from datetime import timedelta
+from itertools import pairwise
 from typing import Any
 
 from django.conf import settings as django_settings
 
 from apps.operations import thresholds
+from config.status_page_alert import CACHE_SECONDS, LATE_AFTER
 
 
 def test_od25_samples_are_late_when_the_heartbeat_is() -> None:
@@ -23,6 +25,21 @@ def test_the_email_limit_is_the_status_apis(settings: Any) -> None:
 
 def test_a_queue_is_a_warning_before_it_is_a_problem() -> None:
     assert (thresholds.QUEUE_WARNING, thresholds.QUEUE_PROBLEM) == (100, 1000)
+
+
+def test_the_status_check_limit_allows_two_runs_of_its_task() -> None:
+    """The task renews the time it keeps, so the page sees it at most that
+    much older. The cache must still hold it when the limit passes."""
+    schedule = django_settings.CELERY_BEAT_SCHEDULE["check-status-page-runs"]
+    entry: Any = schedule["schedule"]
+    # Each hour and day, so the gaps of one hour are all of them.
+    assert (len(entry.hour), len(entry.day_of_week)) == (24, 7)
+    minutes = sorted(entry.minute)
+    gaps = [later - earlier for earlier, later in pairwise([*minutes, minutes[0] + 60])]
+    two_runs = timedelta(minutes=2 * max(gaps))
+
+    assert thresholds.status_check_delay() == LATE_AFTER + two_runs
+    assert thresholds.status_check_delay() < timedelta(seconds=CACHE_SECONDS)
 
 
 def test_it_loads_without_the_app_registry() -> None:

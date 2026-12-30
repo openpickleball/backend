@@ -5,7 +5,13 @@ database and no cache, so a dependency outage never restarts the app.
 
 `ready` checks the default database and the default cache. It answers 200
 when both work and 503 when either fails, so a load balancer stops sending
-traffic until the app can serve it.
+traffic until the app can serve it. When both work, the process also
+compares the release it runs with the last one stored, and stores a change
+(#817, ADR 0165), at most every 4 minutes. That never raises and never
+changes the answer. It can delay it on a slow database: each of its queries
+has half a second, it waits for no lock of another report, and after a
+failure it waits 30 seconds. No timeout here bounds its wait in the pool's
+queue, or on a server that goes silent, as for the check below.
 
 The database query runs in its own transaction under `SET LOCAL
 statement_timeout` (ADR 0088). `SET LOCAL` lasts only until that
@@ -38,6 +44,9 @@ from django.views.decorators.cache import never_cache
 from ninja import Router, Schema, Status
 from ninja.decorators import decorate_view
 
+from apps.operations.models import ReleaseKind
+from apps.operations.releases import report_release
+
 logger = logging.getLogger(__name__)
 
 router = Router(tags=["health"])
@@ -48,7 +57,10 @@ CheckStatus = Literal["ok", "fail"]
 # page's database checks (ADR 0066). It bounds the database check's part
 # only: connect plus this stays under the probe's timeout, but the cache
 # check runs after with its own 5 second timeouts, so a slow database and a
-# slow cache together can still outlast the probe (ADR 0088).
+# slow cache together can still outlast the probe. After both checks, the
+# report of the running release has its own, shorter limit for each query
+# (``QUERY_TIMEOUT_MS`` in apps/operations/releases.py). No timeout bounds a
+# wait in the pool's queue, for the check or for the report (ADR 0088).
 READY_DATABASE_TIMEOUT_MS = 2000
 
 _READY_QUERY = "SELECT 1"
@@ -128,5 +140,6 @@ def ready(request: HttpRequest) -> Status[ReadyOut]:
     database = _run("database", _check_database)
     cache_status = _run("cache", _check_cache)
     if database == "ok" and cache_status == "ok":
+        report_release(ReleaseKind.WEB)
         return Status(200, ReadyOut(status="ok"))
     return Status(503, ReadyOut(status="unavailable"))

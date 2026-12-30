@@ -12,6 +12,8 @@ from django.db import OperationalError, connections
 from django.test import Client
 from pytest_django.fixtures import Settings
 
+from apps.operations import releases
+from apps.operations.models import ReleaseMarker
 from config import health
 
 LIVE_URL = "/api/v1/health/live"
@@ -309,3 +311,63 @@ def test_ready_statement_timeout_does_not_outlast_the_check(
     assert response.status_code == 200
     assert before != "2s"
     assert _statement_timeout() == before
+
+
+# The release of the web (#817)
+
+
+@pytest.fixture
+def release(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A process that has not reported its release yet."""
+    monkeypatch.setattr(releases, "_compared", {})
+    monkeypatch.setattr(releases, "_not_before", {})
+    value = "a1" * 20
+    settings.SENTRY_RELEASE = value
+    return value
+
+
+@pytest.mark.django_db
+def test_the_first_ready_answer_stores_the_release(
+    client: Client, release: str
+) -> None:
+    client.get(LIVE_URL)
+    assert not ReleaseMarker.objects.exists()
+
+    for _ in range(2):
+        assert client.get(READY_URL).status_code == 200
+
+    row = ReleaseMarker.objects.get()
+    assert (row.kind, row.value) == ("web", release)
+
+
+@pytest.mark.django_db
+def test_a_process_that_is_not_ready_stores_no_release(
+    client: Client, release: str, cache_down: Any
+) -> None:
+    assert client.get(READY_URL).status_code == 503
+
+    assert not ReleaseMarker.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_release_that_cannot_be_stored_leaves_the_answer(
+    client: Client,
+    release: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls: list[str] = []
+
+    def fail(kind: str, value: str, *, first: bool) -> bool:
+        calls.append(kind)
+        raise OperationalError(DB_ERROR)
+
+    monkeypatch.setattr(releases, "_store_change", fail)
+
+    for _ in range(3):
+        response = client.get(READY_URL)
+        assert (response.status_code, response.json()) == (200, {"status": "ok"})
+
+    # A slow database is not asked again at each probe.
+    assert calls == ["web"]
+    assert "db.internal" not in caplog.text

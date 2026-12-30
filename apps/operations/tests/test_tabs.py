@@ -80,6 +80,7 @@ def test_each_tab_has_its_own_short_address() -> None:
     assert slugs == [
         "tasks",
         "data-stores",
+        "release",
         "delivery",
         "ratings",
         "matches",

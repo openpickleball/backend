@@ -24,6 +24,7 @@ The worker heartbeat (#66) is read from the cache, where the
 """
 
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -33,6 +34,7 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.db.models import Count, Max, Min, Q, QuerySet
 from django.utils import timezone
 from kombu import Connection
@@ -390,3 +392,35 @@ def _queues_by_worker(replies: object) -> tuple[tuple[str, ...], ...]:
                 if isinstance(name, str):
                     names.add(name)
     return tuple(tuple(sorted(found[worker])) for worker in sorted(found))
+
+
+# The release
+
+
+_SERVER_VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
+
+
+def valkey_version() -> str:
+    """The version of the broker's Valkey, which is the cache's too.
+
+    ``INFO`` also gives hosts and paths, so this keeps the version alone, and
+    only when it is shaped like one.
+    """
+    with _broker_connection() as conn:
+        conn.ensure_connection(max_retries=0)
+        channel: Any = conn.default_channel
+        info = channel.client.info("server")
+    # The client reads a version of two numbers as a float.
+    version = str(info.get("valkey_version") or info.get("redis_version"))
+    if not _SERVER_VERSION.fullmatch(version):
+        raise ValueError("no version in the answer")
+    return version
+
+
+def unapplied_migrations() -> int:
+    """How many migrations of this release the database does not have.
+
+    It loads every migration file, so call it through ``kept_check()``.
+    """
+    executor = MigrationExecutor(connection)
+    return len(executor.migration_plan(executor.loader.graph.leaf_nodes()))

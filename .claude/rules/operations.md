@@ -21,7 +21,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A collector returns its readings or raises. When it raises, or returns a series that is not its own, a repeated one, or a number that is not finite, nothing of it is stored, and the log gets its metric names and the exception's class only. Return 0 for a real zero, and leave a reading out when it is not known: a missing row is a gap (OD21). A `ranking` stores no zeros, and a ranking whose values are all zero is read again on each run.
 - `database=True` (the default) reads in a transaction under the 2 second statement timeout of `config.operations.db_check`. Use `database=False` for a collector that waits on Valkey or another service, so no transaction stays open meanwhile.
 - `registry.py` and `collectors.py` load in every process: import models and `config.operations` inside a function.
-- Write the tables only through `apps/operations/services.py` (and the seed). `save()` and `bulk_create()` refuse a series outside the registry, and check constraints refuse text that is not shaped like a name. `QuerySet.update` and raw SQL skip the first check.
+- Write samples and daily rows only through `apps/operations/services.py` (and the seed). Release markers have their own module (see Releases). `save()` and `bulk_create()` refuse a series outside the registry, and check constraints refuse text that is not shaped like a name. `QuerySet.update` and raw SQL skip the first check.
 - `take_samples` lets `SoftTimeLimitExceeded` through: it is an `Exception`, and catching it would run into the hard limit, which kills the worker process. Keep that `except` first.
 - `roll_up` rolls days up oldest first and deletes only after every day succeeded. Never delete samples anywhere else, except in the development seed, which replaces the history.
 - `read_series` is the only read for history charts. `read_totals` (sums over a range) and `read_days` (sums for each UTC day) serve the sections of the Tasks tab, and both leave out what has no row. `read_series` combines in the database, runs one query for each step length (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
@@ -39,6 +39,13 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - `TASK_NAMES` are the metrics' labels. A task that beat does not send goes in `OTHER_TASKS`, and every name goes in `reviewed_dashboard.py`. Tests check both.
 - A metric over counters has `finished=True`: the collector gets the start of a step that has ended, and may be asked again for one that had nothing. Return nothing when nothing was counted: no window with any field, or no `ticks` for a number that divides by it. The sampler asks only for steps that the counters still hold whole (`first_known_step()`).
 - Tests get an in-memory store (`counter_store` in the root `conftest.py`). `config/tests/counted_tasks.py` runs a task through the real signals.
+
+### Releases (#817, OD12)
+
+- `releases.py` is the only place that writes `ReleaseMarker`. `report_release()` never raises, except `SoftTimeLimitExceeded`, and is cheap to call again: a process compares every 4 minutes. After its first comparison it replaces only a marker that is 15 minutes old, so the two releases of a deploy do not take turns. It tries the lock and never waits for it, and each query has half a second. The web calls it from the readiness check and the worker from the `take_samples` task. It must never change the answer of the check, or stop the samples.
+- A marker holds a commit or a version of two or three numbers, never other text. Four numbers could be an IP address (OD3). Show the running release only through `running_release()`, which checks its shape.
+- A chart gets the releases from `page_markers(view)` or `release_markers(since)`.
+- `release_tab.py` tells of a setting only through `SWITCHES` and `SERVICES`, whose functions return a bool. Never put a setting's value on a page. The exception is the spec version and the parameter set of the engine, which are fixed in code. A new setting whose name says that it may hold a secret goes in one of the two lists in `test_release_tab.py`.
 
 ### The dashboard (#806)
 

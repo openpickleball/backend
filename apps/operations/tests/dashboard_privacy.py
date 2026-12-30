@@ -1126,3 +1126,4 @@ def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
     # As a worker answers: its name holds the host, and must not get further.
     replies = [{f"celery@{MARK}-host": [{"name": name} for name in names]}]
     monkeypatch.setattr(operations, "_worker_replies", lambda: replies)
+    monkeypatch.setattr(operations, "valkey_version", lambda: "8.1.4")

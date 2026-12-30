@@ -34,6 +34,7 @@ from apps.charts.components import (
     UNAVAILABLE,
     ChartKind,
     ChartSeries,
+    Marker,
     Status,
     StatusTile,
     Threshold,
@@ -232,6 +233,8 @@ class Runbook(StrEnum):
     WEBHOOKS_LATE = "webhook-events-arrive-late"
     RATINGS_LATE = "ratings-are-late"
     SCHEDULED_JOB = "a-scheduled-job-is-late-or-failing"
+    RELEASE = "a-release-is-not-complete"
+    STATUS_CHECKS = "the-status-page-checks-stopped"
     COMMON_CAUSES = "common-causes"
 
 
@@ -312,7 +315,9 @@ class HistoryChart:
     def seen_by(self) -> str:
         return registry.get_metric(self.metric).seen_by
 
-    def draw(self, series: "Iterable[Series]") -> TimeChart:
+    def draw(
+        self, series: "Iterable[Series]", markers: Sequence[Marker] = ()
+    ) -> TimeChart:
         metric = registry.get_metric(self.metric)
         found = list(series)
         return TimeChart(
@@ -327,6 +332,7 @@ class HistoryChart:
                 for one in found
             ],
             threshold=None if self.threshold is None else self.threshold(),
+            markers=markers,
         )
 
     def unavailable(self) -> TimeChart:
@@ -425,8 +431,8 @@ def _read_section(section: Section, view: View) -> ShownSection:
 
 
 def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
-    """The charts of one page, all read in one call."""
-    from apps.operations import services
+    """The charts of one page, all read in one call, with the releases."""
+    from apps.operations import releases, services
 
     charts = list(charts)
     if not charts:
@@ -436,8 +442,9 @@ def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
     if found.value is None:
         return [chart.unavailable() for chart in charts]
     history = found.value
+    markers = releases.page_markers(view)
     return [
-        _part(f"chart-{chart.id}", partial(chart.draw, history[chart.metric]))
+        _part(f"chart-{chart.id}", partial(chart.draw, history[chart.metric], markers))
         or chart.unavailable()
         for chart in charts
     ]

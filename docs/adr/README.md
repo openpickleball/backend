@@ -211,7 +211,7 @@ Add each record here when it merges.
 - [0162. Store what the engine reports for each match](0162-store-what-the-engine-reports-for-each-match.md) (issue #55; built, and needs one replay after the deploy)
 - [0163. Each current rating says what would raise its reliability](0163-reliability-path-with-every-rating.md) (issue #567; built, and a recompute after the deploy fills the ratings stored before it)
 - [0164. Live prediction results and the upset rate](0164-live-prediction-results.md) (issue #735; built)
-- [0165. What the operations dashboard measures, keeps, and shows](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (issue #803; accepted; the store, #804, the chart components, #805, and the overview with its first tabs, #806, are built)
+- [0165. What the operations dashboard measures, keeps, and shows](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (issue #803; accepted; the store, #804, the chart components, #805, and the overview with its first tabs, #806, are built; its own Consequences name what each later issue built)
 - [0166. Explain a match's rating change from the newest calculation](0166-explain-a-rating-change-from-the-newest-calculation.md) (issues #501 and #702; built)
 - [0167. The rating card and the rating change email do not say "Provisional"](0167-no-provisional-label-for-readers.md) (issue #864; built)
 - [0168. Where a player stands in their age group or division](0168-where-a-player-stands-in-their-group.md) (issue #738; built)

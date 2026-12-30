@@ -1,0 +1,8 @@
+<table>
+<thead>
+<tr><th scope="col">Process</th><th scope="col">Release</th><th scope="col">First reported</th></tr>
+</thead>
+<tbody>
+{% for row in section.rows %}<tr><th scope="row">{{ row.process }}</th><td>{% if row.href %}<a href="{{ row.href }}" target="_blank" rel="noopener noreferrer">{{ row.release }}</a>{% else %}{{ row.release }}{% endif %}</td><td>{{ row.reported }}</td></tr>
+{% endfor %}</tbody>
+</table>

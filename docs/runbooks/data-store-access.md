@@ -69,7 +69,7 @@ Set them up once, in this order:
    ```
 
    No table exists yet, so it prints a notice that `audit_auditevent` does not exist and sets the default privileges: every table and sequence `open` creates later is granted to `open_app`.
-5. Deploy. The deploy job's `migrate` creates the tables as `open`, and `open_app` can already use them, so the readiness check (`/api/v1/health/ready`, which the Deploy workflow waits on) passes. That check only connects, runs `SELECT 1`, and uses Valkey: it reads no table.
+5. Deploy. The deploy job's `migrate` creates the tables as `open`, and `open_app` can already use them, so the readiness check (`/api/v1/health/ready`, which the Deploy workflow waits on) passes. The answer of that check depends only on a connection, `SELECT 1`, and Valkey. After a pass it also stores the running release in a table (`operations_releasemarker`), and a failure there does not change the answer.
 6. Run the grants file again, the same way, for the audit table's rules. It prints no notice this time.
 
 Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` through the default privileges. The append-only trigger and the ORM still refuse those changes, but the database privileges do not; step 6 closes that gap, so run it right after the first deploy.
