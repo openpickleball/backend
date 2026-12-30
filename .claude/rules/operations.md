@@ -74,6 +74,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A query over a range of `created_at` goes through `recorded()`, which names every state so that the index `matches_status_created_idx` serves it.
 - Held matches use `holding_flag_q`. A test compares the count with `held_condition()`. Never write the hold rule again.
 - "How matches ended" needs `audit.view_auditevent`, and every other part `matches.view_match`. The judge says nothing of the matches to somebody without the second.
+- An Account deletion moves none of these numbers (OD8). `test_matches_and_deletions.py` checks every metric that needs `matches.view_match`: give its Account a record of each new kind.
 - Disputes and holds are never a warning (ADR 0034). Only a bulk void unfinished after an hour is.
 
 ### Releases (#817, OD12)

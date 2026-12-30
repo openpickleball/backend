@@ -48,6 +48,7 @@ from apps.operations.collectors import (
     VALKEY_KEYS_REMOVED,
     VALKEY_MEMORY,
     VALKEY_ROUND_TRIP,
+    VIEW_ACCOUNTS,
     VIEW_MATCHES,
     WORKER_BUSY,
     WORKER_HEARTBEAT_AGE,
@@ -81,10 +82,6 @@ from config import operations
 from config.data_stores import PostgresSessions, ValkeyInfo
 from config.operations import WorkerHeartbeat
 from config.scheduled_jobs import JobState
-
-# The permission that guards the admin list of the Accounts (OD26).
-VIEW_ACCOUNTS: Final = "accounts.view_user"
-
 
 # Text
 
