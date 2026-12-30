@@ -95,6 +95,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from config import security_counts
 from config.admin_autocomplete import safe_autocomplete_class
+from config.admin_errors import AdminSessionEnded
 from config.security_counts import Kind
 
 if TYPE_CHECKING:
@@ -288,6 +289,8 @@ class OpenAdminSite(admin.AdminSite):
                 )
             try:
                 return inner(request, *args, **kwargs)
+            except AdminSessionEnded:
+                raise
             except PermissionDenied:
                 security_counts.note(Kind.ADMIN_VISITS, "no_permission")
                 raise
@@ -326,7 +329,7 @@ class OpenAdminSite(admin.AdminSite):
                 if stored is None:
                     # Nothing may save the ended session: it would be a 400.
                     unread_session(request, old_key)
-                    raise PermissionDenied
+                    raise AdminSessionEnded
                 request.user = stored
                 self._refuse_non_staff(request)
             response = super().password_change(request, extra_context)
