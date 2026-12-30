@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-24
-- Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. A security review of this design the same day changed sections 1 to 3 and 6 to 8 and added section 12. Nothing below is built yet)
+- Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. A security review of this design the same day changed sections 1 to 3 and 6 to 8 and added section 12)
+- Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below is built yet)
 
 This answers issue #250. The project owner has accepted it, and **nothing here is built yet**. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
@@ -21,6 +22,12 @@ This answers issue #250. The project owner has accepted it, and **nothing here i
 | 5. Which license? | Apache-2.0 | AGPL makes it harder for other apps to include it |
 
 - 2026-12-29, after the security review: the server is hardened and only reads. It gets its own DigitalOcean team, a password reset or change ends every assistant's access, and a connection lasts at most 90 days.
+- 2026-12-30, how to start:
+  - The work starts right after #916, which declares the partner API contract stable. The pilot does not wait for it.
+  - Claude is the first and only assistant at launch.
+  - The first release has six tools: player search, profile, ratings, rating history, matches, and the player's own clubs. Pilot players are asked what else they want before more are added.
+  - OPEN gets verified as an Organizer, so that two people can approve an assistant.
+  - Claude does the security review, in a session that did not write the code (section 12).
 
 ## Context
 
@@ -83,10 +90,9 @@ MCP names three ways for a client to be known:
 - OPEN's own metadata document says that it accepts these client ids and clients with no secret.
 - OPEN reads the document only when a moderator asks, through `apps/outbound_http` ([ADR 0065](0065-outbound-http-client.md)). A change takes effect only after a moderator reviews it.
 
-**To settle first:**
+**The first assistant is Claude,** and the only one at launch. [Claude](https://claude.com/docs/connectors/building/authentication) supports metadata documents. What else it supports, and how it handles section 1's sign-in problem, is checked before it is approved. No other assistant has been checked, and each later one gets the same review.
 
-- **Which assistants come first.** Check then what each one supports. [Claude](https://claude.com/docs/connectors/building/authentication) supports metadata documents. No other assistant has been checked.
-- **Who approves them.** Our rules need an owner Account and two other moderators, all with two-factor: three people. An application owned by a verified Organizer needs one moderator, so two people, but OPEN would first have to be verified as an Organizer.
+**Two people approve it.** An application a person owns needs an owner Account and two other moderators, all with two-factor: three people. One owned by a verified Organizer needs one moderator, so two people. So OPEN gets verified as an Organizer first, by the same rules as any other. The moderator who verifies it, and the one who approves the assistant, cannot be a member of it.
 
 ### 3. What it may read
 
@@ -115,7 +121,7 @@ django-oauth-toolkit has no such exchange, so OPEN would write it. It is securit
 - **It lives for 60 seconds,** or until the player's token ends if that is sooner. It has no refresh token, and the server never stores it.
 - **The secret** is stored hashed at OPEN, can be rotated with a short overlap, and can be revoked at once.
 
-**Which operations accept it.** A fixed list of `GET` operations, those in #252 and one new one below, would accept this second token beside the app's session. They would refuse the assistant's own token, and partner operations would refuse both. The request then acts as the player's Account. So:
+**Which operations accept it.** A fixed list of `GET` operations, those the first release's tools in #252 call and one new one below, would accept this second token beside the app's session. They would refuse the assistant's own token, and partner operations would refuse both. A tool added later adds its operation to the list, in a reviewed change. The request then acts as the player's Account. So:
 
 - Privacy rules run unchanged, in the same code as the app's.
 - Assistants get their own limit for each player, smaller than the app's: 30 requests a minute and 1,000 a day to start. The app allows 120 and 10,000. So an assistant that runs away cannot lock the player out of the app, and one that is taken over can copy less. Search and rankings keep their own lower limits as well.
@@ -224,29 +230,39 @@ Apache-2.0. Our [licensing policy](https://github.com/openpickleball/.github/blo
 
 The server does not open to players until each of these is done and written down:
 
-- [ ] A security review of the finished code, here and in `openpickleball/mcp`, by someone who did not write it, with no high or medium finding left open
+- [ ] A security review of the finished code, here and in `openpickleball/mcp`, by a fresh Claude session that did not write it, with no high or medium finding left open
 - [ ] Tests for each rule in sections 1, 2, 3, 7, and 8, and attempts to get past them against a running copy with made-up players
 - [ ] Each assistant tested for the sign-in problem in section 1
 - [ ] The runbook in section 7 practiced once, from revoking the secret to telling players
 - [ ] The Privacy Policy, consent page, and guide say who receives the data
 
+**Who reviews it (decided 2026-12-30).** Claude does. Claude also writes most of the code, so the reviewer is a separate session:
+
+- It gets the code, this record, and a running copy with made-up players, but not the reasoning of the session that built it.
+- It reviews each security-sensitive pull request before the merge, then both repositories before the first release.
+- It tries to get past the rules, and writes down what it tried and what happened.
+- A fix goes back to a fresh session.
+
+This is weaker than a review by an independent person: a second session can miss what the first one missed. So a maintainer also reads the token exchange's pull request before it is merged, since a mistake there could expose players' data. OPEN has no money for an outside review. If someone qualified offers one, take it. Never describe Claude's review as an independent one.
+
 This record and the server's code are public, and so is this list. The protections must hold when an attacker has read all of it. Only secrets, and flaws not fixed yet, stay private, reported as the organization's `SECURITY.md` says.
 
 ## Consequences
 
-- Neither the work nor the cost starts now. The epic (#249) starts after the API is stable, after v0.4, and the $5.00 starts when the app is created.
+- The work starts right after #916. The $5.00 starts when the app is created.
 - OPEN runs one more public service: patches, alerts, and incidents included.
 - A player reconnects each assistant at least every 90 days, and after a password change.
 - More players can use it, and a fix reaches everyone at once.
-- **Some work has no issue yet.**
-  - Backend, sign-in: assistants as their own kind of application, public clients and their approval rules, reviewed metadata documents, the scope, the `resource` kept from the consent step on, a required `state`, and asking for consent every time.
-  - Backend, tokens: the exchange, the second sign-in on the listed operations, the new operation, and the new limits.
-  - Backend, ending access: the 90-day end, ending tokens on a password reset or change and when two-factor is turned on, the email for a new connection, and removal by a public id.
-  - Discovery: `/.well-known/oauth-authorization-server` on `app.openpb.org`, which goes to the PWA today, so production's routes need a rule for it.
-  - PWA: the new consent text.
-  - Hosting: the separate DigitalOcean team, the app's spec, the runbook, the DNS record, deploys, alerts, and README's cost table.
-  - Privacy Policy: the wording section 4 asks for.
-  - Local sandbox: a way for contributors to run the server and sign in with made-up players.
+- **The rest of the work has its own issues,** all tracked by #249.
+  - Backend, sign-in: assistants as their own kind of application with the `players:read` scope (#942), and the sign-in rules (#943).
+  - Backend, tokens: the exchange (#945), and the listed operations that accept its token, with the new operation and limits (#946).
+  - Backend, ending access: #944.
+  - Discovery: `/.well-known/oauth-authorization-server` on `app.openpb.org`, which goes to the PWA today, so production's routes need a rule for it (#947).
+  - PWA: the new consent text (openpickleball/frontend#1031).
+  - Hosting: #949.
+  - Privacy Policy: the wording section 4 asks for, collected on openpickleball/frontend#778.
+  - Local sandbox: #948.
+  - Section 12's list: #950.
 - When it is built, this amends ADR 0115 (public clients), ADR 0116 (remembered consent), ADR 0117 (removal by a public id), [ADR 0067](0067-partner-bearer-authentication.md) and [ADR 0030](0030-api-throttling.md) (a player's token on the app's operations, counted per Account), and ADR 0068 (public clients, the exchange, and limits at the token endpoint).
 
 ## Alternatives considered
