@@ -258,7 +258,7 @@ _Avoid_: history table, log.
 ## Ratings
 
 **Rating**:
-A number for one Player in one Rating Format, as the engine gives it, up to 8.0. The lowest is 2.0 under parameter set `v1` and 0.0 under `v2`. OPEN stores it and calculates with it, and sends the Shown Rating made from it. Engine: `RatingState.rating`, `PlayerSummary.rating`. Backend: `ratings.RatingState`, one row per Player and Rating Format.
+A number for one Player in one Rating Format, as the engine gives it, up to 8.0. The lowest is 0.0 under parameter set `v2`, the one OPEN uses, where a new Player starts at 3.0. Under `v1`, the set before it, it was 2.0. Ratings from two sets are in different units and are never compared (ADR 0178). OPEN stores it and calculates with it, and sends the Shown Rating made from it. Engine: `RatingState.rating`, `PlayerSummary.rating`. Backend: `ratings.RatingState`, one row per Player and Rating Format.
 
 **Shown Rating**:
 The number OPEN sends for a Rating: never below 2.0. From 2.5 up it is the Rating itself. Below 2.5 it is compressed, so players keep their order. A Rating calculated under parameter set `v1` is sent as it is. OPEN never stores it as a Rating or gives it to the engine. A Shown Change is the Shown Rating after minus the one before, each at two decimals (ADR 0170). Engine: `shown_rating`. Backend: `apps/ratings/shown.py`.

@@ -55,16 +55,24 @@ def _sent() -> list[tuple[float | None, float | None]]:
     return [(one["data"]["old_rating"], one["data"]["rating"]) for one in payloads]
 
 
-def test_both_ratings_are_shown_each_by_its_own_set(player: Player) -> None:
+def test_both_ratings_are_the_shown_ones(player: Player) -> None:
     shown = open_engine.shown_rating
-    _rate(player, 2.3, "v1", 1)
-    _rate(player, 1.4, "v2", 2)
-    _rate(player, 1.1, "v2", 3)
-    assert _sent() == [
-        (None, 2.3),
-        (2.3, shown(1.4)),
-        (shown(1.4), shown(1.1)),
+    _rate(player, 1.4, "v2", 1)
+    _rate(player, 1.1, "v2", 2)
+    assert _sent() == [(None, shown(1.4)), (shown(1.4), shown(1.1))]
+
+
+def test_an_old_rating_of_another_parameter_set_is_not_sent(player: Player) -> None:
+    """The two would be in different units (ADR 0178). The old reliability is
+    sent, and tells this from a first rating."""
+    _rate(player, 2.3, "v1", 1, reliability=41.0)
+    _rate(player, 2.6, "v2", 2, reliability=43.5)
+    first, second = [
+        event.payload["data"] for event in WebhookEvent.objects.order_by("pk")
     ]
+    assert (first["old_rating"], first["old_reliability"]) == (None, None)
+    assert (second["old_rating"], second["old_reliability"]) == (None, 41.0)
+    assert (second["rating"], second["reliability"]) == (2.6, 43.5)
 
 
 def test_a_removed_rating_sends_its_shown_old_value(player: Player) -> None:
@@ -75,12 +83,23 @@ def test_a_removed_rating_sends_its_shown_old_value(player: Player) -> None:
     assert _sent() == [(open_engine.shown_rating(1.4), None)]
 
 
+def test_a_rating_removed_after_a_change_of_set_sends_its_old_value(
+    player: Player,
+) -> None:
+    """No new rating stands beside it."""
+    _rate(player, 2.3, "v1", 1)
+    _sent()
+    replay = record_replay(replay_provenance(params_version="v2"))
+    _remove_rating(player=player, state=RatingState.objects.get(), replay=replay)
+    assert _sent() == [(2.3, None)]
+
+
 def test_a_change_that_is_not_seen_sends_nothing(player: Player) -> None:
     """The same real number of another set is sent as another one, and two
     very low numbers as the same one."""
     _rate(player, 2.3, "v1", 1)
     _rate(player, 2.3, "v2", 2)
-    assert _sent() == [(None, 2.3), (2.3, open_engine.shown_rating(2.3))]
+    assert _sent() == [(None, 2.3), (None, open_engine.shown_rating(2.3))]
 
     assert open_engine.shown_rating(-40.0) == open_engine.shown_rating(-41.0) == 2.0
     _rate(player, -40.0, "v2", 3)

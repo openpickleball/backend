@@ -46,6 +46,11 @@ from apps.ratings.schemas import (
     RatingSimulationQuery,
 )
 from apps.ratings.services import LiveUpdateOutcome, update_ratings_for_match
+from apps.ratings.shown import (
+    shown_change,
+    shown_history_change,
+    with_rating_before,
+)
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.test_match_prediction_api import live_state, signed_in
 from apps.ratings.tests.test_rating_simulation_engine import (
@@ -202,7 +207,7 @@ def test_the_change_is_the_one_the_real_match_then_stores(
         confirm=both,
         players=players,
         played_on=today,
-        games=((11, 7), (9, 11), (12, 10)),
+        games=((11, 2), (9, 11), (11, 3)),
     )
     assert real.match_type == match_type
     if match_format == MatchFormat.DOUBLES:
@@ -211,9 +216,9 @@ def test_the_change_is_the_one_the_real_match_then_stores(
     before = _stored_rows()
     me = players[side][0]
     other = Team.B if side == Team.A else Team.A
-    games = ["11-7", "9-11", "12-10"]
+    games = ["11-2", "9-11", "11-3"]
     if side == Team.B:
-        games = ["7-11", "11-9", "10-12"]
+        games = ["2-11", "11-9", "3-11"]
 
     response = ask(
         signed_in(me.account),
@@ -225,11 +230,12 @@ def test_the_change_is_the_one_the_real_match_then_stores(
     assert response.status_code == 200, response.json()
     assert _stored_rows() == before
     assert update_ratings_for_match(real.pk) == LiveUpdateOutcome.UPDATED
-    stored = RatingHistory.objects.get(
+    stored = with_rating_before(RatingHistory.objects.all()).get(
         match=real, player=me, rating_format=match_format.value
     )
     assert response.json()["outcome"] == "estimated"
-    assert response.json()["change"] == stored.delta != 0
+    # As the history sends it: the change of the shown ratings (ADR 0170).
+    assert response.json()["change"] == shown_history_change(stored) != 0
 
 
 def test_a_doubles_answer_holds_only_the_callers_change(
@@ -243,7 +249,9 @@ def test_a_doubles_answer_holds_only_the_callers_change(
     assert response["Cache-Control"] == (
         "max-age=0, no-cache, no-store, must-revalidate, private"
     )
-    real = engine.record(
+    me = str(four[0].public_code)
+    before = engine.player_summary(me, open_engine.RatingFormat.DOUBLES).rating
+    engine.record(
         engine_match(
             "real",
             _codes(four[:2]),
@@ -252,6 +260,7 @@ def test_a_doubles_answer_holds_only_the_callers_change(
             played_on=timezone.now().date(),
         )
     )
+    after = engine.player_summary(me, open_engine.RatingFormat.DOUBLES).rating
     # The whole body: no other player's change, rating, or date.
     assert response.json() == {
         "format": "doubles",
@@ -262,7 +271,7 @@ def test_a_doubles_answer_holds_only_the_callers_change(
         "best_of": 1,
         "games": [{"team": 11, "opponents": 0}],
         "outcome": "estimated",
-        "change": real.deltas[str(four[0].public_code)],
+        "change": shown_change(before, after, delta=None, params_version="v2"),
         "explanation": None,
         "unrated": [],
         "provisional": False,

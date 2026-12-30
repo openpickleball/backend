@@ -67,7 +67,7 @@ def _rating_updated() -> RatingUpdatedData:
     spec_version = settings.OPEN_RATING_SPEC_VERSION
     state = RatingState(
         rating_format=RatingFormat.SINGLES,
-        rating=3.56,
+        rating=3.14,
         reliability=43.5,
         established=False,
         spec_version=spec_version,
@@ -78,5 +78,5 @@ def _rating_updated() -> RatingUpdatedData:
         rating_format=RatingFormat.SINGLES,
         spec_version=spec_version,
     )
-    previous = RatingState(rating=3.5, reliability=41.0)
+    previous = RatingState(rating=3.0, reliability=41.0)
     return rating_updated_data(history, previous, state, match=MATCH_CODE)

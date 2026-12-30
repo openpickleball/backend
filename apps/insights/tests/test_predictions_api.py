@@ -20,7 +20,7 @@ from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.tests.factories import UserFactory
-from apps.insights import community
+from apps.insights import community, published_predictions
 from apps.insights.community import (
     match_charts,
     prediction_charts,
@@ -33,6 +33,7 @@ from apps.insights.tests.community_data import predicted_matches
 from apps.partners.scopes import Scope
 from apps.partners.tests.factories import approved_application
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.engine_adapter import load_config
 from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.tests.factories import make_replay
 
@@ -137,6 +138,16 @@ def test_groups_under_20_matches_are_marked_small(client: Client) -> None:
 
 
 # What the results cover
+
+
+def test_the_loaded_settings_are_not_the_ones_the_report_tested() -> None:
+    """``production_configuration`` and the limit about settings stay true."""
+    assert not published_predictions.PRODUCTION_CONFIGURATION
+    loaded = load_config()
+    assert "e0430f2abfbe59de" not in {
+        loaded.fingerprint(),
+        loaded.parameter_fingerprint(),
+    }
 
 
 def test_the_answer_says_what_it_covers_and_its_limits(client: Client) -> None:

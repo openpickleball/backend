@@ -24,7 +24,7 @@ from apps.insights.disclosure import (
     RatingGroup,
     SizeRange,
 )
-from apps.insights.group_standing import Standing, group_standings
+from apps.insights.group_standing import NoStanding, Standing, group_standings
 from apps.insights.highlights import highlights
 from apps.insights.match_map import match_map
 from apps.insights.models import CommunityRelease, ReleaseCadence
@@ -41,6 +41,9 @@ pytestmark = pytest.mark.django_db
 
 DAY = date(2026, 6, 1)
 DOUBLES = OfficialRatingFormat.DOUBLES
+V1, V2 = (
+    open_engine.Config.published(name).parameter_fingerprint() for name in ("v1", "v2")
+)
 
 
 @pytest.fixture(autouse=True)
@@ -116,9 +119,10 @@ def test_the_other_teams_rating_is_the_mean_of_the_shown_ones(me: Player) -> Non
 
 def test_the_rating_gap_stays_on_the_real_ratings(me: Player) -> None:
     replay = make_replay(params_version="v2")
-    # Shown, the teams are 2.18 and 2.04: closer than 0.3. For real, 0.8 apart.
+    # Shown, the teams are 2.18 and 2.04, which would be "even" (under 0.25).
+    # For real they are 0.8 apart, past the 0.7 step of "much_higher".
     _won(me, replay, 1.2, (2.0, 2.0))
-    assert shown(2.0) - shown(1.2) < 0.3
+    assert shown(2.0) - shown(1.2) < 0.25
     found = highlights(me.account, MatchFormat.DOUBLES)
     counts = {gap.name: gap.matches_count for gap in found.rating_gaps}
     assert counts["much_higher"] == 1
@@ -230,3 +234,22 @@ def test_the_group_standing_compares_the_sent_rating(
         ),
     )
     assert group_standings(me.account, DOUBLES).division.standing == expected
+
+
+def test_no_group_standing_across_a_change_of_parameter_set() -> None:
+    """A chart from before the recompute never meets a rating from after it.
+    The next monthly release gives a standing again (ADR 0178)."""
+    me, *_ = _population(20, 3.4, params_version="v2", parameter_fingerprint=V2)
+    state = me.rating_states.get()
+    old, new = (
+        EngineVersion(engine_version=state.engine_version, parameters_version=found)
+        for found in (V1, V2)
+    )
+
+    _monthly_chart(3.6, 3.9, old)
+    division = group_standings(me.account, DOUBLES).division
+    assert (division.standing, division.reason) == (None, NoStanding.UNAVAILABLE)
+
+    CommunityRelease.objects.all().delete()
+    _monthly_chart(3.1, 3.6, new)
+    assert group_standings(me.account, DOUBLES).division.standing == Standing.TOP_50

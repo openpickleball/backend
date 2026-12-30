@@ -89,7 +89,7 @@ Each part has a `state`:
 `get_my_season_recap` takes a `year` and covers singles and doubles together, by the date played. It gives matches, days played, the longest run of wins within the year, and close games won and lost.
 
 - `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
-- `ratings` is empty until the year is ready. Then it holds your ratings before and after the year, as shown ratings, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
+- `ratings` is empty until the year is ready. Then it holds your ratings before and after the year, as shown ratings, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year. `before` is also null when it is from another parameter set than `after`, because the two are in different units ([ADR 0178](../adr/0178-load-parameter-set-v2.md)). `first_rated` then still says whether you had a rating before the year.
 - A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
 
 ### Month recap
@@ -156,7 +156,7 @@ An opponent whose Account is inactive or deleted is hidden: no name and no code 
 
 - **Upsets.** A match won by a team with under a 40 percent chance. `won` holds those your team won, and `lost` those it lost. Exactly 40 percent is not an upset, and neither is a match with the result `neither`. The newest 10 each way are listed. The counts hold them all.
 - **Best wins.** Your 5 wins against the teams with the highest `opponent_rating`. For equal ratings, the newest comes first. The list is empty until you have 3 wins.
-- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. It uses the stored ratings, whose mean is what the engine compares, not the shown ones. From parameter set `v2` on, shown ratings below 2.5 are closer together, so a match can be in a group with a wider gap than the numbers you see. All five are always in the answer.
+- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. It uses the stored ratings, whose mean is what the engine compares, not the shown ones. Shown ratings below 2.5 are closer together, so a match can be in a group with a wider gap than the numbers you see. All five are always in the answer.
 - **`win_chance`** is your own team's, from 0 to 1. The engine gives none for a few matches. Such a match is not looked at for upsets, and `matches_left_out` inside `upsets` counts it. The other two parts still use it.
 - **`opponent_rating`** is the other team's shown rating just before the match, in doubles the plain mean of its two players'. It always comes with `opponent_reliability`. The reliability is from just after the match, because the one before it is not stored.
 - **Values can change.** Every replay rates every match again. A value from a live update is marked `provisional` until the next replay, and so is a rating gap group that holds one.
@@ -168,13 +168,13 @@ The groups:
 
 | Group | The other team's rating minus yours |
 | --- | --- |
-| `much_lower` | -0.3 or lower |
-| `lower` | Above -0.3, up to and including -0.1 |
-| `even` | Above -0.1 and under 0.1 |
-| `higher` | From 0.1, under 0.3 |
-| `much_higher` | 0.3 or more |
+| `much_lower` | -0.7 or lower |
+| `lower` | Above -0.7, up to and including -0.25 |
+| `even` | Above -0.25 and under 0.25 |
+| `higher` | From 0.25, under 0.7 |
+| `much_higher` | 0.7 or more |
 
-The steps are small because a small gap already matters. With the engine settings OPEN uses, in a side-out game to 11, a team rated 0.1 lower wins about 39 percent of the time, one rated 0.3 lower about 20 percent, and one rated 0.5 lower about 6 percent. So `even` is close to a coin toss, and a win in `higher` is about where upsets begin. With wider steps, most matches would fall into one group. The groups are the same for both teams: your `higher` match is in `lower` for the other team. They only sort matches, and no chance is worked out from them.
+The steps are small because a small gap already matters. With the engine settings OPEN uses, in a side-out game to 11, a team rated 0.25 lower wins about 38 percent of the time, one rated 0.7 lower about 19 percent, and one rated 1.14 lower about 6 percent. So `even` is close to a coin toss, and a win in `higher` is about where upsets begin. With wider steps, most matches would fall into one group. The groups are the same for both teams: your `higher` match is in `lower` for the other team. They only sort matches, and no chance is worked out from them. The steps are in the units of parameter set `v2`. They were 0.1 and 0.3 under `v1`, and mean about the same ([ADR 0178](../adr/0178-load-parameter-set-v2.md)).
 
 **Hidden players.** A match with a partner or an opponent whose Account is inactive or deleted is in no list, count, or group. The stored values would let you work out a rating you may not look up. `matches_left_out` counts it together with the matches that have no stored values, and never says which is which.
 
@@ -214,7 +214,7 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 `get_prediction_results` gives a fixed table, copied by hand from a public evaluation report into `apps/insights/published_predictions.py`. Each group holds the matches the engine gave a similar chance: the mean chance, how often it came true, the 95% range of that rate, and the number of matches. The backend calculates nothing here.
 
-This table is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that are not the ones OPEN uses. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
+This table is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that were tuned for that test. They are not the ones OPEN uses: they were not parameter set `v1`, and they are not `v2`. No evaluation of `v2` is published yet. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
 
 The [report](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/reports/initial-2026-11/technical-report.md#2-calibration) and the [method](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/writeup.md) are linked at the commit the table was copied from.
 

@@ -109,7 +109,7 @@ Every event is a JSON object with the same five fields. A test event has one mor
 | --- | --- |
 | `id` | The event's ID, a UUID. If you have two endpoints, both copies have the same ID. Use it to skip an event you already handled. |
 | `type` | One of the four events. |
-| `version` | The format's version, now `1`. A new field can appear without a new version, so ignore fields you do not know. |
+| `version` | The format's version, now `2`. A new field can appear without a new version, so ignore fields you do not know. |
 | `created_at` | When the change happened, in UTC. For a test event, when you asked for it. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
 | `data` | The fields below, by `type`. |
 | `test` | Always `true`, and only in a [test event](#test-your-receiver-in-the-sandbox) from your own sandbox. A real event never has it. |
@@ -127,9 +127,9 @@ Events can arrive late, twice, or out of order, since a failed one is sent again
   "data": {
     "player": "P-Z06Z-RMX0",
     "rating_format": "singles",
-    "old_rating": 3.5,
+    "old_rating": 3.0,
     "old_reliability": 41.0,
-    "rating": 3.56,
+    "rating": 3.14,
     "reliability": 43.5,
     "reliability_level": "building",
     "provisional": true,
@@ -145,10 +145,10 @@ Events can arrive late, twice, or out of order, since a failed one is sent again
 
 The values here are made up. The names mean the same as in the partner rating reads. Three are only here:
 
-- `old_rating` and `old_reliability` are the values before the change. Both are null for a first rating.
+- `old_rating` and `old_reliability` are the values before the change. Both are null for a first rating. If only `old_rating` is null, OPEN has changed the scale of its ratings since the last one (a new parameter set). The old number is on the other scale, so do not compare a rating you stored before with the new one. Reliability has the same scale as before, so `old_reliability` is still sent.
 - `match` is the OPEN Code of the match behind the change, only if you submitted that match and can read it. It is null for any other match, one the players reported and your submission confirmed included. It is also null when OPEN recalculated every rating, since no one match is behind that.
 
-`rating` and `old_rating` are never below 2.0. From parameter set `v2` on, OPEN compresses a rating below 2.5, so it stays at 2.0 or above. Players keep their order, but a gap or a change below 2.5 looks smaller than it is. So do not work out a chance to win, or how far apart two players are, from ratings below 2.5. The partner rating reads send the same numbers. The engine's documents explain [the shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating).
+`rating` and `old_rating` are never below 2.0. OPEN compresses a rating below 2.5, so it stays at 2.0 or above. Players keep their order, but a gap or a change below 2.5 looks smaller than it is. So do not work out a chance to win, or how far apart two players are, from ratings below 2.5. The partner rating reads send the same numbers. The engine's documents explain [the shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating).
 
 Always show the reliability next to the rating, the old one included. No OPEN rating is live yet, so `demonstration` is always true: the rating is not final and can change.
 

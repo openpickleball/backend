@@ -12,9 +12,11 @@ has it.
 A body holds OPEN Codes, rating values, and the partner's own
 ``external_id``, never a name, a platform player ID, a score, a reason, or
 who acted. A rating is never without its reliability, the old one
-included. Both ratings are the shown ones, each by its own stored set
-(``apps.ratings.shown``, #863, ADR 0170), and the other values the stored
-ones, never computed (hard rule 2), so an event and the rating reads agree.
+included. Both ratings are the shown ones (``apps.ratings.shown``, #863,
+ADR 0170), and the other values the stored ones, never computed (hard rule
+2), so an event and the rating reads agree. An old rating from another
+parameter set than the new one's is in other units, so it is not sent
+(ADR 0178).
 """
 
 import json
@@ -48,7 +50,8 @@ class RatingUpdatedData(BaseModel):
     """``rating.updated``: a player's rating in one format changed.
 
     The field names are those of the partner rating reads. ``old_rating``
-    and ``old_reliability`` are null for a first rating. When a replay
+    and ``old_reliability`` are null for a first rating. ``old_rating`` alone
+    is null when the rating before is from another parameter set. When a replay
     removes the rating, the five value fields from ``rating`` to
     ``established`` are null and the old pair is set. ``match`` is the
     match behind the change, only when the application may read it.
@@ -104,6 +107,18 @@ def rating_shown_changed(
     return _values_sent(previous) != _values_sent(state)
 
 
+def _old_rating(
+    previous: RatingState | None, state: RatingState | None
+) -> float | None:
+    """The rating before a change as it is sent. A removal has no new rating
+    to compare it with, so it keeps the old one whatever its set."""
+    if previous is None:
+        return None
+    if state is not None and state.params_version != previous.params_version:
+        return None
+    return shown_rating(previous.rating, previous.params_version)
+
+
 def rating_updated_data(
     history: RatingHistory,
     previous: RatingState | None,
@@ -118,11 +133,7 @@ def rating_updated_data(
     return RatingUpdatedData(
         player=history.player.public_code,
         rating_format=history.rating_format,
-        old_rating=(
-            None
-            if previous is None
-            else shown_rating(previous.rating, previous.params_version)
-        ),
+        old_rating=_old_rating(previous, state),
         old_reliability=None if previous is None else previous.reliability,
         rating=None if shown is None else shown.rating,
         reliability=None if shown is None else shown.reliability,

@@ -1,11 +1,13 @@
 """Webhook Test Events (#88, ADR 0138): made-up bodies, the outbox row, and
 the check before sending. Made-up data only."""
 
+import json
 import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
+from django.conf import settings
 from django.db import connection, transaction
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
@@ -31,6 +33,7 @@ from apps.webhooks.models import (
     WebhookEventType,
 )
 from apps.webhooks.outbox import recheck_event, record_test_event
+from apps.webhooks.payloads import PAYLOAD_VERSION
 from apps.webhooks.receivers import (
     on_match_confirmed,
     on_match_corrected,
@@ -155,6 +158,20 @@ def test_no_code_in_a_body_can_be_a_real_records(
         assert all(normalize(code, other) is None for other in CodeType)
     # Every other text is free of codes.
     assert not IssuedCode.objects.filter(code__in=codes.values()).exists()
+
+
+def test_the_partner_guide_shows_the_same_rating_change() -> None:
+    page = settings.BASE_DIR / "docs/partners/webhooks.md"
+    section = page.read_text().split("### `rating.updated`")[1]
+    example = json.loads(section.split("```json")[1].split("```")[0])
+    sent = sample_data(WebhookEventType.RATING_UPDATED).model_dump()
+
+    assert example["version"] == PAYLOAD_VERSION
+    assert example["data"].keys() == sent.keys()
+    values = ("old_rating", "old_reliability", "rating", "reliability")
+    assert [example["data"][name] for name in values] == [sent[name] for name in values]
+    # Around where a new player starts, in the units of the loaded set.
+    assert (sent["old_rating"], sent["rating"]) == (3.0, 3.14)
 
 
 def test_each_kind_of_match_event_tells_its_own_story() -> None:

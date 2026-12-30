@@ -22,6 +22,7 @@ from apps.matches.models import MatchFormat
 from apps.players.age import ADULT_AGE, age_on
 from apps.players.models import Visibility
 from apps.ratings.percentiles import percentile_population
+from apps.ratings.shown import shown_rating
 
 pytestmark = pytest.mark.match_age_limit
 
@@ -39,9 +40,12 @@ def test_full_opens_the_rating_spread_and_the_state_chart(settings: Settings) ->
     call_command("seed_dev_data", "--insights", "full", "--seed", "1")
 
     for rating_format in (MatchFormat.SINGLES, MatchFormat.DOUBLES):
-        # A rating outside 2.0 to 8.0 is refused, and a small band merges.
+        # A shown rating is never outside 2.0 to 8.0, and a small band merges.
+        ratings = percentile_population(rating_format).values_list(
+            "rating", "params_version"
+        )
         chart = rating_spread(
-            percentile_population(rating_format).values_list("rating", flat=True),
+            [shown_rating(rating, params) for rating, params in ratings],
             rating_format=rating_format,
             version=None,
         ).chart
