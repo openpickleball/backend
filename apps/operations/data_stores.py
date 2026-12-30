@@ -229,9 +229,11 @@ def _by_state(found: stores.PostgresSessions) -> str:
 
 
 def _oldest(found: stores.PostgresSessions) -> str:
-    if not found.oldest_transaction:
-        return "none"
-    return value_text(Unit.SECONDS, found.oldest_transaction)
+    text = "none"
+    if found.oldest_transaction:
+        text = value_text(Unit.SECONDS, found.oldest_transaction)
+    # Postgres does not tell OPEN about those of another database user.
+    return f"{text}, in OPEN's own connections only" if found.hidden else text
 
 
 def postgres_now(view: View) -> dict[str, Any]:
