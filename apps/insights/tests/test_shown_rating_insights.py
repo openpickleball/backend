@@ -24,7 +24,7 @@ from apps.insights.disclosure import (
     RatingGroup,
     SizeRange,
 )
-from apps.insights.group_standing import Standing, group_standings
+from apps.insights.group_standing import NoStanding, Standing, group_standings
 from apps.insights.highlights import highlights
 from apps.insights.match_map import match_map
 from apps.insights.models import CommunityRelease, ReleaseCadence
@@ -41,6 +41,9 @@ pytestmark = pytest.mark.django_db
 
 DAY = date(2026, 6, 1)
 DOUBLES = OfficialRatingFormat.DOUBLES
+V1, V2 = (
+    open_engine.Config.published(name).parameter_fingerprint() for name in ("v1", "v2")
+)
 
 
 @pytest.fixture(autouse=True)
@@ -230,3 +233,22 @@ def test_the_group_standing_compares_the_sent_rating(
         ),
     )
     assert group_standings(me.account, DOUBLES).division.standing == expected
+
+
+def test_no_group_standing_across_a_change_of_parameter_set() -> None:
+    """A chart from before the recompute never meets a rating from after it.
+    The next monthly release gives a standing again (ADR 0178)."""
+    me, *_ = _population(20, 3.4, params_version="v2", parameter_fingerprint=V2)
+    state = me.rating_states.get()
+    old, new = (
+        EngineVersion(engine_version=state.engine_version, parameters_version=found)
+        for found in (V1, V2)
+    )
+
+    _monthly_chart(3.6, 3.9, old)
+    division = group_standings(me.account, DOUBLES).division
+    assert (division.standing, division.reason) == (None, NoStanding.UNAVAILABLE)
+
+    CommunityRelease.objects.all().delete()
+    _monthly_chart(3.1, 3.6, new)
+    assert group_standings(me.account, DOUBLES).division.standing == Standing.TOP_50

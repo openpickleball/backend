@@ -37,6 +37,11 @@ from apps.ratings.services import (
     replay_ratings,
     update_ratings_for_match,
 )
+from apps.ratings.shown import (
+    shown_change,
+    shown_history_change,
+    with_rating_before,
+)
 from apps.ratings.tests.builders import saved_match
 
 pytestmark = pytest.mark.django_db
@@ -120,8 +125,15 @@ def replay() -> None:
 def stored(world: World, match: Match, *, provisional: bool) -> dict[str, Any]:
     """The answer for what the engine stored last for ``match``."""
     row = MatchUpdate.objects.get(match=match, rating_format=RatingFormat.SINGLES)
+    values = row.players[world.me.public_code]
     return {
-        "delta": row.players[world.me.public_code]["delta"],
+        # As it is sent: the change of the shown ratings (ADR 0170).
+        "delta": shown_change(
+            values["rating_before"],
+            values["rating_after"],
+            delta=None,
+            params_version="v2",
+        ),
         "provisional": provisional,
         "demonstration": True,
     }
@@ -145,8 +157,10 @@ def test_a_late_match_and_the_one_it_moves_show_the_replays_change(
     assert after == stored(world, first, provisional=False)
     assert after["delta"] != live["delta"]
     # The rating history still holds what OPEN showed at the time.
-    kept = RatingHistory.objects.get(match=first, player=world.me)
-    assert kept.delta == live["delta"]
+    kept = with_rating_before(RatingHistory.objects.all()).get(
+        match=first, player=world.me
+    )
+    assert shown_history_change(kept) == live["delta"]
 
 
 def test_a_correction_shows_its_change_after_the_replay(world: World) -> None:

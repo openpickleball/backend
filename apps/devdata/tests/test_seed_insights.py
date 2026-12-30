@@ -19,6 +19,7 @@ from pytest_django.fixtures import Settings
 
 from apps.accounts.deleted import is_deleted_email
 from apps.clubs.models import Club, Organizer
+from apps.devdata.insights import LEVEL_ODDS_GAP
 from apps.devdata.management.commands.seed_dev_data import DEV_LOGINS
 from apps.events.models import Event, EventKind
 from apps.insights.models import CommunityRelease, ReleaseCadence
@@ -31,6 +32,7 @@ from apps.matches.models import (
 from apps.network.models import NetworkSnapshot
 from apps.players.age import age_on, is_adult, is_minor
 from apps.players.models import GenderDivision, Player, PlayerPrivacy, Visibility
+from apps.ratings.engine_adapter import load_config
 from apps.ratings.models import RatingPercentile, RatingState
 from apps.ratings.percentiles import (
     PERCENTILE_MINIMUM_POPULATION,
@@ -163,6 +165,12 @@ def _run_and_roll_back(*args: str) -> dict[str, Any]:
         pass
     assert not Player.objects.exists()
     return result
+
+
+def test_the_made_up_levels_are_in_the_units_of_the_ratings() -> None:
+    """A gap in level gives the scores that the engine expects from the same
+    gap in rating, so ratings spread out like the levels (ADR 0178)."""
+    assert set(load_config().scale_by_scoring.values()) == {LEVEL_ODDS_GAP}
 
 
 @pytest.mark.django_db

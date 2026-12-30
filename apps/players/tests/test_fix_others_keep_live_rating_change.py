@@ -28,6 +28,7 @@ from apps.ratings.services import (
     replay_ratings,
     update_ratings_for_match,
 )
+from apps.ratings.shown import shown_change
 from apps.ratings.tests.builders import saved_match
 
 pytestmark = pytest.mark.django_db
@@ -55,8 +56,15 @@ def _change(viewer: Player, listed: Player, match: Match, **params: str) -> Any:
 def _newest(listed: Player, match: Match) -> dict[str, Any]:
     row = MatchUpdate.objects.get(match=match, rating_format=match.format)
     assert row.replay_id is not None
+    values = row.players[listed.public_code]
     return {
-        "delta": row.players[listed.public_code]["delta"],
+        # As it is sent: the change of the shown ratings (ADR 0170).
+        "delta": shown_change(
+            values["rating_before"],
+            values["rating_after"],
+            delta=None,
+            params_version="v2",
+        ),
         "provisional": False,
         "demonstration": True,
     }

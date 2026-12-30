@@ -60,13 +60,15 @@ class RatingGap:
 
 # A group holds its end closest to an even match and not its other end, and
 # ``even`` holds neither. So a match is in mirrored groups for the two teams.
-# Why these steps: docs/insights/README.md, "Highlights".
+# The steps are in the units of parameter set v2, so look at them again when
+# OPEN_ENGINE_PARAMETER_SET changes. Why these: docs/insights/README.md,
+# "Highlights".
 RATING_GAPS: tuple[RatingGap, ...] = (
-    RatingGap("much_lower", None, -0.3),
-    RatingGap("lower", -0.3, -0.1),
-    RatingGap("even", -0.1, 0.1),
-    RatingGap("higher", 0.1, 0.3),
-    RatingGap("much_higher", 0.3, None),
+    RatingGap("much_lower", None, -0.7),
+    RatingGap("lower", -0.7, -0.25),
+    RatingGap("even", -0.25, 0.25),
+    RatingGap("higher", 0.25, 0.7),
+    RatingGap("much_higher", 0.7, None),
 )
 
 

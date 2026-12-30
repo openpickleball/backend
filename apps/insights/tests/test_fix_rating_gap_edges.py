@@ -1,8 +1,8 @@
 """Exact rating gaps and equal team ratings are not split by float noise (#731).
 
-Stored ratings have 3 decimals, so a gap of exactly 0.1 or 0.3 occurs, and
-so do two doubles teams with the same mean. In floats, 3.3 - 3.2 is under
-0.1, and the mean of 3.002 and 3.006 is under that of 3.0 and 3.008. Each
+Stored ratings have 3 decimals, so a gap of exactly 0.25 or 0.7 occurs, and
+so do two doubles teams with the same mean. In floats, 4.1 - 3.85 is under
+0.25, and the mean of 3.002 and 3.006 is under that of 3.0 and 3.008. Each
 case goes from stored rows to the answer. Made-up data only.
 """
 
@@ -84,21 +84,21 @@ def ask(me: Player, match_format: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("mine", "theirs", "group"),
     [
-        ([3.2], [3.3], "higher"),
-        ([3.3], [3.4], "higher"),
-        ([3.3], [3.2], "lower"),
-        ([3.4], [3.3], "lower"),
-        ([3.0], [3.3], "much_higher"),
-        ([3.1], [3.4], "much_higher"),
-        ([3.3], [3.0], "much_lower"),
+        ([3.85], [4.1], "higher"),
+        ([3.3], [3.55], "higher"),
+        ([4.1], [3.85], "lower"),
+        ([3.55], [3.3], "lower"),
+        ([2.6], [3.3], "much_higher"),
+        ([3.1], [3.8], "much_higher"),
+        ([3.3], [2.6], "much_lower"),
         # A small real difference still counts.
-        ([3.2], [3.299], "even"),
-        ([3.0], [3.299], "higher"),
-        # Doubles, by the means: 3.2 against 3.3, and 3.2 against 3.5.
-        ([3.1, 3.3], [3.2, 3.4], "higher"),
-        ([3.2, 3.4], [3.1, 3.3], "lower"),
-        ([3.15, 3.25], [3.4, 3.6], "much_higher"),
-        ([3.4, 3.6], [3.15, 3.25], "much_lower"),
+        ([3.2], [3.449], "even"),
+        ([3.0], [3.699], "higher"),
+        # Doubles, by the means: 3.11 against 3.36, and 3.1 against 3.8.
+        ([3.06, 3.16], [3.26, 3.46], "higher"),
+        ([3.26, 3.46], [3.06, 3.16], "lower"),
+        ([3.0, 3.2], [3.7, 3.9], "much_higher"),
+        ([3.7, 3.9], [3.0, 3.2], "much_lower"),
     ],
 )
 def test_an_exact_gap_is_in_the_group_that_holds_it(

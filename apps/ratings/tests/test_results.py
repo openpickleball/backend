@@ -55,16 +55,21 @@ def _assert_plain(value: object) -> None:
 # Config
 
 
-def test_the_parameter_set_is_v1() -> None:
-    assert settings.OPEN_ENGINE_PARAMETER_SET == "v1"
+def test_the_parameter_set_is_v2() -> None:
+    assert settings.OPEN_ENGINE_PARAMETER_SET == "v2"
+    assert load_config().parameter_fingerprint() == "90cd033631e6dc04"
+
+
+def test_a_new_player_starts_at_3() -> None:
+    assert load_config().default_rating == 3.0
 
 
 def test_load_config_is_the_published_parameter_set() -> None:
     config = load_config()
 
     assert type(config) is open_engine.Config
-    assert config == open_engine.Config.published("v1")
-    assert config.params_version == "v1"
+    assert config == open_engine.Config.published("v2")
+    assert config.params_version == "v2"
 
 
 @override_settings(OPEN_ENGINE_PARAMETER_SET="v999")
@@ -170,7 +175,7 @@ def test_replay_provenance_converts_to_plain_data() -> None:
     assert provenance.as_of == date(2026, 3, 31)
     assert provenance.config_version == config.version
     assert provenance.config_fingerprint == config.fingerprint()
-    assert provenance.params_version == "v1"
+    assert provenance.params_version == "v2"
     assert provenance.parameter_fingerprint == config.parameter_fingerprint()
     assert provenance.matches_considered == 1
     assert provenance.matches_counted == 1

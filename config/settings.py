@@ -2141,8 +2141,10 @@ CLIENT_IP_HEADER = _client_ip_header("CLIENT_IP_HEADER", "do-connecting-ip")
 
 # The engine's published parameter set that ratings use (#44). Fixed here,
 # never read from the environment: changing it needs a check of the engine
-# release and a full replay, so it is a reviewed code change.
-OPEN_ENGINE_PARAMETER_SET = "v1"
+# release and a full replay, so it is a reviewed code change. v2 has other
+# units than v1, so a rating from one is never compared with the other's
+# (#881, ADR 0178).
+OPEN_ENGINE_PARAMETER_SET = "v2"
 
 # Seconds a queued replay waits before it runs (#47): the debounce that
 # lets quick successive changes share one replay. Keep it well below the

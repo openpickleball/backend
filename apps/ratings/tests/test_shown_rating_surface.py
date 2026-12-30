@@ -1,8 +1,8 @@
 """No operation, event, card, email, or export sends a rating below 2.0
 (#863, ADR 0170).
 
-The ratings here are real: the engine rates made-up matches under parameter
-set ``v2``, first in a full replay, then live, and leaves two players below
+The ratings here are real: the engine rates made-up matches under the
+parameter set in the settings, ``v2``, first in a full replay, then live, and leaves two players below
 2.0. Every operation that sends a rating is called, and every number it calls
 a rating is checked at any depth.
 
@@ -143,8 +143,7 @@ def _signed_in(account: Any) -> Client:
 
 
 @pytest.fixture(autouse=True)
-def _load_v2_and_clear_cache(settings: Any) -> Iterator[None]:
-    settings.OPEN_ENGINE_PARAMETER_SET = "v2"
+def _clear_cache() -> Iterator[None]:
     # The throttles' counters live in the cache.
     cache.clear()
     yield
