@@ -22,6 +22,9 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
 | The Security tab | `apps/operations/security_tab.py` |
 | What OPEN refused | `config/security_counts.py`, over `config/counters.py` |
+| The Activity tab | `apps/operations/activity.py` |
+| The review queues, and what their samples hold | `apps/operations/review_queues.py` |
+| The group of each Audit Event action | `apps/operations/audit_groups.py` |
 | The ranges for response times | `config/response_times.py` |
 | The rules for a late or failing scheduled task | `config/scheduled_jobs.py` |
 | The view and its addresses | `config/admin.py` (`OpenAdminSite.operations`) |
@@ -35,7 +38,8 @@ Everything is in the `TABS` list. The overview is built from it, so a new tab ge
 
 - **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
 - **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. `drawn=Drawn(unit, lines)` works out other lines from the stored series, such as p50 and p95 from counts in ranges. `Drawn(..., seen_by=ALL_STAFF)` shows those lines to people who may not see the metric. Use it only when the lines do not tell the numbers behind them, and give the reason in `reviewed_dashboard.py`. `usual=True` adds what is usual at each hour of the day (see "The usual range"). All charts of a page are read with one call.
-- **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs.
+- **One chart of several metrics:** `also=((metric, line name), ...)` adds more metrics without labels to a chart, with the same unit and cadence. Each keeps its own permission. A person gets the lines they may see, and nothing says that there are others, so the title must name none of them.
+- **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs. `uses_range=True` says that it follows the time range, so the page shows the ranges even when a person sees no chart.
 - **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every warning, problem, and unavailable result needs one. OK, "Off", and "No recent calls" need none. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
 
 ```python
@@ -148,6 +152,30 @@ To count another limit: a new throttle scope, or a new entry in `ACCOUNT_RATE_LI
 A spike that comes back at the same hour every day does become usual: once 2 of 10 to 19 counted days have it, or 3 of 20 to 28. So the status warns on the first 2 or 3 days and then stops. The chart still shows the spike.
 
 It is for a metric that is a total for each hour and has no labels. It shows only in the ranges of 24 hours and 7 days, where one step is one hour. When the range cannot be read, the chart shows without it. `view.usual_ranges` holds all of them, read once for each page.
+
+## The Activity tab
+
+The tab (#814) shows the review queues, the Audit Events, and what the system itself did. It names no person and no record (OD3), and opening it writes no Audit Event.
+
+| Part | Comes from | Seen by |
+| --- | --- | --- |
+| Each review queue: a row, and a line in two charts | Hourly samples of how many wait and how old the oldest is. Daily samples of how many were closed in 30 days, and the median time that took | The permission of the queue's admin list |
+| Audit Events by group, by day, and by action | A count for each UTC day (`audit_events`, `audit_actions`) | `audit.view_auditevent` |
+| Releases, engine versions, and replays | `ReleaseMarker` and `RatingReplay` | All staff |
+| Bulk voids, and webhook endpoints that OPEN turned off | The same daily counts, so a day and a number without a time | `audit.view_auditevent` |
+
+- **No queue is counted while the page is open.** The time of a report could tell who sent it (OD8), so the page shows samples only. A sample older than 2 hours, or a daily row older than yesterday, reads "unavailable", never zero.
+- **The median needs 5 closed items** (`LEAST_CLOSED` in `thresholds.py`). With fewer, no median is stored. Nothing is counted by moderator.
+- **An Audit Event is read by its action and its time only** (OD7). A day is counted once, one hour after it ended, because a row gets its time before its transaction commits. A day that was missed is counted later, up to 397 days back. So the first run after the deploy fills the whole history.
+- **Four actions are in no count and in no group total:** `player.underage_remove`, `session.end`, `account.delete`, and `social.signup`. `LEFT_OUT` in `audit_groups.py` says why, and the page names them.
+- **The change from the period before** compares two periods of the same length. The 13-month range has none, because nothing older is kept. The page says when a day of either period is not counted yet.
+- **The status** is a warning when a Moderator Question is overdue. Else it gives the number that waits in the queues this person may see. It never says that a hidden queue could not be read.
+
+To add an `AuditAction`: give it a group in `GROUPS`, or a reason in `LEFT_OUT`, in `audit_groups.py`. Read OD6 to OD8 of ADR 0165 first. Then add its name to `reviewed_dashboard.py`. Tests fail without them. When an action moves to another group, the daily rows of the groups keep the old totals.
+
+To add a review queue: add a `ReviewQueue` to `QUEUES` with the permission of its admin list, and put it in one of the two charts in `activity.py`, which have room for six lines each. Its admin list must take `?open=yes`. Then add its metrics to `reviewed_dashboard.py`, a way to make an item to `queue_records.py`, and a marked record to `make_marked_records()`. Never change the `slug` of a queue: it is part of the names of its metrics.
+
+A metric with `finished=True` and a daily cadence counts whole UTC days, as the Audit Events do. The collector gets the start of a day. Its charts and sums end with the last day that is counted.
 
 ## Counters
 

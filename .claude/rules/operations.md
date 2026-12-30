@@ -87,6 +87,14 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A new throttle scope or allauth limit needs its name in `REASONS`, a readable name in `security_tab.py`, and an entry in `reviewed_dashboard.py`. A new way to refuse a sign-in, a code, a partner token, or an admin visit calls `note()`. An outbound refusal counts where OPEN would send or register, never in `validate_url()`: a caller that gives up on its own `validate_url()` calls `count_refusal()`. One exception: the target of a listing link's redirect counts through `validate_destination()`, though OPEN sends nothing there.
 - Everything on the Security tab is for superusers.
 
+### Activity (#814)
+
+- `review_queues.py` lists the review queues, and `audit_groups.py` the group of each `AuditAction`. A new action needs its group, or a reason in `LEFT_OUT` (read OD6 to OD8 first), and an entry in `reviewed_dashboard.py`.
+- Read only the action and the time of an Audit Event, and only for whole UTC days that ended. Never show the time of one on the dashboard.
+- Never count a review queue while a page loads, and never sample one more often than each hour (OD8). Never count or time anything by moderator. A median needs `LEAST_CLOSED` closed items.
+- `HistoryChart.also` puts metrics with different permissions in one chart. Its title must name none of them. `HistoryChart.for_viewer()` takes out the lines that a person may not see: draw charts only through `draw_charts()`.
+- A daily metric with `finished=True` counts whole days: its collector gets the start of a day that ended an hour ago (`SETTLED_AFTER`), and every kept day without a row is asked for in one run. Its reads end with `last_shown_day()`.
+
 ### The dashboard (#806)
 
 `docs/operations-dashboard.md` shows how to add to it. Change it in the same pull request.
