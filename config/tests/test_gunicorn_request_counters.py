@@ -181,6 +181,21 @@ def test_only_a_worker_after_the_first_ones_is_a_restart(
     assert _counted(counter_store) == restarts
 
 
+def test_a_restart_counts_also_when_the_watcher_cannot_start(
+    hooks: dict[str, Any],
+    counter_store: CounterStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail() -> None:
+        raise RuntimeError
+
+    monkeypatch.setattr(request_counters, "start", fail)
+
+    hooks["post_worker_init"](_worker(age=3))
+
+    assert _counted(counter_store) == {"restarts": "1"}
+
+
 def test_the_end_of_a_worker_writes_what_is_left(
     hooks: dict[str, Any], counter_store: CounterStore
 ) -> None:

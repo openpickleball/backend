@@ -78,11 +78,11 @@ def post_worker_init(worker: Any) -> None:
     from config import request_counters
 
     try:
-        request_counters.start()
         # The first workers have the ages 1 to ``workers``. A later one
-        # replaces one that ended.
+        # replaces one that ended. Before the start, which may fail.
         if worker.age > worker.cfg.workers:
             request_counters.note("restarts")
+        request_counters.start()
     except Exception as exc:  # Counting must never keep a worker from working.
         worker.log.warning("Counting did not start: %s", type(exc).__name__)
 
