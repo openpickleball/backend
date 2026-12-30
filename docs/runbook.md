@@ -46,7 +46,11 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
   - **Scheduled tasks** has a row for each entry of the schedule, with those that need a look first. "Late" and "Failing" follow the rules of the alert, see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing). "Never ran" is normal for a new entry, after the first deploy, and after a cache clear, until the entry's first run that succeeds. A later deploy does not cause it, because the times are kept for 30 days.
   - **Running now** shows how long each run has lasted. A rating replay may take 30 minutes. "Never finished" means that its process was killed, for example by a deploy or for lack of memory, or was stopped at its time limit. The section also lists the latest such run of each task in the last 7 days, with the time when it was lost. "Task runs" shows how many there were.
   - **Task runs** and **Failures by task and day** count every run, not only the scheduled ones. They show no error text: look for the task's name in Sentry or in the worker's log.
-- **Data stores:** whether Valkey answers. If Postgres is down, the admin does not open at all.
+- **Data stores:** how full Postgres and Valkey are, and how well they work (#809). If Postgres is down, the admin does not open at all. A warning starts at 80% and a problem at 90%, for the disk, the connections, and the memory of Valkey. See [A data store is filling up](#a-data-store-is-filling-up).
+  - **Disk** shows the size of OPEN's database, and an estimate of when the disk is full. The estimate needs 14 days of samples. DigitalOcean shows a higher number, because the disk also holds the write-ahead log and other files. "The size of the disk is not set" means that `OPERATIONS_POSTGRES_DISK_GIB` is empty.
+  - **Connections by state** counts the connections of another database user apart, because Postgres does not tell OPEN what they do.
+  - **Last cleanup of each table** is only for staff who may view Accounts. "never" can also mean that Postgres lost its statistics, for example when it moved to another server.
+  - The charts for transactions, deadlocks, hit rates, commands, and removed keys need two samples in a row. So they have a gap of 5 minutes after a missed sample, a cache clear, or a restart of the data store.
 - **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
 - **Services:** whether the services OPEN does not run answer: Resend, DigitalOcean Spaces, the breached password check, push, and GitHub. OPEN never calls a service to test it, so the tab knows only what the last real calls did. "Off" means that the settings turn it off. For email it also means that a provider other than Resend is set. "No recent calls" means that OPEN recorded no call for a day (7 days for the password check), so nobody knows if it works. It also follows a cache clear, and calls made while counting was paused are missing. See [An outside service is failing](#an-outside-service-is-failing).
@@ -83,8 +87,8 @@ Database alerts are DigitalOcean Insights alert rules, not part of the app spec,
 Every rule has the same settings: a metric threshold, critical at 80, operator `GREATER_THAN`, an evaluation window of 5 minutes (like the app alerts), re-alert every 1 hour, notify on critical, the `open-maintainers-email` channel, and status active. The metric values are percent (0 to 100). Each rule is scoped to its cluster by the resource URN `do:dbaas:<cluster-id>`.
 
 - CPU or memory high on `open-production-pg`: check Insights for a busy component (step 2) and slow requests in Sentry. The pool queues requests when every connection is busy.
-- Disk high on `open-production-pg`: the database is filling up. Add storage to the cluster in the console before it fills.
-- Memory high on `open-production-valkey`: Valkey holds the cache and the Celery queues. Check the Operations page's queue lengths (step 4): a stopped worker lets the queues grow.
+- Disk high on `open-production-pg`: the database is filling up. Add storage to the cluster in the console before it fills. See [A data store is filling up](#a-data-store-is-filling-up).
+- Memory high on `open-production-valkey`: Valkey holds the cache and the Celery queues. Check the Operations page's queue lengths (step 4): a stopped worker lets the queues grow. See [A data store is filling up](#a-data-store-is-filling-up).
 
 A cluster created again (after a restore into a new cluster, for example) has a new id, so the rules scoped to the old cluster's URN do not cover it. Recreate the rules for it with the settings above, using the new cluster's id from `doctl databases list` in the URN, and bind each to the existing `open-maintainers-email` channel (create the channel again only if it was deleted). Do it in the console (Monitoring, Insights alert rules) or through DigitalOcean's API (the Insights alert rules and notification channels under `/v2/insights`). doctl 1.146.0, checked on 2026-12-08, has no command for Insights alert rules; a newer doctl may add one (`doctl --help`). Do not use `doctl monitoring alert`: it makes the older, deprecated alert policies, not Insights alert rules. Delete the rules for a cluster that no longer exists. As with the app alerts, the first real alert confirms delivery.
 
@@ -411,6 +415,34 @@ The Release tab warns when the last successful check that OPEN knows of is over 
 1. Look at when `check-status-page-runs` last succeeded, on the Tasks tab. If that is over 15 minutes ago, see to the worker and beat (step 2 of the checks at the top).
 2. If the alert was just switched on, the cache was just cleared, or the worker or beat has just come back, wait 15 minutes for the next run.
 3. If the task runs and the warning stays, search the worker's log for "Status page alert: the runs could not be read". It gives the reason. The Sentry issue follows after about an hour.
+
+### A data store is filling up
+
+The Data stores tab of the staff Operations page links here when the disk of Postgres, the connections to it, or the memory of Valkey is at 80% (a warning) or 90% (a problem) of its limit, or when a transaction has been open for over an hour. The DigitalOcean alerts for the disk and the memory start at 80% too.
+
+**The disk of Postgres.** A full disk stops every write, so act on the warning.
+
+1. Look at the disk in the cluster's Insights in the DigitalOcean console. It holds more than the database, so it can be much fuller than the tab says. If it is, the rest is the write-ahead log and other files of Postgres: ask DigitalOcean's support about them.
+2. On the tab, look at the growth and at the largest tables. A table that grows much faster than the matches and players do points at a cleanup task that stopped: check "Scheduled tasks" on the Tasks tab.
+3. Add storage to the cluster in the console. It cannot be made smaller again. Then set `OPERATIONS_POSTGRES_DISK_GIB` to the new size in the app's live settings and in `.do/production.yaml`.
+
+Never delete rows by hand to make room. The match ledger and the audit log are append-only.
+
+**The connections to Postgres.** The app connects through the pool, which holds a fixed number of connections.
+
+1. Look at "Connections by state". Many "of another database user" are a person or a job that connects directly, such as a restore or a backup. End what is not needed.
+2. Many "idle in a transaction" with a long open transaction point at a stuck process. See the next part.
+
+**A transaction that stays open.** While it is open, Postgres cannot clean up the rows that changed since, and a migration may have to wait for it.
+
+1. Look at "Running now" on the Tasks tab. No task may run for an hour.
+2. If a deploy or a worker is stuck, restart that component in the App Platform console. That ends its transactions.
+
+**The memory of Valkey.** It holds the cache, the Celery queues, and the counters. When it is full, Valkey removes keys or refuses writes, and a refused write means that tasks are not queued.
+
+1. Look at "Queues" on the Tasks tab. A stopped worker lets them grow: see [Common causes](#common-causes).
+2. Look at the chart of removed keys. "evicted" above zero means that Valkey made room by removing keys that were still in use.
+3. If the queues are short, choose a larger plan for the cluster in the console. Then change `OPERATIONS_VALKEY_MEMORY_GIB` as above.
 
 ### Common causes
 

@@ -23,7 +23,7 @@ from apps.devdata.operations import seed_operations
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
-from config import operations
+from config import data_stores, operations
 from config.celery import HEARTBEAT_CACHE_KEY
 
 if TYPE_CHECKING:
@@ -234,6 +234,10 @@ def test_a_fragment_is_the_panel_of_the_page(
 ) -> None:
     now = timezone.now()
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    # What the sessions of the server do changes from one page to the next.
+    sessions = data_stores.PostgresSessions(4, 1, 2, 1, 0, 3, 22)
+    monkeypatch.setattr(data_stores, "postgres_sessions", lambda: sessions)
+    monkeypatch.setattr(data_stores, "waiting_locks", lambda: 0)
 
     page = _html(superuser_client, _url(name))
     fragment = _html(superuser_client, _url(name), FRAGMENT)

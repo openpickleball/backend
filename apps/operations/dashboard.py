@@ -236,6 +236,7 @@ class Runbook(StrEnum):
     RELEASE = "a-release-is-not-complete"
     STATUS_CHECKS = "the-status-page-checks-stopped"
     OUTSIDE_SERVICE = "an-outside-service-is-failing"
+    DATA_STORES = "a-data-store-is-filling-up"
     COMMON_CAUSES = "common-causes"
 
 

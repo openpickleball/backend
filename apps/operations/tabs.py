@@ -20,12 +20,24 @@ from django.utils.timesince import timesince
 
 from apps.charts.components import ChartKind, Status, Threshold
 from apps.emails.status import email_status
-from apps.operations import release_tab, service_health, task_health
+from apps.operations import data_stores, release_tab, service_health, task_health
 from apps.operations.collectors import (
     EMAILS_WAITING,
     OLDEST_EMAIL_AGE,
+    POSTGRES_CONNECTIONS,
+    POSTGRES_DEADLOCKS,
+    POSTGRES_HIT_RATE,
+    POSTGRES_OLDEST_TRANSACTION,
+    POSTGRES_ROUND_TRIP,
+    POSTGRES_SIZE,
+    POSTGRES_TRANSACTIONS,
     QUEUE_LENGTH,
     TASKS_ENDED,
+    VALKEY_COMMANDS,
+    VALKEY_HIT_RATE,
+    VALKEY_KEYS_REMOVED,
+    VALKEY_MEMORY,
+    VALKEY_ROUND_TRIP,
     WORKER_BUSY,
     WORKER_HEARTBEAT_AGE,
 )
@@ -50,12 +62,14 @@ from apps.operations.thresholds import (
     HEARTBEAT_LATE_AFTER,
     QUEUE_PROBLEM,
     QUEUE_WARNING,
+    TRANSACTION_WARNING,
     email_delay,
     status_check_delay,
 )
 from apps.ratings.freshness import RatingFreshness, rating_freshness
 from apps.webhooks.status import webhook_status
 from config import operations
+from config.data_stores import PostgresSessions, ValkeyInfo
 from config.operations import WorkerHeartbeat
 from config.scheduled_jobs import JobState
 
@@ -65,6 +79,7 @@ VIEW_MATCHES: Final = "matches.view_match"
 VIEW_QUESTIONS: Final = "clubs.view_organizerverificationrequest"
 VIEW_REREVIEWS: Final = "clubs.view_organizerrereview"
 VIEW_APP_REVIEWS: Final = "partners.view_applicationreview"
+VIEW_ACCOUNTS: Final = "accounts.view_user"
 
 
 # Text
@@ -194,9 +209,27 @@ def _valkey_text(view: View) -> str:
 
 
 def _judge_data_stores(view: View) -> Finding:
-    if view.cache_answers:
-        return Finding(Status.OK, "Postgres and Valkey answer.")
-    return Finding(Status.PROBLEM, "Valkey cannot be reached.", Runbook.COMMON_CAUSES)
+    """The most serious thing that is known, even when a read failed."""
+    if not view.cache_answers:
+        return Finding(
+            Status.PROBLEM, "Valkey cannot be reached.", Runbook.COMMON_CAUSES
+        )
+    size = _known(lambda: data_stores.size(view))
+    sessions = _known(lambda: data_stores.sessions(view))
+    valkey = _known(lambda: data_stores.valkey(view))
+    disk = data_stores.judge_size(size) if isinstance(size, int) else []
+    judged = list(disk)
+    if isinstance(sessions, PostgresSessions):
+        judged += data_stores.judge_sessions(sessions)
+    if isinstance(valkey, ValkeyInfo):
+        judged += data_stores.judge_valkey(valkey)
+    for status in (Status.PROBLEM, Status.WARNING):
+        if texts := [one.text for one in judged if one.status is status]:
+            return Finding(status, " ".join(texts), Runbook.DATA_STORES)
+    if Unavailable in (type(size), type(sessions), type(valkey)):
+        raise Unavailable
+    texts = ["Postgres and Valkey answer.", *(one.text for one in disk)]
+    return Finding(Status.OK, " ".join(texts))
 
 
 # Release
@@ -484,6 +517,117 @@ TABS: Final = (
                 lambda view: "Answering: this page is read from it",
             ),
             Fact("Valkey", ALL_STAFF, _valkey_text),
+        ),
+        sections=(
+            Section("Disk", ALL_STAFF, "admin/operations/disk.html", data_stores.disk),
+            Section(
+                "Postgres now",
+                ALL_STAFF,
+                "admin/operations/named_values.html",
+                data_stores.postgres_now,
+            ),
+            Section(
+                "Largest tables and indexes",
+                ALL_STAFF,
+                "admin/operations/largest_tables.html",
+                data_stores.largest,
+            ),
+            Section(
+                "Last cleanup of each table",
+                VIEW_ACCOUNTS,
+                "admin/operations/named_values.html",
+                data_stores.last_cleanups,
+            ),
+            Section(
+                "Valkey now",
+                ALL_STAFF,
+                "admin/operations/valkey_now.html",
+                data_stores.valkey_now,
+            ),
+        ),
+        charts=(
+            HistoryChart(
+                "postgres-size",
+                "Size of the database",
+                POSTGRES_SIZE.name,
+                "Size",
+                series_label="Database",
+            ),
+            HistoryChart(
+                "postgres-connections",
+                "Connections to Postgres",
+                POSTGRES_CONNECTIONS.name,
+                "Connections",
+            ),
+            HistoryChart(
+                "postgres-transactions",
+                "Transactions of Postgres",
+                POSTGRES_TRANSACTIONS.name,
+                "Transactions",
+                kind=ChartKind.STACKED_BARS,
+            ),
+            HistoryChart(
+                "postgres-deadlocks",
+                "Deadlocks",
+                POSTGRES_DEADLOCKS.name,
+                "Deadlocks",
+                series_label="Deadlocks",
+            ),
+            HistoryChart(
+                "postgres-oldest-transaction",
+                "Longest open transaction",
+                POSTGRES_OLDEST_TRANSACTION.name,
+                "Time",
+                series_label="Longest",
+                threshold=lambda: Threshold(
+                    TRANSACTION_WARNING.total_seconds(), "Too long"
+                ),
+            ),
+            HistoryChart(
+                "postgres-hit-rate",
+                "Reads that Postgres had in memory",
+                POSTGRES_HIT_RATE.name,
+                "Share of reads",
+                series_label="Postgres",
+            ),
+            HistoryChart(
+                "postgres-round-trip",
+                "Round trip to Postgres",
+                POSTGRES_ROUND_TRIP.name,
+                "Time",
+                series_label="Postgres",
+            ),
+            HistoryChart(
+                "valkey-memory", "Memory of Valkey", VALKEY_MEMORY.name, "Memory"
+            ),
+            HistoryChart(
+                "valkey-commands",
+                "Commands to Valkey a second",
+                VALKEY_COMMANDS.name,
+                "Commands a second",
+                series_label="Commands",
+            ),
+            HistoryChart(
+                "valkey-hit-rate",
+                "Reads that Valkey had the key for",
+                VALKEY_HIT_RATE.name,
+                "Share of reads",
+                series_label="Valkey",
+            ),
+            HistoryChart(
+                "valkey-keys-removed",
+                "Keys that Valkey removed",
+                VALKEY_KEYS_REMOVED.name,
+                "Keys",
+                kind=ChartKind.STACKED_BARS,
+            ),
+            HistoryChart(
+                "valkey-round-trip",
+                "Round trip to Valkey",
+                VALKEY_ROUND_TRIP.name,
+                "Time",
+                series_label="Valkey",
+            ),
         ),
     ),
     Tab(

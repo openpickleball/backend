@@ -208,6 +208,13 @@ REVIEWED_OPEN_PARTS: Final = {
     ("tasks", "Queues"): "Queue names from the settings, with totals of tasks.",
     ("data-stores", "Postgres"): "Fixed text.",
     ("data-stores", "Valkey"): "Whether it answers. It names no host.",
+    ("data-stores", "Disk"): "The size of the whole database, and its growth.",
+    ("data-stores", "Postgres now"): "Totals of connections, locks, and rows of "
+    "all tables together (OD32). It names no user, address, or query.",
+    ("data-stores", "Largest tables and indexes"): "Names from OPEN's own "
+    "models, each with its size alone, which OD32 lets all staff see.",
+    ("data-stores", "Valkey now"): "Totals of the whole server. It names no "
+    "key, client, or host.",
     ("release", "Migrations not applied"): "A count. It names no migration.",
     ("release", "Last successful status page check"): "The time of a check of "
     "OPEN's own public page.",
