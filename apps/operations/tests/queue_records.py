@@ -20,6 +20,7 @@ from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerVerificationRequestFactory,
 )
+from apps.operations import registry
 from apps.operations.collectors import (
     QUESTIONS_OVERDUE,
     QUEUE_CLOSED,
@@ -28,6 +29,8 @@ from apps.operations.collectors import (
 )
 from apps.operations.models import DailySample, Sample
 from apps.operations.review_queues import QUEUES, ReviewQueue
+from apps.operations.services import take_samples
+from apps.operations.tests.registering import restored_registry
 from apps.partners.models import ApplicationReview
 from apps.partners.tests.factories import PartnerApplicationFactory
 from apps.players.models import PictureReport, PictureReportReason
@@ -83,3 +86,15 @@ def store_empty_queues(now: datetime) -> None:
         DailySample.objects.create(
             metric=metric.name, day=now.astimezone(UTC).date(), samples=1, **zeros
         )
+
+
+def sample_the_queues() -> None:
+    """Run the collectors of the review queues for real, and no other."""
+    slugs = tuple(f"{slug}_" for slug in QUEUE)
+    with restored_registry():
+        registry._collectors[:] = [
+            one
+            for one in registry.collectors()
+            if one.metrics[0].name.startswith(slugs)
+        ]
+        take_samples()

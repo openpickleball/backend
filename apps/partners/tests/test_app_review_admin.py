@@ -26,9 +26,7 @@ from apps.clubs.models import MemberRole
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.matches.tests.factories import direct_application
-from apps.operations import registry
-from apps.operations.services import take_samples
-from apps.operations.tests.registering import restored_registry
+from apps.operations.tests.queue_records import sample_the_queues
 from apps.partners.admin import (
     BLANK_CLEAR_REASON,
     NO_OPEN_REVIEW,
@@ -437,13 +435,7 @@ def test_the_operations_page_counts_open_reviews() -> None:
     _clear(_client(_moderator()), [_review()])
     activity = reverse("admin:operations_tab", args=["activity"])
     staff: User = UserFactory.create(is_staff=True)
-    with restored_registry():
-        registry._collectors[:] = [
-            one
-            for one in registry.collectors()
-            if one.metrics[0].name.startswith("app_reviews_")
-        ]
-        take_samples()
+    sample_the_queues()
     # The count needs the permission of its list (ADR 0165).
     assert "App reviews" not in _get(_client(staff), activity)
 
