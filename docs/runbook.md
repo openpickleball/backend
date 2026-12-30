@@ -462,7 +462,7 @@ The Requests tab of the staff Operations page links here when many requests end 
 
 **Server errors.**
 
-1. Look at "Server errors by area" and at "Most server errors" on the tab: they name the area and the operation. "other" is an address outside the API, such as the admin.
+1. Look at "Server errors by area" and at "Most server errors" on the tab: they name the area and the operation. In the second one, "other" is an address outside the API, such as the admin. It leaves out the sign-in area, so for an error there go to step 2.
 2. Open the newest issues in Sentry (step 3), or search the web's log for the errors and their request IDs (step 2).
 3. If they began at a release line in the charts, deploy the release before it: see the README, "Releases and deploys".
 4. If Postgres or Valkey is down, start with [Common causes](#common-causes).
