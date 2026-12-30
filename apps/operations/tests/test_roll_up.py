@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from apps.operations import registry, services
-from apps.operations.models import DailySample, Sample
+from apps.operations.models import DailySample, ReleaseKind, ReleaseMarker, Sample
 from apps.operations.registry import Cadence, Combine
 from apps.operations.services import roll_up
 from apps.operations.tests.registering import make_metric, register
@@ -239,8 +239,8 @@ def test_a_usual_run_is_a_few_queries() -> None:
     with CaptureQueriesContext(connection) as queries:
         roll_up(NOW)
 
-    # The oldest sample, the last rolled-up day, two days, two deletes.
-    assert len(queries) == 6
+    # The oldest sample, the last rolled-up day, two days, three deletes.
+    assert len(queries) == 7
 
 
 def test_the_time_now_is_used_when_none_is_given(
@@ -251,3 +251,27 @@ def test_the_time_now_is_used_when_none_is_given(
     _sample(MIDNIGHT - timedelta(days=1))
     roll_up()
     assert _days() == [_ago(1)]
+
+
+def test_od13_the_roll_up_deletes_old_release_markers_last(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for days, value in ((398, "1.0.0"), (396, "1.1.0")):
+        ReleaseMarker.objects.create(
+            kind=ReleaseKind.WEB, value=value, at=NOW - timedelta(days=days)
+        )
+    register(make_metric())
+    _sample(MIDNIGHT - timedelta(days=1))
+
+    def fail(day: date) -> None:
+        raise RuntimeError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(services, "roll_up_day", fail)
+        with pytest.raises(RuntimeError):
+            roll_up(NOW)
+    assert ReleaseMarker.objects.count() == 2
+
+    roll_up(NOW)
+
+    assert ReleaseMarker.objects.get().value == "1.1.0"

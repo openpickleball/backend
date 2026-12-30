@@ -234,7 +234,11 @@ def roll_up(now: datetime | None = None) -> None:
     deleted. So no sample is deleted before its day has its daily rows,
     and the next run catches up.
     """
-    today = (timezone.now() if now is None else now).astimezone(UTC).date()
+    # Not at the top: that module takes the limit of the daily rows from here.
+    from apps.operations.releases import delete_old_markers
+
+    now = timezone.now() if now is None else now
+    today = now.astimezone(UTC).date()
     for day in _days_to_roll_up(today):
         roll_up_day(day)
     Sample.objects.filter(
@@ -243,6 +247,7 @@ def roll_up(now: datetime | None = None) -> None:
     DailySample.objects.filter(
         day__lt=today - timedelta(days=DAILY_SAMPLE_DAYS)
     ).delete()
+    delete_old_markers(now)
 
 
 def _sampled_names() -> list[str]:

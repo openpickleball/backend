@@ -5,7 +5,10 @@ database and no cache, so a dependency outage never restarts the app.
 
 `ready` checks the default database and the default cache. It answers 200
 when both work and 503 when either fails, so a load balancer stops sending
-traffic until the app can serve it.
+traffic until the app can serve it. The first time both work, the process
+also stores which release it runs, if that is another one than before (#817,
+ADR 0165). That changes neither the answer nor its status: it never raises,
+bounds each query at 2 seconds, and after a failure waits 30 seconds.
 
 The database query runs in its own transaction under `SET LOCAL
 statement_timeout` (ADR 0088). `SET LOCAL` lasts only until that
@@ -37,6 +40,9 @@ from django.http import HttpRequest
 from django.views.decorators.cache import never_cache
 from ninja import Router, Schema, Status
 from ninja.decorators import decorate_view
+
+from apps.operations.models import ReleaseKind
+from apps.operations.releases import report_release
 
 logger = logging.getLogger(__name__)
 
@@ -128,5 +134,6 @@ def ready(request: HttpRequest) -> Status[ReadyOut]:
     database = _run("database", _check_database)
     cache_status = _run("cache", _check_cache)
     if database == "ok" and cache_status == "ok":
+        report_release(ReleaseKind.WEB)
         return Status(200, ReadyOut(status="ok"))
     return Status(503, ReadyOut(status="unavailable"))

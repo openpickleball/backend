@@ -8,7 +8,8 @@ from collections.abc import Callable
 
 from celery import Task, shared_task
 
-from apps.operations import services
+from apps.operations import releases, services
+from apps.operations.models import ReleaseKind
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +43,14 @@ def _run(task: "Task[..., None]", name: str, service: Callable[[], None]) -> Non
 
 
 def _take_samples(self: "Task[..., None]") -> None:
-    """Store one sample of each metric that is due (OD15)."""
-    _run(self, "take_samples", services.take_samples)
+    """Store one sample of each metric that is due (OD15), after the release
+    this worker runs, if that changed (#817)."""
+
+    def report_and_sample() -> None:
+        releases.report_release(ReleaseKind.WORKER)
+        services.take_samples()
+
+    _run(self, "take_samples", report_and_sample)
 
 
 # Named explicitly, so moving a function strands no queued message. The
