@@ -1568,7 +1568,9 @@ RESULTS_FILES: Final = _match_metric(
 RESULTS_FILE_ERRORS: Final = _match_metric(
     "results_file_errors",
     "Failed results files by error code",
-    typical=0.1,
+    # Higher than it will be, so that the one day that made-up history shows
+    # for 24 hours has a failure: a ranking stores no zeros.
+    typical=0.9,
     labels=match_records.FILE_ERRORS,
     ranking=True,
 )
