@@ -346,6 +346,7 @@ from apps.ratings.explanations import own_match_change
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
 from config.conflicts import Conflict, ConflictCode, conflict_responses
+from config.request_counters import note_failures
 from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
@@ -2310,6 +2311,8 @@ def submit_partner_matches_bulk(
         payload.matches,
         resolver=shared_resolver(lambda: platform_player_resolver(application)),
     )
+    # The answer is a 200, so the counters cannot see these (#808).
+    note_failures(request, result.failed)
     # With ``exclude_unset``, a failure item without an earlier match's
     # code has no ``existing_code`` key, as in ``ErrorResponse``.
     return result.model_dump(exclude_unset=True)
