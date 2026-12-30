@@ -301,8 +301,12 @@ def test_od19_only_a_page_load_of_ratings_loads_the_snapshot(
 
 @pytest.mark.parametrize("time_range", RANGES)
 def test_a_page_runs_the_same_number_of_queries_with_a_full_history(
-    superuser_client: Client, time_range: str
+    superuser_client: Client, time_range: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # On a loaded machine a history may take longer than the 2 seconds of a
+    # check. The page then rolls back, which is more queries.
+    monkeypatch.setattr("config.operations.OPERATIONS_CHECK_TIMEOUT_MS", 0)
+
     def count(name: str) -> int:
         with CaptureQueriesContext(connection) as queries:
             _html(superuser_client, _url(name, time_range))
@@ -310,8 +314,8 @@ def test_a_page_runs_the_same_number_of_queries_with_a_full_history(
 
     empty = [count(name) for name in PAGES]
     with connection.cursor() as cursor:
-        # The pages set a limit of 2 seconds for the rest of this transaction,
-        # and the history of one metric may take longer to make.
+        # The release markers set a limit of their own for the rest of this
+        # transaction, and the history may take longer to make.
         cursor.execute("SET LOCAL statement_timeout = 0")
     seed_operations(timezone.now(), random.Random(1))  # noqa: S311 - made-up data
 
