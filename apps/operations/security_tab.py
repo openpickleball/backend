@@ -134,24 +134,23 @@ def judge(view: View) -> Finding:
     names = {metric.name: kind for kind, metric in SECURITY_TOTALS.items()}
     since = registry.floor(view.now, _HOUR) - SECURITY_SPIKE_HOURS * _HOUR
     found = view.need("recent_refusals", lambda: services.read_samples(names, since))
+    # Also when it is not needed, so a page always runs the same queries.
+    usual = view.usual_ranges.value
     if not found:
         return Finding(
             Status.QUIET,
             f"Nothing was counted in the last {SECURITY_SPIKE_HOURS} hours.",
-            Runbook.OPERATIONS_PAGE,
         )
-    usual = view.usual_ranges
-    if usual.value is None:
+    many = {one: count for one, count in found.items() if count >= SECURITY_SPIKE_LEAST}
+    # Few refusals are no spike, so only many of them need the usual range.
+    if many and usual is None:
         raise Unavailable
     spikes: dict[Kind, tuple[float, float | None]] = {}
-    for (name, at), count in found.items():
-        ends = usual.value.get((name, at.astimezone(UTC).hour))
+    for (name, at), count in many.items():
+        ends = (usual or {}).get((name, at.astimezone(UTC).hour))
         high = None if ends is None else ends[1]
-        if (
-            count >= SECURITY_SPIKE_LEAST
-            and count > SECURITY_SPIKE_FACTOR * (high or 0)
-            and count > spikes.get(names[name], (0, None))[0]
-        ):
+        highest, _ = spikes.get(names[name], (0, None))
+        if count > max(highest, SECURITY_SPIKE_FACTOR * (high or 0)):
             spikes[names[name]] = (count, high)
     if spikes:
         parts = [_spike_text(kind, *spikes[kind]) for kind in Kind if kind in spikes]

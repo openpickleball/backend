@@ -72,7 +72,9 @@ TAB_PERMISSIONS = {
 }
 # The overview is the empty name.
 PAGES = ("", *(tab.slug for tab in TABS))
-OPEN_PAGES = tuple(name for name in PAGES if name not in TAB_PERMISSIONS)
+OPEN_PAGES = tuple(
+    name for name in PAGES if name not in TAB_PERMISSIONS and name != "security"
+)
 # What the page's script sends for a tab or range, and with its timer.
 FRAGMENT = {"HX-Request": "true"}
 REFRESH = {**FRAGMENT, "X-Operations-Refresh": "true"}

@@ -324,9 +324,7 @@ def test_nothing_counted_is_not_ok(superuser: User) -> None:
     _history({Kind.FAILED_SIGN_INS: 4})
 
     assert _judged(superuser) == Finding(
-        Status.QUIET,
-        "Nothing was counted in the last 3 hours.",
-        Runbook.OPERATIONS_PAGE,
+        Status.QUIET, "Nothing was counted in the last 3 hours."
     )
 
 
@@ -408,6 +406,23 @@ def test_a_failed_read_is_unavailable(
     found = _judged(superuser)
     assert found is not None
     assert found.status is Status.UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("count", "status"), [(29, Status.OK), (30, Status.UNAVAILABLE)]
+)
+def test_few_refusals_are_ok_without_the_usual_range(
+    superuser: User, monkeypatch: pytest.MonkeyPatch, count: int, status: Status
+) -> None:
+    def broken(*args: Any) -> None:
+        raise OSError("made-up host")
+
+    _newest(Kind.FAILED_SIGN_INS, count)
+    monkeypatch.setattr(services, "read_usual", broken)
+
+    found = _judged(superuser)
+    assert found is not None
+    assert found.status is status
 
 
 def test_the_runbook_has_the_step_and_links_to_incident_response() -> None:
