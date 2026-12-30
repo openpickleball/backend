@@ -42,7 +42,7 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 
 At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, Unavailable, Off, or No recent calls, with the reason in one line and a link to the area's tab. A warning, a problem, or "Unavailable" on a tab links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. "Off" and "No recent calls" have no link. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
 
-- **Requests:** how many requests the web handles, how many end in a server error, how fast each area answers, and how full the web processes are (#808). The status looks at the past 15 minutes. See [The web server is slow, failing, or full](#the-web-server-is-slow-failing-or-full).
+- **Requests:** how many requests the web handles, how many end in a server error, how fast each area answers, and how full the web processes are (#808). The status looks at about the past 15 minutes: the last three whole 5 minutes and the one that is going on. See [The web server is slow, failing, or full](#the-web-server-is-slow-failing-or-full).
   - The totals leave out the sign-in area, and say so. For that area the page shows only its server errors and how fast it answers.
   - p50 and p95 are estimates. "At most" means the end of the range that the time falls in.
   - "Most requests at once" needs two numbers to read it: when it equals the number of web processes, all were in use in that second. During a deploy, the old and the new processes both count.
@@ -458,7 +458,7 @@ The Release tab warns when the last successful check that OPEN knows of is over 
 
 ### The web server is slow, failing, or full
 
-The Requests tab of the staff Operations page links here when many requests end in a server error, when the web processes are busy at least 80% of the time (a problem from 90%), when a request ran over the time limit, or when the web counted nothing. It judges the past 15 minutes. The sign-in area has its own limit, because its number of requests is not shown (ADR 0165, OD32).
+The Requests tab of the staff Operations page links here when many requests end in a server error, when the web processes are busy at least 80% of the time (a problem from 90%), when a request ran over the time limit, or when the web counted nothing. It judges about the past 15 minutes. The sign-in area has its own limit, because its number of requests is not shown (ADR 0165, OD32).
 
 **Server errors.**
 
@@ -469,13 +469,13 @@ The Requests tab of the staff Operations page links here when many requests end 
 
 **The web processes are full.** Each process handles one request at a time. When all are busy, the next request waits, and players see a slow app. "Most requests at once" shows how many were in use, and of how many.
 
-1. Look at "Most requests over a second". One operation that leads the list, or a step up in its p95, points at a slow query. Look for it in Sentry, and look at the CPU, the locks, and the connections on the Data stores tab.
-2. Look at "Requests per minute by result" and at "429 answers by area". Many more requests than usual, with many 429 answers, are one client that asks too much. Its requests are limited already.
+1. Look at "Most requests over a second". One operation that leads the list points at a slow query. The p50 and p95 charts show it by area only. Look for the operation in Sentry, look at the locks and the connections on the Data stores tab, and look at the CPU of the cluster in the DigitalOcean console.
+2. Look at the charts "Requests per minute by result" and "429 answers by area". Many more requests than usual, with many 429 answers, are one client that asks too much. Its requests are limited already.
 3. If the traffic is real and stays, raise `WEB_CONCURRENCY` when the memory allows it, or choose a larger size for the `web` component.
 
 **Requests over the time limit.** gunicorn stops a process whose request runs for more than 30 seconds, and starts a new one. The player gets an error.
 
-1. Search the web's log for "WORKER TIMEOUT" at that time. The lines before it tell what the process did.
+1. Search the web's log for "WORKER TIMEOUT" at that time. The line "Error handling request" just after it names the address and holds the traceback, which shows where the request was stuck.
 2. Look at the longest open transaction and the locks on the Data stores tab. A request that waits for a lock ends this way.
 
 **Restarts.** A restart without a timeout is a process that ended by itself, most likely for lack of memory. Look at the memory of the `web` component (step 2). The start of a deploy is not counted as a restart.

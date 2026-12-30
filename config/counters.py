@@ -12,7 +12,7 @@ What a caller of ``write()`` can rely on:
 - It never raises an error of its own, whatever Valkey does. An exception
   that a signal raises in the caller, such as Celery's soft time limit,
   passes through.
-- It takes at most ``WAIT_SECONDS``, the connection included. Socket
+- Its own write takes at most ``WAIT_SECONDS``, the connection included. Socket
   timeouts alone cannot promise that, because each part of a slow answer
   starts them again. So the commands run on a helper thread, and the caller
   stops waiting for it. With ``helper=False`` there is no such thread, and
@@ -29,9 +29,14 @@ the helper thread starts in each web worker, never in the process that forks.
 A count may be lost, or counted twice when Valkey did the work and its
 answer was lost. Both are accepted (OD23).
 
-Writes of one process run one after the other. The worker's main process may
-have two threads that write: as it stops, Celery fires its timers on a thread
-of their own, and one of them can report a hard time limit.
+Writes of one process run one after the other, so a caller may first wait for
+the write of another thread. That one takes under ``SLOW_SECONDS``, or else it
+starts the pause and the caller does not write. So the whole wait is at most
+about ``WAIT_SECONDS`` and ``SLOW_SECONDS`` together. Two kinds of process
+have two threads that write. In a web process, the watcher of
+``config/request_counters.py`` writes beside the requests. In the worker's
+main process, Celery fires its timers on a thread of their own as it stops,
+and one of them can report a hard time limit.
 """
 
 import logging
