@@ -236,7 +236,7 @@ def test_a_migration_that_is_not_applied_is_a_problem_first(settings: Any) -> No
     )
 
 
-@pytest.mark.parametrize(("minutes", "late"), [(59, False), (62, True)])
+@pytest.mark.parametrize(("minutes", "late"), [(89, False), (91, True)])
 def test_an_old_status_page_check_is_a_warning(
     settings: Any, minutes: int, late: bool
 ) -> None:
@@ -294,6 +294,20 @@ def test_the_migrations_are_counted_on_a_page_load_only(
     assert re.fullmatch(r"0, checked \d\d:\d\d UTC", loaded)
     assert _rows(_html(staff_client, headers=REFRESH), "facts")[title] == loaded
     assert len(calls) == 1
+
+
+def test_a_count_that_failed_is_unavailable_on_a_refresh_too(
+    staff_client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    title = "Migrations not applied"
+    with monkeypatch.context() as patch:
+        patch.setattr(operations, "unapplied_migrations", _down)
+        assert _rows(_html(staff_client), "facts")[title] == "unavailable"
+
+    # It works again, but a refresh shows what the page load kept.
+    refreshed = _rows(_html(staff_client, headers=REFRESH), "facts")[title]
+    assert refreshed == "unavailable"
+    assert _rows(_html(staff_client), "facts")[title].startswith("0, checked")
 
 
 def test_the_last_status_page_check(staff_client: Client, settings: Any) -> None:

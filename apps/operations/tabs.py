@@ -51,13 +51,13 @@ from apps.operations.thresholds import (
     QUEUE_PROBLEM,
     QUEUE_WARNING,
     email_delay,
+    status_check_delay,
 )
 from apps.ratings.freshness import RatingFreshness, rating_freshness
 from apps.webhooks.status import webhook_status
 from config import operations
 from config.operations import WorkerHeartbeat
 from config.scheduled_jobs import JobState
-from config.status_page_alert import LATE_AFTER as STATUS_CHECK_LATE_AFTER
 
 # The permission behind each count (OD26): the one that guards the admin
 # list its records are in.
@@ -226,7 +226,14 @@ def _judge_release(view: View) -> Finding:
                 f"{what}. A worker reports within about 5 minutes of a deploy.",
                 Runbook.RELEASE,
             )
-    if isinstance(checked, datetime) and view.now - checked > STATUS_CHECK_LATE_AFTER:
+    if settings.STATUS_CHECKS_ALERT_ENABLED and checked is None:
+        # The cache keeps the time for 2 hours after the task's last run.
+        return Finding(
+            Status.WARNING,
+            "OPEN knows of no recent successful status page check.",
+            Runbook.STATUS_CHECKS,
+        )
+    if isinstance(checked, datetime) and view.now - checked > status_check_delay():
         return Finding(
             Status.WARNING,
             f"The last successful status page check was {ago(checked, view)}.",

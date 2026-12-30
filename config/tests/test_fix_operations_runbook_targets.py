@@ -31,6 +31,7 @@ pytestmark = pytest.mark.django_db
 PAGE = "4-the-staff-operations-page"
 CAUSES = "common-causes"
 RELEASE = "a-release-is-not-complete"
+CHECKS = "the-status-page-checks-stopped"
 RUNBOOK_URL = "https://code.example.org/runbook.md"
 
 
@@ -74,9 +75,10 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(django_settings, "SENTRY_RELEASE", "1.2.3")
     if state == "worker differs":
         ReleaseMarker.objects.create(kind="worker", value="1.2.2", at=now)
-    if state == "old status check":
+    if state in ("old status check", "no status check"):
         monkeypatch.setattr(django_settings, "STATUS_CHECKS_ALERT_ENABLED", True)
-        cache.set(LAST_CHECK_CACHE_KEY, now - timedelta(minutes=70))
+    if state == "old status check":
+        cache.set(LAST_CHECK_CACHE_KEY, now - timedelta(minutes=100))
     if state == "valkey down":
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
     if state == "failed":
@@ -99,12 +101,8 @@ STATES = [
     ("release", "migration not applied", Status.PROBLEM, RELEASE),
     ("release", "worker differs", Status.WARNING, RELEASE),
     ("release", "no worker release", Status.WARNING, RELEASE),
-    (
-        "release",
-        "old status check",
-        Status.WARNING,
-        "the-status-page-checks-stopped",
-    ),
+    ("release", "old status check", Status.WARNING, CHECKS),
+    ("release", "no status check", Status.WARNING, CHECKS),
     ("release", "failed", Status.UNAVAILABLE, PAGE),
     ("delivery", "emails late", Status.PROBLEM, "emails-are-late"),
     ("delivery", "webhooks late", Status.PROBLEM, "webhook-events-arrive-late"),
