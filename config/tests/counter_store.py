@@ -5,9 +5,19 @@ as redis-py does with ``decode_responses``. ``written`` lists each write as
 text, for the privacy test of the Operations dashboard.
 """
 
+import threading
 from typing import Any, Self
 
+from config import counters
+
 _WRITES = ("HINCRBY", "HSET", "HDEL", "EXPIRE", "EXPIREAT")
+
+
+def wait_for_the_helper() -> None:
+    """The made-up clock moves on at once, but a thread needs time to end."""
+    for thread in threading.enumerate():
+        if thread.name == counters.HELPER:
+            thread.join(5)
 
 
 class CounterStore:

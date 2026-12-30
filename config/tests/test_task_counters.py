@@ -4,7 +4,6 @@ data only."""
 
 import logging
 import re
-import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -30,7 +29,7 @@ from config.tests.counted_tasks import (  # noqa: F401 - child is a fixture
     report_lost,
     run,
 )
-from config.tests.counter_store import CounterStore
+from config.tests.counter_store import CounterStore, wait_for_the_helper
 
 NOW = datetime(2026, 3, 9, 12, 2, 30, tzinfo=UTC).timestamp()
 WINDOW = f"open-counters:worker:{int(NOW) - 150}"
@@ -207,13 +206,6 @@ def test_od3_no_argument_error_id_or_host_is_stored_or_logged(
 # Runs that never finished
 
 
-def _wait_for_the_helper() -> None:
-    """In the 30 seconds of a real pause the old thread has long ended."""
-    for thread in threading.enumerate():
-        if thread.name == counters.HELPER:
-            thread.join(2)
-
-
 def _dies(outcome: str = "exit") -> None:
     """A run whose process ends without the end of the run."""
     with pytest.raises(SystemExit):
@@ -250,7 +242,7 @@ def test_a_run_whose_end_was_not_written_did_finish(
     # Still paused: neither end of this run is written.
     counter_store.error = None
     run()
-    _wait_for_the_helper()
+    wait_for_the_helper()
     clock.move(31)
     run()
 
