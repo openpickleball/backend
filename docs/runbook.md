@@ -64,10 +64,11 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 - **Ratings:** the latest rating change, the oldest match not rated yet, the provisional ratings in singles and in doubles, and the ten most recent replays, with their versions and durations.
 - **Matches:** disputed or held matches. Only for staff who may view matches.
 - **Activity:** the review queues, the Audit Events, and what the system itself did (#814).
-  - **Review queues** has a row for each queue: how many wait, for how long the oldest has, and how long closed items took. Each is only for staff who may open that list. "Review" opens it. The numbers are from the start of the hour, so an item that you just closed may still count. An overdue Moderator Question makes the tab a warning: the next daily run closes its request. For app reviews see [An app review is open](#an-app-review-is-open).
-  - **"unavailable"** in a row, or "No recent count", means that no sample was stored in the last 2 hours. Look for "Operations collector for ... failed" in the worker's log. After a first deploy it goes away within about 5 minutes.
-  - **Audit Events** are counted for whole days in UTC, one hour after a day ended. Only staff who may view the audit log see them. Four kinds are never counted, and the page names them.
-  - **System events** lists releases, new engine versions, and replays for all staff. Bulk voids and webhook endpoints that OPEN turned off also need the permission for the audit log. They show a day without a time, after that day ended.
+  - **Review queues** has a row for each queue: how many wait, for how long the oldest has, and how long closed items took. Each is only for staff who may open that list. "Review" opens it. What waits is counted at the start of each hour, so an item that you just closed may still count. What was closed, and the median, are counted once a day. "Closed" means answered for a Moderator Question. "Waiting for review" at the top adds up the queues without the questions, because a request with an open question is in it already. An overdue Moderator Question makes the tab a warning: the next daily run closes its request. For app reviews see [An app review is open](#an-app-review-is-open).
+  - **"Not shown, because ..."** means that the queue may hold a report about you: you are a member of an Organizer, an admin of a Club, or have a profile picture. The list leaves out such a report, so the page does not count it for you either, also for a superuser. "Review" still opens the list. "OPEN could not check" means that this read failed.
+  - **"How many wait is unavailable"**, or "No recent count", means that no sample was stored in the last 2 hours. **"How many were closed is unavailable"** means that no number was stored today or yesterday. Look for "Operations collector for ... failed" in the worker's log. After a first deploy it goes away within about 5 minutes.
+  - **Audit Events** are counted for whole days in UTC, one hour after a day ended. Only staff who may view the audit log see them. Five kinds are never counted, and the page names them.
+  - **System events** lists releases, new engine versions, and replays for all staff. Bulk voids and webhook endpoints that OPEN turned off also need the permission for the audit log. They show a day without a time, about an hour after that day ended. The section names its first day, and the last day that is counted.
 
 "Unavailable" means a check failed. The reason is in the web logs as `Operations check <name> failed: <exception class>`.
 
@@ -378,7 +379,7 @@ For different releases, or a worker that has not reported:
 3. If the heartbeat is recent, compare the deployment of the `worker` component with the one of `web` on the Activity tab. Deploy the release again if the worker still has the old image.
 4. If both have the same image, search the worker's log for "The release of the worker was not stored". It names the kind of error.
 
-A release appears on every history chart of the Operations page as a line, at the time when the first web process reported it. It can take a little over an hour to appear on "Task runs by how they ended" and on the charts of the Services tab, a few minutes on "How busy the worker is", and until the next day in the 13-month range. A rollback is a release too.
+A release appears on every history chart of the Operations page as a line, at the time when the first web process reported it. It can take a little over an hour to appear on "Task runs by how they ended" and on the charts of the Services tab, a few minutes on "How busy the worker is", until the next day in the 13-month range, and up to about 25 hours on "Audit Events by group". A rollback is a release too.
 
 ### An outside service is failing
 

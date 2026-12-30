@@ -78,7 +78,7 @@ Rules that hold for all of them:
 - The caller decides the status of a tile or meter. No limit is set here.
 - The link of a status tile is a path, a fragment, or https, with no backslash, space, or control character.
 - A `CategoryHeatmap` has one scale for all its rows, and shows every row it gets, in the same order. The caller picks them: about 10 to 30 names and 30 days read well.
-- The key of a heatmap of whole numbers has whole numbers, and leaves out a level that no whole number falls in.
+- The key of a heatmap of counts (`Unit.COUNT`) that are all whole numbers has whole numbers, and leaves out a level that no whole number falls in.
 - A very small part of a stacked bar may be too thin to see. Give failures that matter a chart of their own.
 - A bar is centered on the start of its step, and a marker such as a deploy is drawn in the space of its step, which can be wider than the bar. The summary has its exact time. `docs/operations-dashboard.md` says how to get the releases.
 - An id is lowercase words joined by single hyphens, and is used once on a page. The parts of a component use `<id>--<part>`.
