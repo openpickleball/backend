@@ -24,7 +24,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Case, Count, Min, Model, Q, Value, When
 
-from apps.operations import match_records, review_queues
+from apps.operations import delivery_records, match_records, review_queues
 from apps.operations.audit_groups import GROUPS, AuditGroup
 from apps.operations.registry import (
     ALL_STAFF,
@@ -40,6 +40,7 @@ from apps.operations.registry import (
 from apps.operations.review_queues import MODERATOR_QUESTIONS, QUEUES, ReviewQueue
 from apps.operations.thresholds import valkey_limit
 from config import (
+    delivery_counts,
     request_counters,
     response_times,
     security_counts,
@@ -47,6 +48,7 @@ from config import (
     task_counters,
 )
 from config.counters import WINDOW_SECONDS
+from config.delivery_counts import EmailEnd, EmailGroup, PushEnd
 from config.request_counters import Area
 from config.request_labels import (
     OPERATION_IDS,
@@ -1725,3 +1727,211 @@ def read_open_bulk_voids(now: datetime) -> Iterable[Reading]:
 def read_matches_of_an_hour(hour: datetime) -> Iterable[Reading]:
     count = match_records.recorded(hour, hour + Cadence.HOUR.value).count()
     return [Reading(MATCHES_RECORDED_BY_HOUR.name, count)]
+
+
+# Emails, pushes, and webhooks (#811)
+
+# The groups and the ends of emails, as ``config.delivery_counts`` stores them.
+EMAIL_GROUPS: Final = {
+    (group, end): f"{group}.{end}" for group in EmailGroup for end in EmailEnd
+}
+
+
+def _delivery_metric(
+    name: str,
+    title: str,
+    *,
+    typical: float,
+    cadence: Cadence = Cadence.HOUR,
+    combine: Combine = Combine.TOTAL,
+    unit: Unit = Unit.COUNT,
+    labels: Iterable[str] = ("",),
+    seen_by: str = ALL_STAFF,
+) -> Metric:
+    """A total of OPEN, never of a recipient or a partner. Deliveries are hourly
+    at the finest (OD8). A total counts whole hours or days that have ended."""
+    return Metric(
+        name=name,
+        title=title,
+        unit=unit,
+        cadence=cadence,
+        combine=combine,
+        seen_by=seen_by,
+        typical=typical,
+        labels=tuple(labels),
+        finished=combine is Combine.TOTAL,
+    )
+
+
+EMAILS_ENDED: Final = _delivery_metric(
+    "emails_ended",
+    "Emails sent, tried again, and given up",
+    typical=3,
+    labels=[end.value for end in EmailEnd],
+)
+EMAIL_SEND_WAITS: Final = _delivery_metric(
+    "email_send_waits",
+    "Sent emails by how long they waited",
+    typical=1,
+    labels=task_counters.WAIT_LABELS,
+)
+EMAILS_COUNTED_TODAY: Final = _delivery_metric(
+    "emails_counted_today",
+    "Emails that count toward the budget of the day",
+    typical=30,
+    combine=Combine.HIGHEST,
+)
+# The number of account emails follows the sign-ups (OD32).
+EMAILS_BY_GROUP: Final = _delivery_metric(
+    "emails_by_group",
+    "Emails of each day by group",
+    typical=8,
+    cadence=Cadence.DAY,
+    labels=EMAIL_GROUPS.values(),
+    seen_by=VIEW_ACCOUNTS,
+)
+PUSHES_ENDED: Final = _delivery_metric(
+    "pushes_ended",
+    "Pushes sent, tried again, and given up, and expired subscriptions",
+    typical=4,
+    labels=[end.value for end in PushEnd],
+)
+WEBHOOK_TRIES: Final = _delivery_metric(
+    "webhook_tries",
+    "Webhook tries by result",
+    typical=3,
+    labels=delivery_records.TRY_RESULTS,
+)
+WEBHOOK_TRY_TIMES: Final = _delivery_metric(
+    "webhook_try_times",
+    "Answered webhook tries by response time",
+    typical=2,
+    labels=response_times.LABELS,
+)
+WEBHOOK_RETRIES: Final = _delivery_metric(
+    "webhook_retries", "Webhook tries after the first", typical=2
+)
+WEBHOOK_EVENTS_LOST: Final = _delivery_metric(
+    "webhook_events_lost",
+    "Webhook events that OPEN stopped sending",
+    typical=0.3,
+    labels=delivery_records.LOST,
+)
+WEBHOOK_EVENTS_WAITING: Final = _delivery_metric(
+    "webhook_events_waiting",
+    "Webhook events waiting",
+    typical=5,
+    combine=Combine.HIGHEST,
+)
+OLDEST_WEBHOOK_WAIT: Final = _delivery_metric(
+    "oldest_webhook_wait",
+    "Longest wait of a webhook event that is due",
+    typical=60,
+    combine=Combine.HIGHEST,
+    unit=Unit.SECONDS,
+)
+WEBHOOK_ENDPOINTS_IN_TROUBLE: Final = _delivery_metric(
+    "webhook_endpoints_in_trouble",
+    "Webhook endpoints that rest or fail",
+    typical=1,
+    combine=Combine.HIGHEST,
+    labels=("resting", "failing"),
+)
+WEBHOOK_ENDPOINTS_TURNED_OFF: Final = _delivery_metric(
+    "webhook_endpoints_turned_off",
+    "Webhook endpoints turned off by OPEN",
+    typical=1,
+    cadence=Cadence.DAY,
+    combine=Combine.LAST,
+)
+# With the numbers above it would tell how many endpoints there are, which
+# ``WEBHOOK_ENDPOINTS_TOTAL`` guards.
+WEBHOOK_ENDPOINTS_ON: Final = _delivery_metric(
+    "webhook_endpoints_on",
+    "Webhook endpoints that are on",
+    typical=5,
+    cadence=Cadence.DAY,
+    combine=Combine.LAST,
+    seen_by=WEBHOOK_ENDPOINTS_TOTAL.seen_by,
+)
+
+
+@collector(EMAILS_ENDED, EMAIL_SEND_WAITS, PUSHES_ENDED, database=False)
+def read_deliveries(start: datetime) -> Iterable[Reading]:
+    windows, counting = delivery_counts.read_counts(_windows(start))
+    # As the calls to outside services: an hour in which nothing was sent is
+    # zero when the worker counted, and else a gap (OD23).
+    if not counting:
+        return []
+    counts: Counter[str] = Counter()
+    for window in windows:
+        counts.update(window)
+    return [
+        Reading(metric.name, counts[f"{kind}:{label}"], label)
+        for metric, kind in (
+            (EMAILS_ENDED, "email"),
+            (EMAIL_SEND_WAITS, "email_wait"),
+            (PUSHES_ENDED, "push"),
+        )
+        for label in metric.labels
+    ]
+
+
+@collector(EMAILS_BY_GROUP, database=False)
+def read_emails_by_group(day: datetime) -> Iterable[Reading]:
+    counts = delivery_counts.read_day(day.timestamp())
+    if not counts:
+        return []
+    return [
+        Reading(EMAILS_BY_GROUP.name, counts.get(f"{group}:{end}", 0), label)
+        for (group, end), label in EMAIL_GROUPS.items()
+    ]
+
+
+@collector(EMAILS_COUNTED_TODAY, database=False)
+def read_emails_counted_today(now: datetime) -> Iterable[Reading]:
+    from apps.emails import budget
+
+    return [Reading(EMAILS_COUNTED_TODAY.name, budget.count_today())]
+
+
+@collector(WEBHOOK_TRIES, WEBHOOK_TRY_TIMES, WEBHOOK_RETRIES)
+def read_webhook_tries(hour: datetime) -> Iterable[Reading]:
+    found = delivery_records.webhook_tries(hour, hour + Cadence.HOUR.value)
+    return [
+        *_all_labels(WEBHOOK_TRIES, found.results),
+        *_all_labels(WEBHOOK_TRY_TIMES, found.times),
+        Reading(WEBHOOK_RETRIES.name, found.retries),
+    ]
+
+
+@collector(WEBHOOK_EVENTS_LOST)
+def read_webhook_events_lost(hour: datetime) -> Iterable[Reading]:
+    counts = delivery_records.lost_events(hour, hour + Cadence.HOUR.value)
+    return _all_labels(WEBHOOK_EVENTS_LOST, counts)
+
+
+@collector(WEBHOOK_EVENTS_WAITING, OLDEST_WEBHOOK_WAIT)
+def read_waiting_webhook_events(now: datetime) -> Iterable[Reading]:
+    from apps.webhooks.status import longest_wait
+
+    return [
+        Reading(WEBHOOK_EVENTS_WAITING.name, delivery_records.waiting_events()),
+        Reading(OLDEST_WEBHOOK_WAIT.name, longest_wait(now).total_seconds()),
+    ]
+
+
+@collector(WEBHOOK_ENDPOINTS_IN_TROUBLE)
+def read_webhook_endpoints_in_trouble(now: datetime) -> Iterable[Reading]:
+    found = delivery_records.endpoints(now)
+    counts = {"resting": found.resting, "failing": found.failing}
+    return _all_labels(WEBHOOK_ENDPOINTS_IN_TROUBLE, counts)
+
+
+@collector(WEBHOOK_ENDPOINTS_TURNED_OFF, WEBHOOK_ENDPOINTS_ON)
+def read_webhook_endpoints_by_state(now: datetime) -> Iterable[Reading]:
+    found = delivery_records.endpoints(now)
+    return [
+        Reading(WEBHOOK_ENDPOINTS_TURNED_OFF.name, found.turned_off),
+        Reading(WEBHOOK_ENDPOINTS_ON.name, found.on),
+    ]

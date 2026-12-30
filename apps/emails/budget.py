@@ -75,6 +75,19 @@ def _incr(day: date) -> int:
     return int(cache.incr(key))
 
 
+def warning_from() -> int:
+    """The day's count from which the budget has a warning, in the log and on
+    the Operations dashboard (#811)."""
+    percent = settings.EMAIL_BUDGET_WARNING_PERCENT
+    return math.ceil(settings.EMAIL_DAILY_BUDGET * percent / 100)
+
+
+def digest_share() -> int:
+    """The day's count from which digests and rating change emails wait."""
+    share: int = settings.EMAIL_DAILY_BUDGET - settings.EMAIL_DIGEST_RESERVE
+    return share
+
+
 class BudgetUnavailable(Exception):
     """The send budget could not be read or changed (a cache error). The
     digest or rating change email waits; this is not a budget deferral."""
@@ -109,7 +122,7 @@ def reserve_digest_send() -> date | None:
     warning never refuses a reservation.
     """
     day = _today()
-    limit = settings.EMAIL_DAILY_BUDGET - settings.EMAIL_DIGEST_RESERVE
+    limit = digest_share()
     key = counter_key(day)
     counted = False
     try:
@@ -143,6 +156,12 @@ def release_digest_send(day: date) -> None:
     before midnight UTC and released after it leaves the new day alone.
     Never raises."""
     _give_back(day)
+
+
+def count_today() -> int:
+    """Today's count, for the Operations dashboard (#811). Raises on a cache
+    error, so a count that is not known is never shown as zero."""
+    return int(cache.get(counter_key(_today())) or 0)
 
 
 def used_today() -> int | None:
@@ -191,8 +210,7 @@ def _warn(value: int, day: date) -> None:
 
 def _warn_once(value: int, day: date) -> None:
     total = settings.EMAIL_DAILY_BUDGET
-    threshold = math.ceil(total * settings.EMAIL_BUDGET_WARNING_PERCENT / 100)
-    if value >= threshold and cache.add(
+    if value >= warning_from() and cache.add(
         _flag_key("warned", day), 1, COUNTER_TTL_SECONDS
     ):
         logger.warning("Email budget: %s of %s daily sends used.", value, total)

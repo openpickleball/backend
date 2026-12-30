@@ -139,12 +139,16 @@ def _day(at: float) -> int:
     return int(at // DAY_SECONDS * DAY_SECONDS)
 
 
+def _expires(at: float) -> int:
+    return _day(at) + DAY_SECONDS + DAY_KEPT_SECONDS
+
+
 def _on_day(now: float, field: str, number: int) -> list[Command]:
     key = _day_key(now)
     return [
         ("HINCRBY", key, field, number),
         # Not when this write was: see the top of this module.
-        ("EXPIREAT", key, _day(now) + DAY_SECONDS + DAY_KEPT_SECONDS),
+        ("EXPIREAT", key, _expires(now)),
     ]
 
 
@@ -171,7 +175,10 @@ def read_counts(starts: Iterable[float]) -> tuple[list[dict[str, int]], bool]:
 
 def read_day(start: float) -> dict[str, int]:
     """What the UTC day from ``start`` counted, as ``<group>:<end>``. Empty when
-    nothing was counting."""
+    nothing was counting, and for a day that Valkey no longer holds, without
+    asking it: the sampler wants every kept day that has no row."""
+    if _expires(start) <= _time():
+        return {}
     [found] = counters.read([("HGETALL", _day_key(start))])
     return _numbers(found)
 
