@@ -86,7 +86,9 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.outbound_http.client import (
     Destination,
+    DestinationRefused,
     OutboundHTTPError,
+    count_refusal,
     validate_destination,
     validate_url,
 )
@@ -187,6 +189,9 @@ def _check_url(url: str, before_lookup: Callable[[], None]) -> None:
         raise InvalidURL
     try:
         destination = validate_url(url, allow_sandbox_receiver=True)
+    except DestinationRefused as refused:
+        count_refusal(refused)
+        raise InvalidURL from None
     except (OutboundHTTPError, ValueError):
         raise InvalidURL from None
     if destination.ip_literal is None:

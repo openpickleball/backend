@@ -219,8 +219,29 @@ class OutboundResponse:
 
 def _refuse(reason: RefusalReason) -> DestinationRefused:
     logger.warning("Outbound request refused: %s.", reason)
-    security_counts.note(Kind.OUTBOUND, reason)
     return DestinationRefused(reason)
+
+
+def count_refusal(refused: DestinationRefused) -> None:
+    """Count a destination that OPEN would have sent to or registered (#816).
+
+    ``request`` and ``validate_destination`` count their own. A caller of
+    ``validate_url`` counts one only when it then gives up a real send or
+    registration: reading a URL sends nothing.
+    """
+    security_counts.note(Kind.OUTBOUND, refused.reason)
+
+
+def _checked(
+    url: str, *, allow_sandbox_receiver: bool
+) -> tuple[Destination, tuple[IPAddress, ...]]:
+    """The destination and its addresses now. A refusal counts once."""
+    try:
+        destination = validate_url(url, allow_sandbox_receiver=allow_sandbox_receiver)
+        return destination, resolve(destination)
+    except DestinationRefused as refused:
+        count_refusal(refused)
+        raise
 
 
 def _has_bad_character(url: str) -> bool:
@@ -417,8 +438,7 @@ def validate_destination(
     For registration-time checks. A later ``request`` resolves and
     checks again, so this result is never trusted for a connection.
     """
-    destination = validate_url(url, allow_sandbox_receiver=allow_sandbox_receiver)
-    resolve(destination)
+    destination, _ = _checked(url, allow_sandbox_receiver=allow_sandbox_receiver)
     return destination
 
 
@@ -673,8 +693,10 @@ def request(
     if method not in ALLOWED_METHODS:
         raise ValueError("Unsupported method for the outbound client.")
     request_headers = _check_request_headers(headers)
-    destination = validate_url(url, allow_sandbox_receiver=allow_sandbox_receiver)
-    address = resolve(destination)[0]
+    destination, addresses = _checked(
+        url, allow_sandbox_receiver=allow_sandbox_receiver
+    )
+    address = addresses[0]
     request_headers["Host"] = destination.host_header
     request_headers["Accept-Encoding"] = "identity"
     pool = _new_pool(destination, address)
