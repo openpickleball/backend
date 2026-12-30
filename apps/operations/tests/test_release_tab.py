@@ -705,18 +705,19 @@ def test_od12_each_chart_of_a_page_holds_the_release(client: Client, tab: str) -
     html = _html(client, tab)
 
     scripts = re.findall(
-        r'<script id="[^"]+" type="application/json">(.*?)</script>', html, re.S
+        r'<script id="([^"]+)" type="application/json">(.*?)</script>', html, re.S
     )
-    # A ranking has no time, so no release either.
-    charts = [data for one in scripts if "times" in (data := json.loads(one))]
-    drawn = [
-        chart
+    drawn = {
+        f"{chart.id}--data"
         for one in TABS
         for chart in one.charts
-        if (one.slug == tab if tab else chart.on_overview)
-        # A count of whole days ends yesterday, and the release is of today.
-        and not registry.get_metric(chart.metric).cadence.daily
-    ]
+        # A metric of a day has no sample here, so its chart is empty.
+        if not registry.get_metric(chart.metric).cadence.daily
+        and (one.slug == tab if tab else chart.on_overview)
+    }
+    # A section can have a chart of its own, such as a ranking, which has no
+    # time and so no release.
+    charts = [json.loads(data) for id, data in scripts if id in drawn]
     assert len(charts) == len(drawn) > 0
     for chart in charts:
         assert [one["label"] for one in chart["markers"]] == ["Release a1a1a1a"]

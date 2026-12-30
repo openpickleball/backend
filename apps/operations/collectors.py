@@ -649,6 +649,220 @@ def read_security_counts(start: datetime) -> Iterable[Reading]:
     ]
 
 
+# The rating pipeline (#812)
+
+RATING_DELAY: Final = _five_minutes(
+    "rating_delay",
+    "Age of the oldest change not in the ratings",
+    Unit.SECONDS,
+    Combine.HIGHEST,
+    20,
+)
+
+
+def _ratings_metric(
+    name: str,
+    title: str,
+    *,
+    typical: float,
+    cadence: Cadence = Cadence.HOUR,
+    unit: Unit = Unit.COUNT,
+    combine: Combine = Combine.HIGHEST,
+    seen_by: str = ALL_STAFF,
+    labels: tuple[str, ...] = ("",),
+    finished: bool = False,
+) -> Metric:
+    return Metric(
+        name=name,
+        title=title,
+        unit=unit,
+        cadence=cadence,
+        combine=combine,
+        seen_by=seen_by,
+        typical=typical,
+        labels=labels,
+        finished=finished,
+    )
+
+
+# From a match that counts to the live update that rated it, in fixed ranges
+# (OD30). The worker measures it, because no stored row says when a match
+# began to count (config/task_counters.py).
+RATING_WAITS: Final = _ratings_metric(
+    "rating_waits",
+    "Live rating updates by how long the match waited",
+    typical=3,
+    combine=Combine.TOTAL,
+    labels=task_counters.WAIT_LABELS,
+    finished=True,
+)
+LIVE_UPDATES_REFUSED: Final = _ratings_metric(
+    "live_updates_refused",
+    "Matches the engine refused in a live update",
+    typical=0.2,
+    cadence=Cadence.DAY,
+    combine=Combine.TOTAL,
+    seen_by="matches.view_match",
+    finished=True,
+)
+REPLAY_REQUESTS_WAITING: Final = _ratings_metric(
+    "replay_requests_waiting", "Replay requests waiting", typical=1
+)
+UNRATED_MATCHES: Final = _ratings_metric(
+    "unrated_matches", "Counted matches not rated yet", typical=2
+)
+OLDEST_UNRATED_AGE: Final = _ratings_metric(
+    "oldest_unrated_age",
+    "Age of the oldest unrated match",
+    typical=600,
+    unit=Unit.SECONDS,
+)
+ENGINE_SNAPSHOT_SIZE: Final = _ratings_metric(
+    "engine_snapshot_size",
+    "Size of the engine snapshot",
+    typical=3e6,
+    unit=Unit.BYTES,
+    combine=Combine.LAST,
+)
+# The two official ratings, and no other format (OD6). A test compares them
+# with ``OFFICIAL_RATING_FORMATS``.
+_OFFICIAL: Final = ("singles", "doubles")
+PROVISIONAL_RATINGS: Final = _ratings_metric(
+    "provisional_ratings",
+    "Provisional ratings",
+    typical=30,
+    cadence=Cadence.DAY,
+    combine=Combine.LAST,
+    labels=_OFFICIAL,
+)
+SETTLED_RATINGS: Final = _ratings_metric(
+    "settled_ratings",
+    "Settled ratings",
+    typical=300,
+    cadence=Cadence.DAY,
+    combine=Combine.LAST,
+    seen_by="players.view_player",
+    labels=_OFFICIAL,
+)
+COUNTED_MATCHES: Final = _ratings_metric(
+    "counted_matches",
+    "Counted matches",
+    typical=2000,
+    cadence=Cadence.DAY,
+    combine=Combine.LAST,
+    seen_by="matches.view_match",
+)
+# Weekly: the difference between two daily totals would show the day that
+# somebody joined or left (OD8).
+PLAYERS_TOTAL: Final = _ratings_metric(
+    "players_total",
+    "Players",
+    typical=400,
+    cadence=Cadence.WEEK,
+    combine=Combine.LAST,
+    seen_by="players.view_player",
+)
+
+
+@collector(RATING_DELAY)
+def read_rating_delay(now: datetime) -> Iterable[Reading]:
+    """The number behind the public rating status. It loads no snapshot."""
+    from apps.ratings.freshness import rating_freshness
+
+    age = rating_freshness().oldest_pending_age_seconds
+    return [Reading(RATING_DELAY.name, age or 0)]
+
+
+@collector(RATING_WAITS, database=False)
+def read_rating_waits(start: datetime) -> Iterable[Reading]:
+    windows = task_counters.read_counts(_windows(start))
+    if not any(windows):
+        return []
+    return [
+        Reading(
+            RATING_WAITS.name,
+            # One lost window never hides the others (OD23).
+            sum(window.get(f"rating_wait:{label}", 0) for window in windows),
+            label,
+        )
+        for label in RATING_WAITS.labels
+    ]
+
+
+@collector(LIVE_UPDATES_REFUSED)
+def read_live_updates_refused(day: datetime) -> Iterable[Reading]:
+    """Of one UTC day that is over."""
+    from apps.ratings.models import LiveUpdateRefusal
+
+    refused = LiveUpdateRefusal.objects.filter(
+        created_at__gte=day, created_at__lt=day + Cadence.DAY.value
+    )
+    return [Reading(LIVE_UPDATES_REFUSED.name, refused.count())]
+
+
+@collector(REPLAY_REQUESTS_WAITING)
+def read_replay_requests(now: datetime) -> Iterable[Reading]:
+    from apps.ratings.models import RatingReplayRequest
+
+    return [Reading(REPLAY_REQUESTS_WAITING.name, RatingReplayRequest.objects.count())]
+
+
+# A little over the hour that the key names.
+_UNRATED_READ_KEPT_SECONDS: Final = 3700
+
+
+# It opens its own transaction, after the cache has answered.
+@collector(UNRATED_MATCHES, OLDEST_UNRATED_AGE, ENGINE_SNAPSHOT_SIZE, database=False)
+def read_unrated_matches(now: datetime) -> Iterable[Reading]:
+    """The one read that loads the engine snapshot, at most once an hour (OD19).
+
+    The key is set before the load and names the hour. So a load that fails is
+    not tried again until the next hour, and without the cache there is none.
+    """
+    from config import operations
+
+    hour = floor(now, Cadence.HOUR.value)
+    key = f"operations:unrated-read:{hour:%Y-%m-%d-%H}"
+    if not cache.add(key, True, _UNRATED_READ_KEPT_SECONDS):
+        return []
+    found = operations.db_check(operations.unrated_matches)()
+    age = 0.0 if found.oldest is None else _age(found.oldest, now)
+    return [
+        Reading(UNRATED_MATCHES.name, found.count),
+        Reading(OLDEST_UNRATED_AGE.name, age),
+        Reading(ENGINE_SNAPSHOT_SIZE.name, found.snapshot_bytes),
+    ]
+
+
+@collector(PROVISIONAL_RATINGS, SETTLED_RATINGS)
+def read_rating_totals(now: datetime) -> Iterable[Reading]:
+    from config import operations
+
+    counts = operations.official_rating_counts()
+    return [
+        *_by_label(
+            PROVISIONAL_RATINGS, {name: one.provisional for name, one in counts.items()}
+        ),
+        *_by_label(
+            SETTLED_RATINGS, {name: one.settled for name, one in counts.items()}
+        ),
+    ]
+
+
+@collector(COUNTED_MATCHES)
+def read_counted_matches(now: datetime) -> Iterable[Reading]:
+    from apps.matches.models import Match
+
+    return [Reading(COUNTED_MATCHES.name, Match.objects.counted().count())]
+
+
+@collector(PLAYERS_TOTAL)
+def read_players_total(now: datetime) -> Iterable[Reading]:
+    from apps.players.models import Player
+
+    return [Reading(PLAYERS_TOTAL.name, Player.objects.count())]
+
+
 # The requests (#808), from what the web counts (config/request_counters.py)
 
 # All staff see no count that is mostly sign-ins (OD32). So every total but

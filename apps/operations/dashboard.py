@@ -348,6 +348,10 @@ class HistoryChart:
     ``usual`` adds the usual range at each hour of the day, as two more lines
     (#816). It is for an hourly total without labels, and shows only while a
     step is one hour: a longer step adds up hours that differ.
+
+    ``markers`` returns more lines at one time than the releases, which every
+    chart shows, such as a change of the engine (#812). Without them, when they
+    cannot be read, the chart still shows.
     """
 
     id: str
@@ -365,6 +369,7 @@ class HistoryChart:
     # Whether one more reason than the permission hides a metric from this
     # person. It must never raise: every page asks it, for its links.
     hides: Callable[[str, View], bool] | None = None
+    markers: Callable[[View], Sequence[Marker]] | None = None
 
     @property
     def metrics(self) -> tuple[str, ...]:
@@ -570,6 +575,11 @@ def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
     history = found.value
     markers = releases.page_markers(view)
 
+    def more_markers(chart: HistoryChart) -> Sequence[Marker]:
+        if chart.markers is None:
+            return ()
+        return _part(f"markers-{chart.id}", partial(chart.markers, view)) or ()
+
     def usual(chart: HistoryChart) -> "Usual | None":
         # Without it, when it cannot be read, the chart still shows.
         if not chart.usual or history[chart.metric][0].step != Cadence.HOUR.value:
@@ -582,7 +592,12 @@ def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
     return [
         _part(
             f"chart-{chart.id}",
-            partial(chart.draw, lines(chart), markers, usual(chart)),
+            partial(
+                chart.draw,
+                lines(chart),
+                (*markers, *more_markers(chart)),
+                usual(chart),
+            ),
         )
         or chart.unavailable()
         for chart in charts

@@ -23,6 +23,7 @@ from apps.emails.status import email_status
 from apps.operations import (
     activity,
     data_stores,
+    rating_health,
     release_tab,
     request_health,
     security_tab,
@@ -61,7 +62,6 @@ from apps.operations.dashboard import (
     Value,
     View,
     ago,
-    kept_check,
     time_text,
 )
 from apps.operations.registry import ALL_STAFF, SUPERUSERS
@@ -336,31 +336,6 @@ def _judge_delivery(view: View) -> Finding:
 
 
 # Ratings
-
-
-def _latest_change_text(view: View) -> str:
-    at = view.need("latest_rating_change", operations._latest_rating_change)
-    return time_text(at, view, none="No ratings yet")
-
-
-def _oldest_unrated_text(view: View) -> str:
-    """Kept, because it loads the engine snapshot (OD19)."""
-    kept = kept_check(view, "oldest_unrated_match", operations._oldest_unrated_match)
-    if not kept.ok:
-        raise Unavailable
-    if kept.checked_at is None:
-        return "Load the page again to check"
-    text = time_text(kept.value, view, none="none")
-    return f"{text}, checked {kept.checked_at:%H:%M} UTC"
-
-
-def _provisional_text(view: View) -> str:
-    rows = view.need("provisional_ratings", operations._provisional_ratings)
-    return ", ".join(f"{row.label} {row.count:,}" for row in rows) or "none"
-
-
-def _replays(view: View) -> dict[str, Any]:
-    return {"replays": view.need("recent_replays", operations._recent_replays)}
 
 
 def _judge_ratings(view: View) -> Finding:
@@ -751,13 +726,46 @@ TABS: Final = (
         note="These are demonstration ratings.",
         judge=_judge_ratings,
         facts=(
-            Fact("Latest rating change", ALL_STAFF, _latest_change_text),
-            Fact("Oldest unrated match", ALL_STAFF, _oldest_unrated_text),
-            Fact("Provisional ratings", ALL_STAFF, _provisional_text),
+            Fact("Latest rating change", ALL_STAFF, rating_health.latest_change_text),
+            Fact("Unrated matches", ALL_STAFF, rating_health.unrated_text),
+            Fact("Provisional ratings", ALL_STAFF, rating_health.provisional_text),
+            Fact("Engine snapshot", ALL_STAFF, rating_health.snapshot_text),
+            Fact("Replay requests waiting", ALL_STAFF, rating_health.requests_text),
+            Fact(
+                "Last percentile refresh",
+                ALL_STAFF,
+                rating_health.percentile_refresh_text,
+            ),
         ),
         sections=(
-            Section("Replays", ALL_STAFF, "admin/operations/replays.html", _replays),
+            Section(
+                "Replays",
+                ALL_STAFF,
+                "admin/operations/replays.html",
+                rating_health.replays,
+            ),
+            Section(
+                "Replay run time",
+                ALL_STAFF,
+                "admin/operations/replay_run_times.html",
+                rating_health.run_times,
+                uses_range=True,
+            ),
+            Section(
+                "Replays by reason and size",
+                VIEW_MATCHES,
+                "admin/operations/replay_reasons.html",
+                rating_health.by_reason,
+                uses_range=True,
+            ),
+            Section(
+                "When to redesign rating updates (#703)",
+                ALL_STAFF,
+                "admin/operations/redesign.html",
+                rating_health.redesign,
+            ),
         ),
+        charts=rating_health.CHARTS,
     ),
     Tab(
         slug="matches",

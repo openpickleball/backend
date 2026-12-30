@@ -77,6 +77,7 @@ from apps.operations.tests.reviewed_dashboard import (
 from apps.partners.auth import PartnerAuth
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.models import RatingReplay
 from config import counters, operations, request_counters, task_counters
 from config.service_calls import Service
 
@@ -156,7 +157,11 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
         assert waiting, queue.slug
         assert closed, queue.slug
         assert median, queue.slug
-    assert operations._oldest_unrated_match() is not None
+    unrated = operations.unrated_matches()
+    assert unrated.count > 0
+    assert unrated.oldest is not None
+    assert unrated.snapshot_bytes > 0
+    assert RatingReplay.objects.get().reasons
     assert len(operations._provisional_ratings()) == 2
     assert operations._recent_replays()
 

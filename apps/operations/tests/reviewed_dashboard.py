@@ -72,6 +72,12 @@ _SERVICE_TIMES: Final = (
     *("to_50ms", "to_100ms", "to_200ms", "to_400ms", "to_800ms", "to_1500ms"),
     *("to_3000ms", "to_6000ms", "to_12000ms", "to_25000ms", "over_25000ms"),
 )
+# How long a match waited for its live rating update (#812).
+_WAITS: Final = (
+    *("to_5000ms", "to_15000ms", "to_30000ms", "to_60000ms", "to_120000ms"),
+    *("to_300000ms", "to_600000ms", "to_1800000ms", "to_3600000ms"),
+    *("to_21600000ms", "over_21600000ms"),
+)
 # The areas of the requests (#808), but the sign-in area (OD32).
 _AREAS: Final = ("app", "partner", "public", "admin", "other")
 
@@ -312,6 +318,55 @@ REVIEWED_METRICS: Final = {
         why="Which check refused the visit, never whose it was.",
         labels=("not_staff", "no_second_factor", "no_permission", "other"),
     ),
+    # The rating pipeline (#812). None holds a rating (OD9).
+    "rating_delay": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="A time that the public status page shows too. It names no match.",
+    ),
+    "rating_waits": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="How many live updates waited how long, in fixed ranges (OD30). All "
+        "staff see how often that task ran (OD26). It names no match.",
+        labels=_WAITS,
+    ),
+    "live_updates_refused": ReviewedMetric(
+        seen_by="matches.view_match",
+        why="A total of matches by the day (OD8), never which or why.",
+    ),
+    "replay_requests_waiting": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="One total of the work that waits, never by reason, because a "
+        "reason can be a dispute or a hold.",
+    ),
+    "unrated_matches": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="A total by the hour (OD8), which OD26 lets all staff see.",
+    ),
+    "oldest_unrated_age": ReviewedMetric(
+        seen_by=ALL_STAFF, why="An age by the hour. It names no match."
+    ),
+    "engine_snapshot_size": ReviewedMetric(
+        seen_by=ALL_STAFF, why="The size of the whole snapshot, never what it holds."
+    ),
+    "provisional_ratings": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Daily totals in singles and in doubles only (OD6, OD8), which OD26 "
+        "lets all staff see.",
+        labels=("singles", "doubles"),
+    ),
+    "settled_ratings": ReviewedMetric(
+        seen_by="players.view_player",
+        why="Daily totals in singles and in doubles only (OD6, OD8, OD26).",
+        labels=("singles", "doubles"),
+    ),
+    "counted_matches": ReviewedMetric(
+        seen_by="matches.view_match", why="One daily total (OD26)."
+    ),
+    "players_total": ReviewedMetric(
+        seen_by="players.view_player",
+        why="One weekly total. A daily one would show the day that somebody "
+        "joined or left (OD8).",
+    ),
     "requests_by_result": ReviewedMetric(
         seen_by=ALL_STAFF,
         why="One total of all areas but sign-in, so the sign-ins cannot be "
@@ -468,8 +523,22 @@ REVIEWED_OPEN_PARTS: Final = {
     "works, and the time of its last success. The breached password check shows "
     "only whether it works (OD32), and push names no service.",
     ("ratings", "Latest rating change"): "A time. It names no player.",
-    ("ratings", "Oldest unrated match"): "A time. It names no match.",
+    ("ratings", "Unrated matches"): "A total and an age by the hour, which all "
+    "staff may see (OD26). It names no match.",
     ("ratings", "Provisional ratings"): "Totals in singles and in doubles only, "
     "which all staff may see (OD6, OD26).",
-    ("ratings", "Replays"): "Times, versions, and config fingerprints (OD9).",
+    ("ratings", "Engine snapshot"): "Its size and the time of its last change "
+    "(OD9), never what it holds.",
+    ("ratings", "Replay requests waiting"): "One total of work that waits, never "
+    "by reason.",
+    ("ratings", "Last percentile refresh"): "A time that a scheduled task writes.",
+    ("ratings", "Replays"): "Times, versions, and config fingerprints (OD9). How "
+    "many matches a replay read, and why it ran, are not in it.",
+    ("ratings", "Replay run time"): "The run time of a replay, which OD9 allows.",
+    (
+        "ratings",
+        "When to redesign rating updates (#703)",
+    ): "The run time of a task, and whether ratings are late, as on the public "
+    "status page. The totals of players and of counted matches each show only with "
+    "their own permission (OD26), and nothing says that one is missing.",
 }

@@ -71,6 +71,11 @@ def test_one_sample_is_stored_for_each_registered_series() -> None:
         ("emails_waiting", "", SLOT, 0),
         ("oldest_email_age", "", SLOT, 0),
         ("worker_heartbeat_age", "", SLOT, 120),
+        ("rating_delay", "", SLOT, 0),
+        ("replay_requests_waiting", "", SLOT, 0),
+        ("unrated_matches", "", SLOT, 0),
+        ("oldest_unrated_age", "", SLOT, 0),
+        ("engine_snapshot_size", "", SLOT, 0),
     }
     # A rate needs a second run, so a first one leaves a gap (OD21).
     assert {name for name, *_ in data_stores} == {
