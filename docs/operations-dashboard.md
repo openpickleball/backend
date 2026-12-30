@@ -107,24 +107,27 @@ The tab (#816) shows how often OPEN refused something, for superusers only. It n
 | Failed sign-ins | `apps/accounts/lockout.py` | None. One total, for an address that exists and one that does not |
 | Failed two-factor codes | `apps/accounts/lockout.py` | None |
 | Requests over a limit | `config/throttling.py`, the middleware in `config/security_counts.py` for allauth's limits, `lockout.py`, and `social_urls.py` | The name of the limit |
-| Refused partner tokens | `apps/partners/auth.py`, `apps/partners/views.py`, and `apps/webhooks/api.py` | Four of our own, and the errors of OAuth |
-| Refused outbound requests | `apps/outbound_http/client.py` | `RefusalReason` |
+| Refused partner tokens | `apps/partners/auth.py`, `apps/partners/views.py` for the token and the revoke endpoint, and `apps/webhooks/api.py` | Four of our own, and the errors of OAuth |
+| Refused outbound requests | `apps/outbound_http/client.py`: `request()` and `validate_destination()`. `count_refusal()` is for a caller that gives up a send or a registration on its own `validate_url()` | `RefusalReason` |
 | Refused admin visits | `config/admin.py` | Not staff, no two-factor, or no permission |
 
 - **Counting comes after the answer.** `note()` only adds to a counter in the thread's memory. `begin()` and `finish()` run on Django's `request_started` and `request_finished`, and the write is in `finish()`. Never write sooner: the time of an answer could then tell whether an address has an Account. The web process is busy for as long as the write takes, at most 0.25 seconds once in 30 seconds.
 - **In a task,** `finish()` runs after the task ended. A task that runs eagerly inside a request belongs to that request.
-- **What is not counted:** malformed input at sign-in, a request without a token, a wrong code while a player adds an authenticator app, an email address limit that allauth skips without an answer, and an admin session that ended. A passkey that is malformed does count, because its answer is the same as for a wrong one.
+- **What is not counted:** malformed input at sign-in, a request without a token, a wrong code while a player adds an authenticator app, a wrong current password at a password change, an email address limit that allauth skips without an answer, and an admin session that ended, also while a password page waited for a lock. A URL that OPEN only reads counts nothing either, because OPEN sends nothing: `validate_url()` alone does not count, and the domain check of an Organizer does not count a website whose host is refused or an IP address. A passkey that is malformed does count, because its answer is the same as for a wrong one.
 - **One hour has one hash,** `open-counters:security:<start>`. It expires 6 hours after the hour, at a time that no write moves, so its time to live does not show when somebody failed to sign in. The readiness check adds to `ticks`, so a quiet hour is zero and an hour in which the API was down is a gap.
 - **The totals store zeros, and the reasons do not.** "Refusals by reason" adds up the stored hours of the time range.
 - **The status** is a warning when one of the last 3 hours has at least 30 of one kind, and more than 3 times the usual high end of that hour (`thresholds.py`). It is never a problem.
-- **Two-factor:** active staff and superusers, with and without a method.
+- **"Staff without the permission"** also has a few late refusals of an admin save, when somebody else changed the record meanwhile.
+- **Two-factor:** active staff and superusers, with and without a method. An Account with only a passkey counts as "with two-factor", though the admin refuses it while `ADMIN_WEBAUTHN_ORIGIN` is empty.
 - **What ends soon:** the first old secret to end while an app or a webhook endpoint changes its secret, and Valkey's certificate. The page reads the certificate from a connection of OPEN's own, on a page load only (`kept_check()`). Those of Postgres and of the public sites are not shown: psycopg does not give the first, and the page asks no other host (OD31).
 
 To count another limit: a new throttle scope, or a new entry in `ACCOUNT_RATE_LIMITS` or `MFA_RATE_LIMITS`, needs its name in `REASONS` in `config/security_counts.py`, a readable name in `security_tab.py`, and an entry in `reviewed_dashboard.py`. A limit of allauth also needs its path in `_ALLAUTH_LIMITS`. Tests fail without them. A name that is not in the list counts as `other`.
 
 ### The usual range
 
-`HistoryChart(usual=True)` adds the lines "Usual, low" and "Usual, high". For each hour of the day in UTC, 8 of 10 days of the past 4 weeks are between them (`read_usual()`). An hour of the day has a range once 10 days have a sample of it. One extreme day does not move it.
+`HistoryChart(usual=True)` adds the lines "Usual, low" and "Usual, high". For each hour of the day in UTC, 8 of 10 days of 4 weeks are between them (`read_usual()`). The 4 weeks end before the last 3 hours, which the status judges (`SECURITY_SPIKE_HOURS`), so a spike does not raise its own limit. The status and the chart use the same range. An hour of the day has a range once 10 days have a sample of it. One extreme day does not move it.
+
+A spike that comes back at the same hour every day does become usual: once 2 of 10 to 19 counted days have it, or 3 of 20 to 28. So the status warns on the first 2 or 3 days and then stops. The chart still shows the spike.
 
 It is for a metric that is a total for each hour and has no labels. It shows only in the ranges of 24 hours and 7 days, where one step is one hour. When the range cannot be read, the chart shows without it. `view.usual_ranges` holds all of them, read once for each page.
 

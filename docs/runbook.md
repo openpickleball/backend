@@ -397,7 +397,7 @@ The Services tab of the staff Operations page (#820) counts the calls that faile
 
 ### Sign-in failures or refused requests spike
 
-The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN refused at least 30 of one kind in one hour, and more than 3 times what is usual at that hour of the day. It warns only. These refusals mean that OPEN's checks and limits work. The question is why there are more of them.
+The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN refused at least 30 of one kind in one hour, and more than 3 times what is usual at that hour of the day. While nothing is known to be usual, any hour of 30 or more warns: in the first 10 days, and after a gap that leaves an hour of the day with fewer than 10 counted days. It warns only. These refusals mean that OPEN's checks and limits work. The question is why there are more of them.
 
 | Count | What it means | What is normal |
 | --- | --- | --- |
@@ -405,24 +405,26 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
 | Failed two-factor codes | A wrong code or passkey after a password that was right | Few |
 | Requests over a limit | A client sent more than OPEN allows | Few. One partner app or one shared network can cause many |
 | Refused partner tokens | An app used a token or a secret that is wrong, expired, or without the scope | Few. An expired token in each hour is normal for some apps |
-| Refused outbound requests | OPEN was given a URL that it must not call, mostly for a webhook endpoint | None or very few |
+| Refused outbound requests | OPEN was given a URL that it must not call, mostly for a webhook endpoint, or it did not find the host name | None or very few. A receiver that is gone counts again at each retry |
 | Refused admin visits | Somebody signed in without the right to it opened an admin page | None or very few |
 
 1. Look at the release lines on the charts. If the counts rise with a release, the release is the likely cause: a wrong form, a lost scope, or a new limit. See [Roll back a deploy](#roll-back-a-deploy).
 2. Look at "Refusals by reason", which shows where it happens.
    - "Sign-in" and "Sign-in after too many failures" together with many failed sign-ins: somebody is trying passwords. The limits slow this down. Check on the Services tab that the breached password check works.
-   - "Token request with a wrong client ID or secret" or "Access token unknown, expired, or malformed": often one app after it rotated its secret. See whether "Oldest partner secret being replaced" has just ended.
+   - "Token or revoke request with a wrong client ID or secret" or "Access token unknown, expired, or malformed": often one app after it rotated its secret. The page shows only the old secrets that still work. To see whether one has just ended, open the Audit Events in the admin and look at those with the action `oauth_app.secret_rotate`: `overlap_ends_at` is when the old secret stopped working.
    - "Partner requests": one app sends too much.
+   - "The host name was not found": OPEN's name lookup is failing, or the receiver of a webhook is gone. See step 3.
    - "The address is not public": somebody tries to make OPEN call an internal address. OPEN refused it.
    - "Staff without two-factor": a new staff member has not set it up yet. See [A staff member lost their two-factor method](#a-staff-member-lost-their-two-factor-method).
-3. Many failed two-factor codes are the most serious sign: whoever sends them has passwords that work.
-4. If no release and no known app explains it, or if a refusal seems to have been passed, treat it as a security incident: follow [incident response](security/incident-response.md).
+3. If most refused outbound requests say "The host name was not found", a failing name lookup is likelier than an attack. Each retry of a webhook event counts again, so a few events can make many. Look at the Delivery and Services tabs. When only some webhook endpoints fail, their receivers are gone or their DNS is wrong, and the partner fixes that. When the calls to other services cannot connect either, the name lookup of App Platform is failing: check [DigitalOcean's status](https://status.digitalocean.com).
+4. Many failed two-factor codes are the most serious sign: whoever sends them has passwords that work.
+5. If no release, no known app, and no failed name lookup explains it, or if a refusal seems to have been passed, treat it as a security incident: follow [incident response](security/incident-response.md).
 
 The counts do not say who it was, on purpose (ADR 0165). Do not try to work it out from this page.
 
-A gap means that OPEN could not count in that hour: the API was down, or Valkey was. "A refusal was not counted" in the web or worker log is an error in OPEN's own code. The refusal itself worked as usual. The charts show the usual range once that hour of the day was counted on 10 days.
+A gap means that OPEN could not count in that hour: the API was down, or Valkey was. "A refusal was not counted" in the web or worker log is an error in OPEN's own code. The refusal itself worked as usual. The charts show the usual range once that hour of the day was counted on 10 days. The hours that the status judges are not in it. A spike at the same hour every day becomes usual after 2 or 3 days, and the warning then stops. The chart still shows it, so look there too.
 
-If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOcean. It runs the cluster and should have renewed the certificate by then. OPEN cannot connect to Valkey once it has ended.
+If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOcean. It runs the cluster, so OPEN cannot renew the certificate itself. Nobody has checked when DigitalOcean renews it. OPEN cannot connect to Valkey once it has ended.
 
 ### The status page checks stopped
 
