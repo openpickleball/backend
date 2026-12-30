@@ -438,6 +438,15 @@ def _newest_total(view: View, metric: Metric, known_for: timedelta) -> float | N
     return found[metric.name, ""][1] if found else None
 
 
+def _delayed(view: View) -> float | None:
+    """Whether ratings are late while the worker runs. A worker that is down
+    makes them late too, which says nothing about how heavy the updates are."""
+    beat = view.heartbeat
+    if beat is None or beat.late:
+        return None
+    return float(_freshness(view).status == "delayed")
+
+
 def _count_text(value: float) -> str:
     return value_text(Unit.COUNT, value)
 
@@ -484,7 +493,7 @@ _REDESIGN_POINTS: Final[
     (
         "Ratings now",
         ALL_STAFF,
-        lambda view: float(_freshness(view).status == "delayed"),
+        _delayed,
         1,
         lambda value: "Delayed" if value else "On time",
     ),
