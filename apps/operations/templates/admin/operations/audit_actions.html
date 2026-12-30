@@ -1,0 +1,11 @@
+{% if section.rows %}<table class="operations-wide">
+<thead>
+<tr><th scope="col">Action</th><th scope="col">Count</th>{% if section.compared %}<th scope="col">In the period before</th><th scope="col">Change</th>{% endif %}</tr>
+</thead>
+<tbody>
+{% for name, count, before, change in section.rows %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td>{% if section.compared %}<td>{{ before }}</td><td>{{ change }}</td>{% endif %}</tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>None in this time range.</p>
+{% endif %}<p>Whole days in UTC: {{ section.period }}. Today is not in it.{% if section.missing %} {{ section.missing }} of the days {% if section.compared %}compared{% else %}shown{% endif %} {{ section.missing|pluralize:"is,are" }} not counted, so the numbers may be too low.{% endif %}</p>
+<p>Never counted here: {% for name in section.left_out %}{{ name }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>

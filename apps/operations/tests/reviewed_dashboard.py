@@ -430,6 +430,9 @@ REVIEWED_OPEN_PARTS: Final = {
     ("requests", "Response time of the sign-in area"): "p50 and p95, which OD32 "
     "lets all staff see. They are the ends of fixed ranges, so they do not "
     "change with the number of sign-ins behind them.",
+    ("activity", "System events"): "Releases, engine versions, and totals of "
+    "replays. Bulk voids and webhook endpoints turned off come from Audit "
+    "Events, so they need that permission, and show a day and a total only.",
     ("tasks", "Last worker heartbeat"): "A time that a scheduled task writes.",
     ("tasks", "Scheduled tasks"): "Names from the settings, with times and counts.",
     ("tasks", "Workers"): "Queue names. A worker has a number, never its host.",

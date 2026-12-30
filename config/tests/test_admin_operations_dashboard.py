@@ -23,6 +23,7 @@ from apps.devdata.operations import seed_operations
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
+from apps.operations.tests.queue_records import store_empty_queues
 from config import data_stores, operations
 from config.celery import HEARTBEAT_CACHE_KEY
 
@@ -40,18 +41,16 @@ REFRESH = {**FRAGMENT, "X-Operations-Refresh": "true"}
 # Each part that not all staff may see, by its tab and its title.
 GUARDED = [
     ("matches", "Disputed or held matches", "matches.view_match"),
+    ("activity", "Moderator Questions", "clubs.view_organizerverificationrequest"),
     (
         "activity",
-        "Open moderator questions",
+        "Overdue Moderator Questions",
         "clubs.view_organizerverificationrequest",
     ),
-    (
-        "activity",
-        "Overdue moderator questions",
-        "clubs.view_organizerverificationrequest",
-    ),
-    ("activity", "Open re-reviews", "clubs.view_organizerrereview"),
-    ("activity", "Open app reviews", "partners.view_applicationreview"),
+    ("activity", "Re-reviews", "clubs.view_organizerrereview"),
+    ("activity", "App reviews", "partners.view_applicationreview"),
+    ("activity", "Picture reports", "players.view_picturereport"),
+    ("activity", "Audit Events by action", "audit.view_auditevent"),
 ]
 SECRET = "made-up host and port"
 
@@ -149,13 +148,17 @@ def test_od26_staff_see_no_tab_tile_or_page_they_may_not(
         "Delivery",
         "Services",
         "Ratings",
+        "Activity",
     ]
-    for slug in ("matches", "activity"):
-        assert f"tile-{slug}" not in overview
-        assert _url(slug) not in overview
-        for headers in ({}, FRAGMENT, REFRESH):
-            response = client.get(_url(slug), headers=headers)
-            assert response.status_code == 403
+    assert "tile-matches" not in overview
+    assert _url("matches") not in overview
+    for headers in ({}, FRAGMENT, REFRESH):
+        assert client.get(_url("matches"), headers=headers).status_code == 403
+    # Of Activity they see the system's own events alone.
+    shown = _html(client, _url("activity")) + _html(client, _url("activity"), REFRESH)
+    assert ">System events<" in shown
+    for _, title, _ in GUARDED:
+        assert title not in shown
 
 
 @pytest.mark.parametrize(("slug", "title", "permission"), GUARDED)
@@ -176,9 +179,10 @@ def test_od26_one_permission_opens_only_its_own_parts(
     for _, other, needed in GUARDED:
         if needed != permission:
             assert f">{other}<" not in shown
-    [closed] = {"matches", "activity"} - {slug}
-    assert f"tile-{closed}" not in overview
-    assert client.get(_url(closed)).status_code == 403
+    # Activity has a part for all staff. Matches has none.
+    opens = slug == "matches"
+    assert ("tile-matches" in overview) is opens
+    assert client.get(_url("matches")).status_code == (200 if opens else 403)
 
 
 # Addresses
@@ -338,6 +342,7 @@ def test_with_valkey_down_the_pages_load_and_say_so(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    store_empty_queues(timezone.now())
     for name in ("get", "set"):
         monkeypatch.setattr(cache, name, _down)
     for name in ("broker_queue_sizes", "_worker_queues"):
@@ -357,33 +362,32 @@ def test_with_valkey_down_the_pages_load_and_say_so(
 
 
 @pytest.mark.parametrize(
-    ("target", "slug"),
+    ("target", "slugs"),
     [
         ("apps.operations.tabs.email_status", "delivery"),
         ("apps.operations.tabs.webhook_status", "delivery"),
         ("apps.operations.tabs.rating_freshness", "ratings"),
         ("config.operations._disputed_or_held_count", "matches"),
-        ("config.operations._overdue_question_count", "activity"),
-        ("config.operations._open_app_review_count", "activity"),
         ("config.operations.parse_heartbeat", "tasks"),
-        ("apps.operations.services.read_latest", "tasks"),
+        ("apps.operations.services.read_latest", "tasks activity"),
     ],
 )
-def test_one_failing_check_makes_only_its_tile_unavailable(
+def test_one_failing_check_makes_only_its_tiles_unavailable(
     superuser_client: Client,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     target: str,
-    slug: str,
+    slugs: str,
 ) -> None:
     cache.set(HEARTBEAT_CACHE_KEY, timezone.now())
+    store_empty_queues(timezone.now())
     monkeypatch.setattr(target, _down)
 
     with caplog.at_level(logging.WARNING):
         html = _html(superuser_client, _url())
 
     for name in SLUGS:
-        assert ("Unavailable" in _tile(html, name)) is (name == slug), name
+        assert ("Unavailable" in _tile(html, name)) is (name in slugs.split()), name
     assert SECRET not in html
     assert SECRET not in caplog.text
     assert "ConnectionError" in caplog.text

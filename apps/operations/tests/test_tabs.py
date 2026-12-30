@@ -265,57 +265,7 @@ def test_late_ratings_say_how_late(staff: User) -> None:
     assert "2\xa0hours" in found.reason
 
 
-# Activity: the status is made only of what this person may see (OD26)
-
-QUESTIONS = "clubs.view_organizerverificationrequest"
-REREVIEWS = "clubs.view_organizerrereview"
-APP_REVIEWS = "partners.view_applicationreview"
-
-
-@pytest.fixture
-def queues(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    counts = {
-        "_open_question_count": 4,
-        "_overdue_question_count": 1,
-        "_open_rereview_count": 20,
-        "_open_app_review_count": 300,
-    }
-    for name in counts:
-        monkeypatch.setattr(operations, name, lambda n=name: counts[n])
-    return counts
-
-
-@pytest.mark.parametrize(
-    ("permissions", "status", "number"),
-    [
-        ((REREVIEWS,), Status.OK, "20"),
-        ((APP_REVIEWS,), Status.OK, "300"),
-        ((REREVIEWS, APP_REVIEWS), Status.OK, "320"),
-        # The overdue ones are 1 of the 4 open ones.
-        ((QUESTIONS,), Status.WARNING, "1"),
-    ],
-)
-def test_od26_activity_counts_only_what_the_person_may_see(
-    staff: User,
-    queues: dict[str, Any],
-    permissions: tuple[str, ...],
-    status: Status,
-    number: str,
-) -> None:
-    found = _find("activity", _grant(staff, *permissions))
-
-    assert found.status is status
-    assert re.findall(r"\d+", found.reason) == [number]
-
-
-def test_od26_a_hidden_count_that_fails_shows_nowhere(
-    staff: User, queues: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(operations, "_open_app_review_count", _down)
-
-    assert _find("activity", _grant(staff, REREVIEWS)).status is Status.OK
-    both = _grant(staff, REREVIEWS, APP_REVIEWS)
-    assert _find("activity", both).status is Status.UNAVAILABLE
+# Matches (test_activity_tab.py has the Activity tab)
 
 
 def test_matches_give_the_count(staff: User, monkeypatch: pytest.MonkeyPatch) -> None:

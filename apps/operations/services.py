@@ -535,6 +535,14 @@ def last_shown_day(now: datetime) -> date:
     return last_settled_day(now - STORED_WITHIN).date()
 
 
+def shown_days(count: int, now: datetime) -> list[date]:
+    """The newest ``count`` days that the reads may give of such a metric, oldest
+    first. A day whose rows the roll-up has deleted is not one of them."""
+    last = _midnight(last_shown_day(now))
+    days = (last - n * _ONE_DAY for n in reversed(range(count)))
+    return [day.date() for day in days if day >= _first_kept_day(now)]
+
+
 def _read_slots(
     metrics: list[Metric],
     step: timedelta,

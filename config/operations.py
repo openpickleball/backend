@@ -35,16 +35,14 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.db.models import Count, Max, Min, Q, QuerySet
+from django.db.models import Count, Max, Min, Q
 from django.utils import timezone
 from kombu import Connection
 
-from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
 from apps.matches.models import OFFICIAL_RATING_FORMATS, Match, RatingFormat
 from apps.operations.thresholds import HEARTBEAT_LATE_AFTER
-from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
 from config.celery import HEARTBEAT_CACHE_KEY
@@ -213,38 +211,6 @@ def _recent_replays() -> tuple[ReplayRow, ...]:
 def _disputed_or_held_count() -> int:
     """What the match admin's "Disputed or held" filter shows."""
     return disputed_or_held(Match.objects.all()).count()
-
-
-def _open_questions() -> QuerySet[OrganizerVerificationQuestion]:
-    return OrganizerVerificationQuestion.objects.filter(
-        answered_at__isnull=True, request__closed_at__isnull=True
-    )
-
-
-def _open_question_count() -> int:
-    """Unanswered Moderator Questions on open verification requests."""
-    return _open_questions().count()
-
-
-def _overdue_question_count() -> int:
-    """Open questions past ``ORGANIZER_VERIFICATION_REQUEST_DAYS``: the
-    daily task closes their requests on its next run."""
-    days: int = settings.ORGANIZER_VERIFICATION_REQUEST_DAYS
-    return (
-        _open_questions()
-        .filter(asked_at__lte=timezone.now() - timedelta(days=days))
-        .count()
-    )
-
-
-def _open_rereview_count() -> int:
-    """Verified Organizers waiting in the re-review queue."""
-    return OrganizerRereview.objects.filter(closed_at__isnull=True).count()
-
-
-def _open_app_review_count() -> int:
-    """Partner Applications waiting in the app review queue."""
-    return ApplicationReview.objects.filter(closed_at__isnull=True).count()
 
 
 # Background work
