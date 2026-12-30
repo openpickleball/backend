@@ -309,14 +309,15 @@ old one. Until the recompute:
 
 - **An answer that reads current ratings can hold both.** That is any list,
   order, or average over several players, and one player's ratings in several
-  formats. It does not name the set. Percentiles and the community rating charts
+  formats. Only the data export names the set. Percentiles and the community rating charts
   are the exception: they leave out provisional ratings, and a live update makes
   a rating provisional.
 - **One player's matches in one format are never from both,** because a player
   with a rating from the old set waits for the replay. But the highlights put
   matches rated under the old set into rating gap groups by the new set's steps.
 
-The recompute clears all of it.
+The recompute clears all of it. What reads the rating history can still hold
+both after it, because history rows stay.
 
 ### Which set the ratings are from
 
@@ -380,6 +381,7 @@ What else you see when ratings were stored under `v1`:
   rows, with the `v2` rows after them. It looks like a jump, but only the units
   changed. Nothing in the answer marks the place: it does not name the set, and
   `delta` is null on every replay row.
+  The changes that others see on a player's matches come from the same rows.
 - A season or month recap that spans the change has no rating before it.
 - A rating change email that was waiting says only the new rating.
 - Group standing says `unavailable` until the next monthly release of the
