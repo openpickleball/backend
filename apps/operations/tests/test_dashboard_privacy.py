@@ -14,6 +14,7 @@ import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +27,7 @@ from django.utils import timezone
 
 from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
-from apps.operations import registry
+from apps.operations import match_records, registry
 from apps.operations.collectors import TOTALS
 from apps.operations.dashboard import Drawn, Fact, HistoryChart, Tab
 from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading, Unit
@@ -149,8 +150,22 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
     fields = (*IDENTIFYING_FIELDS, *OTHER_FIELDS)
 
     _assert_none(field for field in fields if not field_is_marked(field))
-    assert operations._disputed_or_held_count() > 0
     now = timezone.now()
+    day = registry.floor(now, timedelta(days=1)) - timedelta(days=2)
+    of_the_day = (day, day + timedelta(days=1))
+    assert match_records.matches_by_state().keys() >= {"confirmed", "disputed"}
+    assert match_records.counted_by_kind()
+    assert match_records.held().count
+    assert match_records.oldest_dispute()
+    assert match_records.void_disputes().count
+    assert all(match_records.open_bulk_voids(now).values())
+    assert match_records.bulk_voids_finished(*of_the_day)
+    assert match_records.confirm_times(*of_the_day)
+    assert match_records.unusual_flags(*of_the_day)
+    files = match_records.results_files(*of_the_day)
+    assert files.times
+    assert files.errors == {"other": 1}
+    assert files.rows["recorded"] == 2
     assert overdue_questions(now) > 0
     for queue in QUEUES:
         waiting, _ = waiting_and_oldest(queue, now)

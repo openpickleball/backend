@@ -255,6 +255,7 @@ class Runbook(StrEnum):
     WEB_SERVER = "the-web-server-is-slow-failing-or-full"
     DATA_STORES = "a-data-store-is-filling-up"
     SECURITY_SPIKE = "sign-in-failures-or-refused-requests-spike"
+    BULK_VOID = "a-bulk-void-stopped-partway"
     COMMON_CAUSES = "common-causes"
 
 

@@ -5,6 +5,7 @@
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (every new Organizer has a trial that holds its matches; a flag still holds nothing; the signal flag count, `first_matches` left out, also opens a Re-review, #394)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: the unusual submission rules also run on a new direct match, and their counts take an app's direct matches; enough flags on an app's direct matches, `first_matches` left out, open an app review, #560)
 - Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: the signal `same_scores`, the same scores sent twice by one sender)
+- Amended by: [ADR 0165](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (#813: staff with `matches.view_match` also see the daily totals of OPEN by rule, on the Matches tab of the Operations pages)
 
 ## Context
 

@@ -6,8 +6,9 @@ The list shows every match by default; the "Disputed or held" filter
 narrows it to disputed matches and ones an open flag links to a match
 that is not voided. Signal flags (``SIGNAL_FLAG_REASONS``, such as the
 unusual submission flags, #206) hold nothing and are not shown at all:
-moderators see them only as counts, in the Organizer review (ADR 0049)
-and in an app review (#560, ADR 0128).
+moderators see them only as counts, in the Organizer review (ADR 0049),
+in an app review (#560, ADR 0128), and as daily totals of OPEN on the
+Matches tab of the Operations pages (#813).
 Moderators
 (``apps.matches.permissions.is_moderator``) get two actions, each through
 ``apps.matches.workflow``:
@@ -100,7 +101,8 @@ RELEASE_CONFIRMATION = "admin/matches/match/bulk_release_confirmation.html"
 
 # Open flags that hold a match. Signal flags (SIGNAL_FLAG_REASONS, #206)
 # hold nothing and are never shown here: moderators see them only as
-# counts, in the Organizer review (ADR 0049) and in an app review (#560).
+# counts, in the Organizer review (ADR 0049), in an app review (#560), and as
+# daily totals of OPEN on the Operations pages (#813).
 _OPEN_FLAGS = MatchFlag.objects.filter(resolved_at__isnull=True).exclude(
     reason__in=SIGNAL_FLAG_REASONS
 )
@@ -150,7 +152,8 @@ class _FlagInline(admin.TabularInline[MatchFlag, Match]):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[MatchFlag]:
         # Signal flags are shown only as counts, in the Organizer review
-        # (#206) and in an app review (#560).
+        # (#206), in an app review (#560), and as daily totals of OPEN on the
+        # Operations pages (#813).
         return super().get_queryset(request).exclude(reason__in=SIGNAL_FLAG_REASONS)
 
     def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:

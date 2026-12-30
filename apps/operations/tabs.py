@@ -15,7 +15,6 @@ from datetime import datetime, timedelta
 from typing import Any, Final
 
 from django.conf import settings
-from django.urls import reverse
 from django.utils.timesince import timesince
 
 from apps.charts.components import ChartKind, Status, Threshold
@@ -23,6 +22,7 @@ from apps.emails.status import email_status
 from apps.operations import (
     activity,
     data_stores,
+    match_health,
     rating_health,
     release_tab,
     request_health,
@@ -48,6 +48,8 @@ from apps.operations.collectors import (
     VALKEY_KEYS_REMOVED,
     VALKEY_MEMORY,
     VALKEY_ROUND_TRIP,
+    VIEW_ACCOUNTS,
+    VIEW_MATCHES,
     WORKER_BUSY,
     WORKER_HEARTBEAT_AGE,
 )
@@ -60,7 +62,6 @@ from apps.operations.dashboard import (
     Section,
     Tab,
     Unavailable,
-    Value,
     View,
     ago,
     time_text,
@@ -82,12 +83,6 @@ from config.data_stores import PostgresSessions, ValkeyInfo
 from config.operations import WorkerHeartbeat
 from config.scheduled_jobs import JobState
 
-# The permission behind each count (OD26): the one that guards the admin
-# list its records are in.
-VIEW_MATCHES: Final = "matches.view_match"
-VIEW_ACCOUNTS: Final = "accounts.view_user"
-
-
 # Text
 
 
@@ -101,11 +96,6 @@ def _known[T](read: Callable[[], T]) -> T | Unavailable:
         return read()
     except Unavailable as failed:
         return failed
-
-
-def _number(name: str, count: Callable[[], int]) -> Callable[[View], int]:
-    """A count that a fact and a judge share."""
-    return lambda view: view.need(name, count)
 
 
 # Tasks
@@ -350,25 +340,6 @@ def _judge_ratings(view: View) -> Finding:
         f"{timesince(view.now - waited, view.now)}.",
         Runbook.RATINGS_LATE,
     )
-
-
-# Matches
-
-_disputed_or_held = _number(
-    "disputed_or_held", lambda: operations._disputed_or_held_count()
-)
-
-
-def _disputed_or_held_text(view: View) -> Value:
-    changelist = reverse("admin:matches_match_changelist")
-    return Value(
-        f"{_disputed_or_held(view):,}", href=f"{changelist}?held=yes", link="Review"
-    )
-
-
-def _judge_matches(view: View) -> Finding:
-    # Never a problem: moderators do not review single matches (ADR 0034).
-    return Finding(Status.OK, f"{_disputed_or_held(view):,} disputed or held.")
 
 
 TABS: Final = (
@@ -771,8 +742,11 @@ TABS: Final = (
     Tab(
         slug="matches",
         title="Matches",
-        judge=_judge_matches,
-        facts=(Fact("Disputed or held matches", VIEW_MATCHES, _disputed_or_held_text),),
+        judge=match_health.judge,
+        note=match_health.NOTE,
+        facts=match_health.FACTS,
+        sections=match_health.SECTIONS,
+        charts=match_health.CHARTS,
     ),
     Tab(
         slug="activity",

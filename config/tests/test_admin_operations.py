@@ -1,7 +1,7 @@
 """The staff Operations pages in the admin (#141, #806). Made-up data only.
 
 ``<ADMIN_URL>operations/`` is an overview, and each tab has an address
-under it. They show staff whether ratings, replays, moderation, and
+under it. They show staff whether ratings, replays, and
 background work are keeping up. They read only: they offer no action,
 record no Audit Event, and show no personal data. They open under the
 same rules as every other admin page (#101). A check that fails shows
@@ -37,6 +37,10 @@ from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat, Team
 from apps.operations.tabs import TABS
+from apps.operations.tests.match_samples import (
+    store_no_confirmed_match,
+    store_no_matches,
+)
 from apps.operations.tests.queue_records import store_empty_queues
 from apps.operations.tests.total_records import store_empty_totals
 from apps.players.models import GenderDivision, Player
@@ -326,6 +330,8 @@ def test_the_page_has_no_inline_script_or_style(
 def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     store_empty_queues(timezone.now())
     store_empty_totals(timezone.now())
+    store_no_matches(timezone.now())
+    store_no_confirmed_match(timezone.now())
     pages = {name: _html(superuser_client, name) for name in PAGES}
 
     ratings = _section(pages["ratings"], "facts")
@@ -336,7 +342,9 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     assert "Last percentile refresh none known" in ratings
     assert "Provisional ratings none" in ratings
     assert "No replays yet" in _section(pages["ratings"], "replays")
-    assert "Disputed or held matches 0" in _section(pages["matches"], "facts")
+    matches = _section(pages["matches"], "facts")
+    assert "Open disputes None" in matches
+    assert "Time to confirm Too few" in matches
     assert "Club reports None waiting. None closed" in _section(
         pages["activity"], "facts"
     )
@@ -424,20 +432,11 @@ def test_a_replay_without_a_duration_shows_not_recorded(
     assert "not recorded" in _section(_html(staff_client, "ratings"), "replays")
 
 
-# Moderation
-
-
-def test_disputed_and_held_matches_are_counted(superuser_client: Client) -> None:
-    _singles(status=MatchStatus.DISPUTED)
-    _singles(status=MatchStatus.DISPUTED)
-    _singles()
-
-    matches = _section(_html(superuser_client, "matches"), "facts")
-
-    assert "Disputed or held matches 2" in matches
+# Matches (apps/operations/tests/test_matches_tab.py has the rest)
 
 
 def test_the_review_link_needs_view_match(client: Client, staff: "_User") -> None:
+    store_no_matches(timezone.now())
     review = f'href="{reverse("admin:matches_match_changelist")}?held=yes"'
     client.force_login(staff)
     assert client.get(_page("matches")).status_code == 403
@@ -571,7 +570,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _singles(status=MatchStatus.DISPUTED)
+    store_no_matches(timezone.now(), {("open_void_disputes", ""): 1})
 
     def broken() -> object:
         raise RuntimeError("made-up secret text from the database")
@@ -584,7 +583,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
     assert "Latest rating change unavailable" in _section(html, "facts")
     assert "Provisional ratings none" in _section(html, "facts")
     matches = _html(superuser_client, "matches")
-    assert "Disputed or held matches 1" in _section(matches, "facts")
+    assert "Open void disputes 1, the oldest" in _section(matches, "facts")
     assert "made-up secret text" not in html
     assert "made-up secret text" not in caplog.text
     assert "RuntimeError" in caplog.text
@@ -594,7 +593,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
 def test_a_failing_query_rolls_back_only_its_own_check(
     superuser_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _singles(status=MatchStatus.DISPUTED)
+    store_no_matches(timezone.now(), {("open_void_disputes", ""): 1})
 
     def bad_sql() -> object:
         with connection.cursor() as cursor:
@@ -608,7 +607,7 @@ def test_a_failing_query_rolls_back_only_its_own_check(
     assert "Latest rating change unavailable" in _section(html, "facts")
     assert "Provisional ratings none" in _section(html, "facts")
     matches = _html(superuser_client, "matches")
-    assert "Disputed or held matches 1" in _section(matches, "facts")
+    assert "Open void disputes 1, the oldest" in _section(matches, "facts")
 
 
 def test_each_database_check_runs_under_the_statement_timeout() -> None:
@@ -621,6 +620,24 @@ def test_each_database_check_runs_under_the_statement_timeout() -> None:
 
     assert operations.OPERATIONS_CHECK_TIMEOUT_MS == 2000
     assert operations.db_check(show)() == "2s"
+
+
+def test_no_database_check_waits_for_the_compiler_of_postgres() -> None:
+    """With 50,000 matches, Postgres took 3 seconds to compile the query of the
+    counted matches, and half a second to run it (#813)."""
+
+    def show() -> str:
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW jit")
+            row = cursor.fetchone()
+        assert row is not None
+        return str(row[0])
+
+    with connection.cursor() as cursor:
+        # Its default. The root conftest.py turns it off.
+        cursor.execute("SET LOCAL jit = on")
+    assert show() == "on"
+    assert operations.db_check(show)() == "off"
 
 
 def test_a_broker_failure_shows_unavailable_and_the_page_loads(

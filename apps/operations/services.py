@@ -195,7 +195,7 @@ def _stored_steps(
 
 
 def _take(collector: Collector, now: datetime) -> None:
-    # Not at the top: it loads the match admin and the engine, which the
+    # Not at the top: it loads app models and the engine, which the
     # processes that only find this module's tasks do not need.
     from config.operations import db_check
 
@@ -763,7 +763,8 @@ def read_samples(
     names: Iterable[str], since: datetime
 ) -> dict[tuple[str, datetime], float]:
     """The samples from ``since`` on of metrics without labels, by metric and
-    time. For the last hours only: it returns every row."""
+    time. It returns every row, so ask for the last hours only, or for a metric
+    of the hour."""
     metrics = [registry.get_metric(name).name for name in dict.fromkeys(names)]
     rows = Sample.objects.filter(metric__in=metrics, label="", at__gte=since)
     return {

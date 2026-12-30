@@ -416,7 +416,8 @@ def test_players_and_counted_matches_are_totals() -> None:
     _match(played_on=date(2026, 3, 1))
     _match(played_on=date(2026, 3, 1), status=MatchStatus.VOIDED)
 
-    assert _read("counted_matches") == {("counted_matches", ""): 1}
+    # Its collector also reads the split by source (test_match_collectors.py).
+    assert _value("counted_matches") == 1
     assert _read("players_total") == {("players_total", ""): 4}
 
 

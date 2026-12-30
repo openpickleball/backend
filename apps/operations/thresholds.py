@@ -85,6 +85,13 @@ LEAST_CLOSED: Final = 5
 WEEKLY_TOTAL_KNOWN_FOR: Final = timedelta(days=8)
 DAILY_TOTAL_KNOWN_FOR: Final = timedelta(days=1)
 EXPORTS_WAITING_KNOWN_FOR: Final = timedelta(hours=2)
+# The fewest matches confirmed by their players that get p50 and p95 (#813). With
+# fewer, they describe one match and how fast its players answered.
+LEAST_CONFIRMED: Final = 5
+# A bulk void of 1,000 matches takes minutes. One that is unfinished after this
+# long may keep failing. It can also be very large, or wait for another run of the
+# same scope or for long replays.
+BULK_VOID_LATE_AFTER: Final = timedelta(hours=1)
 
 # Where the work on lighter rating updates starts (#703): about this many
 # players or counted matches, or live updates that often take this long.

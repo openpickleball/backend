@@ -88,7 +88,7 @@ def report_release(kind: ReleaseKind) -> None:
     if compared is not None and now - compared < COMPARE_SECONDS:
         return
     try:
-        # Not at the top: it loads the match admin and the engine.
+        # Not at the top: it loads app models and the engine.
         from config.operations import db_check
 
         done = db_check(partial(_store_change, kind, value, first=compared is None))()

@@ -1,0 +1,21 @@
+{% if section.files %}<table>
+<thead><tr><th scope="col">Files</th><th scope="col">Count</th></tr></thead>
+<tbody>
+{% for name, count in section.files %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<table>
+<thead><tr><th scope="col">Rows</th><th scope="col">Count</th></tr></thead>
+<tbody>
+{% for name, count in section.rows %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% if section.errors %}<table>
+<thead><tr><th scope="col">Why a file failed</th><th scope="col">Files</th></tr></thead>
+<tbody>
+{% for name, count in section.errors %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>No file failed in this time range.</p>
+{% endif %}{% else %}<p>No day of this time range is counted yet.</p>
+{% endif %}<p>Whole days in UTC: {{ section.period }}. Today is not in it.{% if section.files and section.missing %} {{ section.missing }} of these days {{ section.missing|pluralize:"is,are" }} not counted, so the numbers may be too low.{% endif %} A file counts as received on the day of its upload, and as processed or failed on the day when that ended. The rows are those of the files that ended. A file that failed may still have recorded some.</p>
