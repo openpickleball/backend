@@ -2874,7 +2874,7 @@ def _profile_pictures_storage(*, debug: bool) -> dict[str, Any]:
             # Gunicorn kills a worker whose request takes 30 seconds, and
             # then nobody answers the player or counts the failure (#820).
             # So a call to a Space that hangs, with its one retry, ends in
-            # about 10 seconds, and a whole failed upload in about 22.
+            # about 10 seconds, and a whole failed upload in about 20.
             # Without these, botocore waits 60 seconds, several times.
             "client_config": Config(
                 connect_timeout=3,
