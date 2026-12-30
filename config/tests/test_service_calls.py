@@ -211,7 +211,20 @@ def test_a_field_that_is_not_known_is_ignored(counter_store: CounterStore) -> No
 def test_the_counts_of_each_window_are_read() -> None:
     service_calls.record(Service.PUSH, Result.TIMEOUT, 9.0)
 
-    assert service_calls.read_counts([NOW, NOW + 300]) == [{"push:timeout": 1}, {}]
+    assert service_calls.read_counts([NOW, NOW + 300]) == (
+        [{"push:timeout": 1}, {}],
+        True,
+    )
+
+
+def test_od23_the_worker_tells_that_no_call_is_not_a_gap(
+    counter_store: CounterStore,
+) -> None:
+    assert service_calls.read_counts([NOW]) == ([{}], False)
+
+    counter_store.hashes["open-counters:worker:1767000000"] = {"ticks": "1"}
+
+    assert service_calls.read_counts([NOW]) == ([{}], True)
 
 
 # Results

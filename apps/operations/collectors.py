@@ -11,7 +11,7 @@ finished metrics takes the start of a step that has ended (OD22).
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Final
 
@@ -26,8 +26,9 @@ from apps.operations.registry import (
     Unit,
     collector,
 )
-from config import task_counters
+from config import response_times, service_calls, task_counters
 from config.counters import WINDOW_SECONDS
+from config.service_calls import Result, Service
 
 QUEUE_LENGTH: Final = Metric(
     name="queue_length",
@@ -126,6 +127,49 @@ TASK_COUNTS: Final = (
 )
 
 
+# The calls to outside services (config/service_calls.py). None for the
+# breached password check: its calls are mostly sign-ups (OD32).
+CHARTED_SERVICES: Final = (
+    (Service.EMAIL, "Email"),
+    (Service.PICTURES, "Pictures"),
+    (Service.PUSH, "Push notifications"),
+    (Service.STATUS_CHECKS, "Status checks"),
+)
+
+
+def _service_metric(name: str, title: str, labels: Iterable[str]) -> Metric:
+    return Metric(
+        name=name,
+        title=title,
+        unit=Unit.COUNT,
+        cadence=Cadence.HOUR,
+        combine=Combine.TOTAL,
+        seen_by=ALL_STAFF,
+        typical=3,
+        labels=tuple(labels),
+        finished=True,
+    )
+
+
+SERVICE_CALLS: Final = {
+    service: _service_metric(
+        f"{service}_calls",
+        f"{title}: calls by result",
+        [result.value for result in Result],
+    )
+    for service, title in CHARTED_SERVICES
+}
+# Counts in fixed ranges, because percentiles cannot be combined (OD30).
+SERVICE_CALL_TIMES: Final = {
+    service: _service_metric(
+        f"{service}_call_times",
+        f"{title}: calls by response time",
+        response_times.LABELS,
+    )
+    for service, title in CHARTED_SERVICES
+}
+
+
 def _age(at: datetime, now: datetime) -> float:
     return max(0.0, (now - at).total_seconds())
 
@@ -165,6 +209,13 @@ def read_worker_heartbeat(now: datetime) -> Iterable[Reading]:
     return [Reading(WORKER_HEARTBEAT_AGE.name, _age(heartbeat.at, now))]
 
 
+def _windows(start: datetime) -> Sequence[int]:
+    """The start of each 5 minutes of the hour from ``start``."""
+    first = int(start.timestamp())
+    length = int(Cadence.HOUR.value.total_seconds())
+    return range(first, first + length, WINDOW_SECONDS)
+
+
 @collector(WORKER_BUSY, database=False)
 def read_worker_busy(start: datetime) -> Iterable[Reading]:
     [counts] = task_counters.read_counts([start.timestamp()])
@@ -182,9 +233,7 @@ def read_worker_busy(start: datetime) -> Iterable[Reading]:
     database=False,
 )
 def read_task_runs(start: datetime) -> Iterable[Reading]:
-    first = int(start.timestamp())
-    length = int(Cadence.HOUR.value.total_seconds())
-    windows = task_counters.read_counts(range(first, first + length, WINDOW_SECONDS))
+    windows = task_counters.read_counts(_windows(start))
     if not any(windows):
         return []
     # One lost window never hides the others (OD23).
@@ -209,4 +258,29 @@ def read_task_runs(start: datetime) -> Iterable[Reading]:
             Reading(TASK_SECONDS.name, counts[f"ms:{task}"] / 1000, task)
             for task in task_counters.LABELS
         ),
+    ]
+
+
+@collector(
+    *(
+        metric
+        for service, _ in CHARTED_SERVICES
+        for metric in (SERVICE_CALLS[service], SERVICE_CALL_TIMES[service])
+    ),
+    database=False,
+)
+def read_service_calls(start: datetime) -> Iterable[Reading]:
+    windows, counting = service_calls.read_counts(_windows(start))
+    # Without a call there is no key. The worker's own marks then tell that
+    # counting worked, so the hour is zero and not a gap (OD23).
+    if not counting:
+        return []
+    counts: Counter[str] = Counter()
+    for window in windows:
+        counts.update(window)
+    return [
+        Reading(metric.name, counts[f"{service}:{label}"], label)
+        for metrics in (SERVICE_CALLS, SERVICE_CALL_TIMES)
+        for service, metric in metrics.items()
+        for label in metric.labels
     ]

@@ -231,10 +231,22 @@ def read_state() -> dict[Service, State]:
     }
 
 
-def read_counts(starts: Iterable[float]) -> list[dict[str, int]]:
-    """What each 5 minutes from ``starts`` counted. An empty one means that
-    no call was counted then."""
-    windows = counters.read(
-        [("HGETALL", counters.window_key("services", at)) for at in starts]
+def read_counts(starts: Iterable[float]) -> tuple[list[dict[str, int]], bool]:
+    """What each 5 minutes from ``starts`` counted, and whether anything was
+    being counted in them.
+
+    The worker's main process marks every 5 minutes in its own key, so its
+    key says so too when no service was called.
+    """
+    starts = list(starts)
+    found = counters.read(
+        [
+            ("HGETALL", counters.window_key(kind, at))
+            for kind in ("services", "worker")
+            for at in starts
+        ]
     )
-    return [{name: int(n) for name, n in window.items()} for window in windows]
+    windows = found[: len(starts)]
+    return [{name: int(n) for name, n in window.items()} for window in windows], any(
+        found
+    )

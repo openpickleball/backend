@@ -62,6 +62,15 @@ _TASKS: Final = (
     "config.ping",
     "other",
 )
+# How a call to an outside service went, and how long it took (#820).
+_SERVICE_RESULTS: Final = (
+    *("success", "refused", "rate_limited"),
+    *("server_error", "timeout", "no_connection"),
+)
+_SERVICE_TIMES: Final = (
+    *("to_50ms", "to_100ms", "to_200ms", "to_400ms", "to_800ms", "to_1500ms"),
+    *("to_3000ms", "to_6000ms", "to_12000ms", "to_25000ms", "over_25000ms"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +122,29 @@ REVIEWED_METRICS: Final = {
             "task_seconds": "The run time of each task, added up.",
         }.items()
     },
+    # None for the breached password check, whose calls are mostly sign-ups
+    # (OD32).
+    **{
+        f"{name}_calls": ReviewedMetric(
+            seen_by=ALL_STAFF, why=why, labels=_SERVICE_RESULTS
+        )
+        for name, why in {
+            "email": "One total of the calls to Resend by result, never by the "
+            "kind of email (OD32).",
+            "pictures": "Totals of storage calls by result, never of whose picture.",
+            "push": "One total for all push services, never which one: that "
+            "describes the player's device.",
+            "status_checks": "How often OPEN asked GitHub about its own checks.",
+        }.items()
+    },
+    **{
+        f"{name}_call_times": ReviewedMetric(
+            seen_by=ALL_STAFF,
+            why="How many calls took how long, in fixed ranges (OD30).",
+            labels=_SERVICE_TIMES,
+        )
+        for name in ("email", "pictures", "push", "status_checks")
+    },
 }
 
 # Each fact and section that all staff see, by its tab and its title. One
@@ -142,6 +174,9 @@ REVIEWED_OPEN_PARTS: Final = {
     ("delivery", "Oldest email"): "A time, not what the email is or for whom.",
     ("delivery", "Emails"): "On time or late, as on the public status page.",
     ("delivery", "Webhook events"): "On time or late, as on the public status page.",
+    ("services", "Services now"): "Fixed names and texts, whether each service "
+    "works, and the time of its last success. The breached password check shows "
+    "only whether it works (OD32), and push names no service.",
     ("ratings", "Latest rating change"): "A time. It names no player.",
     ("ratings", "Oldest unrated match"): "A time. It names no match.",
     ("ratings", "Provisional ratings"): "Totals in singles and in doubles only, "

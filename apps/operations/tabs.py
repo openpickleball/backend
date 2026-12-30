@@ -20,7 +20,7 @@ from django.utils.timesince import timesince
 
 from apps.charts.components import ChartKind, Status, Threshold
 from apps.emails.status import email_status
-from apps.operations import release_tab, task_health
+from apps.operations import release_tab, service_health, task_health
 from apps.operations.collectors import (
     EMAILS_WAITING,
     OLDEST_EMAIL_AGE,
@@ -564,6 +564,22 @@ TABS: Final = (
                 threshold=lambda: Threshold(email_delay().total_seconds(), "Late"),
             ),
         ),
+    ),
+    Tab(
+        slug="services",
+        title="Services",
+        judge=service_health.judge,
+        note="OPEN counts the calls that it makes anyway. It never calls a "
+        "service to test it. The charts get each hour after it ends.",
+        sections=(
+            Section(
+                "Services now",
+                ALL_STAFF,
+                "admin/operations/services.html",
+                service_health.services_now,
+            ),
+        ),
+        charts=service_health.CHARTS,
     ),
     Tab(
         slug="ratings",

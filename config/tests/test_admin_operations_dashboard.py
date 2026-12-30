@@ -146,6 +146,7 @@ def test_od26_staff_see_no_tab_tile_or_page_they_may_not(
         "Data stores",
         "Release",
         "Delivery",
+        "Services",
         "Ratings",
     ]
     for slug in ("matches", "activity"):

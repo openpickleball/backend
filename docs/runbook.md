@@ -40,7 +40,7 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 
 ### 4. The staff Operations page
 
-At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, or Unavailable, with the reason in one line and a link to the area's tab. A result on a tab that is not OK links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
+At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, Unavailable, Off, or No recent calls, with the reason in one line and a link to the area's tab. A result on a tab that is not OK links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
 
 - **Tasks:** the last worker heartbeat, each scheduled task, the workers, the tasks waiting in each queue and whether a worker reads it, what runs now, and how the runs of each task ended (more below). "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear. The tile also warns when many tasks wait in one queue (`apps/operations/thresholds.py`). Whether a worker reads a queue is checked when the page is loaded, not on a refresh, and the page shows the time of the check.
   - **Scheduled tasks** has a row for each entry of the schedule, with those that need a look first. "Late" and "Failing" follow the rules of the alert, see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing). "Never ran" is normal for a new entry, after the first deploy, and after a cache clear, until the entry's first run that succeeds. A later deploy does not cause it, because the times are kept for 30 days.
@@ -49,6 +49,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 - **Data stores:** whether Valkey answers. If Postgres is down, the admin does not open at all.
 - **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
+- **Services:** whether the services OPEN does not run answer: Resend, DigitalOcean Spaces, the breached password check, push, and GitHub. OPEN never calls a service to test it, so the tab knows only what the last real calls did. "Off" means that the settings turn it off. "No recent calls" means that OPEN did not need it for a day (7 days for the password check), so nobody knows if it works. See [An outside service is failing](#an-outside-service-is-failing).
 - **Ratings:** the latest rating change, the oldest match not rated yet, the provisional ratings in singles and in doubles, and the ten most recent replays, with their versions and durations.
 - **Matches:** disputed or held matches. Only for staff who may view matches.
 - **Activity:** open moderator questions, overdue ones (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)). Each only for staff who may open that list.
@@ -363,6 +364,30 @@ For different releases, or a worker that has not reported:
 4. If both have the same image, search the worker's log for "The release of the worker was not stored". It names the kind of error.
 
 A release appears on every history chart of the Operations page as a line, at the time when the first web process reported it. It can take a little over an hour to appear on "Task runs by how they ended", a few minutes on "How busy the worker is", and until the next day in the 13-month range. A rollback is a release too.
+
+### An outside service is failing
+
+The Services tab of the staff Operations page (#820) counts the calls that failed since the last one that worked. One or two are a warning, and three are a problem. The password check and the status checks are never more than a warning, because nobody outside OPEN notices them. One success makes the tile OK again. A service that OPEN rarely calls can stay on "Warning" for hours after one failure.
+
+| Last result | What it means |
+| --- | --- |
+| Refused by the service | It answered, and said no (4xx). The key is wrong or has expired, or the request was bad. For email it can be one address that Resend refuses. Look here first, not at the status page |
+| Rate limited | OPEN sent too many requests |
+| Server error | It answered with an error (5xx), or with something OPEN cannot read |
+| No answer in time | OPEN stopped waiting |
+| Could not connect | The name was not found, the connection failed, or its certificate is wrong |
+
+1. Open the service's own status page from its tile. If it reports an incident, wait: OPEN goes back to normal by itself.
+2. If all services fail at once, the cause is OPEN's own network. Look at App Platform (step 2).
+3. If only one service fails and its status page is fine, look at the settings of that service, above all at its key, and at the logs below.
+
+- **Email (Resend):** search the worker's log for "Queued email". See [Emails are late](#emails-are-late).
+- **Pictures (DigitalOcean Spaces):** search the web and worker logs for "A picture storage call failed". The line has the class of the error. The `PROFILE_PICTURES_*` settings hold the bucket and its key.
+- **Breached password check (Have I Been Pwned):** the tile says only "Working", "Failing", or "No calls in the past 7 days". The time of a call is not shown, because that is when somebody set a password. OPEN accepts new passwords without the check meanwhile. The web log says "The breached password check is unavailable" with the class of the error.
+- **Push notifications:** all push services count as one, and the page does not say which one fails, because that describes players' devices. Look at their status pages: [Firebase](https://status.firebase.google.com/), [Mozilla](https://status.services.mozilla.com/), [Apple](https://developer.apple.com/system-status/), and [Microsoft](https://status.cloud.microsoft/). The worker's log has "Push to subscription" with the status code. If every push is refused, check `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`.
+- **Status checks (GitHub):** see [The status page checks stopped](#the-status-page-checks-stopped).
+
+"A service call was not counted" in a log is an error in OPEN's own code. The call itself went as usual. A gap in all charts of the tab means that OPEN could not count, not that a service was down.
 
 ### The status page checks stopped
 

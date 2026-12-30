@@ -22,8 +22,9 @@ from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingReplayRequest, ReplayReason
-from config import operations
+from config import operations, service_calls
 from config.celery import HEARTBEAT_CACHE_KEY
+from config.service_calls import Result, Service
 from config.status_page_alert import LAST_CHECK_CACHE_KEY
 
 pytestmark = pytest.mark.django_db
@@ -32,6 +33,7 @@ PAGE = "4-the-staff-operations-page"
 CAUSES = "common-causes"
 RELEASE = "a-release-is-not-complete"
 CHECKS = "the-status-page-checks-stopped"
+SERVICES = "an-outside-service-is-failing"
 RUNBOOK_URL = "https://code.example.org/runbook.md"
 
 
@@ -81,6 +83,10 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         cache.set(LAST_CHECK_CACHE_KEY, now - timedelta(minutes=100))
     if state == "valkey down":
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
+    if state in ("one failed call", "failing service"):
+        monkeypatch.setattr(service_calls, "is_on", lambda service: True)
+        for _ in range(3 if state == "failing service" else 1):
+            service_calls.record(Service.EMAIL, Result.TIMEOUT)
     if state == "failed":
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
         monkeypatch.setattr(operations, "unapplied_migrations", _down)
@@ -108,6 +114,9 @@ STATES = [
     ("delivery", "webhooks late", Status.PROBLEM, "webhook-events-arrive-late"),
     ("delivery", "both late", Status.PROBLEM, CAUSES),
     ("delivery", "failed", Status.UNAVAILABLE, PAGE),
+    ("services", "failing service", Status.PROBLEM, SERVICES),
+    ("services", "one failed call", Status.WARNING, SERVICES),
+    ("services", "failed", Status.UNAVAILABLE, PAGE),
     ("ratings", "ratings late", Status.PROBLEM, "ratings-are-late"),
     ("ratings", "failed", Status.UNAVAILABLE, PAGE),
     ("matches", "failed", Status.UNAVAILABLE, PAGE),

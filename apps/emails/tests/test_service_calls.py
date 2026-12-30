@@ -74,7 +74,7 @@ def row() -> QueuedEmail:
 
 def _counted() -> dict[str, int]:
     """The results counted, without the time ranges."""
-    [counts] = service_calls.read_counts([NOW])
+    [counts], _ = service_calls.read_counts([NOW])
     return {
         name.removeprefix("email:"): count
         for name, count in counts.items()

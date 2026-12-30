@@ -41,7 +41,7 @@ from apps.charts.components import (
     TimeChart,
 )
 from apps.operations import registry
-from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from apps.operations.registry import ALL_STAFF, SUPERUSERS, Unit
 from apps.operations.thresholds import SAMPLES_LATE_AFTER
 
 if TYPE_CHECKING:
@@ -235,6 +235,7 @@ class Runbook(StrEnum):
     SCHEDULED_JOB = "a-scheduled-job-is-late-or-failing"
     RELEASE = "a-release-is-not-complete"
     STATUS_CHECKS = "the-status-page-checks-stopped"
+    OUTSIDE_SERVICE = "an-outside-service-is-failing"
     COMMON_CAUSES = "common-causes"
 
 
@@ -294,11 +295,24 @@ class ShownSection:
 
 
 @dataclass(frozen=True, slots=True)
+class Drawn:
+    """What a chart shows when that is not the stored series as they are.
+
+    ``lines`` gets the series after they were combined for the time range,
+    and ``unit`` is the unit of what it returns.
+    """
+
+    unit: Unit
+    lines: "Callable[[Sequence[Series]], list[ChartSeries]]"
+
+
+@dataclass(frozen=True, slots=True)
 class HistoryChart:
     """The stored samples of one metric, as lines or stacked bars.
 
     Who may see it is the metric's own ``seen_by``. ``series_label`` names
-    the line of a metric without labels.
+    the line of a metric without labels. ``drawn`` works the lines out from
+    the stored series, such as percentiles from counts in ranges.
     """
 
     id: str
@@ -310,27 +324,38 @@ class HistoryChart:
     threshold: Callable[[], Threshold] | None = None
     on_overview: bool = False
     kind: ChartKind = ChartKind.LINE
+    drawn: Drawn | None = None
 
     @property
     def seen_by(self) -> str:
         return registry.get_metric(self.metric).seen_by
 
+    @property
+    def unit(self) -> Unit:
+        if self.drawn is not None:
+            return self.drawn.unit
+        return registry.get_metric(self.metric).unit
+
+    def _lines(self, found: "Sequence[Series]") -> list[ChartSeries]:
+        if self.drawn is not None:
+            return self.drawn.lines(found)
+        return [
+            ChartSeries(one.label or self.series_label or self.title, one.points)
+            for one in found
+        ]
+
     def draw(
         self, series: "Iterable[Series]", markers: Sequence[Marker] = ()
     ) -> TimeChart:
-        metric = registry.get_metric(self.metric)
         found = list(series)
         return TimeChart(
             id=self.id,
             title=self.title,
             kind=self.kind,
-            unit=metric.unit,
+            unit=self.unit,
             y_label=self.y_label,
             step=found[0].step,
-            series=[
-                ChartSeries(one.label or self.series_label or self.title, one.points)
-                for one in found
-            ],
+            series=self._lines(found),
             threshold=None if self.threshold is None else self.threshold(),
             markers=markers,
         )
@@ -340,7 +365,7 @@ class HistoryChart:
             id=self.id,
             title=self.title,
             kind=self.kind,
-            unit=registry.get_metric(self.metric).unit,
+            unit=self.unit,
             y_label=self.y_label,
             step=timedelta(minutes=5),
             series=[ChartSeries(self.title, ())],

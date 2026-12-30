@@ -63,11 +63,19 @@ class Status(StrEnum):
     WARNING = "warning"
     PROBLEM = "problem"
     UNAVAILABLE = "unavailable"
+    # Neither OK nor failing: turned off, or not used lately.
+    OFF = "off"
+    QUIET = "quiet"
 
     @property
     def word(self) -> str:
         """The text every status shows, so color is never the only sign."""
-        return "OK" if self is Status.OK else self.value.capitalize()
+        match self:
+            case Status.OK:
+                return "OK"
+            case Status.QUIET:
+                return "No recent calls"
+        return self.value.capitalize()
 
 
 class ChartKind(StrEnum):

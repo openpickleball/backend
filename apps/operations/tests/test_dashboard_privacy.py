@@ -11,6 +11,7 @@ fails. Made-up data only.
 
 import hashlib
 import logging
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -23,6 +24,7 @@ from django.db import connection
 from django.test import Client
 from django.utils import timezone
 
+from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
 from apps.operations.dashboard import Fact, HistoryChart, Tab
@@ -37,6 +39,7 @@ from apps.operations.tests.dashboard_privacy import (
     IP_ADDRESSES,
     MARK,
     OTHER_FIELDS,
+    PICTURE_KEY,
     REFRESH,
     check_access,
     check_metrics,
@@ -53,6 +56,7 @@ from apps.operations.tests.dashboard_privacy import (
     page_url,
     recorded_cache,
     run_collectors,
+    run_marked_calls,
     run_marked_tasks,
     start_row_ids_high,
 )
@@ -65,6 +69,7 @@ from apps.operations.tests.reviewed_dashboard import (
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from config import counters, operations, task_counters
+from config.service_calls import Service
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -239,6 +244,63 @@ def test_a_counter_that_holds_the_error_of_a_task_is_found(
         problem.startswith("the cache holds marked text")
         for problem in _counted(monkeypatch, caplog)
     )
+
+
+# The counters of the outside services (#820)
+
+
+def _called(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> tuple[str, list[str]]:
+    """What the calls wrote, and what is wrong with it."""
+    caplog.clear()
+    with recorded_cache(monkeypatch) as cached:
+        run_marked_calls(timezone.now())
+    return "\n".join(cached), check_written(cached, caplog.records)
+
+
+def test_od3_the_service_counters_hold_no_personal_data(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    written, problems = _called(monkeypatch, caplog)
+
+    _assert_none(problems)
+    for service in Service:
+        # Both calls were counted, so both were tested.
+        assert re.search(rf"^HSET \S+ {service}:failures 0$", written, re.MULTILINE)
+        assert re.search(rf"^HINCRBY \S+ {service}:failures 1$", written, re.MULTILINE)
+    digest = hashlib.sha1(MARK.encode(), usedforsecurity=False).hexdigest()
+    for secret in (digest[:5], PICTURE_KEY, "fcm", "googleapis"):
+        assert secret.lower() not in written.lower()
+
+
+def test_od32_the_password_check_leaves_only_its_day(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    written, _ = _called(monkeypatch, caplog)
+
+    lines = [line for line in written.splitlines() if "password" in line]
+    day = int(timezone.now().timestamp()) // 86400 * 86400
+    state = "open-counters:service-state"
+    assert lines == [
+        f"HSET {state} passwords:last {day}",
+        f"HSET {state} passwords:failures 0",
+        f"HSET {state} passwords:last {day}",
+        f"HINCRBY {state} passwords:failures 1",
+    ]
+
+
+def test_a_service_counter_that_holds_an_error_is_found(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def leak(error: Exception) -> Any:
+        counters.write([("HINCRBY", "made-up", str(error), 1)])
+
+    monkeypatch.setattr(breached, "_result", leak)
+
+    _, problems = _called(monkeypatch, caplog)
+
+    assert any(p.startswith("the cache holds marked text") for p in problems)
 
 
 # A collector that breaks a rule

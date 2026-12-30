@@ -88,7 +88,7 @@ def _deliver(subscription: PushSubscription) -> Attempt:
 
 
 def _counted() -> dict[str, int]:
-    [counts] = service_calls.read_counts([NOW])
+    [counts], _ = service_calls.read_counts([NOW])
     return {name: n for name, n in counts.items() if "ms" not in name}
 
 
