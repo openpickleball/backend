@@ -15,6 +15,11 @@ of process:
   Celery tells it when one of its own is stopped at the hard time limit or
   loses its process, and it finds the runs of other workers that are gone.
 
+A live rating update that changed the ratings also counts how long its match
+waited (#812). The process that queues it puts the time in the message, which
+is when the match began to count, and the child process counts the wait in a
+fixed range, in the same write that ends the run.
+
 A run that never finishes counts as "unfinished" and not as failed. A field
 in ``RUNNING`` alone never proves one, because the end of a run may not have
 been written (see ``config/counters.py``). A message that expired before it
@@ -27,6 +32,7 @@ not in ``LABELS`` counts as ``other`` (OD2).
 """
 
 import logging
+import math
 import secrets
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -44,7 +50,7 @@ from celery.exceptions import (
 from celery.worker import state as worker_state
 from django.conf import settings
 
-from config import counters, scheduled_jobs
+from config import counters, response_times, scheduled_jobs
 from config.counters import Command
 
 logger = logging.getLogger(__name__)
@@ -76,6 +82,18 @@ TASK_NAMES: Final = tuple(
 )
 OTHER: Final = "other"
 LABELS: tuple[str, ...] = (*TASK_NAMES, OTHER)
+
+# The live rating update, and the result of a run that changed the ratings.
+UPDATE_RATINGS: Final = "apps.ratings.tasks.update_ratings_for_match"
+UPDATED: Final = "updated"
+# The header of its message that says when it was queued.
+QUEUED_AT: Final = "open_queued_at"
+# The ranges of a wait, in milliseconds: from 5 seconds to 6 hours. The labels
+# are stored, so other ranges need a new metric.
+WAIT_BOUNDS: Final = tuple(
+    1000 * seconds for seconds in (5, 15, 30, 60, 120, 300, 600, 1800, 3600, 21_600)
+)
+WAIT_LABELS: Final = response_times.labels(WAIT_BOUNDS)
 
 # "<worker token>:<slot>" -> "<task>|<start in milliseconds>"
 RUNNING: Final = "open-counters:running"
@@ -128,6 +146,17 @@ def read_counts(starts: Iterable[float]) -> list[dict[str, int]]:
         [("HGETALL", counters.window_key("worker", at)) for at in starts]
     )
     return [{name: int(n) for name, n in window.items()} for window in windows]
+
+
+# When a match began to count
+
+
+@_quietly
+def mark_queued(headers: Any) -> None:
+    """Put the time in a message that is about to be queued. It runs in every
+    process that queues a live update, and must never stop one."""
+    if headers is not None:
+        headers[QUEUED_AT] = _time()
 
 
 # Runs that go on
@@ -208,6 +237,8 @@ class _Run:
     label: str
     began: float
     outcome: str = ""
+    # The range of the wait before a live rating update.
+    wait: str = ""
 
 
 @dataclass(slots=True)
@@ -285,6 +316,23 @@ def run_outcome(request: Any, outcome: str) -> None:
 
 
 @_quietly
+def rating_updated(task: Any, result: object) -> None:
+    """Remember how long the match waited, when the run changed the ratings.
+    ``run_ended`` counts it. Only the range is kept, never the result."""
+    if _child is None or _child.run is None or task.request.is_eager:
+        return
+    if task.name != UPDATE_RATINGS or result != UPDATED:
+        return
+    # A message of the release before has none.
+    queued = getattr(task.request, QUEUED_AT, None)
+    if not isinstance(queued, int | float) or not math.isfinite(queued):
+        return
+    # The clocks of two machines differ a little.
+    waited = max(0.0, _time() - queued)
+    _child.run.wait = response_times.label_for(waited, WAIT_BOUNDS)
+
+
+@_quietly
 def run_ended(task: Any, state: str | None) -> None:
     """Count the run. Celery gives no ``state`` when the process is about to
     exit: then the run is lost, and the main process counts it."""
@@ -301,6 +349,7 @@ def run_ended(task: Any, state: str | None) -> None:
         commands += [
             ("HINCRBY", window, f"{run.outcome}:{run.label}", 1),
             ("HINCRBY", window, f"ms:{run.label}", took),
+            *([("HINCRBY", window, f"rating_wait:{run.wait}", 1)] if run.wait else []),
             ("EXPIRE", window, counters.KEEP_SECONDS),
         ]
     counters.write(commands)

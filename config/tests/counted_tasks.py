@@ -2,7 +2,7 @@
 counters (#807). Celery's own tracer sends the real signals. Made-up data
 only."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -44,15 +44,23 @@ def made_up_counted_task(self: "Task[..., Any]", outcome: str = "ok") -> str:
     raise RuntimeError(f"made-up failure for {outcome}")
 
 
-def run(outcome: str = "ok", *, entry: str = "", task: Any = None) -> None:
+def run(
+    outcome: str = "ok",
+    *,
+    entry: str = "",
+    task: Any = None,
+    headers: Mapping[str, Any] | None = None,
+) -> None:
     """One run in this process, sent by beat when ``entry`` is given. An
-    empty ``outcome`` is for a task without arguments."""
+    empty ``outcome`` is for a task without arguments. A worker merges the
+    message's ``headers`` into the request, as here."""
     task = task or made_up_counted_task
     request: dict[str, Any] = {
         "id": TASK_ID,
         "delivery_info": {"routing_key": "default"},
         "hostname": HOST,
         "is_eager": False,
+        **(headers or {}),
     }
     if entry:
         request["periodic_task_name"] = entry

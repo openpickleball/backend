@@ -26,7 +26,9 @@ does the work of both.
 
 Counting tasks (#807, ADR 0165): a group of receivers tells
 config/task_counters.py what the worker runs, for the Tasks tab of the
-staff Operations pages. Each does nothing outside a worker.
+staff Operations pages. Each does nothing outside a worker, but one: the
+``before_task_publish`` receiver runs where a live rating update is queued,
+and puts the time in its message, so the worker can count the wait (#812).
 
 Counting refusals (#816, ADR 0165): the last two receivers let
 config/security_counts.py write what a task refused after the task ended.
@@ -38,6 +40,7 @@ from typing import Any
 
 from celery import Celery
 from celery.signals import (
+    before_task_publish,
     heartbeat_sent,
     setup_logging,
     task_failure,
@@ -173,11 +176,19 @@ def count_start(task: Any = None, **kwargs: Any) -> None:
     task_counters.run_started(task)
 
 
+@before_task_publish.connect(sender="apps.ratings.tasks.update_ratings_for_match")
+def mark_queued_live_update(headers: Any = None, **kwargs: Any) -> None:
+    from config import task_counters
+
+    task_counters.mark_queued(headers)
+
+
 @task_success.connect
-def count_success(sender: Any = None, **kwargs: Any) -> None:
+def count_success(sender: Any = None, result: Any = None, **kwargs: Any) -> None:
     from config import task_counters
 
     task_counters.run_outcome(sender.request, "succeeded")
+    task_counters.rating_updated(sender, result)
 
 
 @task_failure.connect
