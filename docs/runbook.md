@@ -381,7 +381,11 @@ The end of the message says how the last read went. `ok` means the first of the 
 
 Each run of the task that names the same last check adds an event to the same issue, and a later stoppage opens its own. One stoppage can open two issues when OPEN could not read GitHub for part of it: the first names the last check OPEN knew of (or says "may have stopped" when it knew of none), and the second, once a read works, names the real last check. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
 
-The Release tab warns when the last successful check that OPEN knows of is over 90 minutes old, or when OPEN knows of none. The Sentry issue comes first, after 60 minutes. The tab reads only the time that the task keeps, for 2 hours, so it has one more cause: OPEN's own task did not run. If Sentry has no issue, look at `check-status-page-runs` on the Tasks tab first. If it is late or keeps failing, see to the worker and beat (step 2 of the checks at the top). If it was switched on a moment ago, wait 15 minutes for its first run.
+The Release tab warns when the last successful check that OPEN knows of is over 90 minutes old, or when OPEN knows of none. The tab reads only the time that the task keeps, for 2 hours, so it has one more cause: OPEN's own task did not run. For an old check, the Sentry issue comes first, after 60 minutes. When OPEN knows of none, the tab warns at once, and Sentry only after OPEN could not read a check for over 60 minutes. If Sentry has no issue:
+
+1. Look at `check-status-page-runs` on the Tasks tab. If it is late or keeps failing, see to the worker and beat (step 2 of the checks at the top).
+2. If the alert was switched on or the cache was cleared a moment ago, wait 15 minutes for the next run.
+3. If the task runs well and OPEN still knows of none, it could not read a successful check from GitHub. Search the worker's log for "Status page alert: the runs could not be read", which gives the reason.
 
 ### Common causes
 
