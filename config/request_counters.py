@@ -254,6 +254,9 @@ _API: Final = "api/v1/"
 # ``api/v1/`` is the API's document and its pages.
 _MOUNTS: Final = (
     ("_allauth/", Area.SIGN_IN),
+    # The page that a player opens in Log in with OPEN. The other addresses
+    # under ``oauth/`` are called by a partner's server.
+    ("oauth/authorize/", Area.SIGN_IN),
     ("oauth/", Area.PARTNER),
     ("embed/", Area.PUBLIC),
     (".well-known/", Area.PUBLIC),
