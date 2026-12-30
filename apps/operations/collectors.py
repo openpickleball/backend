@@ -1226,8 +1226,8 @@ def _total(
 
 
 # Weekly, because the difference between two daily totals would show the day on
-# which somebody joined or left (OD8). That holds for each total that an Account
-# deletion lowers.
+# which somebody joined or left (OD8). That holds for each number that an Account
+# deletion moves, up or down.
 ACCOUNTS_TOTAL: Final = _total(
     "accounts_total", "Accounts", Cadence.WEEK, VIEW_ACCOUNTS, 900
 )
@@ -1265,10 +1265,11 @@ CLUBS_TOTAL: Final = _total("clubs_total", "Clubs", Cadence.DAY, "clubs.view_clu
 EVENTS_TOTAL: Final = _total(
     "events_total", "Events", Cadence.DAY, "events.view_event", 60
 )
+# A deletion closes the open requests of the owner's apps.
 PARTNER_APPS_TOTAL: Final = _total(
     "partner_apps_total",
     "Partner apps by review state",
-    Cadence.DAY,
+    Cadence.WEEK,
     VIEW_PARTNER_APPS,
     4,
     ("not_requested", "requested", "approved", "suspended", "revoked"),
@@ -1280,13 +1281,16 @@ WEBHOOK_ENDPOINTS_TOTAL: Final = _total(
     "webhooks.view_webhookendpoint",
     6,
 )
+# A deletion adds the picture of the player.
 PICTURES_TO_DELETE: Final = _total(
     "pictures_to_delete",
     "Pictures waiting to be deleted",
-    Cadence.DAY,
+    Cadence.WEEK,
     VIEW_PLAYERS,
     0.3,
 )
+# The one exception to the weekly rule (OD8, as amended). These two show that a
+# build is stuck, and a deletion moves them only while its build still waits.
 DATA_EXPORTS_WAITING: Final = _total(
     "data_exports_waiting",
     "Data exports waiting",

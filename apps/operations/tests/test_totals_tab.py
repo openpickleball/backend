@@ -55,7 +55,7 @@ CHART_TITLES: dict[str, set[str]] = {
         "Data exports waiting",
         "Age of the oldest waiting data export",
     },
-    "players.view_player": {"Totals, counted each week", "Totals, counted each day"},
+    "players.view_player": {"Totals, counted each week"},
     "partners.view_partnerapplication": {
         "Totals, counted each week",
         "Partner apps by review state",
@@ -249,6 +249,7 @@ def test_the_latest_totals(superuser: User) -> None:
         "account_deletions": 1,
         "linked_apps_total": 60,
         "profile_pictures_total": 0,
+        "pictures_to_delete": 0,
     }.items():
         _daily(name, value, MONDAY)
         _daily(name, 99, MONDAY - 7 * DAY)
@@ -256,7 +257,6 @@ def test_the_latest_totals(superuser: User) -> None:
         "clubs_total": 3,
         "events_total": 4,
         "webhook_endpoints_total": 2,
-        "pictures_to_delete": 0,
     }.items():
         _daily(name, value)
         _daily(name, 99, TODAY - DAY)
@@ -265,7 +265,7 @@ def test_the_latest_totals(superuser: User) -> None:
     for number, label in enumerate(
         ("not_requested", "requested", "approved", "suspended", "revoked"), 1
     ):
-        _daily("partner_apps_total", number, label=label)
+        _daily("partner_apps_total", number, MONDAY, label)
     Sample.objects.create(metric="data_exports_waiting", at=HOUR, value=2)
     Sample.objects.create(metric="oldest_data_export_age", at=HOUR, value=90)
 
@@ -276,13 +276,13 @@ def test_the_latest_totals(superuser: User) -> None:
         "Accounts that a moderator removed.",
         "Linked apps": "60 on 2026-12-28",
         "Profile pictures": "0 on 2026-12-28",
-        "Pictures waiting to be deleted": "0 on 2026-12-30",
+        "Pictures waiting to be deleted": "0 on 2026-12-28",
         "Organizers": "Verified: 0, in trial: 1, unverified: 2, closed: 3 "
         "on 2026-12-30",
         "Clubs": "3 on 2026-12-30",
         "Events": "4 on 2026-12-30",
-        "Partner apps": "Access not requested: 1, requested: 2, approved: 3, "
-        "suspended: 4, revoked: 5 on 2026-12-30",
+        "Partner apps": "No open request: 1, requested: 2, approved: 3, "
+        "suspended: 4, revoked: 5 on 2026-12-28",
         "Webhook endpoints": "2 on 2026-12-30",
         "Data exports waiting": "2, the oldest for 90 s",
     }
@@ -357,7 +357,7 @@ def test_the_states_are_stacked_with_readable_names(superuser: User) -> None:
         "Closed",
     ]
     assert [line.label for line in apps.series] == [
-        "Access not requested",
+        "No open request",
         "Requested",
         "Approved",
         "Suspended",
@@ -422,13 +422,16 @@ def test_the_builds_of_the_data_exports(superuser: User) -> None:
         _run("task_successes", 500, at, "config.ping")
 
     assert dict(_builds(superuser).context["rows"]) == {
-        "Finished": "3",
-        "Failed": "1",
-        "Never finished": "2",
-        "Average time of a build": "2 s",
+        "Runs that ended without an error": "3",
+        "Runs that failed": "1",
+        "Runs that never finished": "2",
+        "Average time of a run": "2 s",
     }
     week = dict(_builds(superuser, TimeRange.WEEK).context["rows"])
-    assert (week["Finished"], week["Failed"]) == ("13", "2")
+    assert (week["Runs that ended without an error"], week["Runs that failed"]) == (
+        "13",
+        "2",
+    )
 
 
 def test_no_build_in_the_range_is_zero_only_when_runs_were_counted(
@@ -439,10 +442,10 @@ def test_no_build_in_the_range_is_zero_only_when_runs_were_counted(
     _run("tasks_ended", 0, HOUR - timedelta(hours=1), "succeeded")
 
     assert dict(_builds(superuser).context["rows"]) == {
-        "Finished": "0",
-        "Failed": "0",
-        "Never finished": "0",
-        "Average time of a build": "none ended",
+        "Runs that ended without an error": "0",
+        "Runs that failed": "0",
+        "Runs that never finished": "0",
+        "Average time of a run": "none ended",
     }
 
 

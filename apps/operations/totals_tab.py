@@ -71,7 +71,7 @@ ORGANIZER_STATES: Final[Mapping[str, str]] = {
     "closed": "Closed",
 }
 APP_STATES: Final[Mapping[str, str]] = {
-    "not_requested": "Access not requested",
+    "not_requested": "No open request",
     "requested": "Requested",
     "approved": "Approved",
     "suspended": "Suspended",
@@ -202,6 +202,7 @@ CHARTS: Final = (
         also=(
             (LINKED_APPS_TOTAL.name, "Linked apps"),
             (PROFILE_PICTURES_TOTAL.name, "Profile pictures"),
+            (PICTURES_TO_DELETE.name, "Pictures waiting to be deleted"),
         ),
     ),
     HistoryChart(
@@ -223,7 +224,6 @@ CHARTS: Final = (
         also=(
             (EVENTS_TOTAL.name, "Events"),
             (WEBHOOK_ENDPOINTS_TOTAL.name, "Webhook endpoints"),
-            (PICTURES_TO_DELETE.name, "Pictures waiting to be deleted"),
         ),
     ),
     HistoryChart(
@@ -251,7 +251,8 @@ BUILD_TASK: Final = "apps.exports.tasks.build_data_export"
 def _builds(view: View) -> dict[str, Any]:
     """From what the worker counted of the task (#807), because no row says it:
     a download or a new request deletes the export. The Tasks tab has the same
-    numbers for all staff."""
+    numbers for all staff. They are runs, not exports: a run that finds nothing to
+    build also ends without an error."""
     names = [TASKS_ENDED.name, TASK_SECONDS.name, *(m.name for m, _ in TASK_COUNTS)]
     totals = view.need(
         "export_builds", lambda: services.read_totals(names, view.time_range)
@@ -267,11 +268,11 @@ def _builds(view: View) -> dict[str, Any]:
     average = average_seconds(totals, BUILD_TASK)
     return {
         "rows": [
-            ("Finished", count(TASK_SUCCESSES)),
-            ("Failed", count(TASK_FAILURES)),
-            ("Never finished", count(TASK_UNFINISHED)),
+            ("Runs that ended without an error", count(TASK_SUCCESSES)),
+            ("Runs that failed", count(TASK_FAILURES)),
+            ("Runs that never finished", count(TASK_UNFINISHED)),
             (
-                "Average time of a build",
+                "Average time of a run",
                 "none ended" if average is None else value_text(Unit.SECONDS, average),
             ),
         ],

@@ -43,6 +43,7 @@ Everything is in the `TABS` list. The overview is built from it, so a new tab ge
 - **One chart of several metrics:** `also=((metric, line name), ...)` adds more metrics without labels to a chart, with the same unit and cadence. Each keeps its own permission. A person gets the lines they may see, and nothing says that there are others, so the title must name none of them. `hides` takes out a line for one more reason than the permission. It must not raise.
 - **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs. `uses_range=True` says that it follows the time range, so the page shows the ranges even when a person sees no chart.
 - **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every warning, problem, and unavailable result needs one. OK, "Off", and "No recent calls" need none. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
+- **A tab without a judge:** leave `judge` out when nothing on the tab can be good or bad, as on Totals. Its tile on the overview then reads OK with "Nothing is checked here." Add its slug to `test_every_tab_is_covered` in `config/tests/test_fix_operations_runbook_targets.py`, which lists these tabs.
 
 ```python
 Tab(
@@ -209,16 +210,17 @@ The tab (#815) shows how many records there are and how that changed. Totals onl
 | Linked apps | Weekly | Each pair of an Account and an app once, from the Link Consents and the players' own platform links. Not a link that an Organizer made, and not a token or a code that has no consent | `partners.view_partnerapplication` |
 | Profile pictures | Weekly | Players with a picture | `players.view_player` |
 | Organizers | Daily | Each in one state: closed, in trial, verified (its trial has ended), or unverified | `clubs.view_organizer` |
-| Partner apps | Daily | Each in one state. The first that fits counts: revoked, suspended, approved, requested, not requested | `partners.view_partnerapplication` |
+| Partner apps | Weekly | Each in one state. The first that fits counts: revoked, suspended, approved, requested, no open request. A rejected app is in the last | `partners.view_partnerapplication` |
 | Clubs, Events, webhook endpoints | Daily | Every row, also a Club that was taken down and an endpoint that is off | The view permission of each |
-| Pictures waiting to be deleted | Daily | Stored pictures of players and of Clubs that OPEN has still to delete | `players.view_player` |
+| Pictures waiting to be deleted | Weekly | Stored pictures of players and of Clubs that OPEN has still to delete | `players.view_player` |
 | Data exports waiting, and the age of the oldest | Hourly | Exports that are not built yet | `accounts.view_user` |
 
-- **What an Account deletion lowers is weekly.** The difference between two daily totals would show the day on which somebody left (OD8). A new total that a deletion lowers must be weekly too. `test_od8_no_daily_total_falls_when_an_account_is_deleted` checks those that exist.
+- **A number that an Account deletion moves, up or down, is weekly.** The difference between two daily numbers would show the day on which somebody left (OD8). A deletion also closes the open requests of the owner's apps, and queues the player's picture to be deleted. `test_totals_and_deletions.py` checks every number of the tab. Give its Account a record of each new kind.
+- **The one exception is the data exports that wait.** They are hourly, because they are there to show a stuck build. A deletion moves them only while a build of that Account waits, and only `accounts.view_user` sees them.
 - **New Accounts and deletions are those of the week before.** So a late run, another try, or a first run in the middle of a week counts whole weeks only. An Account that is deleted before the count is not a new one: who joined and left in one week is only in the deletions. The past before the first run is not filled in.
 - **Deletions are one number.** It holds the removals by a moderator too, and nothing may split it or name them on the page. OD7 in ADR 0165 says why.
 - **A row that is too old** reads "unavailable", never zero: a weekly one after 8 days, a daily one from before yesterday, and the data exports after 2 hours (`thresholds.py`).
-- **Data export builds** come from the counts of the task `build_data_export` (see "The Tasks tab"), because no row says how a build went: a download or a new request deletes the export. The average is the time of the build, without the wait for the worker. A build that fails is tried again, so one export can count more than once.
+- **Data export builds** come from the counts of the task `build_data_export` (see "The Tasks tab"), because no row says how a build went: a download or a new request deletes the export. The numbers are runs, not exports, and one export can have several. A run that finds nothing to build also ends without an error, and it lowers the average. That happens when the export is gone or built already, such as after two quick requests, or when its Account is not active. The average leaves out the wait for the worker.
 - **The titles of the shared charts and the note name no total.** A person may see one line and not the others.
 
 To add a total: define it with `_total()` in `collectors.py`, put it in `TOTALS`, and give it a collector of its own. Then add a fact and a line in `totals_tab.py`, an entry in `reviewed_dashboard.py`, an entry in `ALLOWED` in `test_totals_collectors.py`, and a marked record in `make_marked_records()`. Read OD3 to OD8 first.

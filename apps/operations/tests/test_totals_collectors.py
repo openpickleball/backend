@@ -67,14 +67,14 @@ ALLOWED = {
     ),
     "clubs_total": (Cadence.DAY, Combine.LAST, "clubs.view_club", ("",)),
     "events_total": (Cadence.DAY, Combine.LAST, "events.view_event", ("",)),
-    "partner_apps_total": (Cadence.DAY, Combine.LAST, VIEW_APPS, APP_STATES),
+    "partner_apps_total": (Cadence.WEEK, Combine.LAST, VIEW_APPS, APP_STATES),
     "webhook_endpoints_total": (
         Cadence.DAY,
         Combine.LAST,
         "webhooks.view_webhookendpoint",
         ("",),
     ),
-    "pictures_to_delete": (Cadence.DAY, Combine.LAST, VIEW_PLAYERS, ("",)),
+    "pictures_to_delete": (Cadence.WEEK, Combine.LAST, VIEW_PLAYERS, ("",)),
     "data_exports_waiting": (Cadence.HOUR, Combine.HIGHEST, VIEW_ACCOUNTS, ("",)),
     "oldest_data_export_age": (Cadence.HOUR, Combine.HIGHEST, VIEW_ACCOUNTS, ("",)),
 }
@@ -145,37 +145,6 @@ def test_od8_each_total_has_its_cadence_and_its_permission() -> None:
     assert units.pop("oldest_data_export_age") is Unit.SECONDS
     assert set(units.values()) == {Unit.COUNT}
     assert SUPERUSERS not in {metric.seen_by for metric in TOTALS}
-
-
-def test_od8_no_daily_total_falls_when_an_account_is_deleted() -> None:
-    """A daily number that an Account deletion lowers would show its day."""
-    account = UserFactory.create()
-    player = PlayerFactory.create(account=account)
-    Player.objects.filter(pk=player.pk).update(picture_key="0" * 32)
-    application = approve(PartnerApplicationFactory.create(user=account))
-    WebhookEndpointFactory.create(application=application)
-    EventFactory.create()
-    ClubFactory.create()
-    LinkConsent.objects.create(
-        account=account,
-        application=application,
-        scope="ratings:read",
-        first_granted_at=NOW,
-        granted_at=NOW,
-    )
-    daily = [name for name, (cadence, *_) in ALLOWED.items() if cadence is Cadence.DAY]
-    weekly = ("accounts_total", "linked_apps_total", "profile_pictures_total")
-    before = {name: _read(name) for name in (*daily, *weekly)}
-
-    delete_account(account, actor=account)
-
-    after = {name: _read(name) for name in (*daily, *weekly)}
-    # The picture waits until the task deletes it, as after any removal.
-    assert after.pop("pictures_to_delete") == {"": 1}
-    assert before.pop("pictures_to_delete") == {"": 0}
-    for name in weekly:
-        assert after.pop(name)[""] == before.pop(name)[""] - 1, name
-    assert after == before
 
 
 # Accounts

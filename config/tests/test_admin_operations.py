@@ -345,8 +345,8 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     assert "Accounts 0 on" in totals
     assert "Data exports waiting None" in totals
     builds = _section(pages["totals"], "data-export-builds")
-    assert "Finished 0" in builds
-    assert "Average time of a build none ended" in builds
+    assert "Runs that ended without an error 0" in builds
+    assert "Average time of a run none ended" in builds
     assert "Emails waiting 0" in _section(pages["delivery"], "facts")
     assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
     for html in pages.values():

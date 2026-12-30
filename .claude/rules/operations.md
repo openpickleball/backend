@@ -107,7 +107,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 
 ### Totals (#815)
 
-- `totals_tab.py` shows the metrics in `TOTALS`. A total that an Account deletion lowers is weekly, never daily (OD8). Plain counts only: select no field of a row.
+- `totals_tab.py` shows the metrics in `TOTALS`. A number that an Account deletion moves, up or down, is weekly, never finer (OD8, as amended). The one exception is `data_exports_waiting` with `oldest_data_export_age`, hourly to show a stuck build. `test_totals_and_deletions.py` checks it: give its Account a record of each new kind. Plain counts only: select no field of a row.
 - New Accounts and deletions are those of the whole week before the row's Monday. Never fill the past in from other records.
 - Deletions hold `account.delete` and `player.underage_remove` as one number (OD7, as amended). Never split it, never count either alone, and never name the second on the page.
 - `is_deleted_account()` in `apps/accounts/deleted.py` finds the kept rows of deleted Accounts. Leave them out of every total of Accounts.

@@ -473,8 +473,9 @@ REVIEWED_METRICS: Final = {
         seen_by="clubs.view_organizerverificationrequest",
         why="How many questions are past the time limit, never whose.",
     ),
-    # Totals of records (#815). Whatever an Account deletion lowers is weekly, or
-    # the difference between two days would show when somebody left (OD8).
+    # Totals of records (#815). What an Account deletion moves, up or down, is
+    # weekly, or the difference between two days would show when somebody left
+    # (OD8). The data exports that wait are the one exception.
     "accounts_total": ReviewedMetric(
         seen_by="accounts.view_user",
         why="One total by week. It never says who came back or was active (OD4).",
@@ -511,7 +512,7 @@ REVIEWED_METRICS: Final = {
     ),
     "partner_apps_total": ReviewedMetric(
         seen_by="partners.view_partnerapplication",
-        why="Totals by state, never which app.",
+        why="Totals by state and week, never which app.",
         labels=("not_requested", "requested", "approved", "suspended", "revoked"),
     ),
     "webhook_endpoints_total": ReviewedMetric(
@@ -521,11 +522,12 @@ REVIEWED_METRICS: Final = {
     ),
     "pictures_to_delete": ReviewedMetric(
         seen_by="players.view_player",
-        why="One total of the pictures of players and of Clubs, never whose.",
+        why="One total by week of the pictures of players and of Clubs, never whose.",
     ),
     "data_exports_waiting": ReviewedMetric(
         seen_by="accounts.view_user",
-        why="How many wait, never whose.",
+        why="How many wait, never whose. Hourly, to show a stuck build: a deletion "
+        "moves it only while a build waits (OD8, as amended).",
     ),
     "oldest_data_export_age": ReviewedMetric(
         seen_by="accounts.view_user",
