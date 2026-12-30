@@ -154,6 +154,9 @@ def test_the_time_limit_of_the_task_still_ends_a_push(
     with pytest.raises(SoftTimeLimitExceeded):
         _deliver(subscription)
 
+    # The push service held the call until then.
+    assert _counted() == {"push:timeout": 1}
+
 
 def test_only_the_call_is_timed(
     subscription: PushSubscription, monkeypatch: pytest.MonkeyPatch

@@ -184,13 +184,16 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     # exception raised here carries the provider's error as its context
     # (Celery would log its text with the traceback).
     failure: Exception | None = None
-    began = service_calls.clock()
+    began: float | None = None
     try:
-        build_message(row).send(fail_silently=False)
+        message = build_message(row)
+        began = service_calls.clock()
+        message.send(fail_silently=False)
     except Exception as exc:
         failure = exc
-    took = service_calls.clock() - began
-    result = _result(failure)
+    # Without a start, the provider was never called.
+    took = None if began is None else service_calls.clock() - began
+    result = None if began is None else _result(failure)
     # Each branch counts the call after the row says what became of the email,
     # so nothing that goes wrong while counting can send it again.
     if failure is None:

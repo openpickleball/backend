@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from apps.emails import tasks
 from apps.emails.models import QueuedEmail
+from apps.emails.services import build_message
 from apps.emails.tasks import EmailSendFailed, send_queued_email
 from config import counters, service_calls
 from config.service_calls import Result, Service
@@ -238,3 +239,41 @@ def test_a_call_is_counted_after_its_outcome_is_stored(
         assert seen == [(1, False), (0, False)]
     else:
         assert seen == [(0, False)]
+
+
+def test_only_the_call_to_the_provider_is_timed(
+    row: QueuedEmail, resend: _Resend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [0.0]
+    recorded: list[Any] = []
+
+    def build(row: QueuedEmail) -> Any:
+        now[0] += 100
+        return build_message(row)
+
+    def post(*args: Any, **kwargs: Any) -> requests.Response:
+        now[0] += 2
+        return _answer(200)
+
+    monkeypatch.setattr(service_calls, "clock", lambda: now[0])
+    monkeypatch.setattr(tasks, "build_message", build)
+    monkeypatch.setattr(requests.Session, "request", post)
+    monkeypatch.setattr(service_calls, "record", lambda *args: recorded.append(args))
+
+    send_queued_email.delay(row.pk)
+
+    assert recorded == [(Service.EMAIL, Result.SUCCESS, 2.0)]
+
+
+def test_a_time_limit_before_the_call_is_not_the_providers(
+    row: QueuedEmail, resend: _Resend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def build(row: QueuedEmail) -> Any:
+        raise SoftTimeLimitExceeded
+
+    monkeypatch.setattr(tasks, "build_message", build)
+
+    send_queued_email.delay(row.pk)
+
+    assert resend.calls == 0
+    assert _counted() == {}
