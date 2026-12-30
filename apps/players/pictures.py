@@ -411,7 +411,7 @@ def _cleanup_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwarg
 
     On its own it is for tidying up after an upload that failed. The upload's
     own calls are counted already, and a storage that refuses uploads may
-    still answer a delete, which would count as a success and hide that.
+    still answer a delete, which would count as a success and hide the failure.
     """
     try:
         return call(*args, **kwargs)
