@@ -84,13 +84,7 @@ Two more numbers in rating points were looked at and kept:
 - Every rating stored from now on has `params_version` `v2`.
 - Ratings can go below 2.0 in the database. OPEN sends the shown rating (ADR 0170).
 - "A one-point gap means about 11-4" holds from 2.5 up only. Text for players and partners must not promise it below that.
-- Between the deploy and the recompute, a match is rated under `v2` at once when no player in it has a stored `v1` rating in a rating format it updates. The others are still on `v1`. These can then mix the two, and the recompute clears all of it:
-  - The average of a player's opponents' ratings.
-  - Rankings. They sort the stored ratings and do not look at the set. A `v2` rating must first become established to be listed.
-  - Highlights. The gaps of `v1` matches are sorted by the `v2` steps, and the best wins are in order across both sets.
-  - The match map, which lists opponents' ratings from both.
-
-  Percentiles and the community rating charts do not mix them, because they leave out provisional ratings, and a live update makes a rating provisional. This is why the recompute runs at once, and why it comes before any match counts.
+- Between the deploy and the recompute, a match is rated under `v2` at once when no player in it has a stored `v1` rating in a rating format it updates. The others are still on `v1`, so an order or an average of current ratings can mix the two, and the gaps of `v1` matches are sorted by the `v2` steps. The recompute clears all of it. `docs/engine.md`, "What can mix two parameter sets", has the rule. This is why the recompute runs at once, and why it comes before any match counts.
 - The next change of units needs the same review: the rating gap steps, the bands of the rating spread, the margin of group standing, the made-up levels in `apps/devdata/insights.py`, and `scripts/compare_improvement_measures.py`. Tests tie the made-up levels and the script to the loaded set.
 - The comparison of improvement measures was run again with `v2`. Its recommendation did not change ([results](../insights/05-improvement-results.md)).
 

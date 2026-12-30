@@ -244,12 +244,13 @@ old release" below as "the old set". Until then:
   replay, which starts about a minute later (`RATING_REPLAY_DELAY_SECONDS`)
   and moves every rating to the new engine in one transaction. Until then, the
   match shows no rating change, and after it only its own players see one, each
-  their own (ADR 0166). After a change of parameter set, one kind of match is
-  different: when no player in it has a stored rating from the old set in a
-  rating format the match updates, it is rated at once, under the new set. "What
-  can mix two parameter sets" below says what follows. No rating change email
+  their own (ADR 0166). No rating change email
   goes out for it either, or for any other match that replay is the first to
   rate, unless it gives the player a first rating.
+- After a change of parameter set, one kind of match does not wait: when no
+  player in it has a stored rating from the old set in a rating format the match
+  updates, it is rated at once, under the new set, as any live update is. "What
+  can mix two parameter sets" below says what follows.
 - The weekly scheduled replay moves every rating too, if no match comes first.
 - Once the ratings have moved, a player's group standing (ADR 0168) says
   `unavailable` until the next monthly release of the community charts, because
@@ -304,18 +305,18 @@ shared limit removed come back.
 
 After a change of `OPEN_ENGINE_PARAMETER_SET`, a match that is rated at once
 gives its players ratings under the new set, while the others are still on the
-old one. Until the recompute, these can mix the two:
+old one. Until the recompute:
 
-- The average of a player's opponents' ratings.
-- Rankings. They sort the stored ratings and do not look at the set. A rating
-  under the new set must first become established to be listed.
-- Highlights. Matches rated under the old set are put into rating gap groups by
-  the new set's steps, and the best wins are in order across both sets.
-- The match map, which lists opponents' ratings from both.
+- **An answer that reads current ratings can hold both.** That is any list,
+  order, or average over several players, and one player's ratings in several
+  formats. It does not name the set. Percentiles and the community rating charts
+  are the exception: they leave out provisional ratings, and a live update makes
+  a rating provisional.
+- **One player's matches in one format are never from both,** because a player
+  with a rating from the old set waits for the replay. But the highlights put
+  matches rated under the old set into rating gap groups by the new set's steps.
 
-Percentiles and the community rating charts do not mix them. They leave out
-provisional ratings, and a live update makes a rating provisional. The
-recompute clears all of it.
+The recompute clears all of it.
 
 ### Which set the ratings are from
 
