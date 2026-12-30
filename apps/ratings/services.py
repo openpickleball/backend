@@ -532,7 +532,7 @@ def schedule_replay(
     players: Iterable[Player],
     earliest_date: date,
     *,
-    reason: ReplayReason = ReplayReason.LATE,
+    reason: ReplayReason,
 ) -> None:
     """Hand a match's players to a replay from ``earliest_date``.
 
@@ -663,7 +663,9 @@ def _record_and_apply(
         LiveUpdateRefusal.objects.get_or_create(snapshot=row, match=match)
         return LiveUpdateOutcome.REJECTED
     if update.late:
-        schedule_replay(players, earliest_date=match.played_on)
+        schedule_replay(
+            players, earliest_date=match.played_on, reason=ReplayReason.LATE
+        )
         return LiveUpdateOutcome.LATE
 
     by_code = {str(player.public_code): player for player in players}
@@ -835,7 +837,9 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
             rating_format__in=formats,
             last_played__gt=match.played_on,
         ).exists():
-            schedule_replay(players, earliest_date=match.played_on)
+            schedule_replay(
+                players, earliest_date=match.played_on, reason=ReplayReason.LATE
+            )
             return LiveUpdateOutcome.LATE
 
         try:
