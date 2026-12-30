@@ -180,8 +180,13 @@ def test_od32_all_staff_see_only_the_errors_of_the_sign_in_area(
 
 def test_od5_an_operation_is_a_label_of_the_two_rankings_only() -> None:
     names = set(OPERATION_IDS)
+    # Its labels are the names of limits, and a few limits are named after the
+    # one operation they are for. It counts refusals, not requests (#816).
+    limits = "security_rate_limited_by_reason"
 
-    assert {m.name for m in registry.metrics() if names & set(m.labels)} == {
+    assert {
+        m.name for m in registry.metrics() if names & set(m.labels) and m.name != limits
+    } == {
         "operation_errors",
         "operation_slow",
     }
