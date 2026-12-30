@@ -49,8 +49,9 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 - **Data stores:** how full Postgres and Valkey are, and how well they work (#809). If Postgres is down, the admin does not open at all. A warning starts at 80% and a problem at 90%, for the disk, the connections, and the memory of Valkey. See [A data store is filling up](#a-data-store-is-filling-up).
   - **Disk** shows the size of OPEN's database, and an estimate of when the disk is full. The estimate needs 14 days of samples. DigitalOcean shows a higher number, because the disk also holds the write-ahead log and other files. "The size of the disk is not set" means that `OPERATIONS_POSTGRES_DISK_GIB` is empty.
   - **Connections by state** counts the connections of another database user apart, because Postgres does not tell OPEN what they do.
+  - **Longest open transaction**, its chart, and the warning after one hour cover OPEN's own connections only. A transaction of another database user, such as the migrate job, a backup, or a person, never shows there. The row says so while such a user is connected.
   - **Last cleanup of each table** is only for staff who may view Accounts. "never" can also mean that Postgres lost its statistics, for example when it moved to another server.
-  - The charts for transactions, deadlocks, hit rates, commands, and removed keys need two samples in a row. So they have a gap of 5 minutes after a missed sample, a cache clear, or a restart of the data store.
+  - The charts for transactions, deadlocks, hit rates, commands, and removed keys need two samples in a row. So they have a gap after a missed sample, a cache clear, or a restart of the data store, though nothing failed. A hit rate also has a gap for 5 minutes without any read. If the cache failed, the worker's log says "The last postgres counters failed" or "The last valkey counters failed", and not "Operations collector for ... failed".
 - **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
 - **Services:** whether the services OPEN does not run answer: Resend, DigitalOcean Spaces, the breached password check, push, and GitHub. OPEN never calls a service to test it, so the tab knows only what the last real calls did. "Off" means that the settings turn it off. For email it also means that a provider other than Resend is set. "No recent calls" means that OPEN recorded no call for a day (7 days for the password check), so nobody knows if it works. It also follows a cache clear, and calls made while counting was paused are missing. See [An outside service is failing](#an-outside-service-is-failing).
@@ -60,7 +61,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 
 "Unavailable" means a check failed. The reason is in the web logs as `Operations check <name> failed: <exception class>`.
 
-A warning that the last sample is old, or that none is stored, means that `take-operations-samples` has stored nothing for about 15 minutes. The worker is stopped or busy with a long task, or beat is down: look at the heartbeat on the Tasks tab. If the heartbeat is recent and the warning stays for more than 10 minutes, look for the Sentry issue "Operations samples task failed" (step 3). Without one, the worker is behind: look at the Queues table. After a first deploy it goes away within about 5 minutes. Until then the charts end early, and the Tasks tile does not know the queue lengths. A gap in only one chart is a metric that failed (step 3). A response time chart on the Services tab also has a gap for each step without calls. A gap in "How busy the worker is" or in "Task runs by how they ended" can also mean that the worker could not write its counters. Search the worker's log for "The counters were not written" and "The counters were slow": Valkey failed or answered slowly, and that process counted nothing for 30 seconds. The web log can have the same lines, because web processes count the calls to outside services. "A task was not counted" is an error in OPEN's own code. The tasks themselves ran as usual.
+A warning that the last sample is old, or that none is stored, means that `take-operations-samples` has stored nothing for about 15 minutes. The worker is stopped or busy with a long task, or beat is down: look at the heartbeat on the Tasks tab. If the heartbeat is recent and the warning stays for more than 10 minutes, look for the Sentry issue "Operations samples task failed" (step 3). Without one, the worker is behind: look at the Queues table. After a first deploy it goes away within about 5 minutes. Until then the charts end early, and the Tasks tile does not know the queue lengths. A gap in only one chart is a metric that failed (step 3), except in the charts of rates on the Data stores tab: see "Data stores" above. A response time chart on the Services tab also has a gap for each step without calls. A gap in "How busy the worker is" or in "Task runs by how they ended" can also mean that the worker could not write its counters. Search the worker's log for "The counters were not written" and "The counters were slow": Valkey failed or answered slowly, and that process counted nothing for 30 seconds. The web log can have the same lines, because web processes count the calls to outside services. "A task was not counted" is an error in OPEN's own code. The tasks themselves ran as usual.
 
 The page is down when OPEN is down. The status page, the App Platform alerts, and Sentry stay the first alarm.
 
@@ -418,13 +419,13 @@ The Release tab warns when the last successful check that OPEN knows of is over 
 
 ### A data store is filling up
 
-The Data stores tab of the staff Operations page links here when the disk of Postgres, the connections to it, or the memory of Valkey is at 80% (a warning) or 90% (a problem) of its limit, or when a transaction has been open for over an hour. The DigitalOcean alerts for the disk and the memory start at 80% too.
+The Data stores tab of the staff Operations page links here when the disk of Postgres, the connections to it, or the memory of Valkey is at 80% (a warning) or 90% (a problem) of its limit, or when a transaction of OPEN's own has been open for over an hour. The DigitalOcean alerts for the disk and the memory start at 80% too.
 
 **The disk of Postgres.** A full disk stops every write, so act on the warning.
 
 1. Look at the disk in the cluster's Insights in the DigitalOcean console. It holds more than the database, so it can be much fuller than the tab says. If it is, the rest is the write-ahead log and other files of Postgres: ask DigitalOcean's support about them.
 2. On the tab, look at the growth and at the largest tables. A table that grows much faster than the matches and players do points at a cleanup task that stopped: check "Scheduled tasks" on the Tasks tab.
-3. Add storage to the cluster in the console. It cannot be made smaller again. Then set `OPERATIONS_POSTGRES_DISK_GIB` to the new size in the app's live settings and in `.do/production.yaml`.
+3. Add storage to the cluster in the console. Then set `OPERATIONS_POSTGRES_DISK_GIB` to the new size in the app's live settings and in `.do/production.yaml`.
 
 Never delete rows by hand to make room. The match ledger and the audit log are append-only.
 
@@ -433,10 +434,10 @@ Never delete rows by hand to make room. The match ledger and the audit log are a
 1. Look at "Connections by state". Many "of another database user" are a person or a job that connects directly, such as a restore or a backup. End what is not needed.
 2. Many "idle in a transaction" with a long open transaction point at a stuck process. See the next part.
 
-**A transaction that stays open.** While it is open, Postgres cannot clean up the rows that changed since, and a migration may have to wait for it.
+**A transaction that stays open.** While it is open, Postgres cannot clean up the rows that changed since, and a migration may have to wait for it. The warning is always about the web or the worker. The migrate job, a backup, or a person connects as another database user, and OPEN cannot see their transactions.
 
 1. Look at "Running now" on the Tasks tab. No task may run for an hour.
-2. If a deploy or a worker is stuck, restart that component in the App Platform console. That ends its transactions.
+2. If the worker or the web is stuck, restart that component in the App Platform console. That ends its transactions.
 
 **The memory of Valkey.** It holds the cache, the Celery queues, and the counters. When it is full, Valkey removes keys or refuses writes, and a refused write means that tasks are not queued.
 
