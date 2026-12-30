@@ -97,8 +97,10 @@ def test_a_long_queue_shows_when_the_heartbeat_cannot_be_read(
 def test_the_late_one_shows_when_the_other_status_cannot_be_read(
     monkeypatch: pytest.MonkeyPatch, late: str, broken: str, word: str, other: str
 ) -> None:
-    monkeypatch.setattr(f"apps.operations.tabs.{late}_status", lambda: "delayed")
-    monkeypatch.setattr(f"apps.operations.tabs.{broken}_status", _down)
+    monkeypatch.setattr(
+        f"apps.operations.delivery_health.{late}_status", lambda: "delayed"
+    )
+    monkeypatch.setattr(f"apps.operations.delivery_health.{broken}_status", _down)
 
     found = _find("delivery")
 
@@ -112,7 +114,7 @@ def test_nothing_wrong_and_a_failed_read_is_unavailable(
 ) -> None:
     _heartbeat(3)
     monkeypatch.setattr("apps.operations.services.read_latest", _down)
-    monkeypatch.setattr("apps.operations.tabs.webhook_status", _down)
+    monkeypatch.setattr("apps.operations.delivery_health.webhook_status", _down)
 
     assert _find("tasks").status is Status.UNAVAILABLE
     assert _find("delivery").status is Status.UNAVAILABLE

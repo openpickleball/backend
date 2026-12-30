@@ -382,8 +382,8 @@ def test_with_valkey_down_the_pages_load_and_say_so(
 @pytest.mark.parametrize(
     ("target", "slugs"),
     [
-        ("apps.operations.tabs.email_status", "delivery"),
-        ("apps.operations.tabs.webhook_status", "delivery"),
+        ("apps.operations.delivery_health.email_status", "delivery"),
+        ("apps.operations.delivery_health.webhook_status", "delivery"),
         ("apps.operations.tabs.rating_freshness", "ratings"),
         ("config.operations.parse_heartbeat", "tasks"),
         ("apps.operations.services.read_latest", "tasks matches activity"),

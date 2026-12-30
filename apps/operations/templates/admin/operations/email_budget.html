@@ -1,0 +1,4 @@
+{% load charts %}{% if section.meter %}{% meter section.meter %}
+<p>Counted soon after {{ section.hour }}. A day is a UTC day.</p>
+{% else %}<p>The emails of today are not counted yet. A day is a UTC day, and the count comes once an hour.</p>
+{% endif %}<p>From {{ section.waits_from }} {{ section.waits_from|pluralize:"email,emails" }} on, match notice digests and rating change emails wait for the next day. The other {{ section.reserve }} are for the emails that never wait, such as those about an Account, which also go out over the budget.</p>

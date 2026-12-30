@@ -198,6 +198,18 @@ def time_text(at: datetime | None, view: View, *, none: str) -> str:
     return f"{at:%Y-%m-%d %H:%M} UTC ({ago(at, view)})"
 
 
+def known[T](read: Callable[[], T]) -> T | Unavailable:
+    """What ``read`` returns, or that it failed, for a judge to go on.
+
+    A judge that uses two reads must not let one that failed hide what
+    the other one proves.
+    """
+    try:
+        return read()
+    except Unavailable as failed:
+        return failed
+
+
 # Checks that a refresh does not repeat
 
 
@@ -246,6 +258,7 @@ class Runbook(StrEnum):
 
     OPERATIONS_PAGE = "4-the-staff-operations-page"
     EMAILS_LATE = "emails-are-late"
+    EMAIL_BUDGET = "email-budget-warnings"
     WEBHOOKS_LATE = "webhook-events-arrive-late"
     RATINGS_LATE = "ratings-are-late"
     SCHEDULED_JOB = "a-scheduled-job-is-late-or-failing"

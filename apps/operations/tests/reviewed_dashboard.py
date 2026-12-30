@@ -767,6 +767,17 @@ REVIEWED_OPEN_PARTS: Final = {
     ("delivery", "Oldest email"): "A time, not what the email is or for whom.",
     ("delivery", "Emails"): "On time or late, as on the public status page.",
     ("delivery", "Webhook events"): "On time or late, as on the public status page.",
+    ("delivery", "Webhook events waiting"): "One total by the hour, and how long the "
+    "longest waits by the rule of the public status. It names no event.",
+    ("delivery", "Webhook endpoints"): "How many fail or rest, never whose, and "
+    "nothing on how many others there are.",
+    ("delivery", "Webhook endpoints turned off by OPEN"): "One daily total, never "
+    "whose.",
+    ("delivery", "Email budget"): "One total of all emails of the day by the hour, "
+    "against the settings of the budget. It says nothing of the groups (OD32).",
+    ("delivery", "Webhook tries"): "Totals of all partners by fixed kinds of result. "
+    "The links to the list show only to who may open it, and none of them names an "
+    "app or an endpoint.",
     ("services", "Services now"): "Fixed names and texts, whether each service "
     "works, and the time of its last success. The breached password check shows "
     "only whether it works (OD32), and push names no service.",

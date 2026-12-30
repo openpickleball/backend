@@ -241,7 +241,9 @@ def test_delivery_follows_the_public_status(
     word: str,
 ) -> None:
     for name in late:
-        monkeypatch.setattr(f"apps.operations.tabs.{name}_status", lambda: "delayed")
+        monkeypatch.setattr(
+            f"apps.operations.delivery_health.{name}_status", lambda: "delayed"
+        )
 
     found = _find("delivery", staff)
 
