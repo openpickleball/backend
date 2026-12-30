@@ -90,6 +90,7 @@ The tab (#820) shows whether the services OPEN does not run answer it. Nothing c
 - **The breached password check shows less** (OD32). Its calls are mostly sign-ups, so only the day of the last call and the number of failures are stored. It has no counts, no times, and no chart. Its tile says "Working", "Failing", or "No calls in the past 7 days".
 - **Push is one total.** Never record or show which push service it was: that describes a player's device.
 - **p50 and p95 are estimates.** Calls are counted in fixed ranges, because percentiles cannot be combined (OD30). Slower than 25 seconds reads as 25 seconds.
+- **Do not count the cleanup after a failure,** such as the deletes after a failed picture upload. A service that refuses one kind of call may still answer another, and a success would hide the failure.
 - **When a call must not be repeated, record it after its outcome is stored,** such as an email's row. Always record outside the `except` that caught the error. In a task with a soft time limit use `record_at_end()`: it does not let the limit undo work that is done.
 
 To add a service: add it to `Service` and `is_on()`, record its calls, add its texts to `_ABOUT` in `service_health.py`, and add it to `CHARTED_SERVICES` in `collectors.py`. Review its metrics in `reviewed_dashboard.py`. Then add a call to `run_marked_calls()` in `dashboard_privacy.py`, and a section to the runbook.

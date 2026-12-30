@@ -396,15 +396,25 @@ def _counted_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwarg
 
 
 def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Run one storage ``call``; any error but a missing object becomes
+    """Run one storage ``call`` and count it. ``_cleanup_call`` says what it
+    raises."""
+    return _cleanup_call(lambda: _counted_call(call, *args, **kwargs))
+
+
+def _cleanup_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call`` without counting it; any error but a missing object becomes
     ``PictureStorageError``.
 
     A storage error's text can hold the object URL and key (botocore's
     does), so it is dropped (``from None``) and only its class is
     logged. Celery's soft time limit passes through.
+
+    On its own it is for tidying up after an upload that failed. The failure
+    is counted already, and a storage that refuses uploads may still answer a
+    delete, which would count as a success and hide it.
     """
     try:
-        return _counted_call(call, *args, **kwargs)
+        return call(*args, **kwargs)
     except (FileNotFoundError, PictureStorageError, SoftTimeLimitExceeded):
         raise
     except Exception as error:
@@ -424,20 +434,23 @@ def save_objects(key: str, images: dict[int, bytes]) -> None:
         if saved != name:
             # A random key never repeats; if it ever did, the storage
             # chose another name and the stored key would be wrong.
-            _storage_call(storage.delete, saved)
+            _cleanup_call(storage.delete, saved)
             raise PictureStorageError
 
 
-def delete_objects(key: str) -> None:
+def delete_objects(key: str, *, counted: bool = True) -> None:
     """Delete every size of the picture with ``key``. Missing is fine.
+
+    ``counted`` is False for the cleanup of a failed upload.
 
     Raises ``PictureStorageError`` (fixed text) when the storage fails.
     """
     storage = picture_storage()
+    run = _storage_call if counted else _cleanup_call
     for size in SIZES:
         name = object_name(key, size)
         try:
-            _storage_call(storage.delete, name)
+            run(storage.delete, name)
         except FileNotFoundError:
             continue
 
@@ -791,7 +804,7 @@ def _start_deletion() -> None:
 def _discard(key: str) -> None:
     """Delete the objects of an upload whose transaction failed."""
     try:
-        delete_objects(key)
+        delete_objects(key, counted=False)
     except Exception as error:
         # The sweep deletes them after a day.
         logger.warning(
