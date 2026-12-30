@@ -147,6 +147,16 @@ class TokenView(_CountsRefusals, _Throttled, BaseTokenView):
     is saved and the code deleted (#75).
     """
 
+    def create_token_response(
+        self, request: HttpRequest
+    ) -> tuple[str | None, dict[str, str], str, int]:
+        """Every answer is JSON (RFC 6749, section 5.2). django-oauth-toolkit
+        names no content type for an error it raises itself."""
+        url, headers, body, status = super().create_token_response(  # type: ignore[misc]
+            request
+        )
+        return url, {"Content-Type": "application/json", **headers}, body, status
+
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         with transaction.atomic():
             grant_type = request.POST.get("grant_type")
