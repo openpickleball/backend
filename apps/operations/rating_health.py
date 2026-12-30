@@ -119,8 +119,7 @@ def unrated_text(view: View) -> str:
     if OLDEST_UNRATED_AGE not in found:
         return "not known"
     at, age = found[OLDEST_UNRATED_AGE]
-    # A sample has the time of its hour, not of the read.
-    read = f"(read in the hour from {at.astimezone(UTC):%H:%M} UTC)"
+    read = _read_in(at)
     recorded = timesince(at, at + timedelta(seconds=age))
     counted_at, count = found.get(UNRATED_MATCHES, (None, 0))
     if counted_at != at:
@@ -141,19 +140,34 @@ def provisional_text(view: View) -> str:
     return ", ".join(f"{row.label} {row.count:,}" for row in rows) or "none"
 
 
+def _read_in(at: datetime) -> str:
+    """A sample has the time of its hour, not of the read."""
+    return f"(read in the hour from {at.astimezone(UTC):%H:%M} UTC)"
+
+
 def snapshot_text(view: View) -> str:
-    """Its size from the hourly sample, and its last change from its row."""
+    """Its size from the hourly sample, and its last change from its row, which
+    is read with the page. So the size says when it was read."""
     changed = _freshness(view).last_rating_update_at
     if changed is None:
         return "none yet"
-    size = _hourly(view).get(ENGINE_SNAPSHOT_SIZE)
-    text = "size not known" if size is None else _size_text(size[1])
-    return f"{text}, last changed {time_text(changed, view, none='')}"
+    sampled = _hourly(view).get(ENGINE_SNAPSHOT_SIZE)
+    return f"{_size_text(sampled, changed)}, last changed " + time_text(
+        changed, view, none=""
+    )
 
 
-def _size_text(size: float) -> str:
-    """The stored size is rounded up."""
-    return f"up to {value_text(Unit.BYTES, size)}" if size else "empty"
+def _size_text(sampled: tuple[datetime, float] | None, changed: datetime) -> str:
+    if sampled is None:
+        return "size not known"
+    at, size = sampled
+    if size:
+        # It is stored rounded up.
+        return f"up to {value_text(Unit.BYTES, size)} {_read_in(at)}"
+    if changed > at:
+        # It may have been filled after the read.
+        return "size not known yet"
+    return f"empty {_read_in(at)}"
 
 
 def requests_text(view: View) -> str:
