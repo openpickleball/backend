@@ -174,10 +174,12 @@ def start() -> None:
     with process.lock:
         if process.thread is not None:
             return
-        process.thread = threading.Thread(
+        thread = threading.Thread(
             target=_watch, args=[process], name=WATCHER, daemon=True
         )
-        process.thread.start()
+        thread.start()
+        # Only one that runs is kept, so the next request tries again.
+        process.thread = thread
 
 
 def _watch(process: _Process) -> None:
