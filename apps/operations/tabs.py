@@ -29,6 +29,7 @@ from apps.operations import (
     security_tab,
     service_health,
     task_health,
+    totals_tab,
 )
 from apps.operations.collectors import (
     EMAILS_WAITING,
@@ -782,5 +783,16 @@ TABS: Final = (
         facts=activity.FACTS,
         sections=activity.SECTIONS,
         charts=activity.CHARTS,
+    ),
+    # No judge: a number of records is neither good nor bad. The Tasks tab has the
+    # tasks that are late or fail.
+    Tab(
+        slug="totals",
+        title="Totals",
+        note=totals_tab.NOTE,
+        facts_title="Latest totals",
+        facts=totals_tab.FACTS,
+        sections=totals_tab.SECTIONS,
+        charts=totals_tab.CHARTS,
     ),
 )

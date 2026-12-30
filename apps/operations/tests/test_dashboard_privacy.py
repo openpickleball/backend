@@ -27,6 +27,7 @@ from django.utils import timezone
 from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
+from apps.operations.collectors import TOTALS
 from apps.operations.dashboard import Drawn, Fact, HistoryChart, Tab
 from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading, Unit
 from apps.operations.review_queues import (
@@ -164,6 +165,10 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
     assert RatingReplay.objects.get().reasons
     assert len(operations._provisional_ratings()) == 2
     assert operations._recent_replays()
+    for metric in TOTALS:
+        [one] = [one for one in registry.collectors() if metric in one.metrics]
+        readings = [r for r in one.read(now) if r.metric == metric.name]
+        assert sum(reading.value for reading in readings), metric.name
 
 
 def test_od3_no_collector_stores_caches_or_logs_personal_data(

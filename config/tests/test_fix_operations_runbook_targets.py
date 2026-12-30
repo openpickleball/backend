@@ -167,7 +167,10 @@ def _headings() -> set[str]:
 
 
 def test_every_tab_is_covered() -> None:
-    assert {slug for slug, *_ in STATES} == {tab.slug for tab in TABS}
+    judged = {tab.slug for tab in TABS if tab.judge is not None}
+    assert {slug for slug, *_ in STATES} == judged
+    # A number of records is neither good nor bad.
+    assert {tab.slug for tab in TABS} - judged == {"totals"}
 
 
 @pytest.mark.parametrize(("slug", "state", "status", "target"), STATES)

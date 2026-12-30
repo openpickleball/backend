@@ -79,6 +79,13 @@ QUEUE_CLOSED_KNOWN_FOR: Final = timedelta(days=1)
 # moderator.
 LEAST_CLOSED: Final = 5
 
+# How old the stored totals of records may be (#815). A weekly one is replaced
+# after 7 days and a daily one after a day, and each gets one day more. The data
+# exports are counted each hour.
+WEEKLY_TOTAL_KNOWN_FOR: Final = timedelta(days=8)
+DAILY_TOTAL_KNOWN_FOR: Final = timedelta(days=1)
+EXPORTS_WAITING_KNOWN_FOR: Final = timedelta(hours=2)
+
 # Where the work on lighter rating updates starts (#703): about this many
 # players or counted matches, or live updates that often take this long.
 REDESIGN_PLAYERS: Final = 5000

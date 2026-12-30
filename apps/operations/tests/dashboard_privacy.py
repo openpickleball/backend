@@ -63,6 +63,7 @@ from django.utils.html import escape
 from django.utils.text import slugify
 
 from apps.accounts import breached
+from apps.accounts.deletion import delete_account
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.accounts.tests.headless import PASSWORD
 from apps.accounts.tests.passkey_flows import verified_account
@@ -132,7 +133,10 @@ from apps.partners.models import (
     OrganizerApplicationGrant,
     PartnerApplication,
 )
-from apps.partners.tests.factories import approved_application
+from apps.partners.tests.factories import (
+    PartnerApplicationFactory,
+    approved_application,
+)
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players import pictures
 from apps.players.models import (
@@ -388,6 +392,7 @@ def make_marked_records() -> None:
     _make_match_records(held, disputed, player, account)
     _make_closed_items()
     _make_old_events(player, account)
+    _make_joined_and_deleted(player)
 
 
 def _make_closed_items() -> None:
@@ -426,6 +431,27 @@ def _make_old_events(player: Player, account: "_User") -> None:
         )
         for days in (2, 3)
         for action in AuditAction
+    )
+
+
+def _make_joined_and_deleted(player: Player) -> None:
+    """An Account that joined in the week before, a deleted one whose row stays,
+    and the events of both kinds of deletion in that week (#815)."""
+    week_ago = timezone.now() - timedelta(days=7)
+    joined = UserFactory.create(email=f"{MARK}.joined@example.com")
+    type(joined).objects.filter(pk=joined.pk).update(date_joined=week_ago)
+    deleted = UserFactory.create(email=f"{MARK}.deleted@example.com")
+    PartnerApplicationFactory.create(user=deleted, name=f"{MARK} kept app")
+    assert delete_account(deleted, actor=deleted).account_kept
+    AuditEvent.objects.bulk_create(
+        AuditEvent(
+            created_at=week_ago,
+            action=action,
+            target_content_type=ContentType.objects.get_for_model(Player),
+            target_object_id=str(player.pk),
+            reason=f"{MARK} reason",
+        )
+        for action in (AuditAction.ACCOUNT_DELETE, AuditAction.PLAYER_UNDERAGE_REMOVE)
     )
 
 
