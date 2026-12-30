@@ -78,6 +78,18 @@ _WAITS: Final = (
     *("to_300000ms", "to_600000ms", "to_1800000ms", "to_3600000ms"),
     *("to_21600000ms", "over_21600000ms"),
 )
+# How long the players of a match took to confirm it (#813).
+_CONFIRM_TIMES: Final = (
+    *("to_3600000ms", "to_14400000ms", "to_43200000ms", "to_86400000ms"),
+    *("to_172800000ms", "to_259200000ms", "to_432000000ms", "to_604800000ms"),
+    *("to_1209600000ms", "to_2592000000ms", "over_2592000000ms"),
+)
+# How a match came in, never from whom, and singles or doubles (OD6).
+_MATCH_KINDS: Final = tuple(
+    f"{source}.{name}"
+    for source in ("player", "organizer", "results_file", "partner_app")
+    for name in ("singles", "doubles")
+)
 # The areas of the requests (#808), but the sign-in area (OD32).
 _AREAS: Final = ("app", "partner", "public", "admin", "other")
 
@@ -533,6 +545,88 @@ REVIEWED_METRICS: Final = {
         seen_by="accounts.view_user",
         why="How long the oldest has waited, never whose it is.",
     ),
+    # Matches, uploads, and disputes (#813). Totals of all of them, hourly or
+    # daily (OD8), for who may open the list of matches (OD26). None is split by
+    # player, organizer, club, event, or application (OD3, OD6).
+    **{
+        name: ReviewedMetric(seen_by="matches.view_match", why=why, labels=labels)
+        for name, why, labels in (
+            (
+                "matches_recorded",
+                "How many came in on a day by kind of source, never from whom.",
+                _MATCH_KINDS,
+            ),
+            (
+                "counted_matches_by_source",
+                "The parts of the daily total of counted matches.",
+                _MATCH_KINDS,
+            ),
+            (
+                "match_confirm_times",
+                "How many matches took how long, in wide ranges (OD30). The page "
+                "shows no time for fewer than 5 matches, which could describe one.",
+                _CONFIRM_TIMES,
+            ),
+            (
+                "unusual_flags",
+                "The names of the rules, never which match or sender.",
+                (
+                    *("first_matches", "large_batch", "daily_volume"),
+                    *("player_daily_matches", "same_scores"),
+                ),
+            ),
+            (
+                "results_files",
+                "Daily totals. They name no file and no uploader.",
+                ("received", "processed", "failed"),
+            ),
+            (
+                "results_file_errors",
+                "Fixed codes. One that is not in the code counts as other.",
+                (
+                    *("not_utf8", "malformed", "bad_header", "no_rows"),
+                    *("too_many_rows", "expired", "voided", "other"),
+                ),
+            ),
+            (
+                "results_file_rows",
+                "Totals of the rows, counted in the database. No report is read.",
+                ("recorded", "duplicate", "failed"),
+            ),
+            (
+                "results_file_times",
+                "How long OPEN's own work took, in fixed ranges (OD30).",
+                _WAITS,
+            ),
+            ("bulk_voids_finished", "One daily total, never whose matches.", ("",)),
+            (
+                "matches_by_state",
+                "Totals of the whole ledger.",
+                ("pending", "confirmed", "voided"),
+            ),
+            ("open_disputes", "One total by the hour, never who disputes.", ("",)),
+            ("oldest_dispute_age", "An age by the hour. It names no match.", ("",)),
+            ("held_matches", "One total by the hour, never which ones.", ("",)),
+            ("oldest_hold_age", "An age by the hour. It names no match.", ("",)),
+            ("open_void_disputes", "One total by the hour, never who.", ("",)),
+            (
+                "oldest_void_dispute_age",
+                "An age by the hour. It names no match.",
+                ("",),
+            ),
+            (
+                "bulk_voids_open",
+                "Totals of OPEN's own work, never the typed reason or by whom.",
+                ("running", "late"),
+            ),
+            (
+                "matches_recorded_by_hour",
+                "When matches were recorded, for OPEN as a whole. Never when or "
+                "where one was played.",
+                ("",),
+            ),
+        )
+    },
 }
 
 # Each fact and section that all staff see, by its tab and its title. One

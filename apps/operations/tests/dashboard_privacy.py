@@ -99,6 +99,7 @@ from apps.matches.models import (
     BulkVoidScope,
     ConfirmationDecision,
     FlagReason,
+    FlagRule,
     Match,
     MatchConfirmation,
     MatchFlag,
@@ -109,6 +110,7 @@ from apps.matches.models import (
     NoticeKind,
     RatingFormat,
     ResultsFile,
+    ResultsFileStatus,
     SubmissionBatch,
     Team,
     VoidDispute,
@@ -595,6 +597,69 @@ def _make_match_records(
         requested_by=account,
         reason=f"{MARK} reason",
     )
+    _make_finished_match_work(held, player, account)
+
+
+def _make_finished_match_work(match: Match, player: Player, account: "_User") -> None:
+    """What the panels of #813 count besides (all but the open cases above): on a
+    day that has ended, a match that both teams confirmed, an unusual flag, and
+    results files and bulk voids of each outcome. Of each number at least one is
+    not zero."""
+    before, day = (timezone.now() - timedelta(days=days) for days in (3, 2))
+
+    def times(row: models.Model, **values: Any) -> None:
+        # As a raw write would: a ledger row refuses an update.
+        models.QuerySet(model=type(row)).filter(pk=row.pk).update(**values)
+
+    # Voided since, so it waits for no rating.
+    confirmed, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [player], Team.B: [_player(9, GenderDivision.WOMENS)]},
+        confirm=[(Team.A, 0), (Team.B, 0)],
+        status=MatchStatus.VOIDED,
+        location=f"{MARK} location",
+    )
+    times(confirmed, created_at=before)
+    for row in MatchConfirmation.objects.filter(match=confirmed):
+        times(row, created_at=day)
+    flag = MatchFlag.objects.create(
+        match=match,
+        reason=FlagReason.UNUSUAL_SUBMISSION,
+        rule=FlagRule.LARGE_BATCH,
+    )
+    times(flag, created_at=day)
+    for status, error_code, finished_at in (
+        (ResultsFileStatus.DONE, "", day),
+        # Not a code of OPEN's.
+        (ResultsFileStatus.FAILED, MARK, None),
+    ):
+        batch = SubmissionBatch.objects.create(
+            submitted_by_user=account, event=match.event
+        )
+        made = ResultsFile.objects.create(
+            submission_batch=batch,
+            location=f"{MARK} location",
+            status=status,
+            error_code=error_code,
+            processed_at=day,
+            report=[
+                {
+                    "row": 1,
+                    "result": "recorded",
+                    "match": str(match.public_code),
+                    "issues": [{"message": MARK}],
+                }
+            ],
+        )
+        times(made, created_at=before)
+        BulkVoidRun.objects.create(
+            scope=BulkVoidScope.ORGANIZER,
+            submission_batch=batch,
+            requested_by=account,
+            reason=f"{MARK} reason",
+            created_at=before,
+            finished_at=finished_at,
+        )
 
 
 # CLAUDE.md, "Personal data": each identifying field, but the birth month,

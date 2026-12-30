@@ -24,7 +24,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Case, Count, Min, Model, Q, Value, When
 
-from apps.operations import review_queues
+from apps.operations import match_records, review_queues
 from apps.operations.audit_groups import GROUPS, AuditGroup
 from apps.operations.registry import (
     ALL_STAFF,
@@ -859,13 +859,6 @@ def read_rating_totals(now: datetime) -> Iterable[Reading]:
     ]
 
 
-@collector(COUNTED_MATCHES)
-def read_counted_matches(now: datetime) -> Iterable[Reading]:
-    from apps.matches.models import Match
-
-    return [Reading(COUNTED_MATCHES.name, Match.objects.counted().count())]
-
-
 @collector(PLAYERS_TOTAL)
 def read_players_total(now: datetime) -> Iterable[Reading]:
     from apps.players.models import Player
@@ -1484,3 +1477,249 @@ def read_data_exports(now: datetime) -> Iterable[Reading]:
             OLDEST_DATA_EXPORT_AGE.name, 0.0 if oldest is None else _age(oldest, now)
         ),
     ]
+
+
+# Matches, uploads, and disputes (#813)
+
+VIEW_MATCHES: Final = "matches.view_match"
+
+
+def _match_metric(
+    name: str,
+    title: str,
+    *,
+    typical: float,
+    cadence: Cadence = Cadence.DAY,
+    combine: Combine = Combine.TOTAL,
+    unit: Unit = Unit.COUNT,
+    labels: tuple[str, ...] = ("",),
+    ranking: bool = False,
+) -> Metric:
+    """A total counts whole days, or hours, that have ended."""
+    return Metric(
+        name=name,
+        title=title,
+        unit=unit,
+        cadence=cadence,
+        combine=combine,
+        seen_by=VIEW_MATCHES,
+        typical=typical,
+        labels=labels,
+        ranking=ranking,
+        finished=combine is Combine.TOTAL,
+    )
+
+
+def _open_now(
+    name: str, title: str, *, typical: float, labels: tuple[str, ...] = ("",)
+) -> Metric:
+    return _match_metric(
+        name,
+        title,
+        typical=typical,
+        cadence=Cadence.HOUR,
+        combine=Combine.HIGHEST,
+        labels=labels,
+    )
+
+
+def _oldest_now(name: str, title: str) -> Metric:
+    return _match_metric(
+        name,
+        title,
+        typical=9e4,
+        cadence=Cadence.HOUR,
+        combine=Combine.HIGHEST,
+        unit=Unit.SECONDS,
+    )
+
+
+MATCHES_RECORDED: Final = _match_metric(
+    "matches_recorded",
+    "Matches recorded by source and format",
+    typical=4,
+    labels=match_records.KINDS,
+)
+COUNTED_BY_SOURCE: Final = _match_metric(
+    "counted_matches_by_source",
+    "Counted matches by source and format",
+    typical=250,
+    combine=Combine.LAST,
+    labels=match_records.KINDS,
+)
+CONFIRM_TIMES: Final = _match_metric(
+    "match_confirm_times",
+    "Matches that their players confirmed, by how long that took",
+    typical=1,
+    labels=match_records.CONFIRM_LABELS,
+)
+UNUSUAL_FLAGS: Final = _match_metric(
+    "unusual_flags",
+    "Unusual submission flags by rule",
+    typical=0.5,
+    labels=match_records.FLAG_RULES,
+)
+RESULTS_FILES: Final = _match_metric(
+    "results_files",
+    "Results files received, processed, and failed",
+    typical=2,
+    labels=match_records.FILE_ENDS,
+)
+RESULTS_FILE_ERRORS: Final = _match_metric(
+    "results_file_errors",
+    "Failed results files by error code",
+    typical=0.1,
+    labels=match_records.FILE_ERRORS,
+    ranking=True,
+)
+RESULTS_FILE_ROWS: Final = _match_metric(
+    "results_file_rows",
+    "Rows of results files by result",
+    typical=30,
+    labels=match_records.ROW_RESULTS,
+)
+RESULTS_FILE_TIMES: Final = _match_metric(
+    "results_file_times",
+    "Results files by how long they took to process",
+    typical=0.5,
+    labels=task_counters.WAIT_LABELS,
+)
+BULK_VOIDS_FINISHED: Final = _match_metric(
+    "bulk_voids_finished", "Bulk voids finished", typical=0.2
+)
+# Without the disputed ones, which are ``OPEN_DISPUTES``.
+MATCHES_BY_STATE: Final = _match_metric(
+    "matches_by_state",
+    "Matches in each state",
+    typical=600,
+    cadence=Cadence.HOUR,
+    combine=Combine.LAST,
+    labels=match_records.OTHER_STATES,
+)
+OPEN_DISPUTES: Final = _open_now("open_disputes", "Open disputes", typical=2)
+OLDEST_DISPUTE: Final = _oldest_now("oldest_dispute_age", "Age of the oldest dispute")
+HELD_MATCHES: Final = _open_now("held_matches", "Held matches", typical=3)
+OLDEST_HOLD: Final = _oldest_now("oldest_hold_age", "Age of the oldest hold")
+OPEN_VOID_DISPUTES: Final = _open_now(
+    "open_void_disputes", "Voided matches with an open dispute", typical=1
+)
+OLDEST_VOID_DISPUTE: Final = _oldest_now(
+    "oldest_void_dispute_age", "Age of the oldest dispute of a void"
+)
+BULK_VOIDS_OPEN: Final = _open_now(
+    "bulk_voids_open",
+    "Bulk voids that are not finished",
+    typical=0.1,
+    labels=match_records.OPEN_RUNS,
+)
+MATCHES_RECORDED_BY_HOUR: Final = _match_metric(
+    "matches_recorded_by_hour",
+    "Matches recorded in each hour",
+    typical=1.5,
+    cadence=Cadence.HOUR,
+)
+
+
+def _all_labels(metric: Metric, counts: Mapping[str, float]) -> list[Reading]:
+    """A reading of each label, 0 for one that has no count."""
+    return [
+        Reading(metric.name, counts.get(label, 0), label) for label in metric.labels
+    ]
+
+
+def _in_ranges(
+    metric: Metric, seconds: Iterable[float], bounds: Sequence[int]
+) -> list[Reading]:
+    """How many of the times fall in each range (OD30)."""
+    return _all_labels(
+        metric, Counter(response_times.label_for(one, bounds) for one in seconds)
+    )
+
+
+def _count_and_age(
+    count: Metric, age: Metric, found: match_records.Open, now: datetime
+) -> list[Reading]:
+    """An age that no row tells is left out."""
+    if not found.count:
+        return [Reading(count.name, 0), Reading(age.name, 0)]
+    ages = [] if found.oldest is None else [Reading(age.name, _age(found.oldest, now))]
+    return [Reading(count.name, found.count), *ages]
+
+
+@collector(MATCHES_RECORDED)
+def read_matches_recorded(day: datetime) -> Iterable[Reading]:
+    counts = match_records.recorded_by_kind(day, day + Cadence.DAY.value)
+    return _all_labels(MATCHES_RECORDED, counts)
+
+
+@collector(COUNTED_MATCHES, COUNTED_BY_SOURCE)
+def read_counted_matches(now: datetime) -> Iterable[Reading]:
+    """The total is the sum of the others, so the two always agree."""
+    counts = match_records.counted_by_kind()
+    return [
+        Reading(COUNTED_MATCHES.name, sum(counts.values())),
+        *_all_labels(COUNTED_BY_SOURCE, counts),
+    ]
+
+
+@collector(CONFIRM_TIMES)
+def read_confirm_times(day: datetime) -> Iterable[Reading]:
+    times = match_records.confirm_times(day, day + Cadence.DAY.value)
+    return _in_ranges(CONFIRM_TIMES, times, match_records.CONFIRM_BOUNDS)
+
+
+@collector(UNUSUAL_FLAGS)
+def read_unusual_flags(day: datetime) -> Iterable[Reading]:
+    counts = match_records.unusual_flags(day, day + Cadence.DAY.value)
+    return _all_labels(UNUSUAL_FLAGS, counts)
+
+
+@collector(RESULTS_FILES, RESULTS_FILE_ERRORS, RESULTS_FILE_ROWS, RESULTS_FILE_TIMES)
+def read_results_files(day: datetime) -> Iterable[Reading]:
+    found = match_records.results_files(day, day + Cadence.DAY.value)
+    return [
+        *_all_labels(RESULTS_FILES, found.ends),
+        *_all_labels(RESULTS_FILE_ERRORS, found.errors),
+        *_all_labels(RESULTS_FILE_ROWS, found.rows),
+        *_in_ranges(RESULTS_FILE_TIMES, found.times, task_counters.WAIT_BOUNDS),
+    ]
+
+
+@collector(BULK_VOIDS_FINISHED)
+def read_bulk_voids_finished(day: datetime) -> Iterable[Reading]:
+    count = match_records.bulk_voids_finished(day, day + Cadence.DAY.value)
+    return [Reading(BULK_VOIDS_FINISHED.name, count)]
+
+
+@collector(MATCHES_BY_STATE, OPEN_DISPUTES, OLDEST_DISPUTE)
+def read_match_states(now: datetime) -> Iterable[Reading]:
+    states = match_records.matches_by_state()
+    disputes = match_records.Open(
+        states.get(match_records.DISPUTED, 0), match_records.oldest_dispute()
+    )
+    return [
+        *_all_labels(MATCHES_BY_STATE, states),
+        *_count_and_age(OPEN_DISPUTES, OLDEST_DISPUTE, disputes, now),
+    ]
+
+
+@collector(HELD_MATCHES, OLDEST_HOLD)
+def read_held_matches(now: datetime) -> Iterable[Reading]:
+    return _count_and_age(HELD_MATCHES, OLDEST_HOLD, match_records.held(), now)
+
+
+@collector(OPEN_VOID_DISPUTES, OLDEST_VOID_DISPUTE)
+def read_void_disputes(now: datetime) -> Iterable[Reading]:
+    found = match_records.void_disputes()
+    return _count_and_age(OPEN_VOID_DISPUTES, OLDEST_VOID_DISPUTE, found, now)
+
+
+@collector(BULK_VOIDS_OPEN)
+def read_open_bulk_voids(now: datetime) -> Iterable[Reading]:
+    return _all_labels(BULK_VOIDS_OPEN, match_records.open_bulk_voids(now))
+
+
+@collector(MATCHES_RECORDED_BY_HOUR)
+def read_matches_of_an_hour(hour: datetime) -> Iterable[Reading]:
+    count = match_records.recorded(hour, hour + Cadence.HOUR.value).count()
+    return [Reading(MATCHES_RECORDED_BY_HOUR.name, count)]
