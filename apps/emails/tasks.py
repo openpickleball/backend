@@ -10,6 +10,7 @@ the address. Both are safe to run twice: tasks are acknowledged late.
 import logging
 import random
 import smtplib
+from collections import Counter
 from datetime import timedelta
 
 import requests
@@ -25,9 +26,11 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.emails.groups import group_of
 from apps.emails.models import QueuedEmail
 from apps.emails.services import build_message
-from config import service_calls
+from config import delivery_counts, service_calls
+from config.delivery_counts import EmailEnd
 from config.service_calls import Result, Service
 
 logger = logging.getLogger(__name__)
@@ -194,11 +197,14 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     # Without a start, the provider was never called.
     took = None if began is None else service_calls.clock() - began
     result = None if began is None else _result(failure)
-    # Each branch counts the call after the row says what became of the email,
-    # so nothing that goes wrong while counting can send it again.
+    group = group_of(row.template)
+    # Each branch counts the call and the email after the row says what became
+    # of it, so nothing that goes wrong while counting can send it again.
     if failure is None:
         row.delete()
+        waited = (timezone.now() - row.created_at).total_seconds()
         service_calls.record_at_end(Service.EMAIL, result, took)
+        delivery_counts.count_email(EmailEnd.SENT, group, waited=waited)
         return
     error = type(failure).__name__
     status = _status(failure)
@@ -206,6 +212,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
         countdown = retry_countdown(self.request.retries)
         _release(row, countdown)
         service_calls.record_at_end(Service.EMAIL, result, took)
+        delivery_counts.count_email(EmailEnd.RETRIED, group)
         raise self.retry(
             exc=EmailSendRetry(
                 f"queued email {row.pk} ({row.template}): {error}, status {status}"
@@ -220,6 +227,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
             error,
         )
         service_calls.record_at_end(Service.EMAIL, result, took)
+        delivery_counts.count_email(EmailEnd.RETRIED, group)
         raise EmailSendFailed(f"queued email {row.pk}: {error}") from None
     logger.error(
         "Queued email %s (%s) not sent: %s, status %s. Deleted.",
@@ -230,6 +238,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     )
     row.delete()
     service_calls.record_at_end(Service.EMAIL, result, took)
+    delivery_counts.count_email(EmailEnd.FAILED, group)
 
 
 @shared_task(
@@ -246,12 +255,23 @@ def sweep_queued_emails() -> dict[str, int]:
     attempt time is set to one lease ago, as the send task's retry does:
     the queued task can claim it at once, and later sweeps skip it for
     most of an hour, so a worker that is down or behind does not collect
-    one more task per row at every sweep. Returns only the two counts.
+    one more task per row at every sweep. The deleted rows count as failed
+    emails (#811), after everything else is done. Returns only the two counts.
     Safe to run twice: the send task skips a row another run holds, and
     does nothing for a row that is gone.
     """
     now = timezone.now()
-    deleted, _ = QueuedEmail.objects.filter(created_at__lt=now - EXPIRY).delete()
+    expired = QueuedEmail.objects.filter(created_at__lt=now - EXPIRY)
+    with transaction.atomic():
+        # The locks keep a send task from deleting one of them in between, so
+        # the groups are those of the rows that are deleted here.
+        groups = Counter(
+            group_of(template)
+            for template in expired.select_for_update()
+            .order_by("pk")
+            .values_list("template", flat=True)
+        )
+        deleted, _ = expired.delete()
     cutoff = now - STUCK_AFTER
     stuck = (
         QueuedEmail.objects.filter(created_at__lt=cutoff)
@@ -276,4 +296,7 @@ def sweep_queued_emails() -> dict[str, int]:
             send_queued_email.delay(queued_email_id)
         requeued += len(batch)
         last_id = batch[-1]
+    for group, number in groups.items():
+        delivery_counts.count_email(EmailEnd.FAILED, group, number=number)
+    delivery_counts.mark_day()
     return {"deleted": deleted, "requeued": requeued}
