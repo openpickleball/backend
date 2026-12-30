@@ -152,7 +152,8 @@ class _FlagInline(admin.TabularInline[MatchFlag, Match]):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[MatchFlag]:
         # Signal flags are shown only as counts, in the Organizer review
-        # (#206) and in an app review (#560).
+        # (#206), in an app review (#560), and as daily totals of OPEN on the
+        # Operations pages (#813).
         return super().get_queryset(request).exclude(reason__in=SIGNAL_FLAG_REASONS)
 
     def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
