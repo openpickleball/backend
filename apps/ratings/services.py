@@ -81,6 +81,7 @@ from apps.ratings.engine_adapter import (
     snapshot_holds_match,
 )
 from apps.ratings.models import (
+    RECOMPUTE,
     EngineSnapshot,
     LiveUpdateRefusal,
     MatchUpdate,
@@ -198,13 +199,16 @@ def record_replay(
     *,
     spec_version: str | None = None,
     duration: timedelta | None = None,
+    reasons: Iterable[str] | None = None,
 ) -> RatingReplay:
     """Store one replay's provenance (hard rule 4) and return it.
 
     The spec version is ``spec_version`` when given (the recompute, #48,
     passes the version it replays under), otherwise
     ``settings.OPEN_RATING_SPEC_VERSION``. ``duration`` is how long the
-    replay took (#141), stored as given; None stores no duration. Raises ``ValidationError`` for a
+    replay took (#141), stored as given; None stores no duration.
+    ``reasons`` is why it ran (#812), each stored once and sorted; None
+    stores none. Raises ``ValidationError`` for a
     value the model refuses, before any write. No Audit
     Event: a replay itself changes no rating, and each rating it changes
     records its own through ``apply_rating()``.
@@ -229,6 +233,7 @@ def record_replay(
             settings.OPEN_RATING_SPEC_VERSION if spec_version is None else spec_version
         ),
         duration=duration,
+        reasons=None if reasons is None else sorted(set(reasons)),
     )
     replay.full_clean()
     replay.save()
@@ -1040,6 +1045,8 @@ def _replay_and_write(
     requests: list[RatingReplayRequest],
     replay_date: date,
     spec_version: str | None,
+    *,
+    by_hand: bool = False,
 ) -> _ReplayWrite:
     """Replay the counted ledger and store the result, under ``row``'s lock.
 
@@ -1052,11 +1059,22 @@ def _replay_and_write(
     The replay's ``duration`` (#141) runs from just before the ledger read
     to just after the engine returns: the row is insert-only, so the
     rating writes after it cannot be counted.
+
+    Its ``reasons`` (#812) are those of ``requests``, and ``recompute`` when
+    ``by_hand``.
     """
     started = monotonic()
     run = run_replay(counted_engine_matches(), replay_date)
     duration = timedelta(seconds=monotonic() - started)
-    replay = record_replay(run.provenance, spec_version=spec_version, duration=duration)
+    replay = record_replay(
+        run.provenance,
+        spec_version=spec_version,
+        duration=duration,
+        reasons=[
+            *(str(request.reason) for request in requests),
+            *([RECOMPUTE] if by_hand else []),
+        ],
+    )
     changes = _apply_replay(run, replay)
     _replace_match_updates(run, replay)
     _save_engine_snapshot(row, run)
@@ -1291,7 +1309,9 @@ def recompute_ratings(
                         "in a dry run."
                     )
                 replay_date = default_date if as_of is None else as_of
-                written = _replay_and_write(row, requests, replay_date, spec)
+                written = _replay_and_write(
+                    row, requests, replay_date, spec, by_hand=True
+                )
                 run = written.run
                 changes = written.changes
                 requests_cleared = len(requests)

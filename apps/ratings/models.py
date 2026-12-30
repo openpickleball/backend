@@ -44,6 +44,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import date
 from typing import Any, ClassVar, NoReturn
 
+from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -441,14 +442,42 @@ class _RatingValues(_LinkMessagesModel):
         )
 
 
+class ReplayReason(models.TextChoices):
+    """Why a replay was requested.
+
+    The ``MatchChange`` values (``apps.matches.signals``), plus ``late``
+    (a match played before a player's last match), ``replay_needed``
+    (a live update that could not be queued or failed in a worker), and
+    ``scheduled`` (the scheduled replay that moves inactive players'
+    reliability forward, #52, ADR 0060).
+    """
+
+    VOID = "void", "Void"
+    EDIT = "edit", "Edit"
+    DISPUTE = "dispute", "Dispute"
+    HOLD = "hold", "Hold"
+    RELEASE = "release", "Release"
+    LATE = "late", "Late match"
+    REPLAY_NEEDED = "replay_needed", "Replay needed"
+    SCHEDULED = "scheduled", "Scheduled replay"
+
+
+# Why a replay ran without a request: an operator ran ``recompute_ratings()``.
+RECOMPUTE = "recompute"
+# What ``RatingReplay.reasons`` may hold (#812).
+REPLAY_REASONS: tuple[str, ...] = (*ReplayReason.values, RECOMPUTE)
+
+
 class RatingReplay(_InsertOnlyModel):
     """One replay of the Ledger and its provenance (hard rule 4).
 
     The fields are ``engine_adapter.ReplayProvenance``'s, plus the rating
     spec version (``settings.OPEN_RATING_SPEC_VERSION``), plus ``duration``:
     a measurement, not provenance, of how long the replay took (#141),
-    empty for replays stored before it. Holds no personal data.
-    Append-only.
+    empty for replays stored before it. ``reasons`` is not provenance either:
+    why it ran (#812), the distinct reasons of the requests it took and
+    ``recompute``, in order of the alphabet, or None for a replay stored
+    before the field. Holds no personal data. Append-only.
     """
 
     created_at = models.DateTimeField(default=timezone.now, editable=False)
@@ -477,6 +506,17 @@ class RatingReplay(_InsertOnlyModel):
             "before the rating writes; empty for replays stored before this field"
         ),
     )
+    reasons = ArrayField(
+        models.CharField(
+            max_length=16,
+            choices=[*ReplayReason.choices, (RECOMPUTE, "Run by hand")],
+            error_messages=CHOICE_MESSAGES,
+        ),
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Why the replay ran; empty for replays stored before this field",
+    )
 
     objects = RatingReplayQuerySet.as_manager()
 
@@ -501,6 +541,12 @@ class RatingReplay(_InsertOnlyModel):
                 condition=Q(matches_counted__lte=models.F("matches_considered")),
                 name="ratings_ratingreplay_counted_within_considered",
                 violation_error_message=_COUNTED_WITHIN_CONSIDERED,
+            ),
+            # NULL passes: a replay from before the field, or one that the
+            # release before stores.
+            models.CheckConstraint(
+                condition=Q(reasons__contained_by=list(REPLAY_REASONS)),
+                name="ratings_ratingreplay_reasons_known",
             ),
         ]
 
@@ -794,26 +840,6 @@ class LiveUpdateRefusal(models.Model):
 
     def __str__(self) -> str:
         return f"Live update refusal {self.pk}"
-
-
-class ReplayReason(models.TextChoices):
-    """Why a replay was requested.
-
-    The ``MatchChange`` values (``apps.matches.signals``), plus ``late``
-    (a match played before a player's last match), ``replay_needed``
-    (a live update that could not be queued or failed in a worker), and
-    ``scheduled`` (the scheduled replay that moves inactive players'
-    reliability forward, #52, ADR 0060).
-    """
-
-    VOID = "void", "Void"
-    EDIT = "edit", "Edit"
-    DISPUTE = "dispute", "Dispute"
-    HOLD = "hold", "Hold"
-    RELEASE = "release", "Release"
-    LATE = "late", "Late match"
-    REPLAY_NEEDED = "replay_needed", "Replay needed"
-    SCHEDULED = "scheduled", "Scheduled replay"
 
 
 class RatingReplayRequest(models.Model):
