@@ -939,7 +939,8 @@ QUESTIONS_OVERDUE: Final = Metric(
     cadence=Cadence.HOUR,
     combine=Combine.HIGHEST,
     seen_by=MODERATOR_QUESTIONS.seen_by,
-    typical=0.05,
+    # Mostly 0. In made-up data a spike of a single hour must still reach 1.
+    typical=1 / 3,
 )
 
 
