@@ -23,6 +23,7 @@ from apps.emails.status import email_status
 from apps.operations import (
     data_stores,
     release_tab,
+    request_health,
     security_tab,
     service_health,
     task_health,
@@ -435,6 +436,36 @@ def _count_fact(title: str, seen_by: str, count: Callable[[View], int]) -> Fact:
 
 
 TABS: Final = (
+    Tab(
+        slug="requests",
+        title="Requests",
+        judge=request_health.judge,
+        facts=(
+            Fact("Server errors", ALL_STAFF, request_health.server_errors_text),
+            Fact("How busy the web is", ALL_STAFF, request_health.busy_text),
+            Fact("Most requests at once", ALL_STAFF, request_health.at_once_text),
+        ),
+        facts_title="In the past 15 minutes",
+        note="The number of requests, the error rate, the response times by "
+        "area, and the 429 answers leave out the sign-in area, so that nobody "
+        "can work out how many people sign in. p50 and p95 are estimates from "
+        "counts in ranges. Health checks and static files are not counted.",
+        sections=(
+            Section(
+                "Failing and slow operations",
+                ALL_STAFF,
+                "admin/operations/failing_operations.html",
+                request_health.operations,
+            ),
+            Section(
+                "Refused partner requests",
+                ALL_STAFF,
+                "admin/operations/partner_errors.html",
+                request_health.partner_errors,
+            ),
+        ),
+        charts=request_health.CHARTS,
+    ),
     Tab(
         slug="tasks",
         title="Tasks",

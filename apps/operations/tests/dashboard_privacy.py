@@ -1134,13 +1134,21 @@ def facts_and_sections(tab: Tab) -> tuple[Fact | Section, ...]:
 def check_open_parts(
     tabs: Iterable[Tab], reviewed: Mapping[tuple[str, str], str]
 ) -> list[str]:
-    """Each fact and section for all staff. This is what finds a new tab
-    without a permission: the server does what the part declares."""
+    """Each fact and section for all staff, and each chart that opens a metric
+    that they may not see. This is what finds a new tab without a permission:
+    the server does what the part declares."""
+    tabs = list(tabs)
     parts = {
         (tab.slug, part.title)
         for tab in tabs
         for part in facts_and_sections(tab)
         if part.seen_by == ALL_STAFF
+    } | {
+        (tab.slug, chart.title)
+        for tab in tabs
+        for chart in tab.charts
+        if chart.seen_by == ALL_STAFF
+        and registry.get_metric(chart.metric).seen_by != ALL_STAFF
     }
     return [
         *(

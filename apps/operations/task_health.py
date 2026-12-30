@@ -33,7 +33,6 @@ from apps.charts.components import (
     Unit,
     value_text,
 )
-from apps.operations import registry
 from apps.operations.collectors import (
     TASK_COUNTS,
     TASK_FAILURES,
@@ -48,7 +47,6 @@ from apps.operations.dashboard import (
     time_text,
 )
 from config import counters, operations, scheduled_jobs, task_counters
-from config.counters import WINDOW_SECONDS
 from config.scheduled_jobs import JobState, JobStatus
 from config.task_counters import EntryState
 
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
 
 HEATMAP_DAYS: Final = 30
 LONGEST_SHOWN: Final = 10
-_HOUR: Final = timedelta(hours=1)
 _WEEK: Final = timedelta(days=7)
 
 
@@ -82,21 +79,11 @@ def counted(view: View) -> Counted:
 
     if not view.cache_answers:
         raise Unavailable
-    # An older hour is stored already or stays a gap, here as in the charts.
-    first = services.first_known_step(view.now, _HOUR)
-    stored = view.check("stored_task_hours", lambda: _stored_hours(first))
-    starts = (
-        []
-        if stored.value is None
-        else [
-            at
-            for n in range((view.now - first) // timedelta(seconds=WINDOW_SECONDS) + 1)
-            if registry.floor(
-                at := first + timedelta(seconds=n * WINDOW_SECONDS), _HOUR
-            )
-            not in stored.value
-        ]
+    stored = view.check(
+        "stored_task_hours",
+        lambda: services.windows_without_hour(TASKS_ENDED.name, view.now),
     )
+    starts = stored.value or []
 
     def read() -> Counted:
         running, workers, last_start, last_unfinished, *windows = counters.read(
@@ -125,12 +112,6 @@ def counted(view: View) -> Counted:
         )
 
     return view.need("task_counters", read, database=False)
-
-
-def _stored_hours(since: datetime) -> set[datetime]:
-    from apps.operations import services
-
-    return services.read_times(TASKS_ENDED.name, since)
 
 
 def _recent(view: View) -> dict[datetime, dict[str, int]] | None:

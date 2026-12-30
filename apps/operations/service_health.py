@@ -14,14 +14,14 @@ describes the player's device.
 """
 
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from django.conf import settings
 
-from apps.charts.components import ChartKind, ChartSeries, Point, Status
+from apps.charts.components import ChartKind, ChartSeries, Status
 from apps.operations.collectors import (
     CHARTED_SERVICES,
     SERVICE_CALL_TIMES,
@@ -36,6 +36,7 @@ from apps.operations.dashboard import (
     View,
     time_text,
 )
+from apps.operations.percentiles import percentile_line
 from apps.operations.registry import Unit
 from apps.operations.thresholds import (
     PASSWORDS_QUIET_AFTER,
@@ -43,7 +44,7 @@ from apps.operations.thresholds import (
     SERVICE_QUIET_AFTER,
     SERVICE_WARNING,
 )
-from config import response_times, service_calls
+from config import service_calls
 from config.service_calls import Result, Service, State
 
 if TYPE_CHECKING:
@@ -223,36 +224,12 @@ def _by_result(found: "Sequence[Series]") -> list[ChartSeries]:
     return [ChartSeries(_RESULTS[Result(one.label)], one.points) for one in found]
 
 
-def _percentile_line(share: float) -> "Callable[[Sequence[Series]], ChartSeries]":
-    def line(found: "Sequence[Series]") -> ChartSeries:
-        # Every range of a step is stored together. Only made-up history may
-        # lack some, and then the newest step can be missing from one.
-        steps = zip(*(one.points for one in found), strict=False)
-        labels = [one.label for one in found]
-        return ChartSeries(
-            f"about p{share * 100:.0f}",
-            tuple(
-                Point(
-                    step[0].at,
-                    response_times.percentile(
-                        {
-                            label: point.value or 0
-                            for label, point in zip(labels, step, strict=True)
-                        },
-                        share,
-                    ),
-                    any(point.incomplete for point in step),
-                )
-                for step in steps
-            ),
-        )
-
-    return line
-
-
 def _percentiles(found: "Sequence[Series]") -> list[ChartSeries]:
     """OD30: worked out from the counts of the whole step."""
-    return [_percentile_line(share)(found) for share in (0.5, 0.95)]
+    return [
+        percentile_line(f"about p{share * 100:.0f}", found, share)
+        for share in (0.5, 0.95)
+    ]
 
 
 def _charts(service: Service, title: str) -> tuple[HistoryChart, HistoryChart]:

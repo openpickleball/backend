@@ -252,6 +252,7 @@ class Runbook(StrEnum):
     RELEASE = "a-release-is-not-complete"
     STATUS_CHECKS = "the-status-page-checks-stopped"
     OUTSIDE_SERVICE = "an-outside-service-is-failing"
+    WEB_SERVER = "the-web-server-is-slow-failing-or-full"
     DATA_STORES = "a-data-store-is-filling-up"
     SECURITY_SPIKE = "sign-in-failures-or-refused-requests-spike"
     COMMON_CAUSES = "common-causes"
@@ -317,18 +318,23 @@ class Drawn:
     """What a chart shows when that is not the stored series as they are.
 
     ``lines`` gets the series after they were combined for the time range,
-    and ``unit`` is the unit of what it returns.
+    and ``unit`` is the unit of what it returns. ``seen_by`` is for lines that
+    more people may see than the numbers behind them, and those lines must
+    not tell the numbers. The privacy test wants a reason for each.
     """
 
     unit: Unit
     lines: "Callable[[Sequence[Series]], list[ChartSeries]]"
+    # Empty for who may see the metric.
+    seen_by: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class HistoryChart:
     """The stored samples of one metric, as lines or stacked bars.
 
-    Who may see it is the metric's own ``seen_by``. ``series_label`` names
+    Who may see it is the metric's own ``seen_by``, unless ``drawn`` has one.
+    ``series_label`` names
     the line of a metric without labels. ``drawn`` works the lines out from
     the stored series, such as percentiles from counts in ranges.
 
@@ -351,6 +357,8 @@ class HistoryChart:
 
     @property
     def seen_by(self) -> str:
+        if self.drawn is not None and self.drawn.seen_by:
+            return self.drawn.seen_by
         return registry.get_metric(self.metric).seen_by
 
     @property

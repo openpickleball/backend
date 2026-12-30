@@ -773,7 +773,7 @@ WEB_COUNTS: Final = (
 )
 
 
-def _highest(counts: Mapping[str, int], word: str) -> int | None:
+def highest(counts: Mapping[str, int], word: str) -> int | None:
     """The highest number of ``<word>:<second>``, or None without one."""
     return max(
         (count for name, count in counts.items() if name.startswith(f"{word}:")),
@@ -788,8 +788,8 @@ def read_requests(start: datetime) -> Iterable[Reading]:
     # Without a look at any process nothing is known (OD23).
     if not counts["looks"]:
         return []
-    at_once = {"requests": float(_highest(counts, "on") or 0)}
-    if processes := _highest(counts, "up"):
+    at_once = {"requests": float(highest(counts, "on") or 0)}
+    if processes := highest(counts, "up"):
         at_once["processes"] = processes
     return [
         *(

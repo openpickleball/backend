@@ -327,6 +327,17 @@ REVIEWED_METRICS: Final = {
 # Each fact and section that all staff see, by its tab and its title. One
 # behind a permission needs no entry, and a chart follows its metric.
 REVIEWED_OPEN_PARTS: Final = {
+    ("requests", "Server errors"): "Totals. Of the sign-in area only the errors "
+    "are named, which OD32 lets all staff see.",
+    ("requests", "How busy the web is"): "A share of the time of all processes.",
+    ("requests", "Most requests at once"): "Two numbers of processes.",
+    ("requests", "Failing and slow operations"): "Operation ids from the code, "
+    "only for errors and slow requests (OD5), and never of the sign-in area.",
+    ("requests", "Refused partner requests"): "Codes of the public reference, "
+    "with totals of all partners. It names no partner (OD3).",
+    ("requests", "Response time of the sign-in area"): "p50 and p95, which OD32 "
+    "lets all staff see. They are the ends of fixed ranges, so they do not "
+    "change with the number of sign-ins behind them.",
     ("tasks", "Last worker heartbeat"): "A time that a scheduled task writes.",
     ("tasks", "Scheduled tasks"): "Names from the settings, with times and counts.",
     ("tasks", "Workers"): "Queue names. A worker has a number, never its host.",

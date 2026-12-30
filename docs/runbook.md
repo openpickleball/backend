@@ -451,6 +451,36 @@ The Release tab warns when the last successful check that OPEN knows of is over 
 2. If the alert was just switched on, the cache was just cleared, or the worker or beat has just come back, wait 15 minutes for the next run.
 3. If the task runs and the warning stays, search the worker's log for "Status page alert: the runs could not be read". It gives the reason. The Sentry issue follows after about an hour.
 
+### The web server is slow, failing, or full
+
+The Requests tab of the staff Operations page links here when many requests end in a server error, when the web processes are busy at least 80% of the time (a problem from 90%), when a request ran over the time limit, or when the web counted nothing. It judges the past 15 minutes. The sign-in area has its own limit, because its number of requests is not shown (ADR 0165, OD32).
+
+**Server errors.**
+
+1. Look at "Server errors by area" and at "Most server errors" on the tab: they name the area and the operation. "other" is an address outside the API, such as the admin.
+2. Open the newest issues in Sentry (step 3), or search the web's log for the errors and their request IDs (step 2).
+3. If they began at a release line in the charts, deploy the release before it: see the README, "Releases and deploys".
+4. If Postgres or Valkey is down, start with [Common causes](#common-causes).
+
+**The web processes are full.** Each process handles one request at a time. When all are busy, the next request waits, and players see a slow app. "Most requests at once" shows how many were in use, and of how many.
+
+1. Look at "Most requests over a second". One operation that leads the list, or a step up in its p95, points at a slow query. Look for it in Sentry, and look at the CPU, the locks, and the connections on the Data stores tab.
+2. Look at "Requests per minute by result" and at "429 answers by area". Many more requests than usual, with many 429 answers, are one client that asks too much. Its requests are limited already.
+3. If the traffic is real and stays, raise `WEB_CONCURRENCY` when the memory allows it, or choose a larger size for the `web` component.
+
+**Requests over the time limit.** gunicorn stops a process whose request runs for more than 30 seconds, and starts a new one. The player gets an error.
+
+1. Search the web's log for "WORKER TIMEOUT" at that time. The lines before it tell what the process did.
+2. Look at the longest open transaction and the locks on the Data stores tab. A request that waits for a lock ends this way.
+
+**Restarts.** A restart without a timeout is a process that ended by itself, most likely for lack of memory. Look at the memory of the `web` component (step 2). The start of a deploy is not counted as a restart.
+
+**The web counted nothing.** If the page opens, the web works, but its counts do not reach Valkey.
+
+1. Search the web's log for "The counters were not written" and "The counters were slow". Valkey failed or was slow: see [Common causes](#common-causes).
+2. "The requests were not counted" is an error in OPEN's own code. The requests themselves were answered as usual.
+3. Without any of these lines, restart the `web` component in the App Platform console. Until then nothing else is wrong: the counters never hold up a request.
+
 ### A data store is filling up
 
 The Data stores tab of the staff Operations page links here when the disk of Postgres, the connections to it, or the memory of Valkey is at 80% (a warning) or 90% (a problem) of its limit, or when a transaction of OPEN's own has been open for over an hour. The DigitalOcean alerts for the disk and the memory start at 80% too.

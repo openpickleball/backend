@@ -63,3 +63,25 @@ def test_od30_a_percentile_is_worked_out_inside_its_range(
 @pytest.mark.parametrize("counts", [{}, {"to_50ms": 0, "over_25000ms": 0}])
 def test_without_calls_there_is_no_percentile(counts: dict[str, float]) -> None:
     assert response_times.percentile(counts, 0.5) is None
+    assert response_times.percentile_at_most(counts, 0.5) is None
+
+
+@pytest.mark.parametrize(
+    ("counts", "share", "seconds"),
+    [
+        ({"to_200ms": 1}, 0.5, 0.2),
+        ({"to_200ms": 1}, 0.95, 0.2),
+        ({"to_50ms": 10, "to_800ms": 10}, 0.5, 0.05),
+        ({"to_50ms": 9, "to_800ms": 10}, 0.5, 0.8),
+        ({"to_50ms": 10, "to_800ms": 10}, 0.95, 0.8),
+        ({"to_50ms": 95, "to_3000ms": 5}, 0.95, 0.05),
+        # The last range has no end.
+        ({"over_25000ms": 3}, 0.5, 25.0),
+    ],
+)
+def test_od32_the_end_of_the_range_tells_no_number_of_calls(
+    counts: dict[str, float], share: float, seconds: float
+) -> None:
+    for factor in (1, 7):
+        more = {label: factor * count for label, count in counts.items()}
+        assert response_times.percentile_at_most(more, share) == seconds

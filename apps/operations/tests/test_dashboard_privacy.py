@@ -27,8 +27,8 @@ from django.utils import timezone
 from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
-from apps.operations.dashboard import Fact, HistoryChart, Tab
-from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading
+from apps.operations.dashboard import Drawn, Fact, HistoryChart, Tab
+from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading, Unit
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.operations.tests.dashboard_privacy import (
@@ -657,7 +657,7 @@ def test_a_guarded_part_that_is_opened_is_found() -> None:
             (tab.slug, part.title): "Made up."
             for part in parts
             if part.seen_by == ALL_STAFF
-        }
+        } | {key: why for key, why in REVIEWED_OPEN_PARTS.items() if key[0] == tab.slug}
         guarded = sorted(p.title for p in parts if p.seen_by != ALL_STAFF)
         opened = replace(
             tab,
@@ -669,6 +669,21 @@ def test_a_guarded_part_that_is_opened_is_found() -> None:
             f"{tab.slug}: {title!r} is open to all staff and not reviewed"
             for title in guarded
         ]
+
+
+def test_a_chart_that_opens_a_guarded_metric_is_found() -> None:
+    def tab(seen_by: str) -> Tab:
+        drawn = Drawn(Unit.COUNT, lambda found: [], seen_by=seen_by)
+        return Tab(
+            "made-up",
+            "Made up",
+            charts=(HistoryChart("a", "A", "sign_in_times", "A", drawn=drawn),),
+        )
+
+    assert check_open_parts((tab(""),), {}) == []
+    assert check_open_parts((tab(ALL_STAFF),), {}) == [
+        "made-up: 'A' is open to all staff and not reviewed"
+    ]
 
 
 def test_an_old_or_empty_review_of_a_part_is_found() -> None:
