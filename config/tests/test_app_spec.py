@@ -186,6 +186,9 @@ LITERALS = {
     "OPERATIONS_RUNBOOK_URL": (
         "https://github.com/openpickleball/backend/blob/main/docs/runbook.md"
     ),
+    # The sizes of the two clusters (#809).
+    "OPERATIONS_POSTGRES_DISK_GIB": "10",
+    "OPERATIONS_VALKEY_MEMORY_GIB": "1",
     # Passkeys for staff on the admin's own origin (#466, ADR 0158).
     "ADMIN_WEBAUTHN_ORIGIN": "https://api.openpb.org",
     # Sign in with Google (#177, ADR 0151). The client id is public.

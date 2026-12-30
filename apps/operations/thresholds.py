@@ -7,8 +7,9 @@ are judged by ``email_status()``, ``webhook_status()``, and
 Scheduled tasks are judged by ``config.scheduled_jobs``, so the dashboard and
 the alert agree.
 
-The first panel for hosting (#810) or the data stores (#809) puts its 80%
-limits here. Keep them equal to the alerts in ``.do/production.yaml``.
+The first panel for hosting (#810) puts its 80% limits here. Keep them equal
+to the alerts in ``.do/production.yaml``. Those of the data stores (#809)
+equal the alerts that ``docs/runbook.md`` lists.
 
 This module imports no model, so any process loads it cheaply.
 """
@@ -40,10 +41,30 @@ SERVICE_QUIET_AFTER: Final = timedelta(days=1)
 # this counts from the start of that day.
 PASSWORDS_QUIET_AFTER: Final = timedelta(days=8)
 
+# How full the disk, the memory, or the connections of a data store may be, in
+# percent. The DigitalOcean alerts of both clusters are at the first one.
+FULL_WARNING: Final = 80
+FULL_PROBLEM: Final = 90
+# A transaction open for longer keeps Postgres from cleaning up. The longest
+# task may run for 30 minutes.
+TRANSACTION_WARNING: Final = timedelta(hours=1)
+
 
 def email_delay() -> timedelta:
     """How long an email may wait before the public status says delayed."""
     return timedelta(seconds=settings.OPEN_EMAIL_DELAY_THRESHOLD_SECONDS)
+
+
+def postgres_disk_bytes() -> int | None:
+    """The size of the Postgres disk, or None when it is not set."""
+    size: int | None = settings.OPERATIONS_POSTGRES_DISK_GIB
+    return None if size is None else size * 2**30
+
+
+def valkey_memory_bytes() -> int | None:
+    """The memory of the Valkey cluster, or None when it is not set."""
+    size: int | None = settings.OPERATIONS_VALKEY_MEMORY_GIB
+    return None if size is None else size * 2**30
 
 
 def status_check_delay() -> timedelta:

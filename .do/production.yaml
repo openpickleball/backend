@@ -112,6 +112,14 @@ envs:
   - key: OPERATIONS_RUNBOOK_URL
     value: https://github.com/openpickleball/backend/blob/main/docs/runbook.md
     scope: RUN_TIME
+  # The disk of open-production-pg and the memory of open-production-valkey,
+  # for the same pages (#809). Change them with the size of the cluster.
+  - key: OPERATIONS_POSTGRES_DISK_GIB
+    value: "10"
+    scope: RUN_TIME
+  - key: OPERATIONS_VALKEY_MEMORY_GIB
+    value: "1"
+    scope: RUN_TIME
   # Player profile pictures (#169, ADR 0107), in the private Space
   # open-storage, and Club pictures (#885, ADR 0172). Keep all five variables
   # set: without the Space every upload fails, and removed pictures are

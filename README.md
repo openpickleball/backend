@@ -210,6 +210,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `OPERATIONS_SENTRY_URL` | The same, to the project in Sentry. It holds account names. | no | yes | `https://<organization>.example.org/issues/` | console |
 | `OPERATIONS_STATUS_URL` | The same, to the public status page. | no | no | `https://status.example.org/` | spec |
 | `OPERATIONS_RUNBOOK_URL` | The same, to `docs/runbook.md`. A warning, a problem, or "Unavailable" links to its section there. | no | no | `https://code.example.org/docs/runbook.md` | spec |
+| `OPERATIONS_POSTGRES_DISK_GIB` | The size of the Postgres cluster's disk in whole GiB, 1 to 100000, for the same pages (#809). Empty means not known: the pages then show the size of the database without a limit. Change it when the cluster grows. | no | no | `10` | spec |
+| `OPERATIONS_VALKEY_MEMORY_GIB` | The same, for the memory of the Valkey cluster. Used only when Valkey gives no limit itself. | no | no | `1` | spec |
 | `PORT` | gunicorn's port. Default 8000. Process environment only. | no | no | `8000` | App Platform |
 | `WEB_CONCURRENCY` | gunicorn worker processes. Default 2. Process environment only. | no | no | `2` | default |
 

@@ -193,6 +193,26 @@ def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
     return int(value)
 
 
+_MAX_GIB = 100_000
+
+
+def _gib(name: str) -> int | None:
+    """A size in whole GiB from 1 to 100000, or None when unset or empty.
+
+    Only ASCII digits, at most 6, checked before the conversion. The error
+    names the variable and the range and never echoes the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9]{1,6}", value) or not 1 <= int(value) <= _MAX_GIB:
+        raise ImproperlyConfigured(
+            f"Set {name} to a whole number of GiB from 1 to {_MAX_GIB}, or "
+            "leave it empty (see .env.example)."
+        )
+    return int(value)
+
+
 _MAX_HOURS = 8760
 
 
@@ -3187,6 +3207,11 @@ OPERATIONS_APP_PLATFORM_URL = _link_url("OPERATIONS_APP_PLATFORM_URL")
 OPERATIONS_SENTRY_URL = _link_url("OPERATIONS_SENTRY_URL")
 OPERATIONS_STATUS_URL = _link_url("OPERATIONS_STATUS_URL")
 OPERATIONS_RUNBOOK_URL = _link_url("OPERATIONS_RUNBOOK_URL")
+# The disk of the Postgres cluster and the memory of the Valkey cluster, for
+# the Data stores tab (#809). None means not known: no database can tell the
+# size of its disk. Valkey's own limit wins when it gives one.
+OPERATIONS_POSTGRES_DISK_GIB = _gib("OPERATIONS_POSTGRES_DISK_GIB")
+OPERATIONS_VALKEY_MEMORY_GIB = _gib("OPERATIONS_VALKEY_MEMORY_GIB")
 
 if SENTRY_DSN:
     from config.sentry import init_sentry

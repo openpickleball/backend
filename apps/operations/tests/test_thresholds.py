@@ -42,6 +42,25 @@ def test_the_status_check_limit_allows_two_runs_of_its_task() -> None:
     assert thresholds.status_check_delay() < timedelta(seconds=CACHE_SECONDS)
 
 
+def test_the_shares_are_those_of_the_alerts() -> None:
+    """docs/runbook.md, "Alerts": the alerts of both clusters are at 80%."""
+    assert (thresholds.FULL_WARNING, thresholds.FULL_PROBLEM) == (80, 90)
+    # The longest task may run 30 minutes.
+    assert timedelta(hours=1) == thresholds.TRANSACTION_WARNING
+
+
+def test_the_sizes_of_the_data_stores(settings: Any) -> None:
+    settings.OPERATIONS_POSTGRES_DISK_GIB = 10
+    settings.OPERATIONS_VALKEY_MEMORY_GIB = 1
+    assert thresholds.postgres_disk_bytes() == 10_737_418_240
+    assert thresholds.valkey_memory_bytes() == 1_073_741_824
+
+    settings.OPERATIONS_POSTGRES_DISK_GIB = None
+    settings.OPERATIONS_VALKEY_MEMORY_GIB = None
+    assert thresholds.postgres_disk_bytes() is None
+    assert thresholds.valkey_memory_bytes() is None
+
+
 def test_it_loads_without_the_app_registry() -> None:
     """``config.operations`` and any process may import it."""
     result = subprocess.run(
