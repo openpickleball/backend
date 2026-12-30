@@ -254,7 +254,6 @@ def test_the_page_says_which_connections_it_may_not_look_into(
 
     assert rows["Connections by state"].startswith("1 active, 0 idle, ")
     assert "3 of another database user" in rows["Connections by state"]
-    assert rows["Longest open transaction"] == "none"
 
 
 def test_the_largest_tables_and_indexes(

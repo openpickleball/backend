@@ -362,6 +362,7 @@ def test_a_kept_reading_of_another_shape_gives_a_gap_once(
 
     assert _read("postgres_transactions", HOUR + STEP) == []
     assert {r.metric for r in _read("valkey_memory", HOUR + STEP)} == {"valkey_memory"}
+    _tell(monkeypatch, uptime_in_seconds=86_700)
     assert _read("postgres_transactions", HOUR + 2 * STEP)
     assert len(_read("valkey_memory", HOUR + 2 * STEP)) > 2
 
@@ -374,7 +375,8 @@ def _tell(monkeypatch: pytest.MonkeyPatch, **changed: int | None) -> None:
 
 
 LATER = {
-    "uptime_in_seconds": 86_700,
+    # 6 minutes more than before, the longest time between two reads here.
+    "uptime_in_seconds": 86_760,
     "total_commands_processed": 903_000,
     "keyspace_hits": 110,
     "keyspace_misses": 30,

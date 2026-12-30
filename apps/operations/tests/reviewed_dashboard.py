@@ -151,8 +151,8 @@ REVIEWED_METRICS: Final = {
     ),
     "postgres_connections": ReviewedMetric(
         seen_by=ALL_STAFF,
-        why="Totals of OPEN's own connections by state, never who holds one or "
-        "what it runs.",
+        why="Totals of all connections to the server by state, never who holds "
+        "one or what it runs.",
         labels=("total", "active", "idle", "idle_in_transaction", "other", "limit"),
     ),
     "postgres_oldest_transaction": ReviewedMetric(

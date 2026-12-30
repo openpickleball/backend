@@ -1250,6 +1250,8 @@ def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
             for name, number in VALKEY_INFO.items()
             if isinstance(number, int)
         }
+        # Up for at least the 5 minutes between two runs.
+        grown["uptime_in_seconds"] += 300 * more
         return {**grown, **dict.fromkeys(names_of_info, f"/{MARK}")}
 
     count = data_stores.postgres_counters

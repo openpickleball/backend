@@ -39,7 +39,10 @@ RUNBOOK_URL = "https://code.example.org/runbook.md"
 
 
 @pytest.fixture(autouse=True)
-def _clean_cache() -> Iterator[None]:
+def _clean_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # The real ones are those of the whole server, other tests included.
+    sessions = data_stores.PostgresSessions(4, 1, 2, 1, 0, 3, 22)
+    monkeypatch.setattr(data_stores, "postgres_sessions", lambda: sessions)
     cache.clear()
     yield
     cache.clear()

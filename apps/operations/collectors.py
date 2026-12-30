@@ -357,7 +357,7 @@ POSTGRES_TRANSACTIONS: Final = _five_minutes(
     ("committed", "rolled_back"),
 )
 POSTGRES_DEADLOCKS: Final = _five_minutes(
-    "postgres_deadlocks", "Deadlocks", Unit.COUNT, Combine.TOTAL, 0.01
+    "postgres_deadlocks", "Deadlocks", Unit.COUNT, Combine.TOTAL, 0.05
 )
 POSTGRES_HIT_RATE: Final = _five_minutes(
     "postgres_hit_rate",

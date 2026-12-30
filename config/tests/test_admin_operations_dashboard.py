@@ -238,6 +238,10 @@ def test_a_fragment_is_the_panel_of_the_page(
     sessions = data_stores.PostgresSessions(4, 1, 2, 1, 0, 3, 22)
     monkeypatch.setattr(data_stores, "postgres_sessions", lambda: sessions)
     monkeypatch.setattr(data_stores, "waiting_locks", lambda: 0)
+    relations = (data_stores.Relation("made_up", 1000),)
+    sizes = data_stores.RelationSizes(tables=relations, indexes=relations)
+    monkeypatch.setattr(data_stores, "relation_sizes", lambda: sizes)
+    monkeypatch.setattr(data_stores, "database_size", lambda: 5_000_000)
 
     page = _html(superuser_client, _url(name))
     fragment = _html(superuser_client, _url(name), FRAGMENT)
