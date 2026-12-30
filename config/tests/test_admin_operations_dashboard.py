@@ -299,27 +299,31 @@ def test_od19_only_a_page_load_of_ratings_loads_the_snapshot(
     assert re.search(r"none, checked \d\d:\d\d UTC", again)
 
 
-@pytest.mark.parametrize("time_range", RANGES)
+@pytest.mark.operations_history
 def test_a_page_runs_the_same_number_of_queries_with_a_full_history(
-    superuser_client: Client, time_range: str, monkeypatch: pytest.MonkeyPatch
+    superuser_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # On a loaded machine a history may take longer than the 2 seconds of a
     # check. The page then rolls back, which is more queries.
     monkeypatch.setattr("config.operations.OPERATIONS_CHECK_TIMEOUT_MS", 0)
 
-    def count(name: str) -> int:
-        with CaptureQueriesContext(connection) as queries:
-            _html(superuser_client, _url(name, time_range))
-        return len(queries)
+    def counts() -> dict[tuple[str, str], int]:
+        found = {}
+        for time_range in RANGES:
+            for name in PAGES:
+                with CaptureQueriesContext(connection) as queries:
+                    _html(superuser_client, _url(name, time_range))
+                found[time_range, name] = len(queries)
+        return found
 
-    empty = [count(name) for name in PAGES]
+    empty = counts()
     with connection.cursor() as cursor:
         # The release markers set a limit of their own for the rest of this
         # transaction, and the history may take longer to make.
         cursor.execute("SET LOCAL statement_timeout = 0")
     seed_operations(timezone.now(), random.Random(1))  # noqa: S311 - made-up data
 
-    assert [count(name) for name in PAGES] == empty
+    assert counts() == empty
 
 
 # A failure stays inside its part

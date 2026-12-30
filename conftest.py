@@ -31,6 +31,8 @@ period edge falls between making a code and using it (#642).
 every test.
 `_task_results_can_be_read` turns Celery's join flag off in every test, so
 reading a task's result does not depend on the tests that ran before it (#146).
+A test marked `operations_history` leaves no dead rows of the history it seeded
+(#808, `apps/operations/tests/history.py`).
 `django_db_setup` also turns autovacuum and JIT off in the test database, so a
 query's plan does not depend on when autovacuum comes (#780).
 """
@@ -59,6 +61,7 @@ from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
+from apps.operations.tests.history import empty_the_tables
 from apps.partners.views import RevokeTokenView, TokenView
 from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
@@ -111,7 +114,11 @@ def pytest_collection_modifyitems(
 
 
 @pytest.fixture(scope="session")
-def django_db_setup(django_db_setup: None, django_db_blocker: DjangoDbBlocker) -> None:
+def django_db_setup(
+    django_db_setup: None,
+    django_db_blocker: DjangoDbBlocker,
+    pytestconfig: pytest.Config,
+) -> Iterator[None]:
     """pytest-django's test database, with autovacuum and JIT off.
 
     Runs once in each pytest-xdist worker, on the worker's own database.
@@ -119,6 +126,29 @@ def django_db_setup(django_db_setup: None, django_db_blocker: DjangoDbBlocker) -
     with django_db_blocker.unblock(), connection.cursor() as cursor:
         turn_off_autovacuum(cursor)
         turn_off_jit(cursor)
+    pytestconfig.stash[_TEST_DATABASE] = django_db_blocker
+    yield
+    # Before pytest-django drops the test database: from then on the connection
+    # is to the developer's own.
+    del pytestconfig.stash[_TEST_DATABASE]
+
+
+# Set only while the connection is to the test database.
+_TEST_DATABASE = pytest.StashKey[DjangoDbBlocker]()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    """Empty the operations tables after a test that seeded a history (#808).
+
+    A hook and not a fixture: it has to run after the test's rollback. After the
+    last test the database itself is gone, and nothing is left to empty.
+    """
+    yield
+    blocker = item.config.stash.get(_TEST_DATABASE, None)
+    if blocker is not None and item.get_closest_marker("operations_history"):
+        with blocker.unblock():
+            empty_the_tables()
 
 
 @pytest.fixture

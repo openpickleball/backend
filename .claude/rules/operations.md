@@ -55,6 +55,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Never count a 429, a slow request, or an operation of the sign-in area, also not under `other`. Every total for all staff leaves the area out, except server errors. Its p50 and p95 are shown through `percentile_at_most()` only.
 - `Drawn.seen_by` opens a chart of a guarded metric. Use it only for lines that do not tell the counts, with an entry in `reviewed_dashboard.py`.
 - Tests get no watcher thread (`_no_request_counter_thread` in the root `conftest.py`).
+- A test that seeds a history of the whole registry has the marker `operations_history`, which empties the tables afterwards. Its dead rows would slow down the first read of a later test (`apps/operations/tests/history.py`). Tests in `apps/devdata/tests` seed one metric of each kind without it.
 
 ### Releases (#817, OD12)
 
