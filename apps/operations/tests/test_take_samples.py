@@ -14,6 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from apps.operations import registry
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import Cadence, Combine, Reading
+from apps.operations.review_queues import QUEUES
 from apps.operations.services import take_samples
 from apps.operations.tests.registering import make_metric, register
 from config import operations
@@ -25,6 +26,7 @@ NOW = datetime(2026, 12, 27, 12, 2, 30, tzinfo=UTC)
 SLOT = datetime(2026, 12, 27, 12, tzinfo=UTC)
 SECRET = "made-up secret detail"
 LOGGER = "apps.operations.services"
+QUEUE_NAMES = tuple(f"{queue.slug}_" for queue in QUEUES)
 
 
 class MadeUpError(Exception):
@@ -58,7 +60,10 @@ def test_one_sample_is_stored_for_each_registered_series() -> None:
 
     stored = _stored()
     data_stores = {row for row in stored if row[0].startswith(("postgres_", "valkey_"))}
-    assert stored - data_stores == {
+    queues = {row for row in stored if row[0].startswith(QUEUE_NAMES)}
+    assert {row[1:] for row in queues} == {("", SLOT, 0)}
+    assert len(queues) == 2 * len(QUEUES) + 1
+    assert stored - data_stores - queues == {
         *(
             ("queue_length", queue.name, SLOT, 4)
             for queue in settings.CELERY_TASK_QUEUES
