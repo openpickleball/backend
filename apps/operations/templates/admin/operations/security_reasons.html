@@ -1,0 +1,11 @@
+{% for table in section.tables %}<h4>{{ table.title }}</h4>
+{% if table.rows %}<table>
+<thead>
+<tr><th scope="col">Reason</th><th scope="col">Count</th></tr>
+</thead>
+<tbody>
+{% for name, count in table.rows %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>None in this time range.</p>
+{% endif %}{% endfor %}<p>In the time range of the charts.{% if section.whole_days %} Today is not in it.{% endif %}</p>

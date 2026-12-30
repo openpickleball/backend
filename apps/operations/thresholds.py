@@ -49,6 +49,14 @@ FULL_PROBLEM: Final = 90
 # task may run for 30 minutes.
 TRANSACTION_WARNING: Final = timedelta(hours=1)
 
+# A count of refusals in one hour that is worth a look (#816): at least this
+# many, and more than this many times the most that is usual at that hour.
+# First choices. Few refusals are noise, however unusual they are.
+SECURITY_SPIKE_LEAST: Final = 30
+SECURITY_SPIKE_FACTOR: Final = 3
+# How long a spike stays a warning.
+SECURITY_SPIKE_HOURS: Final = 3
+
 
 def email_delay() -> timedelta:
     """How long an email may wait before the public status says delayed."""

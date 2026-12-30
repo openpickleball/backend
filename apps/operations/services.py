@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 # How long each table is kept (OD13), in days.
 SAMPLE_DAYS: Final = 30
 DAILY_SAMPLE_DAYS: Final = 397
+# The usual range of an hour of the day comes from this many days, and is known
+# once that hour has a sample on at least ``USUAL_LEAST_DAYS`` of them (#816).
+USUAL_DAYS: Final = 28
+USUAL_LEAST_DAYS: Final = 10
 
 
 # How far back a finished step is still read (OD22): the counters in Valkey
@@ -636,3 +640,54 @@ def read_latest(
         .values_list("metric", "label", "at", "value")
     )
     return {(metric, label): (at, value) for metric, label, at, value in rows}
+
+
+def read_samples(
+    names: Iterable[str], since: datetime
+) -> dict[tuple[str, datetime], float]:
+    """The samples from ``since`` on of metrics without labels, by metric and
+    time. For the last hours only: it returns every row."""
+    metrics = [registry.get_metric(name).name for name in dict.fromkeys(names)]
+    rows = Sample.objects.filter(metric__in=metrics, label="", at__gte=since)
+    return {
+        (metric, at): value
+        for metric, at, value in rows.values_list("metric", "at", "value")
+    }
+
+
+# percentile_disc returns one of the stored values, so a count stays a whole
+# number, and one hour far out of range moves neither end.
+_USUAL: Final = """
+    SELECT metric, extract(hour FROM at AT TIME ZONE 'UTC')::int AS hour,
+           percentile_disc(0.1) WITHIN GROUP (ORDER BY value),
+           percentile_disc(0.9) WITHIN GROUP (ORDER BY value)
+    FROM operations_sample
+    WHERE metric = ANY(%(metrics)s) AND label = ''
+      AND at >= %(start)s AND at < %(end)s
+    GROUP BY metric, hour
+    HAVING count(*) >= %(least)s
+"""
+
+# The low and the high end of the usual range, by metric and UTC hour of day.
+type Usual = dict[tuple[str, int], tuple[float, float]]
+
+
+def read_usual(names: Iterable[str], now: datetime) -> Usual:
+    """What each hour of the day usually holds, for hourly metrics without
+    labels: 8 of 10 days are inside. One query.
+
+    From the last 4 weeks, without the hour that ``now`` is in. An hour of the
+    day with too few samples is left out: nothing is usual there yet.
+    """
+    end = registry.floor(now, Cadence.HOUR.value)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            _USUAL,
+            {
+                "metrics": [registry.get_metric(name).name for name in names],
+                "start": end - USUAL_DAYS * _ONE_DAY,
+                "end": end,
+                "least": USUAL_LEAST_DAYS,
+            },
+        )
+        return {(metric, hour): (low, high) for metric, hour, low, high in cursor}

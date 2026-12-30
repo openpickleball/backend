@@ -55,6 +55,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 - **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** the emails waiting, the oldest one, and whether emails and webhook events are on time, by the same rule as the public status page.
 - **Services:** whether the services OPEN does not run answer: Resend, DigitalOcean Spaces, the breached password check, push, and GitHub. OPEN never calls a service to test it, so the tab knows only what the last real calls did. "Off" means that the settings turn it off. For email it also means that a provider other than Resend is set. "No recent calls" means that OPEN recorded no call for a day (7 days for the password check), so nobody knows if it works. It also follows a cache clear, and calls made while counting was paused are missing. See [An outside service is failing](#an-outside-service-is-failing).
+- **Security:** how many sign-ins, two-factor codes, requests over a limit, partner tokens, outbound requests, and admin visits OPEN refused, by the hour and by reason. Also the staff Accounts with and without two-factor, when the oldest partner secret that is being replaced ends, and when Valkey's certificate does. Only superusers see this tab. It never shows who caused a refusal, and OPEN does not store it. The certificate is read when the page is loaded, not on a refresh. "No recent calls" on this tile means that no hour of the last 3 was counted. See [Sign-in failures or refused requests spike](#sign-in-failures-or-refused-requests-spike).
 - **Ratings:** the latest rating change, the oldest match not rated yet, the provisional ratings in singles and in doubles, and the ten most recent replays, with their versions and durations.
 - **Matches:** disputed or held matches. Only for staff who may view matches.
 - **Activity:** open moderator questions, overdue ones (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)). Each only for staff who may open that list.
@@ -393,6 +394,35 @@ The Services tab of the staff Operations page (#820) counts the calls that faile
 - **Status checks (GitHub):** see [The status page checks stopped](#the-status-page-checks-stopped).
 
 "A service call was not counted" in a log is an error in OPEN's own code. The call itself went as usual. A gap in all charts of the tab means that OPEN could not count, not that a service was down.
+
+### Sign-in failures or refused requests spike
+
+The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN refused at least 30 of one kind in one hour, and more than 3 times what is usual at that hour of the day. It warns only. These refusals mean that OPEN's checks and limits work. The question is why there are more of them.
+
+| Count | What it means | What is normal |
+| --- | --- | --- |
+| Failed sign-ins | A wrong password, an address without an Account, or a refused passkey, at sign-in and when a player confirms the password again | Some in every hour with many sign-ins |
+| Failed two-factor codes | A wrong code or passkey after a password that was right | Few |
+| Requests over a limit | A client sent more than OPEN allows | Few. One partner app or one shared network can cause many |
+| Refused partner tokens | An app used a token or a secret that is wrong, expired, or without the scope | Few. An expired token in each hour is normal for some apps |
+| Refused outbound requests | OPEN was given a URL that it must not call, mostly for a webhook endpoint | None or very few |
+| Refused admin visits | Somebody signed in without the right to it opened an admin page | None or very few |
+
+1. Look at the release lines on the charts. If the counts rise with a release, the release is the likely cause: a wrong form, a lost scope, or a new limit. See [Roll back a deploy](#roll-back-a-deploy).
+2. Look at "Refusals by reason", which shows where it happens.
+   - "Sign-in" and "Sign-in after too many failures" together with many failed sign-ins: somebody is trying passwords. The limits slow this down. Check on the Services tab that the breached password check works.
+   - "Token request with a wrong client ID or secret" or "Access token unknown, expired, or malformed": often one app after it rotated its secret. See whether "Oldest partner secret being replaced" has just ended.
+   - "Partner requests": one app sends too much.
+   - "The address is not public": somebody tries to make OPEN call an internal address. OPEN refused it.
+   - "Staff without two-factor": a new staff member has not set it up yet. See [A staff member lost their two-factor method](#a-staff-member-lost-their-two-factor-method).
+3. Many failed two-factor codes are the most serious sign: whoever sends them has passwords that work.
+4. If no release and no known app explains it, or if a refusal seems to have been passed, treat it as a security incident: follow [incident response](security/incident-response.md).
+
+The counts do not say who it was, on purpose (ADR 0165). Do not try to work it out from this page.
+
+A gap means that OPEN could not count in that hour: the API was down, or Valkey was. "A refusal was not counted" in the web or worker log is an error in OPEN's own code. The refusal itself worked as usual. The charts show the usual range once that hour of the day was counted on 10 days.
+
+If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOcean. It runs the cluster and should have renewed the certificate by then. OPEN cannot connect to Valkey once it has ended.
 
 ### The status page checks stopped
 
