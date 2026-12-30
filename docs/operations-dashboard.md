@@ -238,7 +238,7 @@ TimeChart(..., markers=page_markers(view))  # on a page: read once, never fails
 TimeChart(..., markers=release_markers(since))  # anywhere else
 ```
 
-They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is", up to a little over an hour for "Task runs by how they ended" and the charts of the Services tab, and up to about 25 hours for "Audit Events by group", which gets a day after it ended.
+They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is" and most charts of the Requests tab, up to a little over an hour for "Task runs by how they ended", the charts of the Services tab, and the hourly ones of the Requests tab (sign-in, server errors, 429 answers, and restarts), and up to about 25 hours for "Audit Events by group", which gets a day after it ended.
 
 ## The Data stores tab
 

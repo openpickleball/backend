@@ -379,7 +379,7 @@ For different releases, or a worker that has not reported:
 3. If the heartbeat is recent, compare the deployment of the `worker` component with the one of `web` on the Activity tab. Deploy the release again if the worker still has the old image.
 4. If both have the same image, search the worker's log for "The release of the worker was not stored". It names the kind of error.
 
-A release appears on every history chart of the Operations page as a line, at the time when the first web process reported it. It can take a little over an hour to appear on "Task runs by how they ended" and on the charts of the Services tab, a few minutes on "How busy the worker is", until the next day in the 13-month range, and up to about 25 hours on "Audit Events by group". A rollback is a release too.
+A release appears on every history chart of the Operations page as a line, at the time when the first web process reported it. It can take a little over an hour to appear on "Task runs by how they ended", on the charts of the Services tab, and on the charts of the Requests tab for sign-in, server errors by area, 429 answers, and restarts. It takes a few minutes on "How busy the worker is" and the other charts of the Requests tab, until the next day in the 13-month range, and up to about 25 hours on "Audit Events by group". A rollback is a release too.
 
 ### An outside service is failing
 
