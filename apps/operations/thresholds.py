@@ -67,6 +67,11 @@ def valkey_memory_bytes() -> int | None:
     return None if size is None else size * 2**30
 
 
+def valkey_limit(own: int | None) -> int | None:
+    """Valkey's own limit, which is 0 for none, or else the one that is set."""
+    return own or valkey_memory_bytes()
+
+
 def status_check_delay() -> timedelta:
     """How old the last known status page check may be on the page.
 

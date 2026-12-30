@@ -145,6 +145,55 @@ REVIEWED_METRICS: Final = {
         )
         for name in ("email", "pictures", "push", "status_checks")
     },
+    "postgres_size": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="The size of the whole database, never of one table.",
+    ),
+    "postgres_connections": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals of OPEN's own connections by state, never who holds one or "
+        "what it runs.",
+        labels=("total", "active", "idle", "idle_in_transaction", "other", "limit"),
+    ),
+    "postgres_oldest_transaction": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="How long the oldest one is open, not what it does.",
+    ),
+    "postgres_round_trip": ReviewedMetric(
+        seen_by=ALL_STAFF, why="The time of a query that reads no table."
+    ),
+    "postgres_transactions": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals of everything that OPEN does in the database: requests, "
+        "tasks, and checks together, which says nothing about sign-ins (OD32).",
+        labels=("committed", "rolled_back"),
+    ),
+    "postgres_deadlocks": ReviewedMetric(
+        seen_by=ALL_STAFF, why="A total. It names no table or query."
+    ),
+    "postgres_hit_rate": ReviewedMetric(
+        seen_by=ALL_STAFF, why="A share of all blocks read, for the whole database."
+    ),
+    "valkey_memory": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="The memory of the whole server. It names no key.",
+        labels=("used", "limit"),
+    ),
+    "valkey_commands": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="All commands of the cache, the queues, and the counters together.",
+    ),
+    "valkey_hit_rate": ReviewedMetric(
+        seen_by=ALL_STAFF, why="A share of all reads, for the whole server."
+    ),
+    "valkey_keys_removed": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals of all keys, never the name of one.",
+        labels=("evicted", "expired"),
+    ),
+    "valkey_round_trip": ReviewedMetric(
+        seen_by=ALL_STAFF, why="The time of a read of a key that is never set."
+    ),
 }
 
 # Each fact and section that all staff see, by its tab and its title. One

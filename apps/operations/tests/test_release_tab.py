@@ -616,8 +616,10 @@ HOLD_NO_SECRET = {
 }
 
 
-def test_each_setting_that_may_hold_a_secret_is_known() -> None:
+def test_each_setting_that_may_hold_a_secret_is_known(settings: Any) -> None:
     """A new one fails here until it is in one of the two lists."""
+    # A number, or None when it is not set. "VALKEY" holds the word "KEY".
+    settings.OPERATIONS_VALKEY_MEMORY_GIB = 1
     found = {
         name
         for name in dir(django_settings)

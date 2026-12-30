@@ -16,6 +16,7 @@ from django.test.utils import CaptureQueriesContext
 
 from apps.database.tests.test_app_user_grants import _grants_sql
 from config import data_stores, operations
+from config.tests.valkey_info import HIDDEN, VALKEY_INFO
 
 POSTGRES_READS: tuple[Callable[[], Any], ...] = (
     data_stores.postgres_sessions,
@@ -308,25 +309,6 @@ def test_a_view_that_is_refused_raises(role: str) -> None:
 
 # Valkey
 
-INFO = {
-    "redis_version": "7.2.4",
-    "executable": f"/data/{SECRET}",
-    "config_file": f"/etc/{SECRET}.conf",
-    "tcp_port": 6379,
-    "maxmemory_human": SECRET,
-    "used_memory": 5_000_000,
-    "maxmemory": 100_000_000,
-    "connected_clients": 9,
-    "maxclients": 10_000,
-    "uptime_in_seconds": 86_400,
-    "instantaneous_ops_per_sec": 12,
-    "total_commands_processed": 900_000,
-    "keyspace_hits": 80,
-    "keyspace_misses": 20,
-    "evicted_keys": 1,
-    "expired_keys": 700,
-}
-
 
 class _Client:
     def __init__(self, answer: dict[str, Any]) -> None:
@@ -341,7 +323,7 @@ class _Client:
 @pytest.fixture
 def valkey(monkeypatch: pytest.MonkeyPatch) -> _Client:
     """The broker's connection, with a made-up answer to ``INFO``."""
-    client = _Client(dict(INFO))
+    client = _Client(dict(VALKEY_INFO))
 
     class Connection:
         default_channel = type("Channel", (), {"client": client})()
@@ -376,7 +358,7 @@ def test_od3_only_the_listed_numbers_are_kept(valkey: _Client) -> None:
         evicted_keys=1,
         expired_keys=700,
     )
-    assert SECRET not in repr(found)
+    assert HIDDEN not in repr(found)
     # Not the names of keys, clients, or errors.
     assert valkey.asked == ("server", "clients", "memory", "stats")
 
@@ -392,7 +374,7 @@ def test_only_the_limits_may_be_missing(valkey: _Client) -> None:
 
 
 @pytest.mark.parametrize("name", ["used_memory", "maxmemory"])
-@pytest.mark.parametrize("bad", [SECRET, 1.5, True, None, -1])
+@pytest.mark.parametrize("bad", [HIDDEN, 1.5, True, None, -1])
 def test_a_value_that_is_no_whole_number_raises(
     valkey: _Client, name: str, bad: object
 ) -> None:
@@ -401,7 +383,7 @@ def test_a_value_that_is_no_whole_number_raises(
     with pytest.raises(ValueError, match=name) as raised:
         data_stores.valkey_info()
 
-    assert SECRET not in str(raised.value)
+    assert HIDDEN not in str(raised.value)
 
 
 def test_the_round_trip_to_valkey_warms_the_connection_up_first(

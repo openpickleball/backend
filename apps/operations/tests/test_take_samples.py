@@ -56,7 +56,9 @@ def working_services(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def test_one_sample_is_stored_for_each_registered_series() -> None:
     take_samples(NOW)
 
-    assert _stored() == {
+    stored = _stored()
+    data_stores = {row for row in stored if row[0].startswith(("postgres_", "valkey_"))}
+    assert stored - data_stores == {
         *(
             ("queue_length", queue.name, SLOT, 4)
             for queue in settings.CELERY_TASK_QUEUES
@@ -64,6 +66,15 @@ def test_one_sample_is_stored_for_each_registered_series() -> None:
         ("emails_waiting", "", SLOT, 0),
         ("oldest_email_age", "", SLOT, 0),
         ("worker_heartbeat_age", "", SLOT, 120),
+    }
+    # A rate needs a second run, so a first one leaves a gap (OD21).
+    assert {name for name, *_ in data_stores} == {
+        "postgres_size",
+        "postgres_connections",
+        "postgres_oldest_transaction",
+        "postgres_round_trip",
+        "valkey_memory",
+        "valkey_round_trip",
     }
 
 
