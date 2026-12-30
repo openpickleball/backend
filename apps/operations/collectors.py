@@ -719,7 +719,7 @@ SIGN_IN_TIMES: Final = _web_metric(
     seen_by="accounts.view_user",
 )
 SERVER_ERRORS: Final = _web_metric(
-    "server_errors", "Server errors by area", [area.value for area in Area], 0.1
+    "server_errors", "Server errors by area", [area.value for area in Area], 0.2
 )
 RATE_LIMITED_ANSWERS: Final = _web_metric(
     "rate_limited_answers",
@@ -731,7 +731,7 @@ WEB_RESTARTS: Final = _web_metric(
     "web_restarts",
     "Restarts and timeouts of the web processes",
     ["restarts", "timeouts"],
-    0.02,
+    0.2,
 )
 OPERATION_ERRORS: Final = _web_metric(
     "operation_errors",

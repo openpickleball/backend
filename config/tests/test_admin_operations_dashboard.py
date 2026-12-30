@@ -142,6 +142,7 @@ def test_od26_staff_see_no_tab_tile_or_page_they_may_not(
 
     assert list(_nav(overview, "tabs")) == [
         "Overview",
+        "Requests",
         "Tasks",
         "Data stores",
         "Release",
@@ -308,6 +309,10 @@ def test_a_page_runs_the_same_number_of_queries_with_a_full_history(
         return len(queries)
 
     empty = [count(name) for name in PAGES]
+    with connection.cursor() as cursor:
+        # The pages set a limit of 2 seconds for the rest of this transaction,
+        # and the history of one metric may take longer to make.
+        cursor.execute("SET LOCAL statement_timeout = 0")
     seed_operations(timezone.now(), random.Random(1))  # noqa: S311 - made-up data
 
     assert [count(name) for name in PAGES] == empty

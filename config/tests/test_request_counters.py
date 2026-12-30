@@ -652,6 +652,10 @@ def test_what_a_failed_write_held_is_dropped(
     request_counters.flush()
     counter_store.error = None
     assert request_counters._here().windows == {}
+    # The helper thread of the failed write ends long before the pause does.
+    assert counters._writer is not None
+    assert counters._writer.thread is not None
+    counters._writer.thread.join(5)
     at[0] += 31
     middleware(rf.get("/nowhere"))
 
