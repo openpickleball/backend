@@ -30,6 +30,16 @@ SAMPLES_LATE_AFTER: Final = HEARTBEAT_LATE_AFTER
 QUEUE_WARNING: Final = 100
 QUEUE_PROBLEM: Final = 1000
 
+# Failed calls to an outside service since its last success (#820). One can
+# be chance, and the next call may work.
+SERVICE_WARNING: Final = 1
+SERVICE_PROBLEM: Final = 3
+# Without a call for this long, a service is not known to work or to fail.
+SERVICE_QUIET_AFTER: Final = timedelta(days=1)
+# "No calls in the past 7 days". Only the day of the last call is known, so
+# this counts from the start of that day.
+PASSWORDS_QUIET_AFTER: Final = timedelta(days=8)
+
 
 def email_delay() -> timedelta:
     """How long an email may wait before the public status says delayed."""

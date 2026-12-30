@@ -82,6 +82,7 @@ def test_each_tab_has_its_own_short_address() -> None:
         "data-stores",
         "release",
         "delivery",
+        "services",
         "ratings",
         "matches",
         "activity",

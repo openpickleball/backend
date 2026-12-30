@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 import http_ece
 import jwt
+from celery.exceptions import SoftTimeLimitExceeded
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
 
@@ -42,6 +43,8 @@ from apps.outbound_http.client import (
     request,
     validate_url,
 )
+from config import service_calls
+from config.service_calls import Result, Service
 
 if TYPE_CHECKING:
     from apps.notifications.models import Notification, PushSubscription
@@ -148,6 +151,35 @@ def vapid_authorization(endpoint: str, *, now: datetime) -> str:
     return f"vapid t={token}, k={public_key()}"
 
 
+def _result(status: int) -> Result:
+    """How a push went, for the Services tab (#820). A subscription that is
+    gone is a normal answer."""
+    if status in (404, 410):
+        return Result.SUCCESS
+    return service_calls.result_of_status(status)
+
+
+def _counted_post(url: str, headers: dict[str, str], body: bytes) -> OutboundResponse:
+    """``_post``, counted for all push services as one."""
+    began = service_calls.clock()
+    failure: OutboundHTTPError | SoftTimeLimitExceeded | None = None
+    try:
+        response = _post(url, headers, body)
+    except (OutboundHTTPError, SoftTimeLimitExceeded) as error:
+        failure = error
+    took = service_calls.clock() - began
+    if failure is not None:
+        result = (
+            Result.TIMEOUT
+            if isinstance(failure, SoftTimeLimitExceeded)
+            else service_calls.result_of_outbound_error(failure)
+        )
+        service_calls.record_at_end(Service.PUSH, result, took)
+        raise failure
+    service_calls.record_at_end(Service.PUSH, _result(response.status), took)
+    return response
+
+
 def deliver(
     subscription: "PushSubscription", payload: dict[str, str], *, now: datetime
 ) -> Attempt:
@@ -170,7 +202,7 @@ def deliver(
             p256dh=subscription.p256dh,
             auth=subscription.auth,
         )
-        response = _post(endpoint, headers, body)
+        response = _counted_post(endpoint, headers, body)
     except DestinationRefused as error:
         # A resolver failure is a network error that may pass; a refused
         # address, host, scheme, or port will not.

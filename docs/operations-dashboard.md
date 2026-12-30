@@ -14,6 +14,9 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The parts of the Release tab, with its lists of settings | `apps/operations/release_tab.py` |
 | The release markers | `apps/operations/releases.py` |
 | The counters of the worker | `config/task_counters.py`, over `config/counters.py` |
+| The Services tab | `apps/operations/service_health.py` |
+| How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
+| The ranges for response times | `config/response_times.py` |
 | The rules for a late or failing scheduled task | `config/scheduled_jobs.py` |
 | The view and its addresses | `config/admin.py` (`OpenAdminSite.operations`) |
 | The templates | `apps/operations/templates/admin/operations/` |
@@ -25,9 +28,9 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 Everything is in the `TABS` list. The overview is built from it, so a new tab gets its tile without more work.
 
 - **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
-- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. All charts of a page are read with one call.
+- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. `drawn=Drawn(unit, lines)` works out other lines from the stored series, such as p50 and p95 from counts in ranges. All charts of a page are read with one call.
 - **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs.
-- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every result that is not OK needs one. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
+- **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every warning, problem, and unavailable result needs one. OK, "Off", and "No recent calls" need none. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
 
 ```python
 Tab(
@@ -69,16 +72,53 @@ What the tab (#807) says about schedules and runs has three sources. They answer
 - The hours without a stored sample are added from the counters, so the numbers include the last minutes. The 13-month range has whole days only.
 - A new entry in the schedule needs nothing here. A new task that beat does not send goes in `OTHER_TASKS` in `config/task_counters.py`. Both need their task's name in `reviewed_dashboard.py`. A test fails without them.
 
-### Counters
+## The Services tab
+
+The tab (#820) shows whether the services OPEN does not run answer it. Nothing calls a service to find out (OD31). The five places below record how each call went (`config/service_calls.py`), and the tab reads that. No other call is covered: social login and partner webhooks are not on this tab.
+
+| Service | Recorded in | Off when |
+| --- | --- | --- |
+| Email | `apps/emails/tasks.py` | The email backend is not Resend's |
+| Pictures | `apps/players/pictures.py` | No bucket is set |
+| Breached password check | `apps/accounts/breached.py` | Never |
+| Push | `apps/notifications/push.py` | No VAPID key is set |
+| Status checks | `config/status_page_alert.py` | `STATUS_CHECKS_ALERT_ENABLED` is off |
+
+- **Six results:** success, refused (4xx), rate limited (429), server error (5xx, or an answer OPEN cannot read), no answer in time, and could not connect. An answer that is normal for a service is a success, such as a picture that does not exist or a push subscription that has ended.
+- **The status** counts the failures since the last success: one is a warning, and three are a problem (`thresholds.py`). A service that nobody outside OPEN notices is never a problem.
+- **Off and No recent calls** are their own statuses, so a service that nobody asked never looks OK. After one day without a call, OPEN does not know if a service works.
+- **The breached password check shows less** (OD32). Its calls are mostly sign-ups, so only the day of the last call and the number of failures are stored. It has no counts, no times, and no chart. Its tile says "Working", "Failing", or "No calls in the past 7 days".
+- **Push is one total.** Never record or show which push service it was: that describes a player's device.
+- **p50 and p95 are estimates.** Calls are counted in fixed ranges, because percentiles cannot be combined (OD30). Slower than 25 seconds reads as 25 seconds.
+- **Do not count the cleanup after a failure,** such as the deletes after a failed picture upload. A service that refuses one kind of call may still answer another, and a success would hide the failure.
+- **When a call must not be repeated, record it after its outcome is stored,** such as an email's row. Always record outside the `except` that caught the error. In a task with a soft time limit use `record_at_end()`: it does not let the limit undo work that is done.
+
+To add a service: add it to `Service` and `is_on()`, record its calls, add its texts to `_ABOUT` in `service_health.py`, and add it to `CHARTED_SERVICES` in `collectors.py`. Review its metrics in `reviewed_dashboard.py`. Then add a call to `run_marked_calls()` in `dashboard_privacy.py`, and a section to the runbook.
+
+## Counters
 
 `config/counters.py` writes to Valkey for any process that wants to count (OD18). `write()` never raises. After a failure the process counts nothing for 30 seconds. A write that took more than 0.1 seconds still counts, and then starts the same pause, so a slow Valkey does not delay every task. Only a failure closes the connection. `read()` is for the pages and the sampler, and does raise.
 
 How long a write may take depends on the process:
 
 - **A process that runs tasks** waits at most 0.25 seconds in all. A helper thread does the writing.
+- **A web process** does the same, and so a request waits at most 0.25 seconds for each write. Gunicorn does not load the app before it forks (`preload_app` is off), so the thread starts in each web worker and never in the process that forks them. Keep it so.
 - **The worker's main process** passes `helper=False`. It starts new child processes with a fork, and a fork beside a thread can hang, so it has no helper. There the 0.25 seconds are the limit of each step on the socket, not of the whole write. It runs no task, so no task waits for it.
 
 Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
+
+The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read two more hashes. `open-counters:service-state` is kept for 30 days after the last call. The password check has its own, `open-counters:password-check-state`, which expires 30 days after the day of the last check. In a shared hash, or with a time to live that starts again at each check, Valkey would show when somebody set a password. No call is normal for a service, so an hour without one is zero when the worker's hash shows that OPEN was counting, and a gap when it does not. An hour in which only the web failed to count therefore reads as zero, not as a gap.
+
+What one write costs a web process, measured under gunicorn with two workers and Valkey on the same computer (#820). In production the network adds one round trip:
+
+| Valkey | p50 | p95 | Highest |
+| --- | --- | --- | --- |
+| Answers, one write for each request (1,000 requests) | 0.10 ms | 0.57 ms | 1.2 ms |
+| Answers, 100 writes in each request (4,000 writes) | 0.08 ms | 0.09 ms | 1.0 ms |
+| Hangs | 0.007 ms | | 250.3 ms, once for each process in 30 seconds |
+| Refuses connections | 0.007 ms | | 1.1 ms, once for each process in 30 seconds |
+
+Between the failures a process counts nothing, and a write takes a few microseconds. A web worker with the thread stops within a second.
 
 A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one may have partly expired, so it stays a gap.
 
@@ -107,7 +147,7 @@ TimeChart(..., markers=page_markers(view))  # on a page: read once, never fails
 TimeChart(..., markers=release_markers(since))  # anywhere else
 ```
 
-They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is", and up to a little over an hour for "Task runs by how they ended".
+They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is", and up to a little over an hour for "Task runs by how they ended" and the charts of the Services tab.
 
 ## Who sees what
 
@@ -137,7 +177,7 @@ When the test fails, it names the place and what it found:
 | "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
 | "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
 
-The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too.
+The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too. `run_marked_calls()` does the same for the calls to outside services, through the code that makes them.
 
 A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
 

@@ -2854,6 +2854,10 @@ def _profile_pictures_storage(*, debug: bool) -> dict[str, Any]:
             "only with DJANGO_DEBUG on), a host, and an optional port, with no "
             "path, query, or user info (see .env.example)."
         )
+    # Only a bucket needs them, and they are slow to import.
+    from boto3.s3.transfer import TransferConfig
+    from botocore.config import Config
+
     return {
         "BACKEND": "storages.backends.s3.S3Storage",
         "OPTIONS": {
@@ -2867,6 +2871,21 @@ def _profile_pictures_storage(*, debug: bool) -> dict[str, Any]:
             "querystring_auth": True,
             "file_overwrite": False,
             "location": "",
+            # Gunicorn kills a worker whose request takes 30 seconds, and
+            # then nobody answers the player or counts the failure (#820).
+            # So a call to a Space that hangs, with its one retry, ends in
+            # about 10 seconds, and a whole failed upload in about 20.
+            # Without these, botocore waits 60 seconds, several times.
+            "client_config": Config(
+                connect_timeout=3,
+                read_timeout=5,
+                retries={"total_max_attempts": 2, "mode": "standard"},
+            ),
+            # A download that stalls is not started again: that would be on
+            # top of the retry above.
+            "transfer_config": TransferConfig(
+                num_download_attempts=1, use_threads=True
+            ),
         },
     }
 

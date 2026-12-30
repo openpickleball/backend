@@ -26,6 +26,8 @@ html[data-theme="light"] {
   --chart-status-warning: #a86400;
   --chart-status-problem: #c5282a;
   --chart-status-unavailable: #666666;
+  --chart-status-off: #666666;
+  --chart-status-quiet: #666666;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,6 +51,8 @@ html[data-theme="light"] {
     --chart-status-warning: #fbb315;
     --chart-status-problem: #eb6263;
     --chart-status-unavailable: #b0b0b0;
+    --chart-status-off: #b0b0b0;
+    --chart-status-quiet: #b0b0b0;
   }
 }
 
@@ -72,6 +76,8 @@ html[data-theme="dark"] {
   --chart-status-warning: #fbb315;
   --chart-status-problem: #eb6263;
   --chart-status-unavailable: #b0b0b0;
+  --chart-status-off: #b0b0b0;
+  --chart-status-quiet: #b0b0b0;
 }
 
 /* Tiles sit side by side in a .chart-tiles box, and wrap. */
@@ -148,6 +154,8 @@ html[data-theme="dark"] {
 .chart-is-warning { --chart-status: var(--chart-status-warning); }
 .chart-is-problem { --chart-status: var(--chart-status-problem); }
 .chart-is-unavailable { --chart-status: var(--chart-status-unavailable); }
+.chart-is-off { --chart-status: var(--chart-status-off); }
+.chart-is-quiet { --chart-status: var(--chart-status-quiet); }
 
 .chart-status {
   border-left: 4px solid var(--chart-status);

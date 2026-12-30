@@ -9,8 +9,9 @@ What the checks do not cover:
 
 - A judge that counts guarded records without asking ``view.may_see``. Its
   sentence is a plain number. ``test_tabs.py`` tests the judges.
-- What the counters of the web would hold (#808). ``run_marked_tasks`` fills
-  those of the worker (#807), and ``recorded_cache`` sees both.
+- What the counters of the requests would hold (#808). ``run_marked_tasks``
+  fills those of the worker (#807), ``run_marked_calls`` those of the outside
+  services (#820), and ``recorded_cache`` sees both.
 """
 
 import hashlib
@@ -20,20 +21,25 @@ import logging
 import pickletools
 import re
 from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
+from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
 import pytest
+import requests
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
+from botocore.exceptions import ClientError
 from celery.exceptions import WorkerLostError
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from django.apps import apps
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth import get_user_model
@@ -41,13 +47,16 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
 from django.core.cache.backends.locmem import LocMemCache
+from django.core.files.base import ContentFile
+from django.core.files.storage import InMemoryStorage
 from django.db import connection, models
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 from django.utils.text import slugify
 
+from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -72,6 +81,7 @@ from apps.clubs.tests.factories import (
     verification_request,
 )
 from apps.emails.models import QueuedEmail
+from apps.emails.tasks import send_queued_email
 from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.exports.models import DataExport
@@ -94,13 +104,16 @@ from apps.matches.models import (
     Team,
     VoidDispute,
 )
+from apps.notifications import push
 from apps.notifications.models import Notification, NotificationKind, PushSubscription
+from apps.notifications.vapid import b64url
 from apps.operations import registry, services
 from apps.operations.dashboard import Fact, Section, Tab
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import ALL_STAFF, SUPERUSERS
 from apps.operations.services import TimeRange
 from apps.operations.tests.reviewed_dashboard import ReviewedMetric
+from apps.outbound_http import client
 from apps.partners.models import (
     ApplicationReview,
     ClubApplicationGrant,
@@ -111,6 +124,7 @@ from apps.partners.models import (
 )
 from apps.partners.tests.factories import approved_application
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
+from apps.players import pictures
 from apps.players.models import (
     ClubMembership,
     GenderDivision,
@@ -140,7 +154,7 @@ from apps.webhooks.tests.factories import (
     WebhookEndpointFactory,
     WebhookEventFactory,
 )
-from config import operations, task_counters
+from config import operations, service_calls, status_page_alert, task_counters
 from config.celery import HEARTBEAT_CACHE_KEY, ping
 from config.logging import JsonFormatter
 from config.tests.counted_tasks import (
@@ -808,6 +822,90 @@ def run_marked_tasks(at: datetime) -> None:
             task_counters.main_tick()
 
 
+PUSH_ENDPOINT: Final = f"https://fcm.googleapis.com/fcm/send/{MARK}"
+PICTURE_KEY: Final = hashlib.md5(MARK.encode(), usedforsecurity=False).hexdigest()
+
+
+def run_marked_calls(at: datetime) -> None:
+    """A call to each outside service that works, and one that fails with a
+    marked error, through the code that makes them (#820).
+
+    Only the last step of each, the network, is replaced.
+    """
+    # Their own log lines name a row, which is not a part of the dashboard.
+    with (
+        _quiet("celery.app.trace"),
+        _quiet("apps.emails.tasks"),
+        pytest.MonkeyPatch.context() as patch,
+        override_settings(
+            EMAIL_BACKEND="anymail.backends.resend.EmailBackend",
+            ANYMAIL={"RESEND_API_KEY": MARK},
+        ),
+    ):
+        patch.setattr(service_calls, "is_on", lambda service: True)
+        patch.setattr(service_calls, "_time", at.timestamp)
+        for fails in (False, True):
+            _replace_the_network(patch, fails=fails)
+            _call_each_service(at)
+
+
+def _replace_the_network(patch: pytest.MonkeyPatch, *, fails: bool) -> None:
+    email = requests.Response()
+    email.status_code = 422 if fails else 200
+    email.reason = MARK
+    email._content = json.dumps({"id": MARK, "message": f"{MARK}@example.com"}).encode()
+    storage = InMemoryStorage()
+    storage.save(pictures.object_name(PICTURE_KEY, 128), ContentFile(MARK.encode()))
+    answer = client.OutboundResponse(
+        status=403 if fails else 200,
+        headers=client.ResponseHeaders({"x-made-up": MARK}),
+        body=MARK.encode(),
+    )
+
+    def picture_storage() -> InMemoryStorage:
+        if fails:
+            error = {
+                "Error": {"Code": MARK, "Message": f"https://{MARK}/"},
+                "ResponseMetadata": {"HTTPStatusCode": 403},
+            }
+            raise ClientError(error, MARK)
+        return storage
+
+    def fetch_range(prefix: str) -> str:
+        if fails:
+            raise URLError(f"https://{MARK}/{prefix}")
+        return "0" * 35 + ":0"
+
+    patch.setattr(requests.Session, "request", lambda *args, **kwargs: email)
+    patch.setattr(pictures, "picture_storage", picture_storage)
+    patch.setattr(breached, "fetch_range", fetch_range)
+    patch.setattr(push, "_post", lambda *args: answer)
+    patch.setattr(status_page_alert, "_get", lambda url: answer)
+
+
+def _call_each_service(at: datetime) -> None:
+    row = QueuedEmail.objects.create(
+        template="account/email/password_reset_key",
+        from_email=f"OPEN <{MARK}@example.com>",
+        to=f"{MARK}@example.com",
+        subject=MARK,
+        body=MARK,
+    )
+    send_queued_email.delay(row.pk)
+    with suppress(pictures.PictureStorageError):
+        pictures.read_object(PICTURE_KEY, 128)
+    breached.is_breached(MARK)
+    key = ec.generate_private_key(ec.SECP256R1()).public_key()
+    device = key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    subscription = PushSubscription(
+        endpoint=PUSH_ENDPOINT,
+        p256dh=b64url(device),
+        auth=b64url(MARK.zfill(16).encode()),
+    )
+    push.deliver(subscription, {"kind": MARK, "url": f"/{MARK}"}, now=at)
+    status_page_alert._read(at)
+
+
 def _run_and_die() -> None:
     """The process ends during the run, so its entry stays."""
     with pytest.raises(SystemExit):
@@ -831,6 +929,8 @@ def run_collectors() -> None:
     run_marked_tasks(now - timedelta(days=1, hours=1))
     run_marked_tasks(now - timedelta(hours=1))
     run_marked_tasks(now)
+    for at in (now - timedelta(days=1, hours=1), now - timedelta(hours=1), now):
+        run_marked_calls(at)
     services.take_samples(now - timedelta(days=1))
     services.take_samples(now)
     services.roll_up(now)

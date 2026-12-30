@@ -3,7 +3,8 @@
 A process adds to a hash for each 5 minutes, and a collector of the
 Operations dashboard reads it afterwards (OD18, OD23). This module knows how
 to write and read, not what is counted: ``config/task_counters.py`` counts
-the background tasks.
+the background tasks, and ``config/service_calls.py`` the calls to outside
+services.
 
 What a caller of ``write()`` can rely on:
 
@@ -19,6 +20,10 @@ What a caller of ``write()`` can rely on:
   logs one warning with the exception's class. A write that took longer than
   ``SLOW_SECONDS`` counts, and then starts the same pause. Otherwise a slow
   Valkey would delay every task a little.
+
+The web may write too: gunicorn does not load the app before it forks, so
+the helper thread starts in each web worker, never in the process that forks.
+``docs/operations-dashboard.md`` has what a write costs there.
 
 A count may be lost, or counted twice when Valkey did the work and its
 answer was lost. Both are accepted (OD23).
@@ -63,8 +68,8 @@ def window_start(at: float) -> int:
     return int(at // WINDOW_SECONDS * WINDOW_SECONDS)
 
 
-def window_key(kind: Literal["worker"], at: float) -> str:
-    """The key of one kind of process for the 5 minutes that hold ``at``."""
+def window_key(kind: Literal["worker", "services"], at: float) -> str:
+    """The key of one kind of counts for the 5 minutes that hold ``at``."""
     return f"open-counters:{kind}:{window_start(at)}"
 
 

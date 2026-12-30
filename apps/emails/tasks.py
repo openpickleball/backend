@@ -12,18 +12,23 @@ import random
 import smtplib
 from datetime import timedelta
 
+import requests
 from anymail.exceptions import (
     AnymailAPIError,
     AnymailConfigurationError,
     AnymailError,
+    AnymailRecipientsRefused,
 )
 from celery import Task, shared_task
+from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from apps.emails.models import QueuedEmail
 from apps.emails.services import build_message
+from config import service_calls
+from config.service_calls import Result, Service
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +98,26 @@ def _is_provider_error(exc: BaseException) -> bool:
     )
 
 
+def _result(failure: Exception | None) -> Result | None:
+    """How the provider call went, for the Services tab (#820)."""
+    match failure:
+        case None:
+            return Result.SUCCESS
+        case AnymailRecipientsRefused():
+            return Result.REFUSED
+        case SoftTimeLimitExceeded():
+            return Result.TIMEOUT
+        case AnymailAPIError() if (status := _status(failure)) is not None:
+            return service_calls.result_of_status(status, failed=True)
+        # anymail's error is also the one of requests that it stands for. A
+        # connect timeout is a connection error too, so timeouts come first.
+        case requests.Timeout():
+            return Result.TIMEOUT
+        case requests.RequestException():
+            return Result.NO_CONNECTION
+    return None
+
+
 def _claim(queued_email_id: int) -> QueuedEmail | None:
     """Take the row's lease, or return None if it is gone or held.
 
@@ -159,18 +184,28 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     # exception raised here carries the provider's error as its context
     # (Celery would log its text with the traceback).
     failure: Exception | None = None
+    began: float | None = None
     try:
-        build_message(row).send(fail_silently=False)
+        message = build_message(row)
+        began = service_calls.clock()
+        message.send(fail_silently=False)
     except Exception as exc:
         failure = exc
+    # Without a start, the provider was never called.
+    took = None if began is None else service_calls.clock() - began
+    result = None if began is None else _result(failure)
+    # Each branch counts the call after the row says what became of the email,
+    # so nothing that goes wrong while counting can send it again.
     if failure is None:
         row.delete()
+        service_calls.record_at_end(Service.EMAIL, result, took)
         return
     error = type(failure).__name__
     status = _status(failure)
     if _is_retryable(failure) and self.request.retries < MAX_RETRIES:
         countdown = retry_countdown(self.request.retries)
         _release(row, countdown)
+        service_calls.record_at_end(Service.EMAIL, result, took)
         raise self.retry(
             exc=EmailSendRetry(
                 f"queued email {row.pk} ({row.template}): {error}, status {status}"
@@ -184,6 +219,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
             row.template,
             error,
         )
+        service_calls.record_at_end(Service.EMAIL, result, took)
         raise EmailSendFailed(f"queued email {row.pk}: {error}") from None
     logger.error(
         "Queued email %s (%s) not sent: %s, status %s. Deleted.",
@@ -193,6 +229,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
         status,
     )
     row.delete()
+    service_calls.record_at_end(Service.EMAIL, result, took)
 
 
 @shared_task(

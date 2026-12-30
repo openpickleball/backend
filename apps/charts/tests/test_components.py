@@ -392,6 +392,8 @@ def test_every_status_has_its_word() -> None:
         "warning": "Warning",
         "problem": "Problem",
         "unavailable": "Unavailable",
+        "off": "Off",
+        "quiet": "No recent calls",
     }
 
 

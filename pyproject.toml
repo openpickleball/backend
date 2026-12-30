@@ -130,6 +130,11 @@ module = ["anymail", "anymail.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# These ship no type information.
+module = ["botocore", "botocore.*", "boto3.*", "s3transfer.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # OPEN's allauth adapters, backend, and API auth subclass allauth's
 # untyped classes.
 module = [

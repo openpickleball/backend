@@ -1,0 +1,10 @@
+<div class="chart-tiles">
+{% for tile in section.tiles %}<div class="chart chart-tile chart-status chart-is-{{ tile.status.value }}" id="{{ tile.id }}" role="group" aria-labelledby="{{ tile.id }}--title">
+<h4 class="chart-title" id="{{ tile.id }}--title">{{ tile.title }}</h4>
+<p class="chart-word">{{ tile.word }}</p>
+{% if tile.last_success %}<p>Last success: {{ tile.last_success }}</p>
+{% endif %}{% if tile.last_result %}<p>Last result: {{ tile.last_result }}</p>
+{% endif %}<p>When it is down: {{ tile.effect }}</p>
+{% if tile.href %}<p><a href="{{ tile.href }}" target="_blank" rel="noopener noreferrer">{{ tile.link }}</a></p>
+{% endif %}</div>
+{% endfor %}</div>

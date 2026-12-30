@@ -69,6 +69,8 @@ from apps.players.ownership import (
     refuse_unless_owner,
 )
 from apps.players.services import is_name_format_locked
+from config import service_calls
+from config.service_calls import Result, Service
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -287,6 +289,21 @@ PREFIX: Final = "pictures"
 _KEY: Final = re.compile(r"[0-9a-f]{32}")
 
 
+# What S3 calls a request over its limit, with 400 or 503 as the status.
+_RATE_LIMIT_CODES: Final = frozenset(
+    {
+        "SlowDown",
+        "Throttling",
+        "ThrottlingException",
+        "TooManyRequests",
+        "RequestLimitExceeded",
+    }
+)
+
+# What S3 calls an object that does not exist. A HEAD answer has no body, so
+# botocore uses the status. Any other 404, such as NoSuchBucket, is a fault.
+_NO_OBJECT_CODES: Final = frozenset({"404", "NoSuchKey", "NotFound"})
+
 STORAGE_FAILED_MESSAGE: Final = "The picture storage is not available."
 
 
@@ -315,13 +332,86 @@ def is_key(value: str) -> bool:
     return _KEY.fullmatch(value) is not None
 
 
+def _result(failure: Exception | None) -> Result | None:
+    """How a storage call went, for the Services tab (#820)."""
+    from botocore import exceptions as botocore
+    from s3transfer.exceptions import RetriesExceededError
+
+    match failure:
+        case None | FileNotFoundError():
+            return Result.SUCCESS
+        case botocore.ClientError():
+            code = failure.response.get("Error", {}).get("Code")
+            status = failure.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if code in _RATE_LIMIT_CODES:
+                return Result.RATE_LIMITED
+            if not isinstance(status, int):
+                return None
+            # A missing object is a normal answer.
+            if status == 404 and code in _NO_OBJECT_CODES:
+                return Result.SUCCESS
+            return service_calls.result_of_status(status, failed=True)
+        # A download that stalled or broke.
+        case RetriesExceededError(last_exception=Exception() as cause):
+            return _result(cause)
+        # Timeouts come first: botocore's are also its HTTPClientError. Never
+        # match OSError, which FileNotFoundError and PictureStorageError are.
+        case (
+            botocore.ConnectTimeoutError()
+            | botocore.ReadTimeoutError()
+            | TimeoutError()
+        ):
+            return Result.TIMEOUT
+        case (
+            botocore.HTTPClientError()
+            | botocore.ConnectionError()
+            | botocore.IncompleteReadError()
+            | ConnectionError()
+        ):
+            return Result.NO_CONNECTION
+    return None
+
+
+def _counted_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call`` and count it, then return or raise what it
+    did.
+
+    The count is outside the ``except`` block, so an error raised there never
+    carries the storage's own, whose text can hold the object URL. A soft
+    time limit covers a whole task, so it says nothing about one call.
+    """
+    began = service_calls.clock()
+    failure: Exception | None = None
+    try:
+        value = call(*args, **kwargs)
+    except (PictureStorageError, SoftTimeLimitExceeded):
+        raise
+    except Exception as error:
+        failure = error
+    took = service_calls.clock() - began
+    service_calls.record(Service.PICTURES, _result(failure), took)
+    if failure is not None:
+        raise failure
+    return value
+
+
 def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Run one storage ``call``; any error but a missing object becomes
-    ``PictureStorageError``.
+    """Run one storage ``call`` and count it. ``_cleanup_call`` says what it
+    raises."""
+    return _cleanup_call(lambda: _counted_call(call, *args, **kwargs))
+
+
+def _cleanup_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call`` without counting it; any error but a missing
+    object becomes ``PictureStorageError``.
 
     A storage error's text can hold the object URL and key (botocore's
     does), so it is dropped (``from None``) and only its class is
     logged. Celery's soft time limit passes through.
+
+    On its own it is for tidying up after an upload that failed. The upload's
+    own calls are counted already, and a storage that refuses uploads may
+    still answer a delete, which would count as a success and hide the failure.
     """
     try:
         return call(*args, **kwargs)
@@ -344,20 +434,23 @@ def save_objects(key: str, images: dict[int, bytes]) -> None:
         if saved != name:
             # A random key never repeats; if it ever did, the storage
             # chose another name and the stored key would be wrong.
-            _storage_call(storage.delete, saved)
+            _cleanup_call(storage.delete, saved)
             raise PictureStorageError
 
 
-def delete_objects(key: str) -> None:
+def delete_objects(key: str, *, counted: bool = True) -> None:
     """Delete every size of the picture with ``key``. Missing is fine.
+
+    ``counted`` is False for the cleanup of a failed upload.
 
     Raises ``PictureStorageError`` (fixed text) when the storage fails.
     """
     storage = picture_storage()
+    run = _storage_call if counted else _cleanup_call
     for size in SIZES:
         name = object_name(key, size)
         try:
-            _storage_call(storage.delete, name)
+            run(storage.delete, name)
         except FileNotFoundError:
             continue
 
@@ -711,7 +804,7 @@ def _start_deletion() -> None:
 def _discard(key: str) -> None:
     """Delete the objects of an upload whose transaction failed."""
     try:
-        delete_objects(key)
+        delete_objects(key, counted=False)
     except Exception as error:
         # The sweep deletes them after a day.
         logger.warning(
@@ -866,7 +959,8 @@ def _newest(storage: Storage, key: str) -> datetime | None:
     failure: Exception | None = None
     for size in SIZES:
         try:
-            times.append(storage.get_modified_time(object_name(key, size)))
+            name = object_name(key, size)
+            times.append(_counted_call(storage.get_modified_time, name))
         except FileNotFoundError:
             continue
         except SoftTimeLimitExceeded:

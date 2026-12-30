@@ -111,6 +111,8 @@ def _status_tiles(step: int) -> tuple[StatusTile, ...]:
         ),
         StatusTile("status-email", "Email", Status.PROBLEM, "12 emails failed"),
         StatusTile("status-backup", "Backup", Status.UNAVAILABLE, "No answer"),
+        StatusTile("status-push", "Push", Status.OFF, "No key is set"),
+        StatusTile("status-pictures", "Pictures", Status.QUIET, "None since Monday"),
     )
 
 

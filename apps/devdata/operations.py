@@ -69,7 +69,14 @@ _VALUES: Final = """
              generate_series(%(start)s::timestamptz, %(stop)s::timestamptz,
                              %(step)s::interval) AS at
         WHERE at = %(always)s::timestamptz
-           OR (random() >= %(missing)s
+           -- A spike may be a single hour, so none of it is left out.
+           OR ((random() >= %(missing)s
+                OR EXISTS (
+                    SELECT 1 FROM unnest(%(spike_starts)s::timestamptz[],
+                                         %(spike_ends)s::timestamptz[])
+                        AS spike (starts, ends)
+                    WHERE at >= starts AND at < ends
+                ))
                AND NOT EXISTS (
                    SELECT 1 FROM unnest(%(gap_starts)s::timestamptz[],
                                         %(gap_ends)s::timestamptz[])
