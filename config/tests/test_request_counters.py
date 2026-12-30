@@ -415,6 +415,34 @@ def test_an_answer_without_a_known_code_counts_as_other(
 
 
 @pytest.mark.usefixtures("now", "took")
+@pytest.mark.parametrize("path", ["/oauth/token/", "/oauth/revoke_token/"])
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (HttpResponse(json.dumps({"error": "made_up"}), status=400), None),
+        (HttpResponse(json.dumps({"error": "x" * 65_536}), status=400), None),
+        (HttpResponse(b"\xff\xfe not json", status=400), None),
+        (HttpResponse(b"", status=405), None),
+        (StreamingHttpResponse([b'{"code": "conflict"}'], status=409), None),
+        (HttpResponse(json.dumps({"code": "too_large"}), status=413), "too_large"),
+        (HttpResponse(json.dumps({"code": SECRET}), status=400), "other"),
+    ],
+)
+def test_od26_an_oauth_answer_counts_only_a_code_of_its_own(
+    rf: RequestFactory,
+    counted: Callable[[], dict[str, int]],
+    path: str,
+    answer: Any,
+    expected: str | None,
+) -> None:
+    _middleware(lambda _: answer)(rf.post(path))
+
+    found = {n: c for n, c in counted().items() if n.startswith("partner")}
+
+    assert found == ({f"partner:{expected}": 1} if expected else {})
+
+
+@pytest.mark.usefixtures("now", "took")
 def test_codes_are_read_only_from_refused_partner_requests(
     rf: RequestFactory, counted: Callable[[], dict[str, int]]
 ) -> None:

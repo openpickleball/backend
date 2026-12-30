@@ -255,6 +255,7 @@ def note(what: Literal["restarts", "timeouts"]) -> None:
 # Which area and operation a request belongs to
 
 _API: Final = "api/v1/"
+_OAUTH: Final = "oauth/"
 # Everything but the admin, whose address is a setting. What is left under
 # ``api/v1/`` is the API's document and its pages.
 _MOUNTS: Final = (
@@ -262,7 +263,7 @@ _MOUNTS: Final = (
     # The page that a player opens in Log in with OPEN. The other addresses
     # under ``oauth/`` are called by a partner's server.
     ("oauth/authorize/", Area.SIGN_IN),
-    ("oauth/", Area.PARTNER),
+    (_OAUTH, Area.PARTNER),
     ("embed/", Area.PUBLIC),
     (".well-known/", Area.PUBLIC),
     (_API, Area.PUBLIC),
@@ -367,9 +368,11 @@ def _names(
         yield f"slow:{label}"
     if area is Area.PARTNER:
         if response is not None and result is Result.REFUSED:
-            answer = _answer(response)
-            if not _is_oauth_error(answer):
-                yield from _code_names(*_codes_of(answer))
+            code, field_codes = _codes_of(response)
+            # OAuth answers with ``error``, so an answer there without a
+            # ``code`` may be a refused token, also when it cannot be read.
+            if isinstance(code, str) or not _is_oauth(match):
+                yield from _code_names(code, field_codes)
         for code, field_codes in getattr(request, _FAILURES, ()):
             yield from _code_names(code, field_codes)
 
@@ -387,27 +390,22 @@ def _known(code: object, codes: frozenset[str]) -> str:
     return code if isinstance(code, str) and code in codes else OTHER
 
 
-def _answer(response: HttpResponseBase) -> dict[str, object]:
-    """The JSON object of an answer, or an empty one."""
+def _is_oauth(match: ResolverMatch | None) -> bool:
+    """Whether this is the token or the revoke endpoint."""
+    return match is not None and match.route.startswith(_OAUTH)
+
+
+def _codes_of(response: HttpResponseBase) -> tuple[object, list[object]]:
+    """The code of an error answer, and those of its fields."""
     content = getattr(response, "content", b"")
     if response.streaming or len(content) > MAX_ANSWER_BYTES:
-        return {}
+        return None, []
     try:
         answer = json.loads(content)
     except (ValueError, RecursionError):
-        return {}
-    return answer if isinstance(answer, dict) else {}
-
-
-def _is_oauth_error(answer: dict[str, object]) -> bool:
-    """Whether OAuth refused a token or a client: ``error`` and no ``code``.
-    By its shape and not by a list, so an error that is new here does not
-    count as ``other``."""
-    return not answer.get("code") and isinstance(answer.get("error"), str)
-
-
-def _codes_of(answer: dict[str, object]) -> tuple[object, list[object]]:
-    """The code of an error answer, and those of its fields."""
+        return None, []
+    if not isinstance(answer, dict):
+        return None, []
     errors = answer.get("errors")
     fields = errors if isinstance(errors, list) else []
     return answer.get("code"), [

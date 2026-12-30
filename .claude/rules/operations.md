@@ -51,7 +51,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - `config/request_counters.py` counts each request in memory, and one watcher thread for each web process writes the counts. Never write to Valkey from a request here. The middleware never changes an answer and never stops an exception, `SystemExit` included.
 - The hooks in `gunicorn.conf.py` import inside the function: the process that forks must load no settings and start no thread.
 - A field holds an area, a result, a range, or a name from `config/request_labels.py`. Never a path, a field's name, a message, or an application. A new operation id or error code goes in that file, and a test says so.
-- Never count the code of a refused token (`TOKEN_REFUSALS`) or an error of OAuth (an answer with `error` and no `code`, known by its shape and not by a list), also not under `other`: all staff see this tab, and those numbers are for superusers (#816).
+- Never count the code of a refused token (`TOKEN_REFUSALS`) or an error of OAuth, also not under `other`. An answer under `oauth/` counts only when it has a readable `code`, so never decide there by the `error` or a list: all staff see this tab, and those numbers are for superusers (#816).
 - Never count a 429, a slow request, or an operation of the sign-in area, also not under `other`. Every total for all staff leaves the area out, except server errors. Its p50 and p95 are shown through `percentile_at_most()` only.
 - `Drawn.seen_by` opens a chart of a guarded metric. Use it only for lines that do not tell the counts, with an entry in `reviewed_dashboard.py`.
 - Tests get no watcher thread (`_no_request_counter_thread` in the root `conftest.py`).

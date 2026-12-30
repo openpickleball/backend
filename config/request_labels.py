@@ -208,7 +208,7 @@ PARTNER_CODES: Final = (
 # The codes of a refused access token. They are not counted here, also not as
 # ``other``: how often OPEN refuses a token is on the Security tab, which only
 # superusers see (#816, OD26). The errors of OAuth are left out too, by the
-# shape of their answer (config/request_counters.py), so they need no list.
+# address that answers (config/request_counters.py), so they need no list.
 TOKEN_REFUSALS: Final = frozenset({"insufficient_scope", "unauthorized"})
 
 # The ``code`` of one field in such an answer.
