@@ -74,7 +74,7 @@ What the tab (#807) says about schedules and runs has three sources. They answer
 
 ## The Services tab
 
-The tab (#820) shows whether the services OPEN does not run answer it. Nothing calls a service to find out (OD31). Each place that calls one records how the call went (`config/service_calls.py`), and the tab reads that.
+The tab (#820) shows whether the services OPEN does not run answer it. Nothing calls a service to find out (OD31). The five places below record how each call went (`config/service_calls.py`), and the tab reads that. No other call is covered: social login and partner webhooks are not on this tab.
 
 | Service | Recorded in | Off when |
 | --- | --- | --- |
@@ -90,9 +90,9 @@ The tab (#820) shows whether the services OPEN does not run answer it. Nothing c
 - **The breached password check shows less** (OD32). Its calls are mostly sign-ups, so only the day of the last call and the number of failures are stored. It has no counts, no times, and no chart. Its tile says "Working", "Failing", or "No calls in the past 7 days".
 - **Push is one total.** Never record or show which push service it was: that describes a player's device.
 - **p50 and p95 are estimates.** Calls are counted in fixed ranges, because percentiles cannot be combined (OD30). Slower than 25 seconds reads as 25 seconds.
-- **Record after the outcome is stored,** such as an email's row, and outside the `except` that caught the error. In a task with a soft time limit use `record_at_end()`: it does not let the limit undo work that is done.
+- **When a call must not be repeated, record it after its outcome is stored,** such as an email's row. Always record outside the `except` that caught the error. In a task with a soft time limit use `record_at_end()`: it does not let the limit undo work that is done.
 
-To add a service: add it to `Service` and `is_on()`, record its calls, add its texts to `_ABOUT` in `service_health.py`, and add it to `CHARTED_SERVICES` in `collectors.py`. Then add a call to `run_marked_calls()` in `dashboard_privacy.py`, and a section to the runbook.
+To add a service: add it to `Service` and `is_on()`, record its calls, add its texts to `_ABOUT` in `service_health.py`, and add it to `CHARTED_SERVICES` in `collectors.py`. Review its metrics in `reviewed_dashboard.py`. Then add a call to `run_marked_calls()` in `dashboard_privacy.py`, and a section to the runbook.
 
 ## Counters
 
@@ -101,12 +101,12 @@ To add a service: add it to `Service` and `is_on()`, record its calls, add its t
 How long a write may take depends on the process:
 
 - **A process that runs tasks** waits at most 0.25 seconds in all. A helper thread does the writing.
-- **A web process** does the same, and so a request waits at most 0.25 seconds. Gunicorn does not load the app before it forks (`preload_app` is off), so the thread starts in each web worker and never in the process that forks them. Keep it so.
+- **A web process** does the same, and so a request waits at most 0.25 seconds for each write. Gunicorn does not load the app before it forks (`preload_app` is off), so the thread starts in each web worker and never in the process that forks them. Keep it so.
 - **The worker's main process** passes `helper=False`. It starts new child processes with a fork, and a fork beside a thread can hang, so it has no helper. There the 0.25 seconds are the limit of each step on the socket, not of the whole write. It runs no task, so no task waits for it.
 
 Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
 
-The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read one more hash, `open-counters:service-state`, which is kept for 30 days. No call is normal for a service, so an hour without one is zero when the worker's hash shows that counting worked, and a gap when it does not.
+The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read two more hashes. `open-counters:service-state` is kept for 30 days after the last call. The password check has its own, `open-counters:password-check-state`, which expires 30 days after the day of the last check. In a shared hash, or with a time to live that starts again at each check, Valkey would show when somebody set a password. No call is normal for a service, so an hour without one is zero when the worker's hash shows that OPEN was counting, and a gap when it does not. An hour in which only the web failed to count therefore reads as zero, not as a gap.
 
 What one write costs a web process, measured under gunicorn with two workers and Valkey on the same computer (#820). In production the network adds one round trip:
 

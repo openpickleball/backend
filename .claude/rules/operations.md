@@ -51,9 +51,9 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 
 ### Calls to outside services (#820, OD30 to OD32)
 
-- `config/service_calls.py` records how a call went. `record()` never raises. Call it after OPEN stored the outcome, and outside the `except` that caught the error. A task with a soft time limit uses `record_at_end()`, which drops the limit when it comes while counting. The picture sweep uses `record()`, because it must stop at its limit.
+- `config/service_calls.py` records how a call went. `record()` raises no error of its own, but an exception that a signal raises, such as Celery's soft time limit, passes through. Call it outside the `except` that caught the error. For a call that must not be repeated, such as an email, call it after OPEN stored the outcome. `delete_removed` counts inside its transaction, because a delete may run twice. A task with a soft time limit uses `record_at_end()`, which drops the limit when it comes while counting. The picture sweep uses `record()`, because it must stop at its limit.
 - Never call a service to test it (OD31). Never record an address, a key, a host, an error's text, or which push service it was.
-- The breached password check records no time, no count, and no result (OD32): only the day of the last call and the failures since a success. Never add one, also not in a log line or a chart.
+- The breached password check records no time, no count, and no result (OD32): only the day of the last call and the failures since a success, in a key of its own that expires at a time counted from that day. Never add one, also not in a log line or a chart.
 - `config/response_times.py` holds the ranges and works out p50 and p95. Its labels are stored, so a changed range needs a new metric name.
 - The web counts too. Never turn on gunicorn's `preload_app`: the helper thread would start beside a fork.
 
