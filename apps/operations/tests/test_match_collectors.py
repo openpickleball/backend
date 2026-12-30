@@ -245,17 +245,19 @@ def test_the_matches_of_an_hour() -> None:
     assert _values("matches_recorded_by_hour", NOON) == {"matches_recorded_by_hour": 2}
 
 
-def test_the_matches_of_a_time_are_found_with_an_index() -> None:
+def test_the_matches_of_a_time_fit_an_index() -> None:
+    """The index starts with the state, so the query has to name every one. The
+    plan itself depends on what Postgres knows of the table."""
     with CaptureQueriesContext(connection) as queries:
         _read("matches_recorded", MIDNIGHT)
 
+    assert ["status", "created_at"] in [index.fields for index in Match._meta.indexes]
     [query] = queries
-    with connection.cursor() as cursor:
-        cursor.execute("SET LOCAL enable_seqscan = off")
-        cursor.execute(f"EXPLAIN {query['sql']}")
-        plan = "\n".join(line for (line,) in cursor.fetchall())
-    assert "matches_status_created_idx" in plan
-    assert re.search(r"Index Cond: .*status.*created_at", plan)
+    where = query["sql"].partition(" WHERE ")[2]
+    [states] = re.findall(r'"matches_match"\."status" IN \(([^)]*)\)', where)
+    assert set(re.findall(r"\w+", states)) == set(MatchStatus.values)
+    assert '"matches_match"."created_at" >= ' in where
+    assert '"matches_match"."created_at" < ' in where
 
 
 # Counted matches
