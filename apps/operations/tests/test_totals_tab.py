@@ -38,6 +38,7 @@ MONDAY = date(2026, 12, 28)
 DAY = timedelta(days=1)
 BUILD = "apps.exports.tasks.build_data_export"
 
+KEPT = ". Players whose Account was deleted but whose matches stay are counted too."
 # What the tab reads: its own totals, and three that the Ratings tab has too.
 SHOWN = (*TOTALS, PLAYERS_TOTAL, PROVISIONAL_RATINGS, SETTLED_RATINGS)
 # What each permission shows: its facts, and the lines of the shared charts.
@@ -195,6 +196,17 @@ def test_a_superuser_sees_every_part() -> None:
     assert len(page.ranges) == 4
 
 
+def test_od26_only_who_may_see_players_reads_that_some_have_no_account() -> None:
+    _store_each_total()
+
+    for permission in MINE:
+        page = _page(_staff(permission))
+        told = {row.title for row in page.facts if KEPT in row.value.text}
+        mine = permission == "players.view_player"
+        assert told == ({"Players", "Rated players"} if mine else set())
+        assert "deleted" not in page.note
+
+
 def test_od26_the_note_and_the_shared_titles_name_nothing_guarded() -> None:
     titles = {title for mine in MINE.values() for title in mine}
 
@@ -296,8 +308,8 @@ def test_the_latest_totals(superuser: User) -> None:
 
     assert _facts(superuser) == {
         "Accounts": "1,234 on 2026-12-28",
-        "Players": "1,240 on 2026-12-28",
-        "Rated players": "Singles: 1,102, doubles: 7 on 2026-12-30",
+        "Players": f"1,240 on 2026-12-28{KEPT}",
+        "Rated players": f"Singles: 1,102, doubles: 7 on 2026-12-30{KEPT}",
         "New Accounts": "5 from 2026-12-21 to 2026-12-27",
         "Account deletions": "1 from 2026-12-21 to 2026-12-27. Deletions also hold "
         "Accounts that a moderator removed.",
@@ -341,7 +353,8 @@ def test_od21_an_old_total_is_unavailable(
     assert _facts(superuser)[title] == "unavailable"
 
     _daily(metric, 7, known)
-    assert _facts(superuser)[title] == f"7 on {known}"
+    note = KEPT if title == "Players" else ""
+    assert _facts(superuser)[title] == f"7 on {known}{note}"
 
 
 def test_od21_old_data_exports_are_unavailable(superuser: User) -> None:

@@ -709,6 +709,13 @@ def test_a_chart_that_opens_a_guarded_metric_is_found() -> None:
         ]
 
 
+def test_a_chart_that_guards_an_open_metric_needs_no_review() -> None:
+    drawn = Drawn(Unit.COUNT, lambda found: [], seen_by="players.view_player")
+    chart = HistoryChart("a", "A", "web_busy", "A", drawn=drawn)
+
+    assert check_open_parts((Tab("made-up", "Made up", charts=(chart,)),), {}) == []
+
+
 def test_an_old_or_empty_review_of_a_part_is_found() -> None:
     assert check_open_parts((), {("a", "Gone"): "Made up."}) == [
         "a: 'Gone' is reviewed but not open to all staff"

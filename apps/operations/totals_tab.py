@@ -66,6 +66,11 @@ NOTE: Final = (
 
 _DAY: Final = timedelta(days=1)
 
+# Only in the facts that need ``players.view_player``, never in the note.
+_KEPT_PLAYERS: Final = (
+    ". Players whose Account was deleted but whose matches stay are counted too."
+)
+
 # The labels of the two metrics that are split, as the page names them.
 ORGANIZER_STATES: Final[Mapping[str, str]] = {
     "verified": "Verified",
@@ -127,10 +132,10 @@ def _latest(metric: Metric, view: View) -> tuple[date, dict[str, float]]:
     return day, {label: value for label, (_, value) in known.items()}
 
 
-def _total(title: str, metric: Metric) -> Fact:
+def _total(title: str, metric: Metric, note: str = "") -> Fact:
     def read(view: View) -> str:
         day, values = _latest(metric, view)
-        return f"{values['']:,.0f} on {day}"
+        return f"{values['']:,.0f} on {day}{note}"
 
     return Fact(title, metric.seen_by, read)
 
@@ -165,7 +170,7 @@ def _rated_text(view: View) -> str:
     if day != other_day:
         raise Unavailable
     values = {label: provisional[label] + settled[label] for label in RATED_FORMATS}
-    return _split_text(day, values, RATED_FORMATS)
+    return _split_text(day, values, RATED_FORMATS) + _KEPT_PLAYERS
 
 
 def _exports_text(view: View) -> str:
@@ -182,7 +187,7 @@ def _exports_text(view: View) -> str:
 
 FACTS: Final = (
     _total("Accounts", ACCOUNTS_TOTAL),
-    _total("Players", PLAYERS_TOTAL),
+    _total("Players", PLAYERS_TOTAL, _KEPT_PLAYERS),
     Fact("Rated players", VIEW_RATED, _rated_text),
     _in_the_week_before("New Accounts", NEW_ACCOUNTS),
     # The number also holds what OD7 left out before. Never say more than this.

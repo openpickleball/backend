@@ -321,9 +321,15 @@ class Drawn:
     """What a chart shows when that is not the stored series as they are.
 
     ``lines`` gets the series after they were combined for the time range,
-    and ``unit`` is the unit of what it returns. ``seen_by`` is for lines that
-    more people may see than the numbers behind them, and those lines must
-    not tell the numbers. The privacy test wants a reason for each.
+    and ``unit`` is the unit of what it returns. ``seen_by`` replaces the
+    permission of every metric of the chart, in one of two directions:
+
+    - It opens a guarded metric, for lines that more people may see than the
+      numbers behind them. Those lines must not tell the numbers. The privacy
+      test wants a reason for each chart that it opens to all staff.
+    - It guards more tightly than a metric does, for lines that tell more than
+      that metric alone, such as the rated players (#815). That needs no reason.
+      Without it, people would get lines from a part of the metrics.
     """
 
     unit: Unit

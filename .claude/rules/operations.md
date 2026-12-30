@@ -53,7 +53,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A field holds an area, a result, a range, or a name from `config/request_labels.py`. Never a path, a field's name, a message, or an application. A new operation id or error code goes in that file, and a test says so.
 - Never count the code of a refused token (`TOKEN_REFUSALS`) or an error of OAuth, also not under `other`. An answer under `oauth/` counts only when it has a readable `code`, so never decide there by the `error` or a list: all staff see this tab, and those numbers are for superusers (#816).
 - Never count a 429, a slow request, or an operation of the sign-in area, also not under `other`. Every total for all staff leaves the area out, except server errors. Its p50 and p95 are shown through `percentile_at_most()` only.
-- `Drawn.seen_by` opens a chart of a guarded metric. Use it only for lines that do not tell the counts, with an entry in `reviewed_dashboard.py`.
+- `Drawn.seen_by` replaces the permission of every metric of a chart. It can open a guarded metric: only for lines that do not tell the counts, with an entry in `reviewed_dashboard.py` when it opens the chart to all staff. It can also guard more tightly than a metric does, as the rated players chart does with the open provisional ratings. That needs no entry. Never remove such a guard.
 - Tests get no watcher thread (`_no_request_counter_thread` in the root `conftest.py`).
 - A test that seeds a history of the whole registry has the marker `operations_history`, which empties the tables afterwards. Its dead rows would slow down the first read of a later test (`apps/operations/tests/history.py`). Tests in `apps/devdata/tests` seed one metric of each kind without it.
 
