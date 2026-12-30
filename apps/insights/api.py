@@ -17,7 +17,7 @@ whether it is empty, sparse (under its minimum, plain counts only), or ready.
 
 The season recap (``get_my_season_recap``, #737) gives one calendar year
 of counted matches, singles and doubles together, as plain counts, with
-the stored singles and doubles ratings before and after the year. The most
+the shown singles and doubles ratings before and after the year. The most
 frequent partner is a number of matches, never named.
 
 The month recap (``get_my_month_recap``, #782) gives the same for one
@@ -42,8 +42,8 @@ inactive is only counted as left out. The frequent opponents and the
 highlights are the only personal insights that name other players.
 
 The match map (``get_my_match_map``, #786) gives the newest matches in one
-format, each with the opposing team's rating just before it, as the engine
-stored it, for a chart. It leaves out the same matches as the highlights,
+format, each with the opposing team's shown rating just before it (ADR
+0170), for a chart. It leaves out the same matches as the highlights,
 and names nobody.
 
 The group standing (``get_my_group_standing``, #738, ADR 0168) says where the
@@ -220,7 +220,8 @@ def get_my_season_recap(
 
     The state is empty, sparse (under 5 matches: plain counts, no ratings),
     or ready, with how many more matches it needs. The ratings before and
-    after the year are stored ratings, each with its reliability, and none is
+    after the year are the ratings stored then, as they are shown, each with
+    its reliability, and none is
     final yet. OPEN works out no difference between them. A format is left out
     when OPEN has no stored rating for that time that still matches your
     matches.
@@ -252,7 +253,8 @@ def get_my_month_recap(
 
     The state is empty, sparse (under 3 matches: plain counts, no ratings),
     or ready, with how many more matches it needs. The ratings before and
-    after the month are stored ratings, each with its reliability, and none is
+    after the month are the ratings stored then, as they are shown, each with
+    its reliability, and none is
     final yet. OPEN works out no difference between them. A format is left out
     when OPEN has no stored rating for that time that still matches your
     matches.
@@ -385,12 +387,14 @@ def get_my_highlights(
     you (won) or against you (lost). Best wins are your wins against the
     highest rated teams. rating_gaps sorts your matches into five fixed
     groups by the other team's rating minus yours, with your wins and losses
-    in each.
+    in each. The groups and the chances use the ratings OPEN calculates with.
+    opponent_rating is the rating as it is shown. From parameter set v2 on,
+    the two can differ when a player's rating is below 2.5, so the gap
+    between shown ratings can be another one than the group's.
 
-    Every chance and rating is the one the rating engine worked out from the
-    ratings just before the match. Every recalculation works them out again,
-    so they can change for a past match. A value marked provisional has not
-    been through one yet. No OPEN rating is live yet, so label these as not
+    Every chance and rating is from just before the match. Every
+    recalculation works them out again, so they can change for a past match.
+    A value marked provisional has not been through one yet. No OPEN rating is live yet, so label these as not
     final, and show opponent_reliability with opponent_rating.
 
     matches_left_out counts the matches that are in no part: one whose
@@ -426,8 +430,8 @@ def get_my_match_map(request: HttpRequest, query: Query[MatchMapQuery]) -> Match
     under 5 matches. The answer does not say which kind of doubles a match
     was, or who else played.
 
-    Every rating is the one the rating engine had just before the match,
-    never a current one. Every recalculation works them out again, so they
+    Every rating is the one from just before the match, as it is shown, never
+    a current one. Every recalculation works them out again, so they
     can change for a past match. A match marked provisional has not been
     through one yet. No OPEN rating is live yet, so label these as not final,
     and show opponent_reliability with opponent_rating.

@@ -516,4 +516,10 @@ def test_the_key_version_moved_when_the_community_charts_gained_the_details() ->
 def test_the_key_version_moved_when_the_lookup_gained_the_reliability_path() -> None:
     # Issue #567 added reliability_path to the lookup's items, so entries cached
     # under version 6 lack it and must never be read after the deploy.
-    assert ratings_cache.KEY_VERSION == 7
+    assert ratings_cache.KEY_VERSION >= 7
+
+
+def test_the_key_version_moved_when_ratings_were_sent_as_shown() -> None:
+    # Issue #863 sends a rating as its shown rating, so entries cached under
+    # version 7 can hold a real one and must never be read after the deploy.
+    assert ratings_cache.KEY_VERSION == 8

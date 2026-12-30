@@ -15,8 +15,10 @@ a label for that row's stored reliability and ``established``, so every
 app shows the same level. Every rating is a demonstration rating while
 the engine is a demonstration package, so every entry, and the lookup's
 answer, carries ``demonstration: true``.
-Values are returned as stored, never rounded (hard rule 2). No row id or
-replay id is returned.
+A rating and a change are sent through ``apps.ratings.shown`` (issue #863,
+ADR 0170): a rating of parameter set ``v1`` as stored, a later one never
+below 2.0. Every other value is returned as stored, and none is rounded
+(hard rule 2). No row id or replay id is returned.
 
 ``ReliabilityPathOut`` says what would raise a current rating's
 reliability (issue #567, ADR 0163): the engine's own estimate, stored with
@@ -38,8 +40,8 @@ not in the population. Partner reads keep ``PlayerRatingsOut`` and
 ``RatingOut``, which never carry it.
 
 ``PlayerPeakRatingsOut`` is a player's peak ratings (issue #174, ADR 0079):
-per rating format the highest stored rating from a match in the window, and
-over all matches, each with its own reliability, and once the replay behind
+per rating format the highest rating from a match in the window, and over all
+matches, picked by the stored rating and sent as the shown one, each with its own reliability, and once the replay behind
 them all. Only a match that left the player with ``minimum_reliability`` or
 more counts, and the answer states that number (issue #866). It carries no
 ``established`` and no ``reliability_level``: the engine reports neither for
@@ -53,7 +55,7 @@ singles Match confirmed now, while the opponent's Account is active, so
 their current ratings and rating history are shown to it, ADR 0097).
 
 ``MatchRatingChangeOut`` is the change one match made to a player's rating
-(issue #465, ADR 0101): a stored delta in singles or overall doubles and
+(issue #465, ADR 0101): the change to send in singles or overall doubles and
 its ``provisional`` field, labeled ``demonstration: true``. The player gets it
 from the match's current ``MatchUpdate`` row, and anyone else from the live
 update in the player's rating history (issue #702, ADR 0166).
@@ -61,7 +63,7 @@ The player is the viewer on their own matches, and the listed player on a
 player's match list (issue #787, ADR 0156).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
-plain counts, sums, and means of stored game scores and stored ratings,
+plain counts, sums, and means of stored game scores and shown ratings,
 each rating mean with the mean reliability of the same players, labeled
 ``demonstration: true`` like the ratings they sit next to.
 
@@ -95,7 +97,7 @@ With ``include_peaks`` a found player also has ``PartnerPeakRatingsOut``
 A player not shared with partners is answered exactly like an unknown
 one. No name, birth date, gender, or payment field (hard rule 7).
 
-``YearRatingOut`` is the signed-in player's stored rating before and after
+``YearRatingOut`` is the signed-in player's shown rating before and after
 a calendar year in one official rating (issue #737), each a
 ``StoredRatingOut``, with no difference between them (ADR 0101).
 ``MonthRatingOut`` is the same for a calendar month (issue #782).
@@ -149,11 +151,33 @@ from apps.ratings.performance import PERFORMANCE_MINIMUM, Performance
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.reliability import ReliabilityLevel, reliability_level
+from apps.ratings.shown import shown_history_change, shown_rating
 from apps.ratings.stats import SHARED_KEYS, FormatStats
 from apps.ratings.year_ratings import YearRating
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
+
+# What a rating and a change are in every answer (issue #863, ADR 0170).
+SHOWN_RATING: Final = (
+    "It is never below 2.0. From parameter set v2 on, a rating below 2.5 is "
+    "compressed to stay at 2.0 or above, so it can differ from the number OPEN "
+    "calculates with."
+)
+SHOWN_CHANGE: Final = (
+    "From parameter set v2 on, it is the difference between the ratings before "
+    "and after as they are shown, at two decimals. Under v1 it is the rating "
+    "engine's own change, with more decimals."
+)
+_RATING: Final = f"The rating. {SHOWN_RATING}"
+_RATING_AFTER: Final = f"The rating after the change. {SHOWN_RATING}"
+SHOWN_CHANGE_NULL: Final = (
+    "Null for a replay or removed row, and when the rating before it is from "
+    "another parameter set."
+)
+_DELTA: Final = (
+    f"The change the live update made to the rating. {SHOWN_CHANGE} {SHOWN_CHANGE_NULL}"
+)
 
 # How much each kind of match counts, and what to show players, for every
 # rating's description (openpickleball/.github#14 as amended, issue #418,
@@ -346,7 +370,7 @@ class RatingOut(Schema):
     ``demonstration: true`` and can change.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     reliability_path: ReliabilityPathOut | None = Field(description=_RELIABILITY_PATH)
@@ -530,14 +554,15 @@ class ReplayProvenanceOut(Schema):
 
 
 class PeakRatingOut(Schema):
-    """One peak: a stored rating right after one match, with its reliability.
+    """One peak: the rating right after one match, as it is shown, with its
+    reliability.
 
     The OPEN standard requires any app that shows an OPEN rating to show its
     reliability next to it. No OPEN rating is live yet, so every rating carries
     ``demonstration: true`` and can change.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_PEAK_RELIABILITY)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -592,7 +617,7 @@ def _peak_out(
     peak: Peak, rating_format: RatingFormat, replay: PeakReplay
 ) -> PeakRatingOut:
     return PeakRatingOut(
-        rating=peak.rating,
+        rating=shown_rating(peak.rating, replay.params_version),
         reliability=peak.reliability,
         spec_version=replay.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
@@ -642,7 +667,7 @@ class RatingHistoryItemOut(Schema):
 
     rating_format: RatingFormat
     kind: RatingChangeKind
-    rating: float = Field(description="The rating after the change.")
+    rating: float = Field(description=_RATING_AFTER)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -662,12 +687,7 @@ class RatingHistoryItemOut(Schema):
             "anyone else."
         )
     )
-    delta: float | None = Field(
-        description=(
-            "The change the live update made to the rating, as the engine gave "
-            "it. Null for a replay or removed row."
-        )
-    )
+    delta: float | None = Field(description=_DELTA)
 
 
 def reliability_path_out(state: RatingState) -> ReliabilityPathOut | None:
@@ -693,7 +713,7 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
     """
     shown = own or state.rating_format in SHARED_KEYS
     return RatingOut(
-        rating=state.rating,
+        rating=shown_rating(state.rating, state.params_version),
         reliability=state.reliability,
         reliability_level=reliability_level(
             state.reliability, established=state.established
@@ -837,8 +857,8 @@ class PartnerRatingsLookupIn(Schema):
 
 
 class PartnerPeakRatingOut(Schema):
-    """One peak of a player, for a partner: a stored rating right after one
-    match, with its reliability.
+    """One peak of a player, for a partner: the rating right after one match,
+    as it is shown, with its reliability.
 
     It never says which match, or when it was played. The OPEN standard
     requires any app that shows an OPEN rating to show its reliability next
@@ -846,7 +866,7 @@ class PartnerPeakRatingOut(Schema):
     ``demonstration: true`` and can change.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_PEAK_RELIABILITY)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -889,7 +909,7 @@ class PartnerPeakRatingsOut(Schema):
 
 def _partner_peak_out(peak: Peak, replay: PeakReplay) -> PartnerPeakRatingOut:
     return PartnerPeakRatingOut(
-        rating=peak.rating,
+        rating=shown_rating(peak.rating, replay.params_version),
         reliability=peak.reliability,
         spec_version=replay.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
@@ -993,7 +1013,7 @@ class PartnerRatingHistoryItemOut(Schema):
 
     rating_format: RatingFormat
     kind: RatingChangeKind
-    rating: float = Field(description="The rating after the change.")
+    rating: float = Field(description=_RATING_AFTER)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -1002,20 +1022,16 @@ class PartnerRatingHistoryItemOut(Schema):
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     official: bool = Field(description=_PARTNER_OFFICIAL)
     recorded_at: datetime = Field(description="When the change was recorded.")
-    delta: float | None = Field(
-        description=(
-            "The change the live update made to the rating, as the engine gave "
-            "it. Null for a replay or removed row."
-        )
-    )
+    delta: float | None = Field(description=_DELTA)
 
 
 def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryItemOut:
-    """``row`` as a partner's item: the stored values, and no match."""
+    """``row`` as a partner's item, with no match. ``with_rating_before()``
+    read it."""
     return PartnerRatingHistoryItemOut(
         rating_format=RatingFormat(row.rating_format),
         kind=RatingChangeKind(row.kind),
-        rating=row.rating,
+        rating=shown_rating(row.rating, row.params_version),
         reliability=row.reliability,
         reliability_level=reliability_level(
             row.reliability, established=row.established
@@ -1026,18 +1042,19 @@ def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryI
         demonstration=DEMONSTRATION_RATINGS,
         official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
-        delta=row.delta,
+        delta=shown_history_change(row),
     )
 
 
 def rating_history_item_out(
     row: RatingHistory, *, match: str | None
 ) -> RatingHistoryItemOut:
-    """``row`` as an item. ``match`` is the match code the viewer may see."""
+    """``row``, which ``with_rating_before()`` read, as an item. ``match`` is
+    the match code the viewer may see."""
     return RatingHistoryItemOut(
         rating_format=RatingFormat(row.rating_format),
         kind=RatingChangeKind(row.kind),
-        rating=row.rating,
+        rating=shown_rating(row.rating, row.params_version),
         reliability=row.reliability,
         reliability_level=reliability_level(
             row.reliability, established=row.established
@@ -1049,18 +1066,18 @@ def rating_history_item_out(
         official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
         match=match,
-        delta=row.delta,
+        delta=shown_history_change(row),
     )
 
 
 class StoredRatingOut(Schema):
-    """A player's rating as it was stored at one time, with its reliability.
+    """A player's rating at one time, as it is shown, with its reliability.
 
     The OPEN standard requires any app that shows an OPEN rating to show
     its reliability next to it.
     """
 
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -1077,7 +1094,8 @@ class StoredRatingOut(Schema):
 class YearRatingOut(Schema):
     """Your rating before and after one year, in one official rating.
 
-    Both are ratings as stored. OPEN gives no difference between them.
+    Both are the ratings stored then, as they are shown. OPEN gives no
+    difference between them.
     """
 
     rating_format: OfficialRatingFormat = Field(
@@ -1103,7 +1121,8 @@ class YearRatingOut(Schema):
 class MonthRatingOut(Schema):
     """Your rating before and after one month, in one official rating.
 
-    Both are ratings as stored. OPEN gives no difference between them.
+    Both are the ratings stored then, as they are shown. OPEN gives no
+    difference between them.
     """
 
     rating_format: OfficialRatingFormat = Field(
@@ -1127,9 +1146,9 @@ class MonthRatingOut(Schema):
 
 
 def stored_rating_out(row: RatingHistory) -> StoredRatingOut:
-    """``row``'s rating, as stored."""
+    """``row``'s rating."""
     return StoredRatingOut(
-        rating=row.rating,
+        rating=shown_rating(row.rating, row.params_version),
         reliability=row.reliability,
         reliability_level=reliability_level(
             row.reliability, established=row.established
@@ -1165,9 +1184,8 @@ class MatchRatingChangeOut(Schema):
     """The change one match made to a player's rating (issue #465).
 
     On a player's match list it is the listed player's change, and on the
-    signed-in player's own matches it is theirs. It is the engine's stored
-    ``delta`` in ``singles`` or overall ``doubles``, never computed here
-    (hard rule 2). The player gets the one from OPEN's newest calculation of
+    signed-in player's own matches it is theirs. It is the change in
+    ``singles`` or overall ``doubles``. The player gets the one from OPEN's newest calculation of
     the match. Anyone else gets the one from the live update that first
     rated it, as the rating history shows it, so the two can see different
     numbers for one match. No OPEN rating is live yet, so every change carries
@@ -1177,13 +1195,13 @@ class MatchRatingChangeOut(Schema):
     delta: float = Field(
         description=(
             "The change the match made to the player's rating, in singles or "
-            "overall doubles, as the engine gave it. For the player it is from "
+            f"overall doubles. {SHOWN_CHANGE} For the player it is from "
             "the newest calculation of the match, so it can move when OPEN "
             "recalculates ratings, for example after a late match, a "
             "correction, or a void. For anyone else it is the delta in the "
             "player's rating history, from when the match was first rated, "
-            "which does not move, so the two can differ. 0 when the match "
-            "left the rating the same."
+            "which does not move, so the two can differ. A change of 0 is "
+            "sent as 0, never as null."
         )
     )
     provisional: bool = Field(
@@ -1207,7 +1225,7 @@ def match_rating_change_out(change: MatchRatingChange) -> MatchRatingChangeOut:
 
 
 _AVERAGE_RATING = (
-    "The plain mean of the current ratings, in this rating format, of the "
+    "The plain mean of the current ratings, as shown, in this rating format, of the "
     "{who} in the player's counted matches, one value per match and player. "
     "Only ratings the viewer may see count. Null when none counts, and "
     "always null for singles."
@@ -1224,7 +1242,7 @@ class FormatStatsOut(Schema):
     """A player's stats in one rating format, from counted matches only.
 
     Counts, sums, and plain means of the stored game scores, and plain
-    means of other players' stored current ratings, each with the mean
+    means of other players' current ratings as shown, each with the mean
     reliability of the same players: the OPEN standard requires any app
     that shows an OPEN rating to show its reliability next to it. No OPEN rating
     is live yet, so every rating carries ``demonstration: true`` and can change.
@@ -1757,7 +1775,7 @@ class RankingEntryOut(Schema):
     )
     code: str = Field(description="The player's OPEN Code.")
     display_name: str = Field(description="The player's display name.")
-    rating: float = Field(description="The rating, as the engine gave it.")
+    rating: float = Field(description=_RATING)
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     established: bool = Field(description=_ESTABLISHED)
@@ -1815,7 +1833,7 @@ def _ranking_entries(page: RankingPage) -> list[RankingEntryOut]:
             rank=entry.rank,
             code=entry.state.player.public_code,
             display_name=entry.state.player.display_name,
-            rating=entry.state.rating,
+            rating=shown_rating(entry.state.rating, entry.state.params_version),
             reliability=entry.state.reliability,
             reliability_level=reliability_level(
                 entry.state.reliability, established=entry.state.established
@@ -1907,7 +1925,11 @@ class MatchPredictionQuery(_OwnMatchQuery):
 
 
 class PredictionPlayerOut(Schema):
-    """One player in a prediction, with the rating it used."""
+    """One player in a prediction, with their current rating as it is shown.
+
+    The chance comes from the ratings OPEN calculates with. From parameter set
+    v2 on, those can differ from the shown ones below 2.5.
+    """
 
     code: str = Field(description="The player's OPEN Code.")
     side: Literal["team", "opponents"] = Field(
@@ -1957,6 +1979,10 @@ SIMULATION_SINGLES_NOTE: Final = (
 SIMULATION_LOWERING_WIN: Final = (
     "Your rating follows the share of points you win. You were expected to "
     "win a larger share, so this win would lower it."
+)
+SIMULATION_LOWERING_WIN_LITTLE: Final = (
+    "Your rating follows the share of points you win. You were expected to "
+    "win a larger share, so this win would lower it by less than 0.01."
 )
 SIMULATION_REPEAT_LIMIT: Final = (
     "This match would not count, so it would not change your rating. The "
@@ -2041,9 +2067,8 @@ class RatingSimulationOut(Schema):
         "count for another reason."
     )
     change: float | None = Field(
-        description="The change to your rating in the format, up or down, as "
-        "the rating engine gives it and not rounded for display. Null unless "
-        "outcome is estimated."
+        description="The change to your rating in the format, up or down. "
+        f"{SHOWN_CHANGE} Null unless outcome is estimated."
     )
     explanation: str | None = Field(
         description="Plain words to show with the outcome: why a win would "

@@ -39,8 +39,8 @@ class MyMatchOut(MatchOut):
     ``rating_change`` is the change from OPEN's newest calculation of this
     match, in singles or in overall doubles, with its ``provisional`` field and
     ``demonstration: true``. It is null when no change can be shown, which does
-    not mean that your rating stayed the same: a match that left it the same
-    has a delta of 0.
+    not mean that your rating stayed the same: a change of 0 is sent as 0,
+    never as null.
     """
 
     rating_change: MatchRatingChangeOut | None = Field(
@@ -51,7 +51,7 @@ class MyMatchOut(MatchOut):
             "is the delta from OPEN's newest calculation of the match, so it "
             "can move when OPEN recalculates ratings. The rating history keeps "
             "the delta from when the match was first rated, so the two can "
-            "differ. 0 when the match left your rating the same. Null when "
+            "differ. A change of 0 is sent as 0, never as null. Null when "
             "the match does not count now (pending, disputed, voided, or on "
             "hold), and when no change is stored for it: OPEN has not rated "
             "it yet, or did not count it. Null never means that your rating "

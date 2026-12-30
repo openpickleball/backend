@@ -2,8 +2,8 @@
 
 The season recap (issue #737) and the month recap (issue #782) show both
 official ratings (ADR 0103) as they were before the period and at its end.
-Both are stored ``RatingHistory`` rows, returned as they are: nothing is
-calculated, and there is no difference between the two (hard rule 2, ADR
+Both are stored ``RatingHistory`` rows, which the schemas send as
+shown ratings (ADR 0170): nothing is calculated here, and there is no difference between the two (hard rule 2, ADR
 0101).
 
 ``RatingHistory.created_at`` is when OPEN stored a row, not when a match

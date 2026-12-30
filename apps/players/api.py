@@ -250,13 +250,13 @@ def list_player_matches(
     match, so a replay of the ledger can move it. Anyone else, and
     ``view_as``, gets the change their rating history kept from when a live
     update first rated the match, which a replay does not move. So the two
-    can see different numbers for one match. A match that left the rating the
-    same has a delta of 0. Null never means that: it means no change can be
-    shown. It is null while the match does not count (pending, disputed,
-    voided, or on hold), and while no change is stored for it: OPEN has not
-    rated it yet, or did not count it. For anyone but the player, it is also
-    null when only a replay rated the match, and while another player in the
-    match has an inactive Account. No OPEN rating is live yet, so each change
+    can see different numbers for one match. A change of 0 is sent as 0. Null
+    never means that: it means no change can be shown. It is null while the
+    match does not count (pending, disputed, voided, or on hold), and while
+    no change is stored for it: OPEN has not rated it yet, or did not count it. For anyone but the player, it is also
+    null when only a replay rated the match, when the rating before it is from
+    another parameter set, and while another player in the match has an
+    inactive Account. No OPEN rating is live yet, so each change
     carries ``demonstration: true`` and is not final.
     """
     viewer = read_viewer(request_account(request), code, view_as)

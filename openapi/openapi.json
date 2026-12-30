@@ -2525,7 +2525,7 @@
         "type": "object"
       },
       "ExportAuditEventOut": {
-        "description": "One Audit Event about the Account's own records, or that it made.\n\n``before`` and ``after`` appear only when the target is one of the\nAccount's own records (the Account, its Player and privacy row, its\nratings, and its agreement rows), without row ids. The reason is\nnever included.",
+        "description": "One Audit Event about the Account's own records, or that it made.\n\n``before`` and ``after`` appear only when the target is one of the\nAccount's own records (the Account, its Player and privacy row, its\nratings, and its agreement rows), without row ids. The rating in a\n``rating.change`` event is the one shown to you. The reason is\nnever included.",
         "properties": {
           "action": {
             "title": "Action",
@@ -3699,7 +3699,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change a live update made.",
+            "description": "The change a live update made. From parameter set v2 on, it is the difference between the ratings before and after as they are shown, at two decimals. Under v1 it is the rating engine's own change, with more decimals. Null for a replay or removed row, and when the rating before it is from another parameter set.",
             "title": "Delta"
           },
           "demonstration": {
@@ -3779,7 +3779,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating after the change.",
+            "description": "The rating after the change. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -3919,7 +3919,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -4494,7 +4494,7 @@
         "type": "object"
       },
       "FormatStatsOut": {
-        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. No OPEN rating\nis live yet, so every rating carries ``demonstration: true`` and can change.",
+        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' current ratings as shown, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. No OPEN rating\nis live yet, so every rating carries ``demonstration: true`` and can change.",
         "properties": {
           "average_opponent_rating": {
             "anyOf": [
@@ -4505,7 +4505,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, as shown, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
             "title": "Average Opponent Rating"
           },
           "average_opponent_reliability": {
@@ -4529,7 +4529,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, as shown, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
             "title": "Average Partner Rating"
           },
           "average_partner_reliability": {
@@ -4909,7 +4909,7 @@
         "type": "object"
       },
       "HighlightMatchOut": {
-        "description": "One of your matches, with the other team's rating at the time.\n\nThe chance and the ratings are the rating engine's, as the newest\nrecalculation has them, so they can change for a past match.",
+        "description": "One of your matches, with the other team's rating at the time.\n\nThe chance is the rating engine's, and the rating is as it is shown. Both\nare from the newest recalculation, so they can change for a past match.",
         "properties": {
           "code": {
             "description": "The match's OPEN Code.",
@@ -4917,7 +4917,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings, each as it is shown. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -5599,7 +5599,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -5934,7 +5934,7 @@
         "type": "string"
       },
       "MatchMapItemOut": {
-        "description": "One of your matches, with the other team's rating at the time.\n\nThe rating is the rating engine's, as the newest recalculation has it,\nso it can change for a past match.",
+        "description": "One of your matches, with the other team's rating at the time.\n\nThe rating is as it is shown, from the newest recalculation, so it can\nchange for a past match.",
         "properties": {
           "code": {
             "description": "The match's OPEN Code.",
@@ -5942,7 +5942,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings, each as it is shown. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -6477,10 +6477,10 @@
         "type": "object"
       },
       "MatchRatingChangeOut": {
-        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the engine's stored\n``delta`` in ``singles`` or overall ``doubles``, never computed here\n(hard rule 2). The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. No OPEN rating is live yet, so every change carries\n``demonstration: true`` and is not final.",
+        "description": "The change one match made to a player's rating (issue #465).\n\nOn a player's match list it is the listed player's change, and on the\nsigned-in player's own matches it is theirs. It is the change in\n``singles`` or overall ``doubles``. The player gets the one from OPEN's newest calculation of\nthe match. Anyone else gets the one from the live update that first\nrated it, as the rating history shows it, so the two can see different\nnumbers for one match. No OPEN rating is live yet, so every change carries\n``demonstration: true`` and is not final.",
         "properties": {
           "delta": {
-            "description": "The change the match made to the player's rating, in singles or overall doubles, as the engine gave it. For the player it is from the newest calculation of the match, so it can move when OPEN recalculates ratings, for example after a late match, a correction, or a void. For anyone else it is the delta in the player's rating history, from when the match was first rated, which does not move, so the two can differ. 0 when the match left the rating the same.",
+            "description": "The change the match made to the player's rating, in singles or overall doubles. From parameter set v2 on, it is the difference between the ratings before and after as they are shown, at two decimals. Under v1 it is the rating engine's own change, with more decimals. For the player it is from the newest calculation of the match, so it can move when OPEN recalculates ratings, for example after a late match, a correction, or a void. For anyone else it is the delta in the player's rating history, from when the match was first rated, which does not move, so the two can differ. A change of 0 is sent as 0, never as null.",
             "title": "Delta",
             "type": "number"
           },
@@ -6921,7 +6921,7 @@
         "type": "object"
       },
       "MonthRatingOut": {
-        "description": "Your rating before and after one month, in one official rating.\n\nBoth are ratings as stored. OPEN gives no difference between them.",
+        "description": "Your rating before and after one month, in one official rating.\n\nBoth are the ratings stored then, as they are shown. OPEN gives no\ndifference between them.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/StoredRatingOut",
@@ -7127,7 +7127,7 @@
         "type": "string"
       },
       "MyMatchOut": {
-        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change from OPEN's newest calculation of this\nmatch, in singles or in overall doubles, with its ``provisional`` field and\n``demonstration: true``. It is null when no change can be shown, which does\nnot mean that your rating stayed the same: a match that left it the same\nhas a delta of 0.",
+        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change from OPEN's newest calculation of this\nmatch, in singles or in overall doubles, with its ``provisional`` field and\n``demonstration: true``. It is null when no change can be shown, which does\nnot mean that your rating stayed the same: a change of 0 is sent as 0,\nnever as null.",
         "properties": {
           "another_match": {
             "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
@@ -7226,7 +7226,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's), never your category stat. It is the delta from OPEN's newest calculation of the match, so it can move when OPEN recalculates ratings. The rating history keeps the delta from when the match was first rated, so the two can differ. 0 when the match left your rating the same. Null when the match does not count now (pending, disputed, voided, or on hold), and when no change is stored for it: OPEN has not rated it yet, or did not count it. Null never means that your rating did not change."
+            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's), never your category stat. It is the delta from OPEN's newest calculation of the match, so it can move when OPEN recalculates ratings. The rating history keeps the delta from when the match was first rated, so the two can differ. A change of 0 is sent as 0, never as null. Null when the match does not count now (pending, disputed, voided, or on hold), and when no change is stored for it: OPEN has not rated it yet, or did not count it. Null never means that your rating did not change."
           },
           "score_cap": {
             "anyOf": [
@@ -7425,7 +7425,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's), never your category stat. It is the delta from OPEN's newest calculation of the match, so it can move when OPEN recalculates ratings. The rating history keeps the delta from when the match was first rated, so the two can differ. 0 when the match left your rating the same. Null when the match does not count now (pending, disputed, voided, or on hold), and when no change is stored for it: OPEN has not rated it yet, or did not count it. Null never means that your rating did not change."
+            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's), never your category stat. It is the delta from OPEN's newest calculation of the match, so it can move when OPEN recalculates ratings. The rating history keeps the delta from when the match was first rated, so the two can differ. A change of 0 is sent as 0, never as null. Null when the match does not count now (pending, disputed, voided, or on hold), and when no change is stored for it: OPEN has not rated it yet, or did not count it. Null never means that your rating did not change."
           },
           "rating_change_explanation": {
             "anyOf": [
@@ -9765,7 +9765,7 @@
         "type": "object"
       },
       "PartnerPeakRatingOut": {
-        "description": "One peak of a player, for a partner: a stored rating right after one\nmatch, with its reliability.\n\nIt never says which match, or when it was played. The OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
+        "description": "One peak of a player, for a partner: the rating right after one match,\nas it is shown, with its reliability.\n\nIt never says which match, or when it was played. The OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "demonstration": {
             "const": true,
@@ -9779,7 +9779,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -9875,7 +9875,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change the live update made to the rating, as the engine gave it. Null for a replay or removed row.",
+            "description": "The change the live update made to the rating. From parameter set v2 on, it is the difference between the ratings before and after as they are shown, at two decimals. Under v1 it is the rating engine's own change, with more decimals. Null for a replay or removed row, and when the rating before it is from another parameter set.",
             "title": "Delta"
           },
           "demonstration": {
@@ -9903,7 +9903,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating after the change.",
+            "description": "The rating after the change. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -10215,7 +10215,7 @@
         "type": "object"
       },
       "PeakRatingOut": {
-        "description": "One peak: a stored rating right after one match, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
+        "description": "One peak: the rating right after one match, as it is shown, with its\nreliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. No OPEN rating is live yet, so every rating carries\n``demonstration: true`` and can change.",
         "properties": {
           "demonstration": {
             "const": true,
@@ -10229,7 +10229,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -10668,7 +10668,7 @@
         "type": "object"
       },
       "PlayerMatchOut": {
-        "description": "A match on a player's match list, with the change it made to that\nplayer's rating.\n\n``rating_change`` is the listed player's change, never the viewer's. It\nis null when no change can be shown, which does not mean that the\nrating stayed the same: a match that left it the same has a delta of 0.",
+        "description": "A match on a player's match list, with the change it made to that\nplayer's rating.\n\n``rating_change`` is the listed player's change, never the viewer's. It\nis null when no change can be shown, which does not mean that the\nrating stayed the same: a change of 0 is sent as 0, never as null.",
         "properties": {
           "another_match": {
             "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
@@ -10767,7 +10767,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change this match made to the rating of the player whose list this is, never your own unless the list is yours: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). On your own list it is the delta from OPEN's newest calculation of the match, as in GET /api/v1/me/matches, so a replay of the ledger can move it. On another player's list, and in the view_as preview, it is the delta stored in the player's rating history when a live update first rated the match, and a replay does not move it. So the player and another viewer can see different numbers. 0 when the match left the rating the same. Null when no change can be shown: the match does not count now (pending, disputed, voided, or on hold), or no change is stored for it (OPEN has not rated it yet, or did not count it). For anyone but the player it is also null when only a replay rated the match, and when another player in the match has an inactive Account. Null never means that the rating did not change."
+            "description": "The change this match made to the rating of the player whose list this is, never your own unless the list is yours: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). On your own list it is the delta from OPEN's newest calculation of the match, as in GET /api/v1/me/matches, so a replay of the ledger can move it. On another player's list, and in the view_as preview, it is the delta in the player's rating history, from when a live update first rated the match, and a replay does not move it. So the player and another viewer can see different numbers. A change of 0 is sent as 0, never as null. Null when no change can be shown: the match does not count now (pending, disputed, voided, or on hold), or no change is stored for it (OPEN has not rated it yet, or did not count it). For anyone but the player it is also null when only a replay rated the match, when the rating before it is from another parameter set, and when another player in the match has an inactive Account. Null never means that the rating did not change."
           },
           "score_cap": {
             "anyOf": [
@@ -11708,7 +11708,7 @@
         "type": "object"
       },
       "PredictionPlayerOut": {
-        "description": "One player in a prediction, with the rating it used.",
+        "description": "One player in a prediction, with their current rating as it is shown.\n\nThe chance comes from the ratings OPEN calculates with. From parameter set\nv2 on, those can differ from the shown ones below 2.5.",
         "properties": {
           "code": {
             "description": "The player's OPEN Code.",
@@ -12182,7 +12182,7 @@
             "type": "integer"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12448,7 +12448,7 @@
         "type": "string"
       },
       "RatingGapOut": {
-        "description": "Your results against teams rated about this much above or below yours.\n\nThe gap is the other team's rating minus your team's, both just before\nthe match. In doubles a team's rating is the plain mean of its players'.",
+        "description": "Your results against teams rated about this much above or below yours.\n\nThe gap is the other team's rating minus your team's, both just before\nthe match. In doubles a team's rating is the plain mean of its players'.\nIt is the gap OPEN calculates with. From parameter set v2 on, it can\ndiffer from the gap between the ratings shown when a rating is below 2.5.",
         "properties": {
           "gap_from": {
             "anyOf": [
@@ -12567,7 +12567,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change the live update made to the rating, as the engine gave it. Null for a replay or removed row.",
+            "description": "The change the live update made to the rating. From parameter set v2 on, it is the difference between the ratings before and after as they are shown, at two decimals. Under v1 it is the rating engine's own change, with more decimals. Null for a replay or removed row, and when the rating before it is from another parameter set.",
             "title": "Delta"
           },
           "demonstration": {
@@ -12607,7 +12607,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating after the change.",
+            "description": "The rating after the change. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12703,7 +12703,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -12772,7 +12772,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change to your rating in the format, up or down, as the rating engine gives it and not rounded for display. Null unless outcome is estimated.",
+            "description": "The change to your rating in the format, up or down. From parameter set v2 on, it is the difference between the ratings before and after as they are shown, at two decimals. Under v1 it is the rating engine's own change, with more decimals. Null unless outcome is estimated.",
             "title": "Change"
           },
           "demonstration": {
@@ -13999,7 +13999,7 @@
         "type": "string"
       },
       "StoredRatingOut": {
-        "description": "A player's rating as it was stored at one time, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show\nits reliability next to it.",
+        "description": "A player's rating at one time, as it is shown, with its reliability.\n\nThe OPEN standard requires any app that shows an OPEN rating to show\nits reliability next to it.",
         "properties": {
           "demonstration": {
             "const": true,
@@ -14023,7 +14023,7 @@
             "type": "boolean"
           },
           "rating": {
-            "description": "The rating, as the engine gave it.",
+            "description": "The rating. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Rating",
             "type": "number"
           },
@@ -14979,7 +14979,7 @@
         "type": "integer"
       },
       "YearRatingOut": {
-        "description": "Your rating before and after one year, in one official rating.\n\nBoth are ratings as stored. OPEN gives no difference between them.",
+        "description": "Your rating before and after one year, in one official rating.\n\nBoth are the ratings stored then, as they are shown. OPEN gives no\ndifference between them.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/StoredRatingOut",
@@ -20949,7 +20949,7 @@
     },
     "/api/v1/me/insights/highlights": {
       "get": {
-        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each.\n\nEvery chance and rating is the one the rating engine worked out from the\nratings just before the match. Every recalculation works them out again,\nso they can change for a past match. A value marked provisional has not\nbeen through one yet. No OPEN rating is live yet, so label these as not\nfinal, and show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each. The groups and the chances use the ratings OPEN calculates with.\nopponent_rating is the rating as it is shown. From parameter set v2 on,\nthe two can differ when a player's rating is below 2.5, so the gap\nbetween shown ratings can be another one than the group's.\n\nEvery chance and rating is from just before the match. Every\nrecalculation works them out again, so they can change for a past match.\nA value marked provisional has not been through one yet. No OPEN rating is live yet, so label these as not\nfinal, and show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
         "operationId": "get_my_highlights",
         "parameters": [
           {
@@ -21045,7 +21045,7 @@
     },
     "/api/v1/me/insights/match-map": {
       "get": {
-        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own ratings are\nnot in it: for a line of those, use list_player_rating_history, whose\nchanges are dated by when they were recorded, not by the date played.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one the rating engine had just before the match,\nnever a current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. No OPEN rating is live yet, so label these as not final,\nand show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "description": "Your matches by the other team's rating at the time, in one format.\n\nFor a chart with a dot for each match: when it was played, how the other\nteam was rated just before it, and whether you won. Your own ratings are\nnot in it: for a line of those, use list_player_rating_history, whose\nchanges are dated by when they were recorded, not by the date played.\n\nCovers your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The newest 200 are listed,\nin the order played, and older_matches_count says how many are older.\nThere are no pages: list_my_matches has every match. The list is empty\nunder 5 matches. The answer does not say which kind of doubles a match\nwas, or who else played.\n\nEvery rating is the one from just before the match, as it is shown, never\na current one. Every recalculation works them out again, so they\ncan change for a past match. A match marked provisional has not been\nthrough one yet. No OPEN rating is live yet, so label these as not final,\nand show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are never listed: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and the list is empty when you have no\nplayer yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
         "operationId": "get_my_match_map",
         "parameters": [
           {
@@ -21281,7 +21281,7 @@
     },
     "/api/v1/me/insights/recap": {
       "get": {
-        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored ratings, each with its reliability, and none is\nfinal yet. OPEN works out no difference between them. A format is left out\nwhen OPEN has no stored rating for that time that still matches your\nmatches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are the ratings stored then, as they are shown, each with\nits reliability, and none is\nfinal yet. OPEN works out no difference between them. A format is left out\nwhen OPEN has no stored rating for that time that still matches your\nmatches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_my_season_recap",
         "parameters": [
           {
@@ -21485,7 +21485,7 @@
     },
     "/api/v1/me/insights/recap/month": {
       "get": {
-        "description": "One calendar month of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The month goes by the date played as recorded with the match,\nand the month now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 3 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the month are stored ratings, each with its reliability, and none is\nfinal yet. OPEN works out no difference between them. A format is left out\nwhen OPEN has no stored rating for that time that still matches your\nmatches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "One calendar month of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The month goes by the date played as recorded with the match,\nand the month now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 3 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the month are the ratings stored then, as they are shown, each with\nits reliability, and none is\nfinal yet. OPEN works out no difference between them. A format is left out\nwhen OPEN has no stored rating for that time that still matches your\nmatches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_my_month_recap",
         "parameters": [
           {
@@ -25045,7 +25045,7 @@
     },
     "/api/v1/me/rating-simulation": {
       "get": {
-        "description": "What a finished score would do to your own rating.\n\nSend your team in team (your own OPEN Code included), the other team in\nopponents, the kind of match in match_type, and the score of each game in\ngames, your team's points first: games=11-7. Repeat games for a match of\nseveral games. The games must finish the match under the rules for a\nrecorded match. Side-out scoring only, games to 11, 15, or 21, won by 1\nor 2, best of 1, 3, or 5, with no score cap.\n\nchange is your own change alone, as the rating engine gives it. No other\nplayer's change is returned. A rating follows the share of points a team\nwins, so a win can lower it: explanation then says why. A self-reported\nmatch is taken as confirmed by both teams, and one the engine would no\nlonger count, because the same two teams reported several already, has no\nchange. Singles changes have not been checked on singles matches yet.\n\nThe answer is an estimate from ratings that are not final, not a promise.\nThe real change can differ: any match rated first changes the starting\npoint, and a later recalculation can too. provisional is true when any\nrating used is.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, a team without your own player, or a score that is not\nfinished or not possible gets 422. A player with no rating in the format\ngives no change and is listed in unrated. The answer is 503 while ratings\nare being recalculated after an engine change, and when another score is\nbeing tried at the same moment: try again shortly. The limit on requests\nis lower than for other operations. Nothing about the request is stored.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "What a finished score would do to your own rating.\n\nSend your team in team (your own OPEN Code included), the other team in\nopponents, the kind of match in match_type, and the score of each game in\ngames, your team's points first: games=11-7. Repeat games for a match of\nseveral games. The games must finish the match under the rules for a\nrecorded match. Side-out scoring only, games to 11, 15, or 21, won by 1\nor 2, best of 1, 3, or 5, with no score cap.\n\nchange is your own change alone. From parameter set v2 on, it is the\ndifference between your ratings before and after as they are shown, at two\ndecimals. Under v1 it is the rating engine's own change. No other\nplayer's change is returned. A rating follows the share of points a team\nwins, so a win can lower it: explanation then says why. A self-reported\nmatch is taken as confirmed by both teams, and one the engine would no\nlonger count, because the same two teams reported several already, has no\nchange. Singles changes have not been checked on singles matches yet.\n\nThe answer is an estimate from ratings that are not final, not a promise.\nThe real change can differ: any match rated first changes the starting\npoint, and a later recalculation can too. provisional is true when any\nrating used is.\n\nA malformed or unknown code, and a player whose Account is inactive or\ndeleted, get the same 404, which names no code. A wrong team size, a\nrepeated player, a team without your own player, or a score that is not\nfinished or not possible gets 422. A player with no rating in the format\ngives no change and is listed in unrated. The answer is 503 while ratings\nare being recalculated after an engine change, and when another score is\nbeing tried at the same moment: try again shortly. The limit on requests\nis lower than for other operations. Nothing about the request is stored.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "get_rating_simulation",
         "parameters": [
           {
@@ -33284,7 +33284,7 @@
     },
     "/api/v1/players/{code}/matches": {
       "get": {
-        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.\n\nEach match's rating_change is the change it made to the rating of the\nplayer whose list this is, not to yours: in their singles rating for a\nsingles match, and in their overall doubles rating for every doubles\nmatch. The player gets the change from OPEN's newest calculation of the\nmatch, so a replay of the ledger can move it. Anyone else, and\n``view_as``, gets the change their rating history kept from when a live\nupdate first rated the match, which a replay does not move. So the two\ncan see different numbers for one match. A match that left the rating the\nsame has a delta of 0. Null never means that: it means no change can be\nshown. It is null while the match does not count (pending, disputed,\nvoided, or on hold), and while no change is stored for it: OPEN has not\nrated it yet, or did not count it. For anyone but the player, it is also\nnull when only a replay rated the match, and while another player in the\nmatch has an inactive Account. No OPEN rating is live yet, so each change\ncarries ``demonstration: true`` and is not final.",
+        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.\n\nEach match's rating_change is the change it made to the rating of the\nplayer whose list this is, not to yours: in their singles rating for a\nsingles match, and in their overall doubles rating for every doubles\nmatch. The player gets the change from OPEN's newest calculation of the\nmatch, so a replay of the ledger can move it. Anyone else, and\n``view_as``, gets the change their rating history kept from when a live\nupdate first rated the match, which a replay does not move. So the two\ncan see different numbers for one match. A change of 0 is sent as 0. Null\nnever means that: it means no change can be shown. It is null while the\nmatch does not count (pending, disputed, voided, or on hold), and while\nno change is stored for it: OPEN has not rated it yet, or did not count it. For anyone but the player, it is also\nnull when only a replay rated the match, when the rating before it is from\nanother parameter set, and while another player in the match has an\ninactive Account. No OPEN rating is live yet, so each change\ncarries ``demonstration: true`` and is not final.",
         "operationId": "list_player_matches",
         "parameters": [
           {
@@ -33435,7 +33435,7 @@
     },
     "/api/v1/players/{code}/peak-ratings": {
       "get": {
-        "description": "A player's highest ratings, in each rating format they have one in.\n\nTwo peaks for each format. `window_peak` is the highest rating from a\nmatch played in the last `window_days` days. An organizer can use it to\ncheck which division a player may enter, since it stays up when the\nrating drops, until the match that set it leaves the window. Look at the\ncurrent rating too: after a new match it can be higher than the peak.\n`lifetime_high` is the highest from any date, a stat for a profile.\nOPEN does not decide who may enter an event.\n\nA peak is the rating the engine stored right after one match, from the\nnewest replay of the match ledger, which `replay` names. A match counts\nin the window by the date it was played.\n\nOnly matches after which the player's reliability was\n`minimum_reliability` or more count, so a guess from a player's first\nmatches is never a peak. No singles or doubles peak means not enough\nreliable matches yet, not a low rating. Matches since the last replay are\nnot in yet, so look at the current rating and its reliability.\n\nA new match sets no peak until the next replay. That can take up to\nabout a week, though a change such as a void, a dispute, a correction,\nor a match entered late asks for a replay at once. A match that a player\ndisputes, or that is held as a possible duplicate, does not count while\nthat is open, and never again if it ends voided. So a peak can go down.\nA voided match sets no peak. After the next replay nothing is left of\nit, or of the wrong scores of a corrected match, in any peak. That replay\ncan also lower the reliability after later matches, so that they stop\ncounting for a peak.\n\nEach peak comes with its own reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. Singles and doubles are the two official OPEN ratings. Anyone but\nthe player gets the mixed, men's, and women's doubles category stats only\nwhile the player's gender division setting shows them the division, since\nthose formats name it.\n\nEvery signed-in player sees the peaks, of players aged 13 to 17 too.\n`reached_on`, the date of the match, is for the player. Anyone else gets\nit only on singles, and only when they can see the opponent's ratings:\na doubles date could name the category of the match. An unknown or\nmalformed code and a player whose Account is inactive get the same 404.\nWith ``view_as=signed_in``, the player sees their own peaks as another\nsigned-in player sees them.",
+        "description": "A player's highest ratings, in each rating format they have one in.\n\nTwo peaks for each format. `window_peak` is the highest rating from a\nmatch played in the last `window_days` days. An organizer can use it to\ncheck which division a player may enter, since it stays up when the\nrating drops, until the match that set it leaves the window. Look at the\ncurrent rating too: after a new match it can be higher than the peak.\n`lifetime_high` is the highest from any date, a stat for a profile.\nOPEN does not decide who may enter an event.\n\nA peak is the rating right after one match, as it is shown, from the\nnewest replay of the match ledger, which `replay` names. A match counts\nin the window by the date it was played.\n\nOnly matches after which the player's reliability was\n`minimum_reliability` or more count, so a guess from a player's first\nmatches is never a peak. No singles or doubles peak means not enough\nreliable matches yet, not a low rating. Matches since the last replay are\nnot in yet, so look at the current rating and its reliability.\n\nA new match sets no peak until the next replay. That can take up to\nabout a week, though a change such as a void, a dispute, a correction,\nor a match entered late asks for a replay at once. A match that a player\ndisputes, or that is held as a possible duplicate, does not count while\nthat is open, and never again if it ends voided. So a peak can go down.\nA voided match sets no peak. After the next replay nothing is left of\nit, or of the wrong scores of a corrected match, in any peak. That replay\ncan also lower the reliability after later matches, so that they stop\ncounting for a peak.\n\nEach peak comes with its own reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. No OPEN\nrating is live yet, so every rating carries ``demonstration: true`` and can\nchange. Singles and doubles are the two official OPEN ratings. Anyone but\nthe player gets the mixed, men's, and women's doubles category stats only\nwhile the player's gender division setting shows them the division, since\nthose formats name it.\n\nEvery signed-in player sees the peaks, of players aged 13 to 17 too.\n`reached_on`, the date of the match, is for the player. Anyone else gets\nit only on singles, and only when they can see the opponent's ratings:\na doubles date could name the category of the match. An unknown or\nmalformed code and a player whose Account is inactive get the same 404.\nWith ``view_as=signed_in``, the player sees their own peaks as another\nsigned-in player sees them.",
         "operationId": "get_player_peak_ratings",
         "parameters": [
           {

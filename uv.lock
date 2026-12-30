@@ -1538,7 +1538,7 @@ requires-dist = [
     { name = "fido2", specifier = ">=2.2,<3" },
     { name = "gunicorn", specifier = ">=27.0.1" },
     { name = "http-ece", specifier = ">=1.2.1" },
-    { name = "openpickleball-engine", specifier = "==1.1.0" },
+    { name = "openpickleball-engine", specifier = "==1.2.0" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.8" },
     { name = "redis", specifier = ">=8.1.0" },
@@ -1604,11 +1604,11 @@ wheels = [
 
 [[package]]
 name = "openpickleball-engine"
-version = "1.1.0"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/45/e3/953757c0431aed31cf4df815153f40dd58cb996c8c1f0cd9024187e463dc/openpickleball_engine-1.1.0.tar.gz", hash = "sha256:5e9a9d05abc38192789b345647de6e0bedf6ab6dd606232a64b9e1b4da13c795", size = 530974, upload-time = "2026-12-25T13:31:35.736Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f6/d5/9d83c95d093e8a84f9b1002ae61a1b5fffa39ee52eaead7cbc86664b12b4/openpickleball_engine-1.2.0.tar.gz", hash = "sha256:d20241fe083231629587f32a1bf1d55b9e178af38e89914e0fdfa47420a3609f", size = 540227, upload-time = "2026-12-29T19:59:46.428Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f6/2a/fb9463ce0528c9fbd16e050afaa576b5caec3d9c2735998260a2aa955e9d/openpickleball_engine-1.1.0-py3-none-any.whl", hash = "sha256:cbaa2b235ec3228af82d7d82c65f54e5c392cc2bb18e46463ba2f2a2f51f0792", size = 133239, upload-time = "2026-12-25T13:31:34.192Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/97/e68a4638bb8e3f44d5030ca34411ed7199544efdca3eaa43ed005d6b8b28/openpickleball_engine-1.2.0-py3-none-any.whl", hash = "sha256:38e4f0bbd3512075ed24e017697968b3e3760eae27834d22f452664a7b542ff8", size = 135652, upload-time = "2026-12-29T19:59:45.359Z" },
 ]
 
 [[package]]

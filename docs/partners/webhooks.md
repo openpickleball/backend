@@ -148,11 +148,13 @@ The values here are made up. The names mean the same as in the partner rating re
 - `old_rating` and `old_reliability` are the values before the change. Both are null for a first rating.
 - `match` is the OPEN Code of the match behind the change, only if you submitted that match and can read it. It is null for any other match, one the players reported and your submission confirmed included. It is also null when OPEN recalculated every rating, since no one match is behind that.
 
+`rating` and `old_rating` are never below 2.0. From parameter set `v2` on, OPEN compresses a rating below 2.5, so it stays at 2.0 or above. Players keep their order, but a gap or a change below 2.5 looks smaller than it is. So do not work out a chance to win, or how far apart two players are, from ratings below 2.5. The partner rating reads send the same numbers. The engine's documents explain [the shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating).
+
 Always show the reliability next to the rating, the old one included. No OPEN rating is live yet, so `demonstration` is always true: the rating is not final and can change.
 
 A recalculation can remove a rating, for example after a player's only match is voided. Then `rating`, `reliability`, `reliability_level`, `provisional`, and `established` are null, and the old pair is set. Stop showing that rating.
 
-You get an event only when one of the rating's values, its labels, or `spec_version` changed. Only `singles` and `doubles` are sent.
+You get an event only when `rating` (as OPEN sends it), `reliability`, `provisional`, `established`, or `spec_version` changed, or when the rating is new or removed. Only `singles` and `doubles` are sent.
 
 ### Match events
 

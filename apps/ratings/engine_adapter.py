@@ -45,7 +45,12 @@ ratings, and returns the engine's own win probability. It never loads the
 A score simulation (``simulate_change``, #736, ADR 0160) does load it: a
 change depends on each player's true rating deviation, which the engine
 accepts only in its own saved state. It records the made-up match on a
-copy that is thrown away, and returns one player's change.
+copy that is thrown away, and returns one player's change, with that
+player's rating before and after it.
+
+A rating to send (``shown_rating``, #863, ADR 0170) is the engine's own
+function too. Call it through ``apps.ratings.shown``, which knows when it
+applies.
 
 How predictions turned out (``win_prediction_groups``, #735, ADR 0164) is
 the engine's own grouping of the chances it gave, with its edges as whole
@@ -180,6 +185,15 @@ def _score_cap(value: object, target: object, code: str) -> int | None:
 def engine_version() -> str:
     """Return the version of the installed engine."""
     return open_engine.__version__
+
+
+def shown_rating(rating: float) -> float:
+    """The rating to show for a real one, never below 2.0 (#863, ADR 0170).
+
+    The engine's function, which compresses a rating below 2.5 and gives a
+    higher one back as it is. Only ``apps.ratings.shown`` calls it.
+    """
+    return float(open_engine.shown_rating(float(rating)))
 
 
 def load_config() -> open_engine.Config:
@@ -1068,11 +1082,35 @@ class SimulatedChange:
     """One player's change for a made-up match, as the engine gives it.
 
     ``change`` is None when the match would not count, and ``reason`` is then
-    the engine's own reason.
+    the engine's own reason. ``rating_before`` and ``rating_after`` are the
+    same player's real ratings around it, None then too: the change to send
+    is worked out from them (``apps.ratings.shown``, ADR 0170).
     """
 
     change: float | None
     reason: str | None
+    rating_before: float | None = None
+    rating_after: float | None = None
+
+
+def _stored_rating(
+    cfg: open_engine.Config,
+    code: str,
+    rating: float,
+    rating_format: open_engine.RatingFormat,
+    as_of: date,
+) -> float:
+    """An engine state's ``rating`` as a summary gives it, and so as stored.
+
+    The state holds more decimals than a summary. The summary is taken from a
+    new engine with this player alone, because one from an engine that holds
+    everybody first measures how the whole format is connected.
+    """
+    alone = open_engine.RatingEngine(cfg)
+    alone.add_player(
+        _seeded_player(code, rating, rating_format, float(cfg.new_player_rd))
+    )
+    return float(alone.player_summary(code, rating_format, as_of=as_of).rating)
 
 
 def simulate_change(
@@ -1097,7 +1135,8 @@ def simulate_change(
     there, live and confirmed by everyone. ``games`` gives ``team``'s points
     first. The match is dated ``today``, or the date of the players' latest
     match in the format when that is later. That date can show when someone
-    else last played, so it is never returned, nor is anyone else's change.
+    else last played, so it is never returned, nor is anyone else's change or
+    rating.
 
     Raises ``SimulationStateError`` for a snapshot the engine refuses, and
     when a player has no stored state in the format: the engine would
@@ -1110,8 +1149,9 @@ def simulate_change(
     engine_type = _look_up(_MATCH_TYPES, match_type, "match type", _SIMULATION)
     game_format = _uncapped_game_format(scoring_type, game_target, win_by, _SIMULATION)
     games_in_match = _look_up_number(_BEST_OF, best_of, "best of", _SIMULATION)
+    cfg = load_config()
     try:
-        engine = open_engine.RatingEngine.from_snapshot(snapshot, load_config())
+        engine = open_engine.RatingEngine.from_snapshot(snapshot, cfg)
     except (open_engine.SnapshotError, open_engine.ConfigError):
         # The engine's text can repeat a value from the snapshot.
         raise SimulationStateError from None
@@ -1126,6 +1166,8 @@ def simulate_change(
         if state.last_played is not None:
             played_on = max(played_on, state.last_played)
 
+    own = str(player)
+    before = engine.state(own, engine_format).rating
     result = engine.record(
         open_engine.Match(
             match_id=_SIMULATION,
@@ -1147,7 +1189,13 @@ def simulate_change(
             change=None,
             reason=None if result.reason is None else str(result.reason.value),
         )
-    return SimulatedChange(change=float(result.deltas[str(player)]), reason=None)
+    after = engine.state(own, engine_format).rating
+    return SimulatedChange(
+        change=float(result.deltas[own]),
+        reason=None,
+        rating_before=_stored_rating(cfg, own, before, engine_format, played_on),
+        rating_after=_stored_rating(cfg, own, after, engine_format, played_on),
+    )
 
 
 # How predictions turned out (#735, ADR 0164).

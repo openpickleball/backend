@@ -8,7 +8,10 @@ overall ``doubles`` row, so nothing here names a doubles category.
 Nothing here is rating math (hard rule 2): the chances and the ratings are
 the engine's own. The only arithmetic is 1 minus a chance, the difference
 of two teams' ratings, and the share of matches won. A rating gap group
-only sorts matches by their stored ratings. No chance is worked out from it.
+only sorts matches by their real ratings. No chance is worked out from it.
+The rating of the other team that is sent, and the order of the best wins, use
+the ratings as they are shown (ADR 0170), so a gap can look smaller than its
+group says.
 """
 
 from dataclasses import dataclass
@@ -159,10 +162,11 @@ def _upsets(newest_first: list[RatedMatch], left_out: int) -> Upsets:
 def _best_wins(newest_first: list[RatedMatch]) -> BestWins:
     wins = [match for match in newest_first if match.stored.result == Outcome.WIN]
     shown = Shown.of(len(wins), BEST_WINS_MINIMUM)
-    # The sort keeps the order of equal ratings, so the newest comes first.
+    # By the rating that is sent, so the list is in order as people see it. The
+    # sort keeps the order of equal ratings, so the newest comes first.
     best = sorted(
         wins,
-        key=lambda match: round(match.opposing_team.rating, COMPARED_DECIMALS),
+        key=lambda match: round(match.opposing_team.shown_rating, COMPARED_DECIMALS),
         reverse=True,
     )
     return BestWins(
@@ -210,6 +214,7 @@ def highlights(account: "_User", match_format: "MatchFormat") -> Highlights:
     newest_first = matches[::-1]
     by_gap: dict[RatingGap, list[RatedMatch]] = {gap: [] for gap in RATING_GAPS}
     for match in matches:
+        # The real ratings, like the chance to win: a shown gap is smaller.
         difference = match.opposing_team.rating - match.own_team.rating
         by_gap[rating_gap(round(difference, COMPARED_DECIMALS))].append(match)
     return Highlights(

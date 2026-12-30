@@ -762,7 +762,7 @@ def _size_range(size: int) -> SizeRange:
 
 
 def _statistic(ordered: Sequence[float], percent: int) -> float:
-    """CS13: the stored rating at ``percent``, never an average of two,
+    """CS13: the given rating at ``percent``, never an average of two,
     rounded to 0.1 with a half up.
 
     The position is rounded up to a whole one in integer math. The rounding
@@ -849,8 +849,8 @@ def rating_spread(
 ) -> Disclosure:
     """How the ratings of one format are spread, in bands.
 
-    Pass the stored ratings of ``percentile_population(rating_format)``, and
-    nothing else (CS1). ``version`` is the one version that made them all
+    Pass the shown ratings (ADR 0170) of
+    ``percentile_population(rating_format)``, and nothing else (CS1). ``version`` is the one version that made them all
     (CS22). Pass it for a format with no rating too, so that a missing
     version never tells zero players from 9 (CS17). It is None only when no
     rating was ever calculated.

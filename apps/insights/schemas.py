@@ -44,6 +44,7 @@ from apps.matches.schemas import ParticipantOut
 from apps.ratings.own_matches import RatedMatch
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    SHOWN_RATING,
     MonthRatingOut,
     RecordOut,
     YearRatingOut,
@@ -549,8 +550,8 @@ class HighlightsQuery(Schema):
 class HighlightMatchOut(Schema):
     """One of your matches, with the other team's rating at the time.
 
-    The chance and the ratings are the rating engine's, as the newest
-    recalculation has them, so they can change for a past match.
+    The chance is the rating engine's, and the rating is as it is shown. Both
+    are from the newest recalculation, so they can change for a past match.
     """
 
     code: str = Field(description="The match's OPEN Code.")
@@ -570,7 +571,8 @@ class HighlightMatchOut(Schema):
     )
     opponent_rating: float = Field(
         description="The other team's rating just before the match: "
-        "in doubles, the plain mean of the two players' ratings."
+        f"in doubles, the plain mean of the two players' ratings, each as it "
+        f"is shown. {SHOWN_RATING}"
     )
     opponent_reliability: float = Field(
         description="The reliability of that rating as of just after the match, "
@@ -637,6 +639,8 @@ class RatingGapOut(Schema):
 
     The gap is the other team's rating minus your team's, both just before
     the match. In doubles a team's rating is the plain mean of its players'.
+    It is the gap OPEN calculates with. From parameter set v2 on, it can
+    differ from the gap between the ratings shown when a rating is below 2.5.
     """
 
     name: Literal["much_lower", "lower", "even", "higher", "much_higher"] = Field(
@@ -712,7 +716,7 @@ def _highlight_match_out(match: RatedMatch) -> HighlightMatchOut:
             ParticipantOut(code=player.code, display_name=player.display_name)
             for player in match.opponents
         ],
-        opponent_rating=match.opposing_team.rating,
+        opponent_rating=match.opposing_team.shown_rating,
         opponent_reliability=match.opposing_team.reliability,
         provisional=stored.provisional,
     )
@@ -758,8 +762,8 @@ class MatchMapQuery(Schema):
 class MatchMapItemOut(Schema):
     """One of your matches, with the other team's rating at the time.
 
-    The rating is the rating engine's, as the newest recalculation has it,
-    so it can change for a past match.
+    The rating is as it is shown, from the newest recalculation, so it can
+    change for a past match.
     """
 
     code: str = Field(description="The match's OPEN Code.")
@@ -770,7 +774,8 @@ class MatchMapItemOut(Schema):
     )
     opponent_rating: float = Field(
         description="The other team's rating just before the match: "
-        "in doubles, the plain mean of the two players' ratings."
+        f"in doubles, the plain mean of the two players' ratings, each as it "
+        f"is shown. {SHOWN_RATING}"
     )
     opponent_reliability: float = Field(
         description="The reliability of opponent_rating as of just after the "
@@ -830,7 +835,7 @@ def _match_map_item_out(match: RatedMatch) -> MatchMapItemOut:
         code=stored.code,
         played_on=stored.played_on,
         result=MatchResult(stored.result.value),
-        opponent_rating=match.opposing_team.rating,
+        opponent_rating=match.opposing_team.shown_rating,
         opponent_reliability=match.opposing_team.reliability,
         provisional=stored.provisional,
     )

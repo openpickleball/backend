@@ -3,8 +3,8 @@
 ``GET /api/v1/me/matches`` gives each match ``rating_change``: the
 viewer's own change in what the newest calculation stored for that match,
 in singles for a singles match and in overall doubles for every doubles
-match (the owner's decision on PR #495, ADR 0101, ADR 0166). Never computed
-(hard rule 2). Null when the match does not count now or nothing is stored
+match (the owner's decision on PR #495, ADR 0101, ADR 0166). Under
+set ``v1`` it is the stored delta (ADR 0170). Null when the match does not count now or nothing is stored
 for it. Made-up data only.
 """
 
@@ -93,7 +93,15 @@ def live(
     rating_format: str | None = None,
     delta: float = 0.125,
 ) -> MatchUpdate:
-    """``rated()`` by a live update, with only ``player``'s change."""
+    """``rated()`` by a live update, with only ``player``'s change, and the
+    history row stored with it, which names the parameter set."""
+    make_history(
+        player,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+        rating_format=rating_format or match.format,
+        delta=delta,
+    )
     return rated(match, {player: delta}, rating_format=rating_format)
 
 

@@ -69,8 +69,8 @@ def test_the_change_is_the_one_the_real_match_makes(
 
     assert json.dumps(snapshot) == before
     real = engine.record(engine_match("real", team, opponents, (11, 7)))
-    assert mine == SimulatedChange(change=real.deltas["PA"], reason=None)
-    assert theirs == SimulatedChange(change=real.deltas["PC"], reason=None)
+    assert (mine.change, mine.reason) == (real.deltas["PA"], None)
+    assert (theirs.change, theirs.reason) == (real.deltas["PC"], None)
     assert type(mine.change) is float
     assert mine.change != 0
 

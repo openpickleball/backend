@@ -27,7 +27,10 @@ own change for each match of a page.
 
 Nothing here is rating math (hard rule 2): the values are the engine's own,
 and the only arithmetic is the other team's side of a share or a chance (1
-minus team A's) and the plain mean of a team's stored values.
+minus team A's) and the plain mean of a team's values. The stored ratings are
+the real ones. A rating or a change to send goes through
+``apps.ratings.shown`` (#863, ADR 0170), by the parameter set of the match's
+update.
 """
 
 from collections import defaultdict
@@ -43,6 +46,7 @@ from apps.matches.models import Match, MatchFormat, MatchParticipant, Team
 from apps.players.models import Player
 from apps.ratings.engine_adapter import PlayerMatchValues
 from apps.ratings.match_changes import MatchRatingChange
+from apps.ratings.shown import shown_change, shown_rating, update_params_version
 from apps.ratings.stats import (
     ORDER_OF_PLAY,
     Outcome,
@@ -62,7 +66,8 @@ class StoredMatch:
 
     ``win_chance`` is their own team's, None when the engine gave none.
     ``players`` is the stored ``MatchUpdate.players``, with every player's
-    values by OPEN Code: never return it from an API.
+    real values by OPEN Code: never return it from an API. They are of
+    parameter set ``params_version``.
     """
 
     code: str
@@ -73,7 +78,21 @@ class StoredMatch:
     actual_share: float
     win_chance: float | None
     provisional: bool
+    params_version: str | None
     players: Mapping[str, Mapping[str, float]]
+
+    def own_change(self, code: str) -> float | None:
+        """The change to send for the player with ``code``, None when the
+        update does not name them."""
+        own = self.players.get(code)
+        if own is None:
+            return None
+        return shown_change(
+            own["rating_before"],
+            own["rating_after"],
+            delta=own["delta"],
+            params_version=self.params_version,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,14 +106,16 @@ class StoredMatches:
 
 @dataclass(frozen=True, slots=True)
 class TeamRating:
-    """The plain means of a team's stored values for one match.
+    """The plain means of a team's values for one match.
 
-    ``rating`` is from just before the match: the mean is what the engine
-    itself compares. ``reliability`` is from just after it, because the one
-    before is not stored.
+    ``rating`` is from just before the match: the mean of the real ratings,
+    which is what the engine itself compares. ``shown_rating`` is the mean of
+    the same ratings as they are shown, the only one to send. ``reliability``
+    is from just after the match, because the one before is not stored.
     """
 
     rating: float
+    shown_rating: float
     reliability: float
 
 
@@ -160,13 +181,11 @@ def own_match(player: Player, viewer: "_User", match: Match) -> OwnMatch | None:
     rows = _counted_rows(player, viewer, MatchFormat(match.format), Q(match=match.pk))
     for row in rows:
         stored = _stored_match(row)
-        own = None if stored is None else stored.players.get(str(player.public_code))
-        if stored is None or own is None:
+        change = None if stored is None else stored.own_change(str(player.public_code))
+        if stored is None or change is None:
             return OwnMatch(change=None, stored=None)
         return OwnMatch(
-            change=MatchRatingChange(
-                delta=own["delta"], provisional=stored.provisional
-            ),
+            change=MatchRatingChange(delta=change, provisional=stored.provisional),
             stored=None if row["hidden"] else stored,
         )
     return None
@@ -199,6 +218,7 @@ def _counted_rows(
             chance_a=F("update_row__win_probability_a"),
             update_replay=F("update_row__replay"),
             update_players=F("update_row__players"),
+            update_params=update_params_version("update_row"),
             hidden=Exists(others_with_hidden_ratings(player, viewer)),
         )
         .values(
@@ -211,6 +231,7 @@ def _counted_rows(
             "chance_a",
             "update_replay",
             "update_players",
+            "update_params",
             "hidden",
         )
         .annotate(**games_won())
@@ -236,6 +257,7 @@ def _stored_match(row: Mapping[str, Any]) -> StoredMatch | None:
         actual_share=actual_a if on_a else 1 - actual_a,
         win_chance=chance_a if on_a or chance_a is None else 1 - chance_a,
         provisional=row["update_replay"] is None,
+        params_version=row["update_params"],
         players=row["update_players"],
     )
 
@@ -287,5 +309,8 @@ def _team_rating(match: StoredMatch, team: list[MatchPlayer]) -> TeamRating:
     values = [PlayerMatchValues(**match.players[player.code]) for player in team]
     return TeamRating(
         rating=fmean(value.rating_before for value in values),
+        shown_rating=fmean(
+            shown_rating(value.rating_before, match.params_version) for value in values
+        ),
         reliability=fmean(value.reliability_after for value in values),
     )

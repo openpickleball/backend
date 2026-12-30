@@ -21,8 +21,8 @@ cookie (``apps.embed.middleware``), and there is no JSON form of it and no
 CORS header. The two cards are the only routes a site may frame: their own
 policy replaces the site's, and they have no ``X-Frame-Options``. It only
 shows
-values the engine gave and the backend stored, formatted for reading: no
-rating is computed here (hard rule 2).
+values the engine gave, the shown rating (ADR 0170) and what is stored with
+it, formatted for reading: no rating is computed here (hard rule 2).
 
 ``GET /embed/v1/card.js`` is the script behind ``<open-rating-card>`` (issue
 #121). It puts that same card in a frame on a website's page, and draws

@@ -53,7 +53,7 @@ player's current ratings and rating history are shown to the viewer
 (``apps.ratings.stats.rating_shown_to``: their Account is active; the
 delta, the scores, and the public engine config would let it solve for
 their rating at the match date). Otherwise
-``match`` is null; the stored ``delta`` is still shown. A doubles Match's
+``match`` is null; the change is still shown. A doubles Match's
 code stays out although the match list, which shows each Match's rating
 change, now lets a viewer work its category out in some cases (ADR 0156,
 accepted by the owner).
@@ -258,6 +258,7 @@ from apps.ratings.schemas import (
     ranking_out,
     rating_out,
 )
+from apps.ratings.shown import with_rating_before
 from apps.ratings.simulations import SimulationUnavailable, simulate_score
 from apps.ratings.stats import SHARED_KEYS, others_with_hidden_ratings, player_stats
 from config.api_errors import ErrorResponse
@@ -460,7 +461,7 @@ def get_player_peak_ratings(
     `lifetime_high` is the highest from any date, a stat for a profile.
     OPEN does not decide who may enter an event.
 
-    A peak is the rating the engine stored right after one match, from the
+    A peak is the rating right after one match, as it is shown, from the
     newest replay of the match ledger, which `replay` names. A match counts
     in the window by the date it was played.
 
@@ -560,7 +561,11 @@ def list_player_rating_history(
     if not player.privacy.shown_to_signed_in(viewer):
         raise Http404
     return (
-        RatingHistory.objects.filter(player=player, **_shown_formats(player, viewer))
+        with_rating_before(
+            RatingHistory.objects.filter(
+                player=player, **_shown_formats(player, viewer)
+            )
+        )
         .annotate(**{VISIBLE_MATCH: _visible_match(player, viewer)})
         .order_by("-created_at", "-id")
     )
@@ -972,7 +977,9 @@ def get_rating_simulation(
     recorded match. Side-out scoring only, games to 11, 15, or 21, won by 1
     or 2, best of 1, 3, or 5, with no score cap.
 
-    change is your own change alone, as the rating engine gives it. No other
+    change is your own change alone. From parameter set v2 on, it is the
+    difference between your ratings before and after as they are shown, at two
+    decimals. Under v1 it is the rating engine's own change. No other
     player's change is returned. A rating follows the share of points a team
     wins, so a win can lower it: explanation then says why. A self-reported
     match is taken as confirmed by both teams, and one the engine would no
@@ -1323,6 +1330,6 @@ def list_partner_player_rating_history(
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):
         raise Http404
-    return RatingHistory.objects.filter(
-        player=player, rating_format__in=SHARED_KEYS
+    return with_rating_before(
+        RatingHistory.objects.filter(player=player, rating_format__in=SHARED_KEYS)
     ).order_by("-created_at", "-id")

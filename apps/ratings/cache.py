@@ -57,8 +57,9 @@ logger = logging.getLogger(__name__)
 # no longer carry ``imported_reliability`` (#746). 5: the community charts
 # carry ``rating_format`` and the band ends (#723). 6: they carry the note,
 # the size, the median, and the middle half (#733). 7: the lookup's
-# items carry ``reliability_path`` (#567).
-KEY_VERSION: Final = 7
+# items carry ``reliability_path`` (#567). 8: a rating is sent as its shown
+# rating (#863).
+KEY_VERSION: Final = 8
 # How long a cached response lives. Clearing is the main way an entry
 # goes stale; this bounds an entry whose clear failed. The public rating
 # card's max-age is the same number (ADR 0140), though it is never cached

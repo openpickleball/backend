@@ -86,6 +86,7 @@ def said(
         actual_share=actual,
         win_chance=None,
         provisional=provisional,
+        params_version="v1",
         players={
             ME: {
                 "rating_before": 3.5,

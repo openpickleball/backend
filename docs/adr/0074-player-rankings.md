@@ -14,6 +14,7 @@
 - Amended by: [ADR 0153](0153-rules-for-community-stats.md) (#720: the rating spread shows signed-in Accounts rounded counts of the ranked players whose rating is not provisional, by rating band; a ranking still holds no count; built in #723)
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #384 (player search can also list players by region and city, with no minimum of 5; area rankings are unchanged)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: a second ranking, of one Club's members, at `GET /api/v1/clubs/{code}/rankings`, with no area, no minimum, and the member list's limits)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: order and chances rest on the stored ratings, and the ratings beside them are shown ones)
 
 This record answers issue #259. It was drafted with options and a recommendation for each decision. The project owner accepted it on 2026-11-30 with every recommendation (the decision comment on #259). Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers. Issue #322 (leaving rankings, ADR 0077) builds on it.
 

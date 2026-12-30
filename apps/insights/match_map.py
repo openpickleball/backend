@@ -7,7 +7,8 @@ overall ``doubles`` row, so nothing here names a doubles category.
 
 Nothing here is rating math (hard rule 2), and no current rating is read:
 each rating is the stored one from just before that match, and an opposing
-team's is the plain mean of its players'. Nobody else is named.
+team's is the plain mean of its players', as they are shown
+(``apps.ratings.shown``, ADR 0170). Nobody else is named.
 
 The player's own ratings are not given, because those around a match left
 out for a hidden player would give back directly what it changed. In singles

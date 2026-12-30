@@ -16,6 +16,9 @@ The sentences are true for a parameter set where only the share of points
 moves a rating (``win_weight`` 0), and where self-reported matches weigh
 least and repeats of them less each time. ``test_explanations.py`` pins both.
 
+The direction comes from the engine's real change. Its size in words, "by less
+than 0.01", goes by the change that is sent beside the text (#863, ADR 0170).
+
 Never put another player, their values, or a doubles category in the text.
 When another player's ratings are hidden from the viewer, the expected share
 would let them work one out, so the text only says that OPEN can't explain
@@ -119,9 +122,11 @@ def explain(
     to the reader.
     """
     own = stored.players[code]
+    change = stored.own_change(code)
     text = _reason(
         stored,
         own["delta"],
+        little=change is not None and two_decimals(abs(change)) == "0.00",
         team="You" if match_format == MatchFormat.SINGLES else "Your team",
     )
     if text is None:
@@ -135,9 +140,12 @@ def explain(
     return text
 
 
-def _reason(stored: StoredMatch, delta: float, *, team: str) -> str | None:
-    """What moved the rating by ``delta``, or None when the shares do not
-    say so, which cannot happen while only they move a rating."""
+def _reason(
+    stored: StoredMatch, delta: float, *, little: bool, team: str
+) -> str | None:
+    """What moved the rating by the real ``delta``, or None when the shares do
+    not say so, which cannot happen while only they move a rating. ``little``
+    is True when the change sent is 0.00."""
     actual = _whole_percent(stored.actual_share)
     expected = _whole_percent(stored.expected_share)
     if actual == expected:
@@ -155,7 +163,7 @@ def _reason(stored: StoredMatch, delta: float, *, team: str) -> str | None:
         opening = SHARE
     if delta == 0:
         ending = STAYED
-    elif two_decimals(abs(delta)) == "0.00":
+    elif little:
         ending = WENT_UP_LITTLE if delta > 0 else WENT_DOWN_LITTLE
     elif won_and_down:
         ending = WON_AND_DOWN

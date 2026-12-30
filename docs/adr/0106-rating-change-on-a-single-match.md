@@ -4,6 +4,7 @@
 - Date: 2026-12-06
 - Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: `list_player_matches` also carries a `rating_change`, the listed player's; `get_match` still shows only the viewer's own)
 - Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#501, #702: `get_match` returns `MyMatchPageOut`, which adds `rating_change_explanation`, and the change comes from the match's current engine update)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a change on a rating from parameter set `v2` on is the difference of two shown ratings, not the engine's `delta`)
 
 This answers issue #500. It amends [ADR 0101](0101-rating-change-on-my-matches.md), which limited `rating_change` to the player's own match list, and builds on [ADR 0015](0015-first-party-match-endpoints.md) (who reads one match).
 

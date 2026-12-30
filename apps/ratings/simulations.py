@@ -24,6 +24,9 @@ one simulation runs at a time across every web process, held by an advisory
 lock. Another request meanwhile is ``SimulationUnavailable`` at once: it
 never waits, since a waiting request would hold a web worker.
 
+The change sent is that of the caller's ratings as they are shown
+(``apps.ratings.shown``, #863, ADR 0170), by the loaded parameter set.
+
 Only the caller's own change is returned. Nothing is stored or logged, and
 the snapshot row is read without a row lock.
 """
@@ -48,6 +51,7 @@ from apps.ratings.predictions import (
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     SIMULATION_LOWERING_WIN,
+    SIMULATION_LOWERING_WIN_LITTLE,
     SIMULATION_NOT_COUNTED,
     SIMULATION_NOTE,
     SIMULATION_REPEAT_LIMIT,
@@ -57,6 +61,7 @@ from apps.ratings.schemas import (
     RatingSimulationQuery,
     SimulatedGameOut,
 )
+from apps.ratings.shown import shown_change
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -117,9 +122,13 @@ def _simulated(
 
 
 def _outcome(
-    simulated: SimulatedChange, games: tuple[tuple[int, int], ...]
+    simulated: SimulatedChange,
+    change: float | None,
+    games: tuple[tuple[int, int], ...],
 ) -> tuple[Outcome, str | None]:
-    """What to call the engine's answer, and the plain words for it."""
+    """What to call the engine's answer, and the plain words for it. The real
+    change says whether the rating goes down, and ``change``, the one sent,
+    whether anyone can see it."""
     if simulated.change is None:
         if simulated.reason == _REPEAT_LIMIT:
             return "repeat_limit", SIMULATION_REPEAT_LIMIT
@@ -127,6 +136,8 @@ def _outcome(
     games_won = sum(ours > theirs for ours, theirs in games)
     won = games_won > len(games) - games_won
     if won and simulated.change < 0:
+        if change == 0:
+            return "estimated", SIMULATION_LOWERING_WIN_LITTLE
         return "estimated", SIMULATION_LOWERING_WIN
     return "estimated", None
 
@@ -181,8 +192,14 @@ def simulate_score(
             code for code in query.team if players[code].account_id == viewer.pk
         )
         simulated = _simulated(query, games, own_code)
-        change = simulated.change
-        outcome, explanation = _outcome(simulated, games)
+        if simulated.rating_after is not None:
+            change = shown_change(
+                simulated.rating_before,
+                simulated.rating_after,
+                delta=simulated.change,
+                params_version=engine_adapter.live_config().params_version,
+            )
+        outcome, explanation = _outcome(simulated, change, games)
 
     return RatingSimulationOut(
         format=query.format,
