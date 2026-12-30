@@ -9,6 +9,7 @@ paths:
   - "config/request_labels.py"
   - "config/service_calls.py"
   - "config/security_counts.py"
+  - "config/delivery_counts.py"
   - "config/response_times.py"
   - "apps/devdata/operations.py"
   - "docs/operations-dashboard.md"
@@ -76,6 +77,17 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - "How matches ended" needs `audit.view_auditevent`, and every other part `matches.view_match`. The judge says nothing of the matches to somebody without the second.
 - An Account deletion moves none of these numbers (OD8). `test_matches_and_deletions.py` checks every metric that needs `matches.view_match`, except `live_updates_refused` (#812): give its Account a record of each new kind.
 - Disputes and holds are never a warning (ADR 0034). Only a bulk void unfinished after an hour is.
+
+### Delivery (#811, OD3, OD4, OD8, OD26, OD32)
+
+- `config/delivery_counts.py` counts what became of emails and pushes, `delivery_records.py` counts webhook rows, and `delivery_health.py` shows both. Never count a try or an event while a page opens: a test reads the SQL.
+- **Count after the row's outcome is stored,** outside any transaction, and before the task's `raise`. A count must never raise, send again, or lose a retry. `test_delivery_counts.py` in `apps/emails` and `apps/notifications` runs the tasks with a Valkey that refuses and one that hangs.
+- Never put a group in the key of the 5 minutes, and never give the day's key a time to live that starts again. The emails by group need `accounts.view_user`, daily, and no other part may hint at them.
+- Never split webhook numbers by application, endpoint, or event type. Match events would show matches.
+- `webhook_endpoints_on` stays guarded and apart from the open endpoint numbers. Together they give the guarded total.
+- An endpoint that fails is never a warning. The budget warns from `budget.warning_from()`, which the log line uses too.
+- "Late" and the longest wait share `_due_before()` in `apps/webhooks/status.py`. Never write that rule again.
+- An Account deletion moves no stored number, only what waits (OD8). `test_delivery_and_deletions.py` names each one.
 
 ### Releases (#817, OD12)
 

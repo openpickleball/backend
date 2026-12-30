@@ -21,6 +21,8 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The Services tab | `apps/operations/service_health.py` |
 | The Ratings tab | `apps/operations/rating_health.py` |
 | The Matches tab, and what its samples count | `apps/operations/match_health.py`, `apps/operations/match_records.py` |
+| The Delivery tab, and what its samples count | `apps/operations/delivery_health.py`, `apps/operations/delivery_records.py` |
+| What became of emails and pushes | `config/delivery_counts.py`, over `config/counters.py` |
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
 | The Security tab | `apps/operations/security_tab.py` |
 | What OPEN refused | `config/security_counts.py`, over `config/counters.py` |
@@ -50,10 +52,10 @@ Everything is in the `TABS` list. The overview is built from it, so a new tab ge
 Tab(
     slug="delivery",
     title="Delivery",
-    judge=_judge_delivery,
-    facts=(
-        Fact("Emails waiting", ALL_STAFF, lambda view: f"{_outbox(view).waiting:,}"),
-    ),
+    judge=delivery_health.judge,
+    facts=delivery_health.FACTS,
+    sections=delivery_health.SECTIONS,
+    charts=delivery_health.CHARTS,
 )
 ```
 
@@ -123,6 +125,35 @@ The tab (#820) shows whether the services OPEN does not run answer it. Nothing c
 - **When a call must not be repeated, record it after its outcome is stored,** such as an email's row. Always record outside the `except` that caught the error. In a task with a soft time limit use `record_at_end()`: it does not let the limit undo work that is done.
 
 To add a service: add it to `Service` and `is_on()`, record its calls, add its texts to `_ABOUT` in `service_health.py`, and add it to `CHARTED_SERVICES` in `collectors.py`. Review its metrics in `reviewed_dashboard.py`. Then add a call to `run_marked_calls()` in `dashboard_privacy.py`, and a section to the runbook.
+
+## The Delivery tab
+
+The tab (#811) shows how emails, pushes, and webhook events went, for all of OPEN together. It names no recipient, template, partner application, or endpoint (OD3), and nothing on it counts opens or clicks (OD4). How the calls to the email and push services went is on the Services tab.
+
+| Part | Comes from | Seen by |
+| --- | --- | --- |
+| Whether emails and webhook events are on time, and the emails waiting | A live check, by the rule of the public status page | All staff |
+| Emails and pushes by what became of them, and the time from queued to sent | Counts of the send tasks, by the hour (`config/delivery_counts.py`) | All staff |
+| The email budget of today | The count of the budget (`apps/emails/budget.py`), once an hour | All staff |
+| Emails by group | Counts of the send tasks, by the UTC day | `accounts.view_user` |
+| Webhook tries, response times, retries, and lost events | The rows of the tries and the events, once for each hour that ended | All staff |
+| Webhook events waiting, the longest wait, and the endpoints that rest or fail | Hourly samples | All staff |
+| Webhook endpoints turned off by OPEN | One count a day | All staff |
+| Webhook endpoints that are on | One count a day | `webhooks.view_webhookendpoint` |
+
+- **No try and no event is counted while the page is open** (OD8). Only the public status looks whether an event is late.
+- **Counting comes last.** A send task counts after the database says what became of the message. So a Valkey that fails can never send an email twice.
+- **"Tried again"** counts each run after which OPEN tries again, by a retry or by the sweep. One email can count there several times. "Given up" also counts the emails that the sweep deletes after three days. An email or a push subscription that is deleted for another reason, such as an Account deletion, counts nowhere.
+- **The emails by group** need a permission, because the account emails follow the sign-ups (OD32). They are of whole UTC days. No key in Valkey holds a group by a shorter time, and the key of a day expires at a fixed time. `apps/emails/groups.py` gives each template its group. Nothing that all staff see says that the part exists.
+- **The status warns** when the emails of today reach `EMAIL_BUDGET_WARNING_PERCENT` of the budget, the same number as the log line. It uses the newest hourly count of this UTC day. With none yet, it says nothing. Late emails and late webhook events come first.
+- **An endpoint that rests or fails never sets the status.** The receiver is the partner's, and OPEN turns the endpoint off and tells the partner by itself.
+- **"Failing"** is an endpoint that is on, whose last tries failed, and that does not rest now. So each endpoint counts once.
+- **The longest wait** counts from when an event could be sent (`longest_wait` in `apps/webhooks/status.py`). An event that waits for its next try after a failure is not late, so the wait can be zero while events wait.
+- **Test events** of a sandbox are not counted.
+- **The links to the list of tries** show only to who may open it (`webhooks.view_webhookdelivery`). They set a filter for the result or the status, never for an application or an endpoint. The list has 30 days, not the time range of the page.
+- **An Account deletion moves no stored number.** It deletes the player's rating events with their tries, so the events that wait can fall at the next hour. An hour that ended is read once, and stays. `test_delivery_and_deletions.py` names what moves.
+
+To add an email template: a new first part of its name needs a group in `apps/emails/groups.py`. To add a `DeliveryError`: add it to `TRY_RESULTS` in `delivery_records.py`, give it a title in `_RESULT_TITLES` and a place in `_TRY_PARTS` and `_ERROR_PARTS` in `delivery_health.py`, and add the label to `reviewed_dashboard.py`. Tests compare the lists. The labels are stored, so never rename one.
 
 ## The Security tab
 
@@ -272,6 +303,8 @@ Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word 
 A live rating update that rated its match also adds one to `rating_wait:<range>`, such as `rating_wait:to_5000ms`, in the same write as the end of its run. The ranges are `WAIT_BOUNDS` in `config/task_counters.py`. They are stored, so changed ranges need a new metric name.
 
 The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read two more hashes. `open-counters:service-state` is kept for 30 days after the last call. The password check has its own, `open-counters:password-check-state`, which expires 30 days after the day of the last check. In a shared hash, or with a time to live that starts again at each check, Valkey would show when somebody set a password. No call is normal for a service, so an hour without one is zero when the worker's hash shows that OPEN was counting, and a gap when it does not. An hour in which only the web failed to count therefore reads as zero, not as a gap.
+
+What became of emails and pushes has the hash `open-counters:delivery:<start>`, with fields such as `email:sent`, `email_wait:to_5000ms`, and `push:expired`. The emails by group have a hash for each UTC day, `open-counters:email-groups:<start>`, with fields such as `account:sent`. It expires at a time that the day alone decides, so it never shows when the last email went. An hour without an email or a push is zero when the worker was counting, and a gap when it was not.
 
 The requests have the hash `open-counters:web:<start>`, with fields such as `result:app:2xx`, `time:partner:to_50ms`, `errors:get_player`, and `partner:throttled`. The thread of each process adds `looks` once a second, `busy` and `on:<second>` while a request is handled, and `up:<second>` every 30 seconds. A window without `looks` is a gap for the numbers of 5 minutes. A process keeps at most 4 windows in memory, and writes them every 10 seconds and when it ends.
 
