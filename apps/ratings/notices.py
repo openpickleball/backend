@@ -365,8 +365,9 @@ def _change(
     player_id: int, rating_format: str, since: int, state: RatingState
 ) -> str | None:
     """The rating before history row ``since`` and the rating now, as text;
-    None when the two look the same. Both are shown ratings (ADR 0170), each
-    by its own row's set."""
+    None when the two look the same. Both are shown ratings (ADR 0170). A
+    rating before from another parameter set is in other units, so only the
+    one now is given (ADR 0178)."""
     before = (
         RatingHistory.objects.filter(
             player_id=player_id, rating_format=rating_format, pk__lt=since
@@ -379,6 +380,8 @@ def _change(
         return f"First rating: {now}"
     if before.kind == RatingChangeKind.REMOVED:
         # A replay took the rating away and it is back: not a first one.
+        return f"Now {now}"
+    if before.params_version != state.params_version:
         return f"Now {now}"
     was = two_decimals(shown_rating(before.rating, before.params_version))
     return None if was == now else f"{was} to {now}"

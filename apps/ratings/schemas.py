@@ -1109,7 +1109,9 @@ class YearRatingOut(Schema):
     before: StoredRatingOut | None = Field(
         description="The last rating from matches played before the year, or "
         "your first rating of the year when first_rated is true. Null when "
-        "that first rating is also the one in after."
+        "that first rating is also the one in after, and when this rating is "
+        "from another parameter set than the one in after, because the two "
+        "are in different units."
     )
     after: StoredRatingOut = Field(
         description="The last rating recorded while your latest rated match "
@@ -1136,7 +1138,9 @@ class MonthRatingOut(Schema):
     before: StoredRatingOut | None = Field(
         description="The last rating from matches played before the month, or "
         "your first rating of the month when first_rated is true. Null when "
-        "that first rating is also the one in after."
+        "that first rating is also the one in after, and when this rating is "
+        "from another parameter set than the one in after, because the two "
+        "are in different units."
     )
     after: StoredRatingOut = Field(
         description="The last rating recorded while your latest rated match "

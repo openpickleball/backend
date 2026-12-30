@@ -73,3 +73,24 @@ def test_a_change_nobody_can_see_sends_no_email() -> None:
     replayed(player, 1.52, matches_played=2, provenance={"params_version": "v2"})
     run_notices()
     assert mail.outbox == []
+
+
+def test_a_rating_of_another_parameter_set_is_not_shown_beside_the_new_one() -> None:
+    """A change waits for its email while a recompute moves every rating to
+    another set. The two numbers would be in different units (ADR 0178)."""
+    player = verified_player()
+    old = {"params_version": "v1", "parameter_fingerprint": "a" * 16}
+    new = {"params_version": "v2", "parameter_fingerprint": "b" * 16}
+    replayed(player, 3.5, matches_played=1, provenance=old)
+    run_notices()
+    mail.outbox.clear()
+    player.rating_notice.sent_on = None
+    player.rating_notice.save(update_fields=["sent_on"])
+
+    replayed(player, 3.6, matches_played=2, provenance=old)
+    replayed(player, 3.12, matches_played=2, provenance=new)
+    run_notices()
+
+    body = _body()
+    assert "Now 3.12" in body
+    assert "3.50" not in body

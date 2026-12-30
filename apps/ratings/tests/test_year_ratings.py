@@ -46,7 +46,7 @@ from apps.ratings.services import (
 )
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_history, make_replay
-from apps.ratings.year_ratings import YearRating, year_ratings
+from apps.ratings.year_ratings import YearRating, month_ratings, year_ratings
 
 if TYPE_CHECKING:
     from pytest_django import DjangoAssertNumQueries
@@ -483,3 +483,44 @@ def test_the_queries_do_not_grow_with_matches_or_rows(
         row(me, SUMMER, played)
     with django_assert_num_queries(4):
         assert len(of(me)) == 1
+
+
+# Across a change of parameter set (ADR 0178)
+
+
+@pytest.mark.parametrize(
+    "ratings_around", [of, lambda me: month_ratings(me.account, YEAR, 3)]
+)
+def test_a_rating_of_another_parameter_set_is_not_put_beside_the_new_one(
+    me: Player, ratings_around: Callable[[Player], list[YearRating]]
+) -> None:
+    """The player was rated before the period, so they are not first rated."""
+    single(me, LAST_YEAR)
+    row(me, LAST_YEAR, 1, params_version="v1")
+    single(me, SPRING)
+    after = row(me, SPRING, 2, params_version="v2")
+
+    assert ratings_around(me) == [
+        YearRating(SINGLES, before=None, after=after, first_rated=False)
+    ]
+
+
+def test_a_first_rating_of_another_parameter_set_is_left_out(me: Player) -> None:
+    single(me, SPRING)
+    row(me, SPRING, 1, params_version="v1")
+    single(me, SUMMER)
+    after = row(me, SUMMER, 2, params_version="v2")
+
+    assert of(me) == [YearRating(SINGLES, before=None, after=after, first_rated=True)]
+
+
+def test_an_older_rating_of_the_new_set_is_not_used_instead(me: Player) -> None:
+    """The rating before the year is the one stored last, whatever its set."""
+    single(me, date(2025, 10, 1))
+    row(me, date(2025, 10, 1), 1, params_version="v2")
+    single(me, LAST_YEAR)
+    row(me, LAST_YEAR, 2, params_version="v1")
+    single(me, SPRING)
+    after = row(me, SPRING, 3, params_version="v2")
+
+    assert of(me) == [YearRating(SINGLES, before=None, after=after, first_rated=False)]
