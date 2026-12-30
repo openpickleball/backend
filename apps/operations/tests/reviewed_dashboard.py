@@ -101,6 +101,62 @@ _URL_REASONS: Final = (
     *("syntax", "scheme", "credentials", "port", "host", "ip_literal_form"),
     *("address", "dns", "other"),
 )
+# What an Audit Event says was done, never by whom or to what (#814). A new
+# action needs its name here: read OD6 to OD8 first, and think of the four that
+# are left out.
+_AUDIT_ACTIONS: Final = (
+    *("rating.change", "match.confirm", "match.trial_record", "match.dispute"),
+    *("match.dispute_withdraw", "match.void", "match.expire", "match.void_dispute"),
+    *("match.void_dispute_withdraw", "match.void_dispute_outcome"),
+    *("match.void_dispute_expire", "dispute.outcome", "match.flag_resolve"),
+    *("match.vouch", "match.bulk_void", "match.bulk_release", "results_file.create"),
+    *("mfa.change", "password.change", "social.connect", "social.disconnect"),
+    *("data_export.request", "data_export.download", "privacy.change"),
+    *("player.profile_change", "player.picture_set", "player.picture_remove"),
+    *("event.create", "event.change", "event.delete", "organizer.trial_end"),
+    *("organizer.name_remove", "organizer.create", "organizer.change"),
+    *("organizer.close", "organizer_invite.create"),
+    *("organizer_verification_request.create", "organizer_verification_request.change"),
+    *("organizer_member.add", "organizer_member.change", "organizer_member.remove"),
+    *("club.create", "club.change", "club.picture_set", "club.picture_remove"),
+    *("club_invite.create", "club_role.add", "club_role.change", "club_role.remove"),
+    *("club_organizer_grant.add", "club_organizer_grant.change"),
+    *("club_organizer_grant.remove", "oauth_app.register", "oauth_app.request"),
+    *("oauth_app.approve", "oauth_app.reject", "oauth_app.revoke", "oauth_app.suspend"),
+    *("oauth_app.unsuspend", "oauth_app.scope_set", "oauth_app.linking_approve"),
+    *("oauth_app.linking_withdraw", "oauth_app.direct_approve"),
+    *("oauth_app.direct_withdraw", "oauth_app.direct_trial_end"),
+    *("oauth_link.authorize", "oauth_link.revoke", "oauth_app.secret_rotate"),
+    *("oauth_app.secret_revoke", "oauth_app.card_origins"),
+    *("organizer_application_grant.add", "organizer_application_grant.change"),
+    *("organizer_application_grant.remove", "club_application_grant.add"),
+    *("club_application_grant.change", "club_application_grant.remove"),
+    *("platform_player_link.create", "platform_player_link.confirm"),
+    *("platform_player_link.remove", "platform_player_link.supersede"),
+    *("webhook.create", "webhook.update", "webhook.disable", "webhook.delete"),
+    *("webhook.secret_rotate", "organizer.verify", "organizer.unverify"),
+    *("organizer_verification_request.close", "organizer_verification_request.check"),
+    *("organizer_verification_request.question", "organizer_rereview.open"),
+    *("organizer_rereview.close", "organizer_report.create", "organizer_report.close"),
+    *("player.picture_block", "picture_report.create", "picture_report.close"),
+    *("club.rename", "club.take_down", "club.put_back", "club_report.create"),
+    *("club_report.close", "club.picture_block", "club_picture_report.create"),
+    *("club_picture_report.close", "application_review.open"),
+    *("application_review.close", "admin.add", "admin.change", "admin.delete"),
+    *("admin.action", "rating.edit", "match.edit", "engine_dataset.export"),
+    *("evaluation.export", "player.personal_data_view"),
+)
+# Each queue, with the permission of the admin list that its items are in.
+_REVIEW_QUEUES: Final = {
+    "verification_requests": "clubs.view_organizerverificationrequest",
+    "moderator_questions": "clubs.view_organizerverificationrequest",
+    "rereviews": "clubs.view_organizerrereview",
+    "app_reviews": "partners.view_applicationreview",
+    "organizer_reports": "clubs.view_organizerreport",
+    "picture_reports": "players.view_picturereport",
+    "club_reports": "clubs.view_clubreport",
+    "club_picture_reports": "clubs.view_clubpicturereport",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,6 +378,41 @@ REVIEWED_METRICS: Final = {
         why="The same for the codes of single fields. It names no field and "
         "holds no value.",
         labels=(*PARTNER_FIELD_CODES, "other"),
+    ),
+    # Only for who may read the events themselves, by whole days that have ended
+    # (OD8). Nothing but the action and the time is read (OD7).
+    "audit_events": ReviewedMetric(
+        seen_by="audit.view_auditevent",
+        why="Totals of seven wide groups. The four actions that count children, "
+        "sessions, or Accounts that come and go are in none of them.",
+        labels=(
+            *("matches", "accounts", "organizers", "partner_apps", "webhooks"),
+            *("moderation", "staff"),
+        ),
+    ),
+    "audit_actions": ReviewedMetric(
+        seen_by="audit.view_auditevent",
+        why="How often each thing was done on a day, never by whom or to what. "
+        "Who sees it may open each of the events in the admin.",
+        labels=_AUDIT_ACTIONS,
+    ),
+    # Each number has the permission of the list that shows the items themselves.
+    # Hourly at the finest, because the time of a report could tell who sent it
+    # (OD8).
+    **{
+        f"{queue}_{name}": ReviewedMetric(seen_by=seen_by, why=why)
+        for queue, seen_by in _REVIEW_QUEUES.items()
+        for name, why in {
+            "waiting": "How many items wait, never which ones.",
+            "oldest_age": "How long the oldest has waited, never which it is.",
+            "closed": "A total of 30 days, never by moderator.",
+            "close_time": "A median of at least 5 items, so it describes no "
+            "single item and no moderator.",
+        }.items()
+    },
+    "moderator_questions_overdue": ReviewedMetric(
+        seen_by="clubs.view_organizerverificationrequest",
+        why="How many questions are past the time limit, never whose.",
     ),
 }
 

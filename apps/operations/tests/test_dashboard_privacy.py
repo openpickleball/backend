@@ -29,6 +29,12 @@ from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
 from apps.operations.dashboard import Drawn, Fact, HistoryChart, Tab
 from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading, Unit
+from apps.operations.review_queues import (
+    QUEUES,
+    closed_count_and_median,
+    overdue_questions,
+    waiting_and_oldest,
+)
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.operations.tests.dashboard_privacy import (
@@ -141,14 +147,15 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
     fields = (*IDENTIFYING_FIELDS, *OTHER_FIELDS)
 
     _assert_none(field for field in fields if not field_is_marked(field))
-    for count in (
-        operations._disputed_or_held_count,
-        operations._open_question_count,
-        operations._overdue_question_count,
-        operations._open_rereview_count,
-        operations._open_app_review_count,
-    ):
-        assert count() > 0
+    assert operations._disputed_or_held_count() > 0
+    now = timezone.now()
+    assert overdue_questions(now) > 0
+    for queue in QUEUES:
+        waiting, _ = waiting_and_oldest(queue, now)
+        closed, median = closed_count_and_median(queue, now)
+        assert waiting, queue.slug
+        assert closed, queue.slug
+        assert median, queue.slug
     assert operations._oldest_unrated_match() is not None
     assert len(operations._provisional_ratings()) == 2
     assert operations._recent_replays()
@@ -672,18 +679,24 @@ def test_a_guarded_part_that_is_opened_is_found() -> None:
 
 
 def test_a_chart_that_opens_a_guarded_metric_is_found() -> None:
-    def tab(seen_by: str) -> Tab:
+    def tab(seen_by: str, metric: str, other: str) -> Tab:
         drawn = Drawn(Unit.COUNT, lambda found: [], seen_by=seen_by)
         return Tab(
             "made-up",
             "Made up",
-            charts=(HistoryChart("a", "A", "sign_in_times", "A", drawn=drawn),),
+            charts=(
+                HistoryChart(
+                    "a", "A", metric, "A", drawn=drawn, also=((other, "Other"),)
+                ),
+            ),
         )
 
-    assert check_open_parts((tab(""),), {}) == []
-    assert check_open_parts((tab(ALL_STAFF),), {}) == [
-        "made-up: 'A' is open to all staff and not reviewed"
-    ]
+    # Also when the guarded metric is not the first one.
+    for metric, other in (("sign_in_times", "web_busy"), ("web_busy", "sign_in_times")):
+        assert check_open_parts((tab("", metric, other),), {}) == []
+        assert check_open_parts((tab(ALL_STAFF, metric, other),), {}) == [
+            "made-up: 'A' is open to all staff and not reviewed"
+        ]
 
 
 def test_an_old_or_empty_review_of_a_part_is_found() -> None:

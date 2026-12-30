@@ -24,6 +24,7 @@ from apps.operations.dashboard import (
     Unavailable,
     Value,
     View,
+    build_page,
     draw_charts,
     kept_check,
     may_see,
@@ -134,6 +135,75 @@ def test_od26_a_chart_is_seen_by_who_may_see_its_metric(staff: User) -> None:
 
     assert not tab.visible_to(_view(staff))
     assert tab.visible_to(_view(_granted(staff, VIEW_MATCH)))
+
+
+VIEW_CLUB = "clubs.view_club"
+
+
+def _shared_chart(**changes: Any) -> HistoryChart:
+    """One chart of two metrics, each with a permission of its own."""
+    register(make_metric("one", seen_by=VIEW_MATCH, cadence=Cadence.HOUR))
+    register(make_metric("two", seen_by=VIEW_CLUB, cadence=Cadence.HOUR))
+    for metric, value in (("one", 3), ("two", 4)):
+        at = NOW.replace(minute=0, second=0)
+        Sample.objects.create(metric=metric, at=at, value=value)
+    values: dict[str, Any] = {"series_label": "First", "also": (("two", "Second"),)}
+    return HistoryChart("both", "Both", "one", "Things", **(values | changes))
+
+
+@pytest.mark.parametrize(
+    ("permissions", "lines"),
+    [
+        ((), None),
+        ((VIEW_MATCH,), {"First": 3}),
+        ((VIEW_CLUB,), {"Second": 4}),
+        ((VIEW_MATCH, VIEW_CLUB), {"First": 3, "Second": 4}),
+    ],
+)
+def test_od26_a_chart_shows_only_the_lines_a_person_may_see(
+    staff: User, permissions: tuple[str, ...], lines: dict[str, float] | None
+) -> None:
+    tab = _tab(charts=(_shared_chart(),))
+    for permission in permissions:
+        staff = _granted(staff, permission)
+    view = _view(staff)
+
+    assert tab.visible_to(view) is (lines is not None)
+    with CaptureQueriesContext(connection) as queries:
+        drawn = draw_charts(tab.for_viewer(view).charts, view)
+
+    if lines is None:
+        assert drawn == []
+        return
+    [chart] = drawn
+    assert {one.label: one.points[-1].value for one in chart.series} == lines
+    # What a person may not see is not even read.
+    [read] = [q["sql"] for q in queries if "FROM operations_sample" in q["sql"]]
+    assert ("one" in read, "two" in read) == ("First" in lines, "Second" in lines)
+
+
+def test_od26_no_chart_draws_a_line_that_was_not_filtered(staff: User) -> None:
+    """Also for a caller that forgot ``for_viewer``."""
+    chart = _shared_chart()
+
+    assert draw_charts([chart], _view(staff)) == []
+
+
+def _ranged(uses_range: bool) -> Section:
+    return Section(
+        "Made up", ALL_STAFF, "x.html", lambda view: {}, uses_range=uses_range
+    )
+
+
+@pytest.mark.parametrize("uses_range", [True, False])
+def test_a_section_can_ask_for_the_time_ranges(staff: User, uses_range: bool) -> None:
+    tab = _tab(sections=(_ranged(uses_range),))
+
+    page = build_page(_view(staff), (tab,), "made-up")
+
+    assert bool(page.ranges) is uses_range
+    # The overview shows no section.
+    assert not build_page(_view(staff), (tab,)).ranges
 
 
 # A failure stays inside its part

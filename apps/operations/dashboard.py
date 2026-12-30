@@ -302,6 +302,9 @@ class Section:
     seen_by: str
     template: str
     build: Callable[[View], dict[str, Any]]
+    # It follows the time range of the page, so the page shows the ranges, also
+    # when it has no chart.
+    uses_range: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,9 +337,13 @@ class HistoryChart:
     """The stored samples of one metric, as lines or stacked bars.
 
     Who may see it is the metric's own ``seen_by``, unless ``drawn`` has one.
-    ``series_label`` names
-    the line of a metric without labels. ``drawn`` works the lines out from
+    ``series_label`` names the line of a metric without labels. ``drawn`` works the lines out from
     the stored series, such as percentiles from counts in ranges.
+
+    ``also`` adds more metrics without labels, each with the name of its line.
+    They share the unit and the cadence of the first one, but each has its own
+    ``seen_by``. A person gets the lines they may see, and nothing says that
+    there are others (#814). So the title must name none of them.
 
     ``usual`` adds the usual range at each hour of the day, as two more lines
     (#816). It is for an hourly total without labels, and shows only while a
@@ -354,12 +361,37 @@ class HistoryChart:
     kind: ChartKind = ChartKind.LINE
     drawn: Drawn | None = None
     usual: bool = False
+    also: tuple[tuple[str, str], ...] = ()
 
     @property
-    def seen_by(self) -> str:
+    def metrics(self) -> tuple[str, ...]:
+        """The name of each metric it draws."""
+        return (self.metric, *(name for name, _ in self.also))
+
+    def line_seen_by(self, metric: str) -> str:
+        """Who may see the line of one metric."""
         if self.drawn is not None and self.drawn.seen_by:
             return self.drawn.seen_by
-        return registry.get_metric(self.metric).seen_by
+        return registry.get_metric(metric).seen_by
+
+    @property
+    def seen_by_any_of(self) -> tuple[str, ...]:
+        """Who may see at least one of its lines."""
+        return tuple(self.line_seen_by(name) for name in self.metrics)
+
+    def for_viewer(self, view: View) -> "HistoryChart | None":
+        """This chart with only the lines this person may see (OD26), or None
+        when there is none."""
+        lines = [(self.metric, self.series_label), *self.also]
+        mine = [
+            (name, label)
+            for name, label in lines
+            if view.may_see(self.line_seen_by(name))
+        ]
+        if not mine:
+            return None
+        (metric, label), *others = mine
+        return replace(self, metric=metric, series_label=label, also=tuple(others))
 
     @property
     def unit(self) -> Unit:
@@ -370,8 +402,9 @@ class HistoryChart:
     def _lines(self, found: "Sequence[Series]") -> list[ChartSeries]:
         if self.drawn is not None:
             return self.drawn.lines(found)
+        names = {self.metric: self.series_label, **dict(self.also)}
         return [
-            ChartSeries(one.label or self.series_label or self.title, one.points)
+            ChartSeries(one.label or names[one.metric.name] or self.title, one.points)
             for one in found
         ]
 
@@ -453,7 +486,7 @@ class Tab:
             self,
             facts=tuple(p for p in self.facts if view.may_see(p.seen_by)),
             sections=tuple(p for p in self.sections if view.may_see(p.seen_by)),
-            charts=tuple(p for p in self.charts if view.may_see(p.seen_by)),
+            charts=_visible_charts(self.charts, view),
         )
 
     def visible_to(self, view: View) -> bool:
@@ -511,14 +544,22 @@ def _read_section(section: Section, view: View) -> ShownSection:
     )
 
 
+def _visible_charts(
+    charts: Iterable[HistoryChart], view: View
+) -> tuple[HistoryChart, ...]:
+    mine = (chart.for_viewer(view) for chart in charts)
+    return tuple(chart for chart in mine if chart is not None)
+
+
 def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
-    """The charts of one page, all read in one call, with the releases."""
+    """The charts of one page, all read in one call, with the releases. Only the
+    lines that this person may see."""
     from apps.operations import releases, services
 
-    charts = list(charts)
+    charts = _visible_charts(charts, view)
     if not charts:
         return []
-    names = [chart.metric for chart in charts]
+    names = [name for chart in charts for name in chart.metrics]
     found = view.check("history", lambda: services.read_series(names, view.time_range))
     if found.value is None:
         return [chart.unavailable() for chart in charts]
@@ -531,10 +572,13 @@ def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
             return None
         return view.usual_ranges.value
 
+    def lines(chart: HistoryChart) -> "list[Series]":
+        return [one for name in chart.metrics for one in history[name]]
+
     return [
         _part(
             f"chart-{chart.id}",
-            partial(chart.draw, history[chart.metric], markers, usual(chart)),
+            partial(chart.draw, lines(chart), markers, usual(chart)),
         )
         or chart.unavailable()
         for chart in charts
@@ -619,6 +663,7 @@ def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
         if tab is None
         else tab.charts
     )
+    uses_range = charts or any(s.uses_range for s in (tab.sections if tab else ()))
     page = Page(
         title=OVERVIEW if tab is None else tab.title,
         url=page_url(slug, view.time_range),
@@ -627,7 +672,7 @@ def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
         samples_are_late=view.samples_are_late,
         samples_runbook_href=_runbook_href(Runbook.OPERATIONS_PAGE),
         tabs=_tab_links(visible, slug, view),
-        ranges=_range_links(slug, view) if charts else [],
+        ranges=_range_links(slug, view) if uses_range else [],
         links=_outside_links(),
         charts=draw_charts(charts, view),
     )

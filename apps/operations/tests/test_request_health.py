@@ -341,7 +341,7 @@ def test_od30_the_percentiles_of_each_area(staff: User) -> None:
 def test_od32_the_sign_in_times_are_the_ends_of_their_ranges(staff: User) -> None:
     """A value inside a range would tell how many requests are in it."""
     [chart] = [c for c in request_health.CHARTS if c.id == "sign-in-response-time"]
-    assert chart.seen_by == ALL_STAFF
+    assert chart.line_seen_by(chart.metric) == ALL_STAFF
     seen = set()
     for few in (1, 2, 3, 40):
         Sample.objects.all().delete()
@@ -547,7 +547,7 @@ def test_od32_only_the_sign_in_chart_opens_a_guarded_metric() -> None:
         chart.id
         for tab in TABS
         for chart in tab.charts
-        if chart.seen_by != registry.get_metric(chart.metric).seen_by
+        if chart.line_seen_by(chart.metric) != registry.get_metric(chart.metric).seen_by
     }
 
     assert opened == {"sign-in-response-time"}

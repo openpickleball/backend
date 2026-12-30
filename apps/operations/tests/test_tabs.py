@@ -15,15 +15,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.charts.components import Status
 from apps.operations import registry
-from apps.operations.dashboard import (
-    Fact,
-    Finding,
-    HistoryChart,
-    Runbook,
-    Section,
-    Tab,
-    View,
-)
+from apps.operations.dashboard import Finding, Runbook, Tab, View
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
@@ -108,19 +100,17 @@ def test_each_chart_and_section_has_its_own_element_id() -> None:
 
 
 def test_od26_every_part_names_a_permission_that_exists() -> None:
-    parts: list[Fact | Section | HistoryChart] = []
+    named: set[str] = set()
     for tab in TABS:
-        parts += tab.facts
-        parts += tab.sections
-        parts += tab.charts
+        named.update(fact.seen_by for fact in tab.facts)
+        named.update(section.seen_by for section in tab.sections)
+        named.update(who for chart in tab.charts for who in chart.seen_by_any_of)
 
-    for part in parts:
-        if part.seen_by in (registry.ALL_STAFF, registry.SUPERUSERS):
-            continue
-        app_label, codename = part.seen_by.split(".")
+    for permission in named - {registry.ALL_STAFF, registry.SUPERUSERS}:
+        app_label, codename = permission.split(".")
         assert Permission.objects.filter(
             content_type__app_label=app_label, codename=codename
-        ).exists(), part.title
+        ).exists(), permission
 
 
 def test_each_runbook_link_names_a_heading() -> None:
