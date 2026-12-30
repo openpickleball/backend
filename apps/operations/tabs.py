@@ -449,7 +449,7 @@ TABS: Final = (
         note="The number of requests, the error rate, the response times by "
         "area, and the 429 answers leave out the sign-in area, so that nobody "
         "can work out how many people sign in. p50 and p95 are estimates from "
-        "counts in ranges. Health checks and static files are not counted.",
+        "counts in ranges. Health checks are not counted, and static files are part of Other.",
         sections=(
             Section(
                 "Failing and slow operations",

@@ -15,6 +15,9 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The release markers | `apps/operations/releases.py` |
 | The sections of the Data stores tab, and the estimate of the growth | `apps/operations/data_stores.py` |
 | The counters of the worker | `config/task_counters.py`, over `config/counters.py` |
+| The Requests tab | `apps/operations/request_health.py` |
+| The counters of the web | `config/request_counters.py`, over `config/counters.py`, with the hooks in `gunicorn.conf.py` |
+| The operation ids and error codes that may be counted | `config/request_labels.py` |
 | The Services tab | `apps/operations/service_health.py` |
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
 | The Security tab | `apps/operations/security_tab.py` |
@@ -31,7 +34,7 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 Everything is in the `TABS` list. The overview is built from it, so a new tab gets its tile without more work.
 
 - **A number:** add a `Fact(title, seen_by, read)`. `read` gets the `View` and returns text, or a `Value` with a link.
-- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. `drawn=Drawn(unit, lines)` works out other lines from the stored series, such as p50 and p95 from counts in ranges. `usual=True` adds what is usual at each hour of the day (see "The usual range"). All charts of a page are read with one call.
+- **A chart:** add a `HistoryChart` with the name of a metric in `apps/operations/registry.py`. The metric says who may see it. `on_overview=True` also shows the chart on the overview. `kind=ChartKind.STACKED_BARS` stacks its labels, for parts of a whole. `drawn=Drawn(unit, lines)` works out other lines from the stored series, such as p50 and p95 from counts in ranges. `Drawn(..., seen_by=ALL_STAFF)` shows those lines to people who may not see the metric. Use it only when the lines do not tell the numbers behind them, and give the reason in `reviewed_dashboard.py`. `usual=True` adds what is usual at each hour of the day (see "The usual range"). All charts of a page are read with one call.
 - **A table or other content:** add a `Section(title, seen_by, template, build)`. `build` returns the values the template needs.
 - **A tab:** add a `Tab` with a `slug`, a `title`, and a `judge`. The judge returns a `Finding`: the status, one sentence, and the runbook heading that helps. Every warning, problem, and unavailable result needs one. OK, "Off", and "No recent calls" need none. Add the heading to `Runbook` in `dashboard.py`, and test each way your judge is not OK (`config/tests/test_fix_operations_runbook_targets.py` has the first ones, `apps/operations/tests/test_task_health.py` those of the scheduled tasks).
 
@@ -53,6 +56,20 @@ Rules:
 - **Use `kept_check()` for a slow check.** A page load runs it and keeps the result for up to an hour. A refresh shows the kept result with its time, and never runs the check.
 - **Take a limit from `thresholds.py`**, or from the function behind the public status page, so the dashboard and the status page agree. When a scheduled task is late comes from `config/scheduled_jobs.py`, so the dashboard and the alert agree. Never write a limit in a judge.
 - **No personal data.** Show counts, times, and codes. A count that only some staff may see goes in its own part.
+
+## The Requests tab
+
+The tab (#808) shows how many requests the web handles, which fail, how fast it answers, and how full it is. `RequestCountersMiddleware` counts each request after its answer. Health checks are not counted.
+
+- **The area** comes from the route that matched, never from the path as it was sent. An operation with `PartnerAuth` is partner, one without any auth is public, and every other one is app. An address without a route is `other`, and so are static files. A test walks every address of the project, so a new mount without an area fails.
+- **Operation ids** are counted only for server errors and for requests over a second (OD5).
+- **Partner codes** come from the `code` and `errors` of a refused answer. The bulk operation answers 200 also when it refuses matches, so it reports them itself with `note_failures()`. Each match, or each request, counts a code once.
+- **The sign-in area** is every address under `_allauth/`. Its number of requests, its 429 answers, and its slow requests are never shown to all staff, and the last two are not even counted (OD32). Every total leaves the area out. All staff see its server errors, and p50 and p95 as the end of a range ("at most"). A time over 25 seconds reads as 25 seconds. The judge looks at the number of its errors only, because a share would tell the number of requests.
+- **How busy the web is** comes from a thread that looks at each process once a second. "Most requests at once" is the most processes that were in use in the same second.
+- **Restarts and timeouts** come from the hooks in `gunicorn.conf.py`. A worker that replaces another one is a restart. The first ones after a start are not.
+- **The rankings** add the hours that are not stored yet from the counters. The range of 13 months has whole days only.
+
+**A new operation or a new error code** needs its name in `config/request_labels.py`. A test fails until it is there, and says what to add. An operation that is hidden from the API document counts as `other`.
 
 ## The Tasks tab
 
@@ -138,12 +155,16 @@ It is for a metric that is a total for each hour and has no labels. It shows onl
 How long a write may take depends on the process:
 
 - **A process that runs tasks** waits at most 0.25 seconds in all. A helper thread does the writing.
-- **A web process** does the same. The refusals (#816) are written after the answer, so no request waits for them. The calls to outside services are written during the request, and so it waits at most 0.25 seconds for each write. Gunicorn does not load the app before it forks (`preload_app` is off), so the thread starts in each web worker and never in the process that forks them. Keep it so.
+- **A web process** does the same. A request waits for a write only when it calls an outside service, and then at most 0.25 seconds for each. The counts of the requests themselves are written by a thread of their own, so no request waits for them. The refusals (#816) are written after the answer. Gunicorn does not load the app before it forks (`preload_app` is off), so the thread starts in each web worker and never in the process that forks them. Keep it so.
 - **The worker's main process** passes `helper=False`. It starts new child processes with a fork, and a fork beside a thread can hang, so it has no helper. There the 0.25 seconds are the limit of each step on the socket, not of the whole write. It runs no task, so no task waits for it.
 
 Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
 
 The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read two more hashes. `open-counters:service-state` is kept for 30 days after the last call. The password check has its own, `open-counters:password-check-state`, which expires 30 days after the day of the last check. In a shared hash, or with a time to live that starts again at each check, Valkey would show when somebody set a password. No call is normal for a service, so an hour without one is zero when the worker's hash shows that OPEN was counting, and a gap when it does not. An hour in which only the web failed to count therefore reads as zero, not as a gap.
+
+The requests have the hash `open-counters:web:<start>`, with fields such as `result:app:2xx`, `time:partner:to_50ms`, `errors:get_player`, and `partner:throttled`. The thread of each process adds `looks` once a second, `busy` and `on:<second>` while a request is handled, and `up:<second>` every 30 seconds. A window without `looks` is a gap for the numbers of 5 minutes. A process keeps at most 4 windows in memory, and writes them every 10 seconds and when it ends.
+
+What the counting of a request costs, measured in a loop: 2 to 6 microseconds. Under gunicorn with two workers, an address that is not found took 2.73 ms at p50 with it and 2.61 ms without it, and a health check 0.85 and 0.84 ms. With Valkey hanging or stopped the times did not change.
 
 What one write costs a web process, measured under gunicorn with two workers and Valkey on the same computer (#820). In production the network adds one round trip:
 
@@ -212,9 +233,10 @@ A judge must also respect this. It uses `view.may_see()` before it counts anythi
 
 `apps/operations/tests/test_dashboard_privacy.py` (#818) makes records with marked, made-up personal data. Then it runs every collector. A superuser, a moderator, and other staff each open every tab they may, in every range. An Account that is not staff must get a 404. The test looks for that data in the stored samples, the cache, the logs, and the pages. It reads the tabs and collectors from the code, so a new one is tested without more work.
 
-A person has to look at two things, so they are listed with a reason in `apps/operations/tests/reviewed_dashboard.py`:
+A person has to look at three things, so they are listed with a reason in `apps/operations/tests/reviewed_dashboard.py`:
 
 - **Every metric,** with its labels and who may see it.
+- **Every chart for all staff whose metric they may not see.** The reason says why its lines do not tell the numbers.
 - **Every fact and section for all staff.** If your part should need a permission, set its `seen_by` and add nothing to the list. A tab that forgot its permission fails here.
 
 Read OD1 to OD10, OD26, and OD32 in ADR 0165 before you add an entry.
@@ -230,7 +252,7 @@ When the test fails, it names the place and what it found:
 | "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
 | "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
 
-The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too. `run_marked_calls()` does the same for the calls to outside services, through the code that makes them, and `run_marked_refusals()` for one refusal of each kind, through the real views.
+The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too. `run_marked_calls()` does the same for the calls to outside services, through the code that makes them, and `run_marked_refusals()` for one refusal of each kind, through the real views. `run_marked_requests()` sends marked requests through the middleware that counts them.
 
 A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
 
