@@ -110,15 +110,15 @@ def _now(metric: Metric, view: View) -> float | None:
 
 def _read_queue(queue: ReviewQueue, view: View) -> _Queue:
     days = _daily(view)
-    closed = days.get((QUEUE_CLOSED[queue.slug].name, ""))
-    median = days.get((QUEUE_CLOSE_TIME[queue.slug].name, ""))
-    # A median of another day is one of other items.
-    same_day = closed is not None and median is not None and closed[0] == median[0]
+    _, closed = days.get((QUEUE_CLOSED[queue.slug].name, ""), (None, None))
+    # One collector stores both. A median from before too few were closed may be
+    # here still, and ``_closed_text`` does not show it.
+    _, median = days.get((QUEUE_CLOSE_TIME[queue.slug].name, ""), (None, None))
     return _Queue(
         waiting=_now(QUEUE_WAITING[queue.slug], view),
         oldest=_now(QUEUE_OLDEST[queue.slug], view),
-        closed=None if closed is None else closed[1],
-        close_time=median[1] if median is not None and same_day else None,
+        closed=closed,
+        close_time=median,
     )
 
 
