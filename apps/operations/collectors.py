@@ -406,6 +406,9 @@ VALKEY_ROUND_TRIP: Final = _five_minutes(
 
 # How long the counters of one run wait for the next.
 _KEPT_SECONDS: Final = 900
+# How much less than the time between two runs Valkey's uptime may grow. Each
+# run asks Valkey some seconds after it began, and not always as many.
+_UPTIME_SLACK_SECONDS: Final = 30
 
 
 def _counted_since(
@@ -540,13 +543,16 @@ def read_valkey(now: datetime) -> Iterable[Reading]:
         "misses": found.keyspace_misses,
         "evicted": found.evicted_keys,
         "expired": found.expired_keys,
-        # It goes down when Valkey starts again, and all the others with it.
         "uptime": found.uptime_in_seconds,
     }
     counted = _counted_since("valkey", now, numbers)
     if counted is None:
         return readings
     grown, seconds = counted
+    # Valkey started again meanwhile. Soon after an earlier start, no number
+    # needs to be lower than before.
+    if grown["uptime"] < seconds - _UPTIME_SLACK_SECONDS:
+        return readings
     removed = {name: grown[name] for name in VALKEY_KEYS_REMOVED.labels}
     return [
         *readings,
