@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-28
-- Amended by: [ADR 0165](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (#803: the page also shows stored history, and counts of records need a permission; #806 replaced the one page with an overview and tabs, and a refresh repeats neither the worker inspection nor the "not yet rated" check; #818: provisional ratings are counted in singles and in doubles only, OD6)
+- Amended by: [ADR 0165](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (#803: the page also shows stored history, and counts of records need a permission; #806 replaced the one page with an overview and tabs, and a refresh repeats neither the worker inspection nor the "not yet rated" check; #818: provisional ratings are counted in singles and in doubles only, OD6; #812: only the hourly sample runs the "not yet rated" check, and no page does)
 
 This amends [ADR 0025](0025-rating-state-history-and-replay-provenance.md) (`RatingReplay` also stores how long the replay took, `duration`).
 

@@ -60,6 +60,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 ### Ratings (#812, OD6, OD9, OD12, OD19, OD26)
 
 - Only the `read_unrated_matches` collector loads the engine snapshot, through `operations.unrated_matches()`. It sets a cache key for the hour before the load, so a failed load is not tried again in that hour. Never load the snapshot from `rating_health.py` or any page: a test reads the SQL of every page.
+- `unrated_matches()` gives no count while it would tell the total of counted matches, and the size is stored rounded up to 100 KB, because the exact one counts players. Keep both: all staff see these two (OD8, OD26).
 - `rating_health.py` shows no rating, no OPEN Code, and no number in rating points. Replays come from their rows, so never add a sample that copies one. How many matches a replay read and why it ran need `matches.view_match`.
 - The wait of a match is measured from the header `open_queued_at`, which `before_task_publish` adds to the live update task only. It holds a time, nothing else. The receiver must never raise or stop a message. The worker counts the wait only when that run rated the match.
 - `WAIT_BOUNDS` are stored in the labels, so changed ranges need a new metric name.
