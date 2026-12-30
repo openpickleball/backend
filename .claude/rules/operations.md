@@ -40,6 +40,13 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A metric over counters has `finished=True`: the collector gets the start of a step that has ended, and may be asked again for one that had nothing. Return nothing when nothing was counted: no window with any field, or no `ticks` for a number that divides by it. The sampler asks only for steps that the counters still hold whole (`first_known_step()`).
 - Tests get an in-memory store (`counter_store` in the root `conftest.py`). `config/tests/counted_tasks.py` runs a task through the real signals.
 
+### Releases (#817, OD12)
+
+- `releases.py` is the only place that writes `ReleaseMarker`. `report_release()` never raises, except `SoftTimeLimitExceeded`, and is cheap to call again. The web calls it from the readiness check and the worker from the `take_samples` task. It must never change the answer of the check, or stop the samples.
+- A marker holds a commit or a version of two or three numbers, never other text. Four numbers could be an IP address (OD3). Show the running release only through `running_release()`, which checks its shape.
+- A chart gets the releases from `page_markers(view)` or `release_markers(since)`.
+- `release_tab.py` tells of a setting only through `SWITCHES` and `SERVICES`, whose functions return a bool. Never put a setting's value on a page. A new setting whose name says that it may hold a secret goes in one of the two lists in `test_release_tab.py`.
+
 ### The dashboard (#806)
 
 `docs/operations-dashboard.md` shows how to add to it. Change it in the same pull request.

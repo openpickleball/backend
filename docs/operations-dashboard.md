@@ -11,6 +11,8 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The limits | `apps/operations/thresholds.py` |
 | The live checks, each with its own time limit | `config/operations.py` |
 | The sections of the Tasks tab | `apps/operations/task_health.py` |
+| The parts of the Release tab, with its lists of settings | `apps/operations/release_tab.py` |
+| The release markers | `apps/operations/releases.py` |
 | The counters of the worker | `config/task_counters.py`, over `config/counters.py` |
 | The rules for a late or failing scheduled task | `config/scheduled_jobs.py` |
 | The view and its addresses | `config/admin.py` (`OpenAdminSite.operations`) |
@@ -79,6 +81,31 @@ How long a write may take depends on the process:
 Each 5 minutes have one hash, `open-counters:worker:<start>`. A field is a word and a task's name from code, such as `failed:config.ping`. No field may hold an argument, a result, an error's text, a task id, or a host. A window without any field is a gap and not a zero (OD23). The main process adds to `ticks` every 30 seconds, so a quiet worker has a field too. For the hourly numbers any field will do, and an hour is a gap only when all its windows are. "How busy the worker is" divides by `ticks`, so a window without that field is a gap there.
 
 A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one may have partly expired, so it stays a gap.
+
+## The Release tab
+
+The tab (#817) shows what runs: the commit of the web and of the worker, the versions, and which settings are on. All staff see it.
+
+- **The running release** is `SENTRY_RELEASE`, the commit that the image was built from. The web's comes from the process that answers. The worker's is the last one it reported.
+- **A marker** (`operations.ReleaseMarker`) is stored when a process reports another release than the last one of its kind. The web reports at the first readiness check that passes, and the worker each time before it takes samples. A process that has reported does not ask again. So a restart adds nothing, and a rollback adds a marker. Markers are kept 397 days, and the newest of each kind always stays.
+- **A value of another shape** than a commit or a version is never stored or shown. The tab then says that a release is set, but is not a commit or a version.
+- **The migrations and the version of Valkey** are read on a page load only (`kept_check()`). The first loads every migration file.
+- **The status page check** is the time that the alert keeps in the cache (`config/status_page_alert.py`). The page asks nobody.
+
+To show another setting, add it to `SWITCHES` (on or off) or `SERVICES` (set or not set) in `release_tab.py`, with a function that returns a bool. Never show a value: a setting can hold a key or an address. A setting that is not in a list does not appear. The tests in `test_release_tab.py` name every entry, and every setting that may hold a secret, so a new one of either fails there until you add it.
+
+### Show releases on a chart
+
+Every `HistoryChart` shows the releases of its range by itself, as a line with a label such as "Release 1a2b3c4". For any other chart with a time axis, pass them as its `markers`:
+
+```python
+from apps.operations.releases import page_markers, release_markers
+
+TimeChart(..., markers=page_markers(view))  # on a page: read once, never fails
+TimeChart(..., markers=release_markers(since))  # anywhere else
+```
+
+They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times.
 
 ## Who sees what
 
