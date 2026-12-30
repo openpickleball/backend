@@ -439,12 +439,17 @@ def _newest_total(view: View, metric: Metric, known_for: timedelta) -> float | N
 
 
 def _delayed(view: View) -> float | None:
-    """Whether ratings are late while the worker runs. A worker that is down
-    makes them late too, which says nothing about how heavy the updates are."""
+    """Whether ratings are late, or None when that would say nothing about how
+    heavy the updates are: the worker is down, or the loaded config has no
+    snapshot, so every counted match waits for the replay under its parameters."""
     beat = view.heartbeat
     if beat is None or beat.late:
         return None
-    return float(_freshness(view).status == "delayed")
+    freshness = _freshness(view)
+    # The time of the snapshot's row, so None means that there is no row.
+    if freshness.last_rating_update_at is None:
+        return None
+    return float(freshness.status == "delayed")
 
 
 def _count_text(value: float) -> str:

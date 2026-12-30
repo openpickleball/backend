@@ -6,4 +6,4 @@
 {% for row in section.rows %}<tr><th scope="row">{{ row.title }}</th><td>{{ row.now }}</td><td>{{ row.point }}</td><td>{{ row.word }}</td></tr>
 {% endfor %}</tbody>
 </table>
-<p>The work of issue #703 starts when one of these is reached. Late ratings count only while the worker heartbeat is recent, because a worker that is down makes them late too. Another sign is that the worker runs short of memory, which is not measured here.</p>
+<p>The work of issue #703 starts when one of these is reached. Late ratings count only while the worker heartbeat is recent, and never while the worker is down or a replay under new parameters has not run: then they are late for another reason. A long replay holds back the heartbeat, so the row says "not known" then too. After the worker was down, the row can say "reached" until it has caught up. Another sign is that the worker runs short of memory, which is not measured here.</p>

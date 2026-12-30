@@ -16,6 +16,7 @@ from apps.operations import rating_health
 from apps.operations.dashboard import View
 from apps.operations.services import TimeRange
 from apps.ratings.models import RatingReplayRequest, ReplayReason
+from apps.ratings.services import recompute_ratings
 from config import operations
 from config.celery import HEARTBEAT_CACHE_KEY
 
@@ -50,6 +51,8 @@ def _ratings_now() -> tuple[str, str]:
 
 
 def test_late_ratings_with_a_running_worker_reach_the_point() -> None:
+    # The loaded parameters have a snapshot.
+    recompute_ratings()
     _delay_the_ratings()
     cache.set(HEARTBEAT_CACHE_KEY, NOW - timedelta(minutes=15))
 

@@ -25,6 +25,7 @@ from apps.operations.tabs import TABS
 from apps.operations.tests.dashboard_privacy import REFRESH, page_url
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import REPLAY_REASONS, RatingReplayRequest, ReplayReason
+from apps.ratings.services import recompute_ratings
 from apps.ratings.tests.factories import make_history, make_replay, make_state
 from config import operations, scheduled_jobs
 from config.celery import HEARTBEAT_CACHE_KEY
@@ -470,6 +471,7 @@ def test_whether_ratings_are_delayed_now(
     staff: User, monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
     settings.OPEN_RATING_DELAY_THRESHOLD_SECONDS = 600
+    recompute_ratings()
     request = RatingReplayRequest.objects.create(
         earliest_date=TODAY, reason=ReplayReason.VOID
     )
@@ -485,6 +487,7 @@ def test_whether_ratings_are_delayed_now(
 
 
 def test_an_old_total_or_none_is_not_known(staff: User) -> None:
+    recompute_ratings()
     user = _granted(staff, VIEW_PLAYER, VIEW_MATCH)
     _daily("players_total", 9000, date(2026, 2, 23))
     _daily("counted_matches", 90_000, TODAY - 3 * DAY)
