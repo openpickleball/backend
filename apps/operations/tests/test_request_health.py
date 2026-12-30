@@ -179,7 +179,8 @@ def test_the_worst_things_are_named_together(
 
     assert _find(staff) == Finding(
         Status.PROBLEM,
-        "5 of 10 requests ended in a server error. The web processes are 95% busy.",
+        "5 of 10 requests outside sign-in ended in a server error. "
+        "The web processes are 95% busy.",
         WEB,
     )
 
@@ -217,7 +218,8 @@ def test_the_facts_are_those_of_the_past_15_minutes(
     _count(counter_store, 20, **_requests(5, 500, busy=600))
 
     assert _facts(staff) == {
-        "Server errors": "2 of 200 requests (1%), and 4 in the sign-in area",
+        "Server errors": "2 of 200 requests outside sign-in (1%), "
+        "and 4 in the sign-in area",
         "How busy the web is": "20%",
         "Most requests at once": "2, with 2 web processes",
     }

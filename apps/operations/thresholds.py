@@ -41,7 +41,7 @@ SERVICE_QUIET_AFTER: Final = timedelta(days=1)
 # this counts from the start of that day.
 PASSWORDS_QUIET_AFTER: Final = timedelta(days=8)
 
-# The requests of the past 15 minutes (#808). A share of server errors, in
+# The requests of about the past 15 minutes (#808). A share of server errors, in
 # percent, counts only from this many errors on, because one error in a quiet
 # hour is a large share. The sign-in area has limits for the number alone: all
 # staff see its errors but not its requests (OD32), so its share would tell.

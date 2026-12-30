@@ -73,7 +73,8 @@ if TYPE_CHECKING:
 
 SHOWN: Final = 10
 _WINDOW: Final = Cadence.FIVE_MINUTES.value
-_PAST: Final = "the past 15 minutes"
+# Three whole windows and the one that is going on, so 15 to 20 minutes.
+_PAST: Final = "about the past 15 minutes"
 _AREAS: Final = {
     Area.APP: "App API",
     Area.PARTNER: "Partner API",
@@ -174,10 +175,10 @@ def _errors_text(now: Counter[str]) -> str:
     total, failed = _requests(now)
     sign_in = f"{_sign_in_errors(now):,} in the sign-in area"
     if not total:
-        return f"no requests, and {sign_in}"
+        return f"no requests outside sign-in, and {sign_in}"
     return (
-        f"{failed:,} of {total:,} requests ({_percent(_share(failed, total))}), "
-        f"and {sign_in}"
+        f"{failed:,} of {total:,} requests outside sign-in "
+        f"({_percent(_share(failed, total))}), and {sign_in}"
     )
 
 
@@ -214,7 +215,7 @@ def judge(view: View) -> Finding:
     problems, warnings = [], []
     total, failed = _requests(now)
     share = _share(failed, total)
-    text = f"{failed:,} of {total:,} requests ended in a server error."
+    text = f"{failed:,} of {total:,} requests outside sign-in ended in a server error."
     if share >= ERRORS_PROBLEM[0] and failed >= ERRORS_PROBLEM[1]:
         problems.append(text)
     elif share >= ERRORS_WARNING[0] and failed >= ERRORS_WARNING[1]:
@@ -422,7 +423,7 @@ def _at_once(found: "Sequence[Series]") -> list[ChartSeries]:
 CHARTS: Final = (
     HistoryChart(
         "requests-per-minute",
-        "Requests per minute by result",
+        "Requests per minute by result, without sign-in",
         REQUESTS_BY_RESULT.name,
         "Requests per minute",
         on_overview=True,
@@ -431,7 +432,7 @@ CHARTS: Final = (
     ),
     HistoryChart(
         "error-rate",
-        "Share of requests that end in a server error",
+        "Share of requests that end in a server error, without sign-in",
         REQUESTS_BY_RESULT.name,
         "Share of requests",
         drawn=Drawn(Unit.PERCENT, _error_rate),
@@ -468,7 +469,7 @@ CHARTS: Final = (
     ),
     HistoryChart(
         "rate-limited-by-area",
-        "429 answers by area",
+        "429 answers by area, without sign-in",
         RATE_LIMITED_ANSWERS.name,
         "Answers",
         kind=ChartKind.STACKED_BARS,

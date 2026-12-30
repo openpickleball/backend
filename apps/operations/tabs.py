@@ -445,10 +445,10 @@ TABS: Final = (
             Fact("How busy the web is", ALL_STAFF, request_health.busy_text),
             Fact("Most requests at once", ALL_STAFF, request_health.at_once_text),
         ),
-        facts_title="In the past 15 minutes",
+        facts_title="In about the past 15 minutes",
         note="The number of requests, the error rate, the response times by "
-        "area, and the 429 answers leave out the sign-in area, so that nobody "
-        "can work out how many people sign in. p50 and p95 are estimates from "
+        "area, and the 429 answers leave out the sign-in area, because the "
+        "number of sign-ins is not for all staff. p50 and p95 are estimates from "
         "counts in ranges. Health checks are not counted, and static files are part of Other.",
         sections=(
             Section(
