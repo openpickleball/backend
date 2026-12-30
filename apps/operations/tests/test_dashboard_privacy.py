@@ -27,6 +27,7 @@ from django.utils import timezone
 from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
 from apps.operations import registry
+from apps.operations.collectors import TOTALS
 from apps.operations.dashboard import Drawn, Fact, HistoryChart, Tab
 from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading, Unit
 from apps.operations.review_queues import (
@@ -164,6 +165,10 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
     assert RatingReplay.objects.get().reasons
     assert len(operations._provisional_ratings()) == 2
     assert operations._recent_replays()
+    for metric in TOTALS:
+        [one] = [one for one in registry.collectors() if metric in one.metrics]
+        readings = [r for r in one.read(now) if r.metric == metric.name]
+        assert sum(reading.value for reading in readings), metric.name
 
 
 def test_od3_no_collector_stores_caches_or_logs_personal_data(
@@ -702,6 +707,13 @@ def test_a_chart_that_opens_a_guarded_metric_is_found() -> None:
         assert check_open_parts((tab(ALL_STAFF, metric, other),), {}) == [
             "made-up: 'A' is open to all staff and not reviewed"
         ]
+
+
+def test_a_chart_that_guards_an_open_metric_needs_no_review() -> None:
+    drawn = Drawn(Unit.COUNT, lambda found: [], seen_by="players.view_player")
+    chart = HistoryChart("a", "A", "web_busy", "A", drawn=drawn)
+
+    assert check_open_parts((Tab("made-up", "Made up", charts=(chart,)),), {}) == []
 
 
 def test_an_old_or_empty_review_of_a_part_is_found() -> None:

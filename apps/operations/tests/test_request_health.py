@@ -547,7 +547,10 @@ def test_od32_only_the_sign_in_chart_opens_a_guarded_metric() -> None:
         chart.id
         for tab in TABS
         for chart in tab.charts
-        if chart.line_seen_by(chart.metric) != registry.get_metric(chart.metric).seen_by
+        for name in chart.metrics
+        # A chart may also guard a metric that is open (#815), which opens nothing.
+        if registry.get_metric(name).seen_by
+        not in (chart.line_seen_by(name), ALL_STAFF)
     }
 
     assert opened == {"sign-in-response-time"}

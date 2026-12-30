@@ -52,6 +52,13 @@ GUARDED = [
     ("activity", "App reviews", "partners.view_applicationreview"),
     ("activity", "Picture reports", "players.view_picturereport"),
     ("activity", "Audit Events by action", "audit.view_auditevent"),
+    ("totals", "New Accounts", "accounts.view_user"),
+    ("totals", "Data export builds", "accounts.view_user"),
+    ("totals", "Profile pictures", "players.view_player"),
+    ("totals", "Rated players", "players.view_player"),
+    ("totals", "Organizers", "clubs.view_organizer"),
+    ("totals", "Linked apps", "partners.view_partnerapplication"),
+    ("totals", "Webhook endpoints", "webhooks.view_webhookendpoint"),
 ]
 SECRET = "made-up host and port"
 

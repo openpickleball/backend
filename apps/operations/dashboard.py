@@ -321,9 +321,15 @@ class Drawn:
     """What a chart shows when that is not the stored series as they are.
 
     ``lines`` gets the series after they were combined for the time range,
-    and ``unit`` is the unit of what it returns. ``seen_by`` is for lines that
-    more people may see than the numbers behind them, and those lines must
-    not tell the numbers. The privacy test wants a reason for each.
+    and ``unit`` is the unit of what it returns. ``seen_by`` replaces the
+    permission of every metric of the chart, in one of two directions:
+
+    - It opens a guarded metric, for lines that more people may see than the
+      numbers behind them. Those lines must not tell the numbers. The privacy
+      test wants a reason for each chart that it opens to all staff.
+    - It guards more tightly than a metric does, for lines that tell more than
+      that metric alone, such as the rated players (#815). That needs no reason.
+      Without it, people would get lines from a part of the metrics.
     """
 
     unit: Unit
@@ -343,7 +349,8 @@ class HistoryChart:
     ``also`` adds more metrics without labels, each with the name of its line.
     They share the unit and the cadence of the first one, but each has its own
     ``seen_by``. A person gets the lines they may see, and nothing says that
-    there are others (#814). So the title must name none of them.
+    there are others (#814). So the title must name none of them. A metric with
+    labels fits only when ``drawn`` works the lines out from all of them.
 
     ``usual`` adds the usual range at each hour of the day, as two more lines
     (#816). It is for an hourly total without labels, and shows only while a

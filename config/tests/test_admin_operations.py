@@ -38,6 +38,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat, Team
 from apps.operations.tabs import TABS
 from apps.operations.tests.queue_records import store_empty_queues
+from apps.operations.tests.total_records import store_empty_totals
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.tests.builders import saved_match
@@ -67,6 +68,7 @@ TAB_PERMISSIONS = {
         "clubs.view_organizerrereview",
         "partners.view_applicationreview",
     ),
+    "totals": ("clubs.view_organizer", "clubs.view_club", "players.view_player"),
 }
 # The overview is the empty name.
 PAGES = ("", *(tab.slug for tab in TABS))
@@ -323,6 +325,7 @@ def test_the_page_has_no_inline_script_or_style(
 
 def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     store_empty_queues(timezone.now())
+    store_empty_totals(timezone.now())
     pages = {name: _html(superuser_client, name) for name in PAGES}
 
     ratings = _section(pages["ratings"], "facts")
@@ -338,6 +341,13 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
         pages["activity"], "facts"
     )
     assert "Nothing in this time range." in pages["activity"]
+    totals = _section(pages["totals"], "facts")
+    assert "Accounts 0 on" in totals
+    assert "Rated players Singles: 0, doubles: 0 on" in totals
+    assert "Data exports waiting None" in totals
+    builds = _section(pages["totals"], "data-export-builds")
+    assert "Runs that ended without an error 0" in builds
+    assert "Average time of a run none ended" in builds
     assert "Emails waiting 0" in _section(pages["delivery"], "facts")
     assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
     for html in pages.values():

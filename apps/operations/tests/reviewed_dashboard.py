@@ -473,6 +473,66 @@ REVIEWED_METRICS: Final = {
         seen_by="clubs.view_organizerverificationrequest",
         why="How many questions are past the time limit, never whose.",
     ),
+    # Totals of records (#815). What an Account deletion moves, up or down, is
+    # weekly, or the difference between two days would show when somebody left
+    # (OD8). The data exports that wait are the one exception.
+    "accounts_total": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="One total by week. It never says who came back or was active (OD4).",
+    ),
+    "new_accounts": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="One total of a whole week. Who sees it can open each Account and "
+        "see when it joined.",
+    ),
+    "account_deletions": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="One total of a whole week, from the action and the time of Audit "
+        "Events (OD7). It holds the removals of children too, so that nobody can "
+        "work them out from the other totals, and no label tells them apart.",
+    ),
+    "linked_apps_total": ReviewedMetric(
+        seen_by="partners.view_partnerapplication",
+        why="One total of all apps by week, never by app or player.",
+    ),
+    "profile_pictures_total": ReviewedMetric(
+        seen_by="players.view_player",
+        why="One total by week, never whose.",
+    ),
+    "organizers_total": ReviewedMetric(
+        seen_by="clubs.view_organizer",
+        why="Totals by state, never which Organizer.",
+        labels=("verified", "in_trial", "unverified", "closed"),
+    ),
+    "clubs_total": ReviewedMetric(
+        seen_by="clubs.view_club", why="One total, never by place."
+    ),
+    "events_total": ReviewedMetric(
+        seen_by="events.view_event", why="One total, never by Organizer or place."
+    ),
+    "partner_apps_total": ReviewedMetric(
+        seen_by="partners.view_partnerapplication",
+        why="Totals by state and week, never which app.",
+        labels=("not_requested", "requested", "approved", "suspended", "revoked"),
+    ),
+    "webhook_endpoints_total": ReviewedMetric(
+        seen_by="webhooks.view_webhookendpoint",
+        why="One total, never by app. The records have no admin page, so their own "
+        "view permission guards it.",
+    ),
+    "pictures_to_delete": ReviewedMetric(
+        seen_by="players.view_player",
+        why="One total by week of the pictures of players and of Clubs, never whose.",
+    ),
+    "data_exports_waiting": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="How many wait, never whose. Hourly, to show a stuck build: a deletion "
+        "moves it only while a build waits (OD8, as amended).",
+    ),
+    "oldest_data_export_age": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="How long the oldest has waited, never whose it is.",
+    ),
 }
 
 # Each fact and section that all staff see, by its tab and its title. One

@@ -6,6 +6,8 @@ it and re-exports its names, and reaches ``apps.matches.schemas`` through
 the data export, so the schemas read the names from here instead.
 """
 
+from django.db.models import Q
+
 # A Player kept in the Ledger stores this name, and match responses show a
 # deleted player as it (ADR 0139). They choose it from the Account, never
 # from the stored name.
@@ -20,4 +22,14 @@ def is_deleted_email(email: str) -> bool:
     """Whether ``email`` is a placeholder a deletion left on a kept row."""
     return email.startswith(DELETED_EMAIL_PREFIX) and email.endswith(
         f"@{DELETED_EMAIL_DOMAIN}"
+    )
+
+
+def is_deleted_account() -> Q:
+    """The kept rows of deleted Accounts, for a query on Accounts: inactive,
+    with an address for which ``is_deleted_email`` is true."""
+    return Q(
+        is_active=False,
+        email__startswith=DELETED_EMAIL_PREFIX,
+        email__endswith=f"@{DELETED_EMAIL_DOMAIN}",
     )

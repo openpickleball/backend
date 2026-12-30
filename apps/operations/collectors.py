@@ -22,7 +22,7 @@ from typing import Final
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Count
+from django.db.models import Case, Count, Min, Model, Q, Value, When
 
 from apps.operations import review_queues
 from apps.operations.audit_groups import GROUPS, AuditGroup
@@ -1193,3 +1193,294 @@ def _collect_queue(queue: ReviewQueue) -> None:
 
 for _queue in QUEUES:
     _collect_queue(_queue)
+
+
+# Totals of records (#815)
+
+VIEW_ACCOUNTS: Final = "accounts.view_user"
+VIEW_PARTNER_APPS: Final = "partners.view_partnerapplication"
+VIEW_PLAYERS: Final = "players.view_player"
+
+
+def _total(
+    name: str,
+    title: str,
+    cadence: Cadence,
+    seen_by: str,
+    typical: float,
+    labels: tuple[str, ...] = ("",),
+    *,
+    combine: Combine = Combine.LAST,
+    unit: Unit = Unit.COUNT,
+) -> Metric:
+    return Metric(
+        name=name,
+        title=title,
+        unit=unit,
+        cadence=cadence,
+        combine=combine,
+        seen_by=seen_by,
+        typical=typical,
+        labels=labels,
+    )
+
+
+# Weekly, because the difference between two daily totals would show the day on
+# which somebody joined or left (OD8). That holds for each number that an Account
+# deletion moves, up or down.
+ACCOUNTS_TOTAL: Final = _total(
+    "accounts_total", "Accounts", Cadence.WEEK, VIEW_ACCOUNTS, 900
+)
+NEW_ACCOUNTS: Final = _total(
+    "new_accounts",
+    "New Accounts in the week before",
+    Cadence.WEEK,
+    VIEW_ACCOUNTS,
+    20,
+    combine=Combine.TOTAL,
+)
+ACCOUNT_DELETIONS: Final = _total(
+    "account_deletions",
+    "Account deletions in the week before",
+    Cadence.WEEK,
+    VIEW_ACCOUNTS,
+    2,
+    combine=Combine.TOTAL,
+)
+LINKED_APPS_TOTAL: Final = _total(
+    "linked_apps_total", "Linked apps", Cadence.WEEK, VIEW_PARTNER_APPS, 250
+)
+PROFILE_PICTURES_TOTAL: Final = _total(
+    "profile_pictures_total", "Profile pictures", Cadence.WEEK, VIEW_PLAYERS, 300
+)
+ORGANIZERS_TOTAL: Final = _total(
+    "organizers_total",
+    "Organizers by verification state",
+    Cadence.DAY,
+    "clubs.view_organizer",
+    12,
+    ("verified", "in_trial", "unverified", "closed"),
+)
+CLUBS_TOTAL: Final = _total("clubs_total", "Clubs", Cadence.DAY, "clubs.view_club", 40)
+EVENTS_TOTAL: Final = _total(
+    "events_total", "Events", Cadence.DAY, "events.view_event", 60
+)
+# A deletion closes the open requests of the owner's apps.
+PARTNER_APPS_TOTAL: Final = _total(
+    "partner_apps_total",
+    "Partner apps by review state",
+    Cadence.WEEK,
+    VIEW_PARTNER_APPS,
+    4,
+    ("not_requested", "requested", "approved", "suspended", "revoked"),
+)
+WEBHOOK_ENDPOINTS_TOTAL: Final = _total(
+    "webhook_endpoints_total",
+    "Webhook endpoints",
+    Cadence.DAY,
+    "webhooks.view_webhookendpoint",
+    6,
+)
+# A deletion adds the picture of the player.
+PICTURES_TO_DELETE: Final = _total(
+    "pictures_to_delete",
+    "Pictures waiting to be deleted",
+    Cadence.WEEK,
+    VIEW_PLAYERS,
+    0.3,
+)
+# The one exception to the weekly rule (OD8, as amended). These two show that a
+# build is stuck, and a deletion moves them only while its build still waits.
+DATA_EXPORTS_WAITING: Final = _total(
+    "data_exports_waiting",
+    "Data exports waiting",
+    Cadence.HOUR,
+    VIEW_ACCOUNTS,
+    0.3,
+    combine=Combine.HIGHEST,
+)
+OLDEST_DATA_EXPORT_AGE: Final = _total(
+    "oldest_data_export_age",
+    "Age of the oldest waiting data export",
+    Cadence.HOUR,
+    VIEW_ACCOUNTS,
+    20,
+    combine=Combine.HIGHEST,
+    unit=Unit.SECONDS,
+)
+TOTALS: Final = (
+    ACCOUNTS_TOTAL,
+    NEW_ACCOUNTS,
+    ACCOUNT_DELETIONS,
+    LINKED_APPS_TOTAL,
+    PROFILE_PICTURES_TOTAL,
+    ORGANIZERS_TOTAL,
+    CLUBS_TOTAL,
+    EVENTS_TOTAL,
+    PARTNER_APPS_TOTAL,
+    WEBHOOK_ENDPOINTS_TOTAL,
+    PICTURES_TO_DELETE,
+    DATA_EXPORTS_WAITING,
+    OLDEST_DATA_EXPORT_AGE,
+)
+
+
+def _week_before(now: datetime) -> tuple[datetime, datetime]:
+    """The start and the end of the last whole week. So a late run, or another
+    try, counts the same days, whenever in its week it is."""
+    end = floor(now, Cadence.WEEK.value)
+    return end - Cadence.WEEK.value, end
+
+
+@collector(ACCOUNTS_TOTAL)
+def read_accounts(now: datetime) -> Iterable[Reading]:
+    """Also those that staff deactivated, but no kept row of a deleted one."""
+    from apps.accounts.deleted import is_deleted_account
+    from apps.accounts.models import User
+
+    accounts = User.objects.exclude(is_deleted_account())
+    return [Reading(ACCOUNTS_TOTAL.name, accounts.count())]
+
+
+@collector(NEW_ACCOUNTS)
+def read_new_accounts(now: datetime) -> Iterable[Reading]:
+    """Who joined and left in the same week is only in the deletions."""
+    from apps.accounts.deleted import is_deleted_account
+    from apps.accounts.models import User
+
+    start, end = _week_before(now)
+    joined = User.objects.exclude(is_deleted_account()).filter(
+        date_joined__gte=start, date_joined__lt=end
+    )
+    return [Reading(NEW_ACCOUNTS.name, joined.count())]
+
+
+@collector(ACCOUNT_DELETIONS)
+def read_account_deletions(now: datetime) -> Iterable[Reading]:
+    """One number for both actions, and never one for each (OD7). Without the
+    second one, the totals of the Accounts would leave the removals of children
+    as the rest. Only the action and the time are read."""
+    from apps.audit.models import AuditAction, AuditEvent
+
+    start, end = _week_before(now)
+    deletions = AuditEvent.objects.filter(
+        action__in=(AuditAction.ACCOUNT_DELETE, AuditAction.PLAYER_UNDERAGE_REMOVE),
+        created_at__gte=start,
+        created_at__lt=end,
+    )
+    return [Reading(ACCOUNT_DELETIONS.name, deletions.count())]
+
+
+@collector(LINKED_APPS_TOTAL)
+def read_linked_apps(now: datetime) -> Iterable[Reading]:
+    """Each pair of an Account and an app once, though both tables may have
+    it. A link that an Organizer made is not the player's."""
+    from apps.partners.models import LinkConsent
+    from apps.platform_links.models import LinkSource, PlatformPlayerLink
+
+    consents = LinkConsent.objects.order_by().values_list(
+        "account_id", "application_id"
+    )
+    links = (
+        PlatformPlayerLink.objects.order_by()
+        .filter(source=LinkSource.OAUTH_LINKED)
+        .values_list("player__account_id", "application_id")
+    )
+    return [Reading(LINKED_APPS_TOTAL.name, consents.union(links).count())]
+
+
+@collector(PROFILE_PICTURES_TOTAL)
+def read_profile_pictures(now: datetime) -> Iterable[Reading]:
+    from apps.players.models import Player
+
+    pictures = Player.objects.exclude(picture_key="")
+    return [Reading(PROFILE_PICTURES_TOTAL.name, pictures.count())]
+
+
+def _by_state(
+    metric: Metric, model: type[Model], *states: When, default: str
+) -> list[Reading]:
+    """How many rows are in each state. The first that fits a row is its own, and
+    a state without a row is 0."""
+    counted = (
+        model._default_manager.order_by()
+        .values_list(Case(*states, default=Value(default)))
+        .annotate(count=Count("*"))
+    )
+    return _by_label(metric, dict.fromkeys(metric.labels, 0) | dict(counted))
+
+
+@collector(ORGANIZERS_TOTAL)
+def read_organizers(now: datetime) -> Iterable[Reading]:
+    from apps.clubs.models import Organizer
+
+    verified = Q(verified_at__isnull=False)
+    return _by_state(
+        ORGANIZERS_TOTAL,
+        Organizer,
+        When(closed_at__isnull=False, then=Value("closed")),
+        # As ``Organizer.in_trial``.
+        When(verified, trial_ended_at__isnull=True, then=Value("in_trial")),
+        When(verified, then=Value("verified")),
+        default="unverified",
+    )
+
+
+@collector(PARTNER_APPS_TOTAL)
+def read_partner_apps(now: datetime) -> Iterable[Reading]:
+    from apps.partners.models import PartnerApplication
+
+    return _by_state(
+        PARTNER_APPS_TOTAL,
+        PartnerApplication,
+        When(revoked_at__isnull=False, then=Value("revoked")),
+        When(suspended_at__isnull=False, then=Value("suspended")),
+        When(approved_at__isnull=False, then=Value("approved")),
+        When(production_requested_at__isnull=False, then=Value("requested")),
+        default="not_requested",
+    )
+
+
+@collector(CLUBS_TOTAL)
+def read_clubs(now: datetime) -> Iterable[Reading]:
+    from apps.clubs.models import Club
+
+    return [Reading(CLUBS_TOTAL.name, Club.objects.count())]
+
+
+@collector(EVENTS_TOTAL)
+def read_events(now: datetime) -> Iterable[Reading]:
+    from apps.events.models import Event
+
+    return [Reading(EVENTS_TOTAL.name, Event.objects.count())]
+
+
+@collector(WEBHOOK_ENDPOINTS_TOTAL)
+def read_webhook_endpoints(now: datetime) -> Iterable[Reading]:
+    from apps.webhooks.models import WebhookEndpoint
+
+    return [Reading(WEBHOOK_ENDPOINTS_TOTAL.name, WebhookEndpoint.objects.count())]
+
+
+@collector(PICTURES_TO_DELETE)
+def read_pictures_to_delete(now: datetime) -> Iterable[Reading]:
+    """The pictures of Players and of Clubs alike."""
+    from apps.players.models import PictureDeletion
+
+    return [Reading(PICTURES_TO_DELETE.name, PictureDeletion.objects.count())]
+
+
+@collector(DATA_EXPORTS_WAITING, OLDEST_DATA_EXPORT_AGE)
+def read_data_exports(now: datetime) -> Iterable[Reading]:
+    from apps.exports.models import DataExport, ExportStatus
+
+    found = DataExport.objects.filter(status=ExportStatus.PENDING).aggregate(
+        count=Count("*"), oldest=Min("requested_at")
+    )
+    oldest = found["oldest"]
+    return [
+        Reading(DATA_EXPORTS_WAITING.name, found["count"]),
+        Reading(
+            OLDEST_DATA_EXPORT_AGE.name, 0.0 if oldest is None else _age(oldest, now)
+        ),
+    ]

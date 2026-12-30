@@ -134,7 +134,7 @@ def _totals(view: View, time_range: "TimeRange") -> defaultdict[tuple[str, str],
     return defaultdict(float, found)
 
 
-def _average(totals: Mapping[tuple[str, str], float], task: str) -> float | None:
+def average_seconds(totals: Mapping[tuple[str, str], float], task: str) -> float | None:
     """The run time of a run that ended, or None without one."""
     ended = sum(
         totals.get((metric.name, task), 0)
@@ -149,7 +149,7 @@ def average_of_a_week(view: View, task: str) -> float | None:
     Ratings tab asks too."""
     from apps.operations.services import TimeRange
 
-    return _average(_totals(view, TimeRange.WEEK), task)
+    return average_seconds(_totals(view, TimeRange.WEEK), task)
 
 
 # Scheduled tasks
@@ -267,7 +267,7 @@ def _job_row(
     if totals is None:
         usual = "unavailable"
     else:
-        average = _average(totals, entry["task"])
+        average = average_seconds(totals, entry["task"])
         usual = "not known yet" if average is None else _seconds_text(average)
     return JobRow(
         name=job.name,
@@ -368,7 +368,7 @@ def task_runs(view: View) -> dict[str, Any]:
             for metric, counter in TASK_COUNTS:
                 totals[metric.name, task] += window.get(f"{counter}:{task}", 0)
             totals[TASK_SECONDS.name, task] += window.get(f"ms:{task}", 0) / 1000
-    averages = {task: _average(totals, task) for task in task_counters.LABELS}
+    averages = {task: average_seconds(totals, task) for task in task_counters.LABELS}
     rows = []
     for task in task_counters.LABELS:
         counts = [totals[metric.name, task] for metric, _ in TASK_COUNTS]

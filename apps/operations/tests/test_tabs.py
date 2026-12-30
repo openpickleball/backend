@@ -83,6 +83,7 @@ def test_each_tab_has_its_own_short_address() -> None:
         "ratings",
         "matches",
         "activity",
+        "totals",
     ]
     # operations/charts/ is the demo page (#805).
     assert "charts" not in slugs
