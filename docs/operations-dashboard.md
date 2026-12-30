@@ -9,10 +9,11 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The tabs and what each one shows | `apps/operations/tabs.py` |
 | The parts a tab is made of, and `build_page()` | `apps/operations/dashboard.py` |
 | The limits | `apps/operations/thresholds.py` |
-| The live checks, each with its own time limit | `config/operations.py` |
+| The live checks, each with its own time limit | `config/operations.py`, and `config/data_stores.py` for Postgres and Valkey |
 | The sections of the Tasks tab | `apps/operations/task_health.py` |
 | The parts of the Release tab, with its lists of settings | `apps/operations/release_tab.py` |
 | The release markers | `apps/operations/releases.py` |
+| The sections of the Data stores tab, and the estimate of the growth | `apps/operations/data_stores.py` |
 | The counters of the worker | `config/task_counters.py`, over `config/counters.py` |
 | The Services tab | `apps/operations/service_health.py` |
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
@@ -148,6 +149,21 @@ TimeChart(..., markers=release_markers(since))  # anywhere else
 ```
 
 They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is", and up to a little over an hour for "Task runs by how they ended" and the charts of the Services tab.
+
+## The Data stores tab
+
+The tab (#809) shows how full Postgres and Valkey are, and how well they work. `config/data_stores.py` reads the numbers, for the page and for the samples.
+
+- **What may be read.** Counts, times, sizes, and the names of OPEN's own tables and indexes. Sessions are counted in SQL. Never select the text of a query, a user, an application name, or an address. From Valkey's `INFO`, only the fields of `ValkeyInfo` are kept, because the answer also holds hosts and paths.
+- **Locks.** No read takes more than an `ACCESS SHARE` lock. The sizes of the tables wait at most 0.2 seconds for a migration, and then show "unavailable".
+- **Another database user.** Postgres tells OPEN that such a session exists, but not its state or its transaction. The page counts these apart, and the chart puts them in `other`. The longest open transaction and its warning cover the sessions of OPEN's own user only.
+- **Refused reads.** Each part reads alone, so one that production refuses is "unavailable" alone. Never widen a grant for this tab.
+- **Rates.** Valkey counts since it started, and Postgres since its statistics were last reset, as after a crash. The sampler keeps the last numbers in the cache, and stores the difference to those of exactly the 5 minutes before. It stores a gap when that sample is missing, when a number went down, when Postgres reset its statistics, or when Valkey's uptime grew over 30 seconds less than the time that passed. A run starts between minute 3 and 5, so a total covers about 5 minutes, not exactly 5.
+- **The estimate of the growth** is the straight line that fits the sizes of the last 30 days best. It needs samples on 14 different days, whatever the range of the page.
+- **Limits.** Postgres cannot tell the size of its disk, so `OPERATIONS_POSTGRES_DISK_GIB` gives it. `OPERATIONS_VALKEY_MEMORY_GIB` is used only when Valkey gives no limit itself. Without a limit, the page shows the size alone and judges nothing.
+- **Live only.** Locks waited on, rows waiting for cleanup, sizes of tables, and Valkey's clients and uptime have no chart. Keep the rows waiting for cleanup out of the samples: each sign-in leaves one (OD32).
+
+The connections chart has 6 lines, the most that a chart may have.
 
 ## Who sees what
 

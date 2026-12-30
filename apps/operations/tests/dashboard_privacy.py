@@ -16,12 +16,14 @@ What the checks do not cover:
 
 import hashlib
 import ipaddress
+import itertools
 import json
 import logging
 import pickletools
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from datetime import datetime, timedelta
 from html import unescape
 from html.parser import HTMLParser
@@ -154,7 +156,13 @@ from apps.webhooks.tests.factories import (
     WebhookEndpointFactory,
     WebhookEventFactory,
 )
-from config import operations, service_calls, status_page_alert, task_counters
+from config import (
+    data_stores,
+    operations,
+    service_calls,
+    status_page_alert,
+    task_counters,
+)
 from config.celery import HEARTBEAT_CACHE_KEY, ping
 from config.logging import JsonFormatter
 from config.tests.counted_tasks import (
@@ -165,6 +173,7 @@ from config.tests.counted_tasks import (
 )
 from config.tests.counted_tasks import run as run_task
 from config.tests.counter_store import CounterStore
+from config.tests.valkey_info import VALKEY_INFO
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -923,7 +932,7 @@ def _quiet(name: str) -> Iterator[None]:
 
 
 def run_collectors() -> None:
-    """Every collector, twice, and the daily roll-up between the days."""
+    """Every collector, three times, and the daily roll-up between the days."""
     now = timezone.now()
     # In the last whole hour before each run, so its numbers are complete.
     run_marked_tasks(now - timedelta(days=1, hours=1))
@@ -932,6 +941,8 @@ def run_collectors() -> None:
     for at in (now - timedelta(days=1, hours=1), now - timedelta(hours=1), now):
         run_marked_calls(at)
     services.take_samples(now - timedelta(days=1))
+    # The rates of the data stores need the run 5 minutes before.
+    services.take_samples(now - timedelta(minutes=5))
     services.take_samples(now)
     services.roll_up(now)
 
@@ -1218,7 +1229,8 @@ def check_no_other_host(html: str, headers: Mapping[str, str]) -> list[str]:
 
 
 def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The one made-up part of the dashboard: no test asks Valkey."""
+    """The made-up parts of the dashboard. No test asks Valkey, and what
+    Postgres has counted does not move inside a test's transaction."""
     names = operations._queue_names()
     monkeypatch.setattr(
         operations, "broker_queue_sizes", lambda: dict.fromkeys(names, 2)
@@ -1227,3 +1239,26 @@ def fake_broker(monkeypatch: pytest.MonkeyPatch) -> None:
     replies = [{f"celery@{MARK}-host": [{"name": name} for name in names]}]
     monkeypatch.setattr(operations, "_worker_replies", lambda: replies)
     monkeypatch.setattr(operations, "valkey_version", lambda: "8.1.4")
+    calls = itertools.count(1)
+    # INFO holds hosts and paths, which must not get further either.
+    names_of_info = ("executable", "config_file", "master_host", "client_name")
+
+    def info() -> dict[str, object]:
+        more = next(calls)
+        grown = {
+            name: number + more
+            for name, number in VALKEY_INFO.items()
+            if isinstance(number, int)
+        }
+        # Up for at least the 5 minutes between two runs.
+        grown["uptime_in_seconds"] += 300 * more
+        return {**grown, **dict.fromkeys(names_of_info, f"/{MARK}")}
+
+    count = data_stores.postgres_counters
+
+    def counters() -> data_stores.PostgresCounters:
+        found, more = count(), next(calls)
+        return replace(found, committed=found.committed + more, hits=found.hits + more)
+
+    monkeypatch.setattr(data_stores, "_read_info", info)
+    monkeypatch.setattr(data_stores, "postgres_counters", counters)

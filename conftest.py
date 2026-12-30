@@ -20,6 +20,7 @@ The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
 `counter_store` stands in for the Valkey of the task counters (#807).
+`_no_valkey_info` stands in for the answer of Valkey to `INFO` (#809).
 `_throttle_clock_stands_still` fixes the API throttles' clock in every test,
 so no window edge falls between two requests (#616).
 `_totp_clock_stands_still` holds the TOTP clock in every test, so no 30-second
@@ -61,11 +62,12 @@ from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
 from apps.webhooks.tests.receiver import FakeReceiver
 from apps.webhooks.tests.resolver import FakeResolver
-from config import counters
+from config import counters, data_stores
 from config.api import api
 from config.tests.counter_store import CounterStore
 from config.tests.planner_statistics import turn_off_autovacuum, turn_off_jit
 from config.tests.sharding import parse_shard, shard_of
+from config.tests.valkey_info import VALKEY_INFO
 from config.throttling import MINUTE, FixedWindowThrottle
 
 if TYPE_CHECKING:
@@ -185,6 +187,12 @@ def counter_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[CounterStore]:
     counters.forget()
     yield store
     counters.forget()
+
+
+@pytest.fixture(autouse=True)
+def _no_valkey_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks a developer's Valkey about its health (#809)."""
+    monkeypatch.setattr(data_stores, "_read_info", lambda: VALKEY_INFO)
 
 
 @pytest.fixture(autouse=True)

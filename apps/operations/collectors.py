@@ -10,12 +10,15 @@ zero (OD21). When it raises, nothing of it is stored (OD17). A collector of
 finished metrics takes the start of a step that has ended (OD22).
 """
 
+import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Final
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
+from django.core.cache import cache
 
 from apps.operations.registry import (
     ALL_STAFF,
@@ -25,10 +28,14 @@ from apps.operations.registry import (
     Reading,
     Unit,
     collector,
+    floor,
 )
+from apps.operations.thresholds import valkey_limit
 from config import response_times, service_calls, task_counters
 from config.counters import WINDOW_SECONDS
 from config.service_calls import Result, Service
+
+logger = logging.getLogger(__name__)
 
 QUEUE_LENGTH: Final = Metric(
     name="queue_length",
@@ -284,3 +291,279 @@ def read_service_calls(start: datetime) -> Iterable[Reading]:
         for service, metric in metrics.items()
         for label in metric.labels
     ]
+
+
+# The data stores (#809)
+
+
+def _five_minutes(
+    name: str,
+    title: str,
+    unit: Unit,
+    combine: Combine,
+    typical: float,
+    labels: tuple[str, ...] = ("",),
+) -> Metric:
+    return Metric(
+        name=name,
+        title=title,
+        unit=unit,
+        cadence=Cadence.FIVE_MINUTES,
+        combine=combine,
+        seen_by=ALL_STAFF,
+        typical=typical,
+        labels=labels,
+    )
+
+
+POSTGRES_SIZE: Final = Metric(
+    name="postgres_size",
+    title="Size of the database",
+    unit=Unit.BYTES,
+    cadence=Cadence.HOUR,
+    combine=Combine.LAST,
+    seen_by=ALL_STAFF,
+    typical=2e9,
+)
+POSTGRES_CONNECTIONS: Final = _five_minutes(
+    "postgres_connections",
+    "Connections to Postgres",
+    Unit.COUNT,
+    Combine.HIGHEST,
+    8,
+    # ``other`` also holds those that OPEN may not look into.
+    ("total", "active", "idle", "idle_in_transaction", "other", "limit"),
+)
+POSTGRES_OLDEST_TRANSACTION: Final = _five_minutes(
+    "postgres_oldest_transaction",
+    "Longest open transaction",
+    Unit.SECONDS,
+    Combine.HIGHEST,
+    1,
+)
+POSTGRES_ROUND_TRIP: Final = _five_minutes(
+    "postgres_round_trip",
+    "Round trip to Postgres",
+    Unit.SECONDS,
+    Combine.HIGHEST,
+    0.001,
+)
+POSTGRES_TRANSACTIONS: Final = _five_minutes(
+    "postgres_transactions",
+    "Transactions",
+    Unit.COUNT,
+    Combine.TOTAL,
+    900,
+    ("committed", "rolled_back"),
+)
+POSTGRES_DEADLOCKS: Final = _five_minutes(
+    "postgres_deadlocks", "Deadlocks", Unit.COUNT, Combine.TOTAL, 0.05
+)
+POSTGRES_HIT_RATE: Final = _five_minutes(
+    "postgres_hit_rate",
+    "Reads that Postgres had in memory",
+    Unit.PERCENT,
+    Combine.AVERAGE,
+    97,
+)
+VALKEY_MEMORY: Final = _five_minutes(
+    "valkey_memory",
+    "Memory of Valkey",
+    Unit.BYTES,
+    Combine.HIGHEST,
+    5e7,
+    ("used", "limit"),
+)
+VALKEY_COMMANDS: Final = _five_minutes(
+    "valkey_commands",
+    "Commands to Valkey a second",
+    Unit.COUNT,
+    Combine.AVERAGE,
+    20,
+)
+VALKEY_HIT_RATE: Final = _five_minutes(
+    "valkey_hit_rate",
+    "Reads that Valkey had the key for",
+    Unit.PERCENT,
+    Combine.AVERAGE,
+    80,
+)
+VALKEY_KEYS_REMOVED: Final = _five_minutes(
+    "valkey_keys_removed",
+    "Keys that Valkey removed",
+    Unit.COUNT,
+    Combine.TOTAL,
+    30,
+    ("evicted", "expired"),
+)
+VALKEY_ROUND_TRIP: Final = _five_minutes(
+    "valkey_round_trip",
+    "Round trip to Valkey",
+    Unit.SECONDS,
+    Combine.HIGHEST,
+    0.001,
+)
+
+# How long the counters of one run wait for the next.
+_KEPT_SECONDS: Final = 900
+# How much less than the time between two runs Valkey's uptime may grow. Each
+# run asks Valkey some seconds after it began, and not always as many.
+_UPTIME_SLACK_SECONDS: Final = 30
+
+
+def _counted_since(
+    store: str,
+    now: datetime,
+    numbers: dict[str, int],
+    reset_at: datetime | None = None,
+) -> tuple[dict[str, int], float] | None:
+    """How much each counter grew since the run before, and in how many
+    seconds. It keeps ``numbers`` in the cache for the next run.
+
+    None when that is not known, which stores a gap (OD21): there is no
+    reading of exactly the 5 minutes before, a counter went down, or the
+    counters were reset. A sum over a missed run would look like a peak.
+    """
+    key = f"operations:previous:{store}"
+    try:
+        before: object = cache.get(key)
+        cache.set(key, (now, reset_at, numbers), _KEPT_SECONDS)
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:  # What else was read is still stored.
+        logger.warning("The last %s counters failed: %s", store, type(exc).__name__)
+        return None
+    match before:
+        # An older release may have kept another shape.
+        case (datetime() as at, old_reset_at, dict() as old) if at.tzinfo:
+            pass
+        case _:
+            return None
+    step = Cadence.FIVE_MINUTES.value
+    if floor(at, step) != floor(now, step) - step or old_reset_at != reset_at:
+        return None
+    grown = {
+        name: number - old[name]
+        for name, number in numbers.items()
+        if isinstance(old.get(name), int)
+    }
+    if len(grown) < len(numbers) or min(grown.values()) < 0:
+        return None
+    return grown, (now - at).total_seconds()
+
+
+def _hit_rate(metric: Metric, hits: int, misses: int) -> list[Reading]:
+    """No reading when nothing was read."""
+    reads = hits + misses
+    return [Reading(metric.name, 100 * hits / reads)] if reads else []
+
+
+def _by_label(metric: Metric, values: Mapping[str, float]) -> list[Reading]:
+    return [Reading(metric.name, value, label) for label, value in values.items()]
+
+
+@collector(POSTGRES_CONNECTIONS, POSTGRES_OLDEST_TRANSACTION)
+def read_postgres_sessions(now: datetime) -> Iterable[Reading]:
+    from config import data_stores
+
+    found = data_stores.postgres_sessions()
+    return [
+        *_by_label(
+            POSTGRES_CONNECTIONS,
+            {
+                "total": found.total,
+                "active": found.active,
+                "idle": found.idle,
+                "idle_in_transaction": found.idle_in_transaction,
+                "other": found.other + found.hidden,
+                "limit": found.limit,
+            },
+        ),
+        Reading(POSTGRES_OLDEST_TRANSACTION.name, found.oldest_transaction),
+    ]
+
+
+@collector(POSTGRES_SIZE)
+def read_postgres_size(now: datetime) -> Iterable[Reading]:
+    from config import data_stores
+
+    return [Reading(POSTGRES_SIZE.name, data_stores.database_size())]
+
+
+@collector(POSTGRES_ROUND_TRIP)
+def read_postgres_round_trip(now: datetime) -> Iterable[Reading]:
+    from config import data_stores
+
+    return [Reading(POSTGRES_ROUND_TRIP.name, data_stores.postgres_round_trip())]
+
+
+# Its transaction ends before it waits for the cache.
+@collector(POSTGRES_TRANSACTIONS, POSTGRES_DEADLOCKS, POSTGRES_HIT_RATE, database=False)
+def read_postgres_rates(now: datetime) -> Iterable[Reading]:
+    from config import data_stores, operations
+
+    found = operations.db_check(data_stores.postgres_counters)()
+    numbers = {
+        "committed": found.committed,
+        "rolled_back": found.rolled_back,
+        "deadlocks": found.deadlocks,
+        "hits": found.hits,
+        "reads": found.reads,
+    }
+    counted = _counted_since("postgres", now, numbers, found.reset_at)
+    if counted is None:
+        return []
+    grown, _ = counted
+    ends = {name: grown[name] for name in POSTGRES_TRANSACTIONS.labels}
+    return [
+        *_by_label(POSTGRES_TRANSACTIONS, ends),
+        Reading(POSTGRES_DEADLOCKS.name, grown["deadlocks"]),
+        *_hit_rate(POSTGRES_HIT_RATE, grown["hits"], grown["reads"]),
+    ]
+
+
+@collector(
+    VALKEY_MEMORY,
+    VALKEY_COMMANDS,
+    VALKEY_HIT_RATE,
+    VALKEY_KEYS_REMOVED,
+    database=False,
+)
+def read_valkey(now: datetime) -> Iterable[Reading]:
+    from config import data_stores
+
+    found = data_stores.valkey_info()
+    memory = {"used": found.used_memory}
+    if limit := valkey_limit(found.maxmemory):
+        memory["limit"] = limit
+    readings = _by_label(VALKEY_MEMORY, memory)
+    numbers = {
+        "commands": found.total_commands_processed,
+        "hits": found.keyspace_hits,
+        "misses": found.keyspace_misses,
+        "evicted": found.evicted_keys,
+        "expired": found.expired_keys,
+        "uptime": found.uptime_in_seconds,
+    }
+    counted = _counted_since("valkey", now, numbers)
+    if counted is None:
+        return readings
+    grown, seconds = counted
+    # Valkey started again meanwhile. Soon after an earlier start, no number
+    # needs to be lower than before.
+    if grown["uptime"] < seconds - _UPTIME_SLACK_SECONDS:
+        return readings
+    removed = {name: grown[name] for name in VALKEY_KEYS_REMOVED.labels}
+    return [
+        *readings,
+        Reading(VALKEY_COMMANDS.name, grown["commands"] / seconds),
+        *_hit_rate(VALKEY_HIT_RATE, grown["hits"], grown["misses"]),
+        *_by_label(VALKEY_KEYS_REMOVED, removed),
+    ]
+
+
+@collector(VALKEY_ROUND_TRIP, database=False)
+def read_valkey_round_trip(now: datetime) -> Iterable[Reading]:
+    from config import data_stores
+
+    return [Reading(VALKEY_ROUND_TRIP.name, data_stores.valkey_round_trip())]

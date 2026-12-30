@@ -2,6 +2,7 @@
 paths:
   - "apps/operations/**"
   - "config/operations.py"
+  - "config/data_stores.py"
   - "config/counters.py"
   - "config/task_counters.py"
   - "config/service_calls.py"
@@ -56,6 +57,14 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - The breached password check records no time, no count, and no result (OD32): only the day of the last call and the failures since a success, in a key of its own that expires at a time counted from that day. Never add one, also not in a log line or a chart.
 - `config/response_times.py` holds the ranges and works out p50 and p95. Its labels are stored, so a changed range needs a new metric name.
 - The web counts too. Never turn on gunicorn's `preload_app`: the helper thread would start beside a fork.
+
+### Data stores (#809)
+
+- `config/data_stores.py` holds the live reads of Postgres and Valkey, for the page and the collectors. It returns numbers, times, and the names of OPEN's own tables and indexes. Never select a query's text, a user, an application name, or an address, and never keep a field of `INFO` that is not in `ValkeyInfo`.
+- Every read must work for `open_app` with the grants it has. A test runs them as a role with the real grants file. Never add a grant or a database user for the dashboard. No read takes more than an `ACCESS SHARE` lock.
+- A session of another database user has no state and no transaction time. Say so wherever the page shows them: unknown is not "none".
+- A rate is the difference between two samples in a row (`_counted_since()`). When the counters may have started again, or the sample before is missing, store a gap, never a sum of several steps.
+- The last cleanup of each table needs `accounts.view_user`, and the rows waiting for cleanup are one live total, never a sample (OD32).
 
 ### The dashboard (#806)
 

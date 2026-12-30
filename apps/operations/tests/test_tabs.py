@@ -27,7 +27,7 @@ from apps.operations.dashboard import (
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
-from config import operations
+from config import data_stores, operations
 from config.celery import HEARTBEAT_CACHE_KEY
 
 pytestmark = pytest.mark.django_db
@@ -40,6 +40,9 @@ MINUTE = timedelta(minutes=1)
 @pytest.fixture(autouse=True)
 def _clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr("django.utils.timezone.now", lambda: NOW)
+    # The real ones are those of the whole server, other tests included.
+    sessions = data_stores.PostgresSessions(4, 1, 2, 1, 0, 3, 22)
+    monkeypatch.setattr(data_stores, "postgres_sessions", lambda: sessions)
     cache.clear()
     yield
     cache.clear()
