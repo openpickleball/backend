@@ -11,6 +11,7 @@ import sys
 from config import request_labels
 from config.api import api
 from config.error_codes import API_ERROR_CODES, FIELD_ERROR_CODES, TOKEN_ERROR_CODES
+from config.security_counts import OTHER, REASONS, Kind
 
 # apps.operations.registry's LABEL_PATTERN and LABEL_MAX_LENGTH.
 LABEL = re.compile(r"[A-Za-z0-9_.-]{1,100}")
@@ -47,12 +48,27 @@ def test_od2_every_operation_id_is_listed() -> None:
 
 def test_od2_every_error_code_a_partner_can_get_is_listed() -> None:
     codes = {entry.code for entry in (*API_ERROR_CODES, *TOKEN_ERROR_CODES)}
-    _check(request_labels.PARTNER_CODES, codes, "PARTNER_CODES")
+    refusals = request_labels.TOKEN_REFUSALS
+    _check(tuple(sorted(refusals)), codes & refusals, "TOKEN_REFUSALS")
+    _check(request_labels.PARTNER_CODES, codes - refusals, "PARTNER_CODES")
     _check(
         request_labels.PARTNER_FIELD_CODES,
         {entry.code for entry in FIELD_ERROR_CODES},
         "PARTNER_FIELD_CODES",
     )
+
+
+def test_od26_the_codes_of_a_refused_token_are_no_label() -> None:
+    """Superusers alone see how often OPEN refused one (#816). A new OAuth
+    error goes in ``TOKEN_REFUSALS``, never in ``PARTNER_CODES``."""
+    # Two answers of the token endpoint that refuse the request, not the token.
+    not_a_token = {"throttled", "too_large"}
+    oauth = {entry.code for entry in TOKEN_ERROR_CODES} - not_a_token
+    refused = set(REASONS[Kind.PARTNER_TOKENS]) - {OTHER}
+
+    assert not (oauth | refused) & set(request_labels.PARTNER_CODES)
+    assert oauth <= request_labels.TOKEN_REFUSALS
+    assert "unauthorized" in request_labels.TOKEN_REFUSALS
 
 
 def test_the_names_load_nothing_else() -> None:

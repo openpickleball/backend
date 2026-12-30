@@ -104,9 +104,13 @@ def test_a_bulk_request_without_a_failure_counts_no_code(
     assert codes() == {}
 
 
-def test_a_refused_token_request_counts_the_oauth_error(
+def test_od26_a_refused_token_counts_no_code(
     codes: Callable[[], dict[str, int]],
 ) -> None:
+    """Superusers see how often on the Security tab (#816). All staff may not,
+    also not under ``other``."""
+    refused = Client().post(MATCHES, headers={"Authorization": "Bearer made-up"})
+    assert refused.json()["code"] == "unauthorized"
     response = Client().post(
         "/oauth/token/",
         {
@@ -117,7 +121,7 @@ def test_a_refused_token_request_counts_the_oauth_error(
     )
 
     assert response.json()["error"] == "invalid_client"
-    assert codes() == {"partner:invalid_client": 1}
+    assert codes() == {}
 
 
 def test_codes_that_cannot_be_read_do_not_change_the_answer(

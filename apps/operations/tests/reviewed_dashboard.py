@@ -313,7 +313,8 @@ REVIEWED_METRICS: Final = {
     "partner_errors": ReviewedMetric(
         seen_by=ALL_STAFF,
         why="Totals of all partners by the codes of the public reference, "
-        "never by application (OD3).",
+        "never by application (OD3). The codes of a refused token are not in it: "
+        "how often OPEN refuses one is for superusers (OD26).",
         labels=(*PARTNER_CODES, "other"),
     ),
     "partner_field_errors": ReviewedMetric(

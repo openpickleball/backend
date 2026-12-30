@@ -110,7 +110,8 @@ def _ok(request: HttpRequest) -> HttpResponse:
         (
             "get",
             "/api/v1/partner/organizers",
-            {"result:partner:4xx": 1, "partner:unauthorized": 1},
+            # A refused token is on the Security tab only (OD26, #816).
+            {"result:partner:4xx": 1},
         ),
         # A method that no operation takes.
         (
@@ -121,7 +122,7 @@ def _ok(request: HttpRequest) -> HttpResponse:
         (
             "post",
             "/oauth/token/",
-            {"result:partner:4xx": 1, "partner:unsupported_grant_type": 1},
+            {"result:partner:4xx": 1},
         ),
     ],
 )
@@ -735,6 +736,7 @@ def test_od3_nothing_that_a_request_sends_is_counted_sampled_or_logged(
         f"/api/v1/matches/{code}",
     ):
         client.post(path, body, content_type="application/json", **sent)
+    client.delete("/api/v1/partner/matches", **sent)
     _look(START)
     request_counters.flush()
     take_samples(datetime.fromtimestamp(START + 3600, UTC))

@@ -23,7 +23,9 @@ at once. A window without ``looks`` was not counted at all, and is a gap.
 - ``restarts`` and ``timeouts`` from ``gunicorn.conf.py``
 
 Never a path as sent, a header, a body, an application, or an Account (OD3).
-The sign-in area is in no ranking and has no count of 429s (OD32).
+The sign-in area is in no ranking and has no count of 429s (OD32). Nor is there
+a code of a refused token, which only superusers may see
+(``config/security_counts.py``, OD26).
 
 Health checks are not counted, but they do keep a process busy. gunicorn
 answers a request that it cannot read itself, so none of those is counted.
@@ -52,6 +54,7 @@ from config.request_labels import (
     OTHER,
     PARTNER_CODES,
     PARTNER_FIELD_CODES,
+    TOKEN_REFUSALS,
 )
 
 if TYPE_CHECKING:
@@ -369,6 +372,8 @@ def _names(
 
 
 def _code_names(code: object, field_codes: Iterable[object]) -> Iterator[str]:
+    if isinstance(code, str) and code in TOKEN_REFUSALS:
+        return
     yield f"partner:{_known(code, _CODES)}"
     # Once for each answer, however many fields have it.
     for name in {_known(one, _FIELD_CODES) for one in field_codes}:

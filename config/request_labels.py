@@ -194,23 +194,31 @@ PARTNER_CODES: Final = (
     "conflict",
     "duplicate_match",
     "forbidden",
-    "insufficient_scope",
-    "invalid_client",
-    "invalid_grant",
-    "invalid_request",
-    "invalid_scope",
     "not_found",
     "platform_link_taken",
     "player_token_required",
     "throttled",
     "too_large",
-    "unauthorized",
-    "unauthorized_client",
-    "unsupported_grant_type",
     "validation_error",
     "webhook_endpoint_limit",
     "webhook_endpoint_off",
     "webhook_event_not_chosen",
+)
+
+# The codes of a refused token or client. They are not counted here, also not
+# as ``other``: how often OPEN refuses one is on the Security tab, which only
+# superusers see (#816, OD26).
+TOKEN_REFUSALS: Final = frozenset(
+    {
+        "insufficient_scope",
+        "invalid_client",
+        "invalid_grant",
+        "invalid_request",
+        "invalid_scope",
+        "unauthorized",
+        "unauthorized_client",
+        "unsupported_grant_type",
+    }
 )
 
 # The ``code`` of one field in such an answer.
