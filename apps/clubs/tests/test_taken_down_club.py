@@ -851,6 +851,8 @@ KNOWN_USES: dict[str, int] = {
     "apps/clubs/visibility.py": 3,
     # The local partner sandbox's own data.
     "apps/sandbox/seed.py": 4,
+    # A count for staff, with those taken down (#815).
+    "apps/operations/collectors.py": 1,
 }
 
 
