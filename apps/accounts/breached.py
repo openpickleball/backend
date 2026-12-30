@@ -34,13 +34,15 @@ import re
 import time
 from http.client import HTTPException, HTTPResponse
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
 from apps.accounts.validators import is_encodable_password
+from config import service_calls
+from config.service_calls import Result, Service
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +154,18 @@ def _breach_count(body: str, suffix: str) -> int:
     return count
 
 
+def _result(error: Exception) -> Result:
+    """How a call that failed went, for the Services tab (#820)."""
+    match error:
+        case HTTPError():
+            return service_calls.result_of_status(error.code, failed=True)
+        case TimeoutError() | URLError(reason=TimeoutError()):
+            return Result.TIMEOUT
+        case OSError():
+            return Result.NO_CONNECTION
+    return Result.SERVER_ERROR
+
+
 def is_breached(password: str) -> bool:
     """Whether the range API lists ``password`` with a count above 0.
 
@@ -176,7 +190,10 @@ def is_breached(password: str) -> bool:
             "was accepted.",
             type(error).__name__,
         )
+        service_calls.record(Service.PASSWORDS, _result(error))
         return False
+    # Never what the answer says, or when it came (ADR 0165, OD32).
+    service_calls.record(Service.PASSWORDS, Result.SUCCESS)
     return count > 0
 
 
