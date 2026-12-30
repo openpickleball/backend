@@ -30,20 +30,21 @@ logger = logging.getLogger(__name__)
 
 # How long a process waits after a failed report before it tries again.
 RETRY_SECONDS: Final = 30
-# A fixed Postgres advisory lock key (signed 64 bits), so that processes that
-# start together store one marker. From a digest, like the lock of the
-# community release, so it shares no value with another lock.
-_LOCK_KEY: Final = int.from_bytes(
-    hashlib.sha256(b"open:operations:release-marker").digest()[:8],
-    "big",
-    signed=True,
-)
-
+# How long after a comparison a process compares again. Under the 5 minutes
+# between two samples, so the worker compares each time.
+COMPARE_SECONDS: Final = 4 * 60
+# How old another release's marker is before a process that has compared once
+# takes it for left behind. During a deploy old and new processes run side by
+# side for some minutes, and must not take turns.
+LEFT_BEHIND_AFTER: Final = timedelta(minutes=15)
+# The limit of each query here. A readiness check may wait for the answer.
+QUERY_TIMEOUT_MS: Final = 500
 # Replaced in tests.
 _monotonic = time.monotonic
 
-# What this process has reported, and when it may try again after a failure.
-_reported: set[str] = set()
+# When this process last compared its release, and when it may try again after
+# a try that came to nothing.
+_compared: dict[str, float] = {}
 _not_before: dict[str, float] = {}
 
 
@@ -71,20 +72,26 @@ def short(release: str) -> str:
 def report_release(kind: ReleaseKind) -> None:
     """Store a marker if this process runs another release than the last one.
 
-    Cheap to call often: a process that has succeeded does nothing more, and
-    one that failed waits ``RETRY_SECONDS``. It never raises, except when the
-    time limit of the task around it has passed.
+    The first comparison of a process stores a change at once. It compares
+    again every ``COMPARE_SECONDS``, and then replaces only a marker that is
+    ``LEFT_BEHIND_AFTER`` old, such as that of a deploy that was abandoned.
+
+    Cheap to call often. A try that failed, or that found another process
+    storing, waits ``RETRY_SECONDS`` and is no comparison. It never raises,
+    except when the time limit of the task around it has passed.
     """
     value = running_release()
-    if value is None or kind in _reported:
+    now = _monotonic()
+    if value is None or now < _not_before.get(kind, now):
         return
-    if _monotonic() < _not_before.get(kind, float("-inf")):
+    compared = _compared.get(kind)
+    if compared is not None and now - compared < COMPARE_SECONDS:
         return
     try:
         # Not at the top: it loads the match admin and the engine.
         from config.operations import db_check
 
-        db_check(partial(_store_change, kind, value))()
+        done = db_check(partial(_store_change, kind, value, first=compared is None))()
     except SoftTimeLimitExceeded:
         # An Exception subclass. Caught below, the task would run on into
         # its hard limit, which kills the worker process.
@@ -95,21 +102,50 @@ def report_release(kind: ReleaseKind) -> None:
             "The release of the %s was not stored: %s", kind, type(exc).__name__
         )
         return
-    _reported.add(kind)
+    if done:
+        _compared[kind] = _monotonic()
+    else:
+        _not_before[kind] = _monotonic() + RETRY_SECONDS
 
 
-def _store_change(kind: str, value: str) -> None:
-    """Call it in a transaction, which holds the lock until it ends."""
+def _store_change(kind: ReleaseKind, value: str, *, first: bool) -> bool:
+    """Compare, and store a change. False when another process is storing.
+
+    Call it in a transaction, which holds the lock until it ends. It never
+    waits for the lock.
+    """
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK_KEY])
-    newest = (
-        ReleaseMarker.objects.filter(kind=kind)
-        .order_by("-at")
-        .values_list("value", flat=True)
-        .first()
-    )
-    if newest != value:
+        cursor.execute(f"SET LOCAL statement_timeout = {int(QUERY_TIMEOUT_MS)}")
+    # Most times nothing has changed, and nobody needs the lock.
+    if not _is_change(kind, value, first=first):
+        return True
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", [_lock_key(kind)])
+        [locked] = cursor.fetchone() or [False]
+    if not locked:
+        return False
+    # Again: another process may have stored one since.
+    if _is_change(kind, value, first=first):
         ReleaseMarker.objects.create(kind=kind, value=value, at=timezone.now())
+    return True
+
+
+def _lock_key(kind: ReleaseKind) -> int:
+    """A fixed Postgres advisory lock key (signed 64 bits) for each kind, so
+    that processes that start together store one marker. From a digest, like
+    the lock of the community release, so it shares no value with another."""
+    name = f"open:operations:release-marker:{kind}"
+    digest = hashlib.sha256(name.encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+def _is_change(kind: ReleaseKind, value: str, *, first: bool) -> bool:
+    newest = newest_marker(kind)
+    if newest is None:
+        return True
+    if newest.value == value:
+        return False
+    return first or timezone.now() - newest.at >= LEFT_BEHIND_AFTER
 
 
 def delete_old_markers(now: datetime) -> None:

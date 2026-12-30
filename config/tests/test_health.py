@@ -319,7 +319,7 @@ def test_ready_statement_timeout_does_not_outlast_the_check(
 @pytest.fixture
 def release(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> str:
     """A process that has not reported its release yet."""
-    monkeypatch.setattr(releases, "_reported", set())
+    monkeypatch.setattr(releases, "_compared", {})
     monkeypatch.setattr(releases, "_not_before", {})
     value = "a1" * 20
     settings.SENTRY_RELEASE = value
@@ -358,7 +358,7 @@ def test_a_release_that_cannot_be_stored_leaves_the_answer(
 ) -> None:
     calls: list[str] = []
 
-    def fail(kind: str, value: str) -> None:
+    def fail(kind: str, value: str, *, first: bool) -> bool:
         calls.append(kind)
         raise OperationalError(DB_ERROR)
 

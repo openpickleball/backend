@@ -99,7 +99,7 @@ def test_the_sampling_task_first_reports_the_release_of_the_worker(
 ) -> None:
     """Also when the samples then fail."""
     settings.SENTRY_RELEASE = "1.2.3"
-    monkeypatch.setattr(releases, "_reported", set())
+    monkeypatch.setattr(releases, "_compared", {})
 
     def fail() -> None:
         raise MadeUpError(SECRET)
