@@ -23,6 +23,7 @@ from apps.devdata.operations import seed_operations
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
+from apps.operations.tests.match_samples import store_no_matches
 from apps.operations.tests.queue_records import store_empty_queues
 from apps.ratings.services import recompute_ratings
 from config import data_stores, operations
@@ -41,7 +42,9 @@ FRAGMENT = {"HX-Request": "true"}
 REFRESH = {**FRAGMENT, "X-Operations-Refresh": "true"}
 # Each part that not all staff may see, by its tab and its title.
 GUARDED = [
-    ("matches", "Disputed or held matches", "matches.view_match"),
+    ("matches", "Open disputes", "matches.view_match"),
+    ("matches", "Matches by state", "matches.view_match"),
+    ("matches", "How matches ended", "audit.view_auditevent"),
     ("activity", "Moderator Questions", "clubs.view_organizerverificationrequest"),
     (
         "activity",
@@ -188,7 +191,7 @@ def test_od26_one_permission_opens_only_its_own_parts(
         if needed != permission:
             assert f">{other}<" not in shown
     # Activity has a part for all staff. Matches has none.
-    opens = slug == "matches"
+    opens = "matches" in {tab for tab, _, needed in GUARDED if needed == permission}
     assert ("tile-matches" in overview) is opens
     assert client.get(_url("matches")).status_code == (200 if opens else 403)
 
@@ -215,7 +218,7 @@ def test_the_range_is_in_every_address(superuser_client: Client) -> None:
 
 
 def test_a_tab_without_a_chart_has_no_ranges(superuser_client: Client) -> None:
-    html = _html(superuser_client, _url("matches", "7d"))
+    html = _html(superuser_client, _url("release", "7d"))
 
     assert "operations-ranges" not in html
     # It keeps the range for the next tab.
@@ -357,6 +360,7 @@ def test_with_valkey_down_the_pages_load_and_say_so(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     store_empty_queues(timezone.now())
+    store_no_matches(timezone.now())
     for name in ("get", "set"):
         monkeypatch.setattr(cache, name, _down)
     for name in ("broker_queue_sizes", "_worker_queues"):
@@ -381,9 +385,8 @@ def test_with_valkey_down_the_pages_load_and_say_so(
         ("apps.operations.tabs.email_status", "delivery"),
         ("apps.operations.tabs.webhook_status", "delivery"),
         ("apps.operations.tabs.rating_freshness", "ratings"),
-        ("config.operations._disputed_or_held_count", "matches"),
         ("config.operations.parse_heartbeat", "tasks"),
-        ("apps.operations.services.read_latest", "tasks activity"),
+        ("apps.operations.services.read_latest", "tasks matches activity"),
     ],
 )
 def test_one_failing_check_makes_only_its_tiles_unavailable(
@@ -395,6 +398,7 @@ def test_one_failing_check_makes_only_its_tiles_unavailable(
 ) -> None:
     cache.set(HEARTBEAT_CACHE_KEY, timezone.now())
     store_empty_queues(timezone.now())
+    store_no_matches(timezone.now())
     monkeypatch.setattr(target, _down)
 
     with caplog.at_level(logging.WARNING):

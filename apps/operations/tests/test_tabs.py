@@ -264,15 +264,3 @@ def test_late_ratings_say_how_late(staff: User) -> None:
 
     assert found.status is Status.PROBLEM
     assert "2\xa0hours" in found.reason
-
-
-# Matches (test_activity_tab.py has the Activity tab)
-
-
-def test_matches_give_the_count(staff: User, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(operations, "_disputed_or_held_count", lambda: 7)
-
-    found = _find("matches", staff)
-
-    assert found.status is Status.OK
-    assert "7" in found.reason

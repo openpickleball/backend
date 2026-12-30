@@ -303,7 +303,9 @@ def test_the_range_is_read_once_and_only_when_asked_for(
     view = _view(superuser)
     draw_charts(TAB.charts, view)
     TAB.find(view)
-    assert calls == [{metric.name for metric in SECURITY_TOTALS.values()}]
+    # And the one other hourly total without labels.
+    names = {metric.name for metric in SECURITY_TOTALS.values()}
+    assert calls == [names | {"matches_recorded_by_hour"}]
 
 
 def test_there_is_a_chart_for_each_kind_and_none_on_the_overview() -> None:

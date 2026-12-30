@@ -763,7 +763,8 @@ def read_samples(
     names: Iterable[str], since: datetime
 ) -> dict[tuple[str, datetime], float]:
     """The samples from ``since`` on of metrics without labels, by metric and
-    time. For the last hours only: it returns every row."""
+    time. It returns every row, so ask for the last hours only, or for a metric
+    of the hour."""
     metrics = [registry.get_metric(name).name for name in dict.fromkeys(names)]
     rows = Sample.objects.filter(metric__in=metrics, label="", at__gte=since)
     return {

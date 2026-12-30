@@ -109,13 +109,14 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
     if state == "refusals spike":
         hour = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
         Sample.objects.create(metric="security_failed_sign_ins", at=hour, value=30)
+    if state == "late bulk void":
+        Sample.objects.create(metric="bulk_voids_open", label="late", at=now, value=1)
     if state == "failed":
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
         monkeypatch.setattr(operations, "unapplied_migrations", _down)
         monkeypatch.setattr("apps.operations.services.read_samples", _down)
         monkeypatch.setattr("apps.operations.tabs.email_status", _down)
         monkeypatch.setattr("apps.operations.tabs.rating_freshness", _down)
-        monkeypatch.setattr(operations, "_disputed_or_held_count", _down)
         monkeypatch.setattr("apps.operations.services.read_latest", _down)
 
 
@@ -151,6 +152,8 @@ STATES = [
     ("security", "failed", Status.UNAVAILABLE, PAGE),
     ("ratings", "ratings late", Status.PROBLEM, "ratings-are-late"),
     ("ratings", "failed", Status.UNAVAILABLE, PAGE),
+    ("matches", "late bulk void", Status.WARNING, "a-bulk-void-stopped-partway"),
+    ("matches", "no samples", Status.UNAVAILABLE, PAGE),
     ("matches", "failed", Status.UNAVAILABLE, PAGE),
     ("activity", "overdue question", Status.WARNING, PAGE),
     ("activity", "failed", Status.UNAVAILABLE, PAGE),

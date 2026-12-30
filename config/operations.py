@@ -1,7 +1,6 @@
 """The checks behind the staff Operations pages in the admin (#141, #806).
 
-They read whether ratings, replays, moderation, and background work are
-keeping up. ``apps.operations.tabs`` shows them, and
+They read whether ratings, replays, and background work are keeping up. ``apps.operations.tabs`` shows them, and
 ``apps.operations.collectors`` stores some of them over time. They read
 only, and they hold no personal data: times, counts, versions, and
 fingerprints, never a name, an address, or an OPEN Code.
@@ -42,7 +41,6 @@ from django.utils import timezone
 from kombu import Connection
 
 from apps.emails.models import QueuedEmail
-from apps.matches.admin import disputed_or_held
 from apps.matches.models import OFFICIAL_RATING_FORMATS, Match, RatingFormat
 from apps.operations.thresholds import HEARTBEAT_LATE_AFTER
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
@@ -264,14 +262,6 @@ def _recent_replays() -> tuple[ReplayRow, ...]:
             :REPLAYS_SHOWN
         ]
     )
-
-
-# Moderation
-
-
-def _disputed_or_held_count() -> int:
-    """What the match admin's "Disputed or held" filter shows."""
-    return disputed_or_held(Match.objects.all()).count()
 
 
 # Background work

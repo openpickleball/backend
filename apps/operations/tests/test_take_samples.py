@@ -27,6 +27,10 @@ SLOT = datetime(2026, 12, 27, 12, tzinfo=UTC)
 SECRET = "made-up secret detail"
 LOGGER = "apps.operations.services"
 QUEUE_NAMES = tuple(f"{queue.slug}_" for queue in QUEUES)
+MATCH_NAMES = (
+    *("matches_", "held_matches", "open_disputes", "open_void_disputes"),
+    *("oldest_dispute", "oldest_hold", "oldest_void_dispute", "bulk_voids_open"),
+)
 
 
 class MadeUpError(Exception):
@@ -63,7 +67,10 @@ def test_one_sample_is_stored_for_each_registered_series() -> None:
     queues = {row for row in stored if row[0].startswith(QUEUE_NAMES)}
     assert {row[1:] for row in queues} == {("", SLOT, 0)}
     assert len(queues) == 2 * len(QUEUES) + 1
-    assert stored - data_stores - queues == {
+    matches = {row for row in stored if row[0].startswith(MATCH_NAMES)}
+    assert {row[3] for row in matches} == {0}
+    assert len({row[:2] for row in matches}) == 12
+    assert stored - data_stores - queues - matches == {
         *(
             ("queue_length", queue.name, SLOT, 4)
             for queue in settings.CELERY_TASK_QUEUES
