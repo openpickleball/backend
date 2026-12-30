@@ -67,8 +67,8 @@ class _About:
 _ABOUT: Final = {
     Service.EMAIL: _About(
         "Email (Resend)",
-        "Sign-up, password reset, and match emails arrive late. After five "
-        "retries OPEN gives an email up.",
+        "Sign-up, password reset, and match emails arrive late. OPEN drops an "
+        "email after five retries.",
         "Status of Resend",
         "https://resend-status.com/",
     ),

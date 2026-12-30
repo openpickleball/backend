@@ -21,6 +21,10 @@ What a caller of ``write()`` can rely on:
   ``SLOW_SECONDS`` counts, and then starts the same pause. Otherwise a slow
   Valkey would delay every task a little.
 
+The web may write too: gunicorn does not load the app before it forks, so
+the helper thread starts in each web worker, never in the process that forks.
+``docs/operations-dashboard.md`` has what a write costs there.
+
 A count may be lost, or counted twice when Valkey did the work and its
 answer was lost. Both are accepted (OD23).
 

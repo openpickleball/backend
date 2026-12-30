@@ -4,6 +4,8 @@ paths:
   - "config/operations.py"
   - "config/counters.py"
   - "config/task_counters.py"
+  - "config/service_calls.py"
+  - "config/response_times.py"
   - "apps/devdata/operations.py"
   - "docs/operations-dashboard.md"
 ---
@@ -47,12 +49,20 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A chart gets the releases from `page_markers(view)` or `release_markers(since)`.
 - `release_tab.py` tells of a setting only through `SWITCHES` and `SERVICES`, whose functions return a bool. Never put a setting's value on a page. The exception is the spec version and the parameter set of the engine, which are fixed in code. A new setting whose name says that it may hold a secret goes in one of the two lists in `test_release_tab.py`.
 
+### Calls to outside services (#820, OD30 to OD32)
+
+- `config/service_calls.py` records how a call went. `record()` never raises. Call it after OPEN stored the outcome, and outside the `except` that caught the error. A task with a soft time limit uses `record_at_end()`, which drops the limit when it comes while counting. The picture sweep uses `record()`, because it must stop at its limit.
+- Never call a service to test it (OD31). Never record an address, a key, a host, an error's text, or which push service it was.
+- The breached password check records no time, no count, and no result (OD32): only the day of the last call and the failures since a success. Never add one, also not in a log line or a chart.
+- `config/response_times.py` holds the ranges and works out p50 and p95. Its labels are stored, so a changed range needs a new metric name.
+- The web counts too. Never turn on gunicorn's `preload_app`: the helper thread would start beside a fork.
+
 ### The dashboard (#806)
 
 `docs/operations-dashboard.md` shows how to add to it. Change it in the same pull request.
 
 - `tabs.py` lists the tabs, and the overview is built from them. A tab has parts: facts, sections, and history charts. Each part names who may see it, a chart through its metric, and `may_see` alone decides. A tab has no permission of its own: with no visible part it is left out, and its address answers 403.
-- A judge gives a tab's status, which the overview shows too. It calls `view.may_see()` before it uses a count that is not for all staff. It returns a problem that one read proves even when another read failed. Every result but OK names a heading of `docs/runbook.md` (`Runbook`) that helps with it.
+- A judge gives a tab's status, which the overview shows too. It calls `view.may_see()` before it uses a count that is not for all staff. It returns a problem that one read proves even when another read failed. Every warning, problem, and unavailable result names a heading of `docs/runbook.md` (`Runbook`) that helps with it. OK, off, and quiet name none.
 - Limits live in `thresholds.py`, or in the function behind the public status page. The late limit of a scheduled task comes from `config/scheduled_jobs.py`. Never write one in a judge or a template.
 - Read through `view.need()` or `view.check()`, so a check runs once for a page and a failure shows "unavailable" in its own part only. The overview never inspects the workers.
 - `test_dashboard_privacy.py` (#818) runs every collector and opens every tab with marked personal data, and looks for it in samples, cache, logs, and pages (OD3). A new metric, and a new fact or section for all staff, needs an entry with a reason in `apps/operations/tests/reviewed_dashboard.py`. A new kind of record needs a marked one in `make_marked_records()`. When it fails, fix the panel: never loosen a check, and never add an entry only to make it pass.

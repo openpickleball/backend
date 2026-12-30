@@ -41,7 +41,7 @@ Draw it in the template. Include `charts/head.html` on pages that show charts, o
 | `time_chart` | `TimeChart` | Lines, areas that lie over each other, or stacked bars, for 1 to 6 series |
 | `ranking_chart` | `RankingChart` with `RankingRow` | Horizontal bars, highest first |
 | `number_tile` | `NumberTile` | A number, its change from the period before, and a sparkline when it has points |
-| `status_tile` | `StatusTile` | OK, Warning, Problem, or Unavailable, with a reason and an optional link |
+| `status_tile` | `StatusTile` | OK, Warning, Problem, Unavailable, Off, or No recent calls, with a reason and an optional link |
 | `meter` | `Meter` | A value against its limit, such as disk used |
 | `heatmap` | `Heatmap` | Hourly points, with a row for each UTC day |
 | `category_heatmap` | `CategoryHeatmap` with `ChartSeries` | Daily points of several series: a row for each, a column for each UTC day |
