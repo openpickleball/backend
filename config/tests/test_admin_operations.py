@@ -59,6 +59,7 @@ MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
 _REAL_BROKER_QUEUE_SIZES = operations.broker_queue_sizes
 _REAL_CONSUMING_QUEUES = operations._consuming_queues
 _REAL_WORKER_QUEUES = operations._worker_queues
+_REAL_VALKEY_VERSION = operations.valkey_version
 
 
 TAB_PERMISSIONS = {
@@ -98,6 +99,7 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(
         operations, "_worker_queues", lambda: (tuple(sorted(state["consuming"])),)
     )
+    monkeypatch.setattr(operations, "valkey_version", lambda: "8.1.4")
     return state
 
 
@@ -714,11 +716,73 @@ def test_an_unreachable_broker_fails_fast(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(operations, "_broker_connection", lambda: unreachable)
     started = timezone.now()
 
-    for check in (_REAL_BROKER_QUEUE_SIZES, _REAL_CONSUMING_QUEUES):
+    for check in (
+        _REAL_BROKER_QUEUE_SIZES,
+        _REAL_CONSUMING_QUEUES,
+        _REAL_VALKEY_VERSION,
+    ):
         with pytest.raises(Exception):  # noqa: B017, PT011 (any broker error)
             check()
 
-    assert timezone.now() - started < timedelta(seconds=5)
+    assert timezone.now() - started < timedelta(seconds=7)
+
+
+def _answer(info: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A made-up Valkey that gives ``info``, and lists what it was asked."""
+    asked: list[str] = []
+
+    class Client:
+        def info(self, section: str) -> dict[str, object]:
+            asked.append(section)
+            return info
+
+    class Channel:
+        client = Client()
+
+    class Answering:
+        default_channel = Channel()
+
+        def ensure_connection(self, max_retries: int) -> None:
+            assert max_retries == 0
+
+        def __enter__(self) -> "Answering":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(operations, "_broker_connection", Answering)
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("info", "version"),
+    [
+        # Valkey also gives the version of Redis that it is compatible with.
+        ({"redis_version": "7.2.4", "valkey_version": "8.1.4"}, "8.1.4"),
+        ({"redis_version": "7.2.4"}, "7.2.4"),
+        # The client reads a version of two numbers as a number.
+        ({"valkey_version": 9.1}, "9.1"),
+    ],
+)
+def test_the_valkey_version_is_read_from_the_server_section(
+    monkeypatch: pytest.MonkeyPatch, info: dict[str, object], version: str
+) -> None:
+    asked = _answer({"executable": "/made/up/path", **info}, monkeypatch)
+
+    assert _REAL_VALKEY_VERSION() == version
+    assert asked == ["server"]
+
+
+@pytest.mark.parametrize("value", [None, "", "unknown", "203.0.113.77", "8.1.4\n"])
+def test_od3_a_valkey_version_of_another_shape_is_refused(
+    monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    _answer({"valkey_version": value}, monkeypatch)
+
+    with pytest.raises(ValueError, match="no version") as caught:
+        _REAL_VALKEY_VERSION()
+    assert not value or str(value) not in str(caught.value)
 
 
 @pytest.mark.usefixtures("_real_workers")

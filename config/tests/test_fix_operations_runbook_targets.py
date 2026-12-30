@@ -17,18 +17,20 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.charts.components import Status
 from apps.operations.dashboard import View
-from apps.operations.models import Sample
+from apps.operations.models import ReleaseMarker, Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingReplayRequest, ReplayReason
 from config import operations
 from config.celery import HEARTBEAT_CACHE_KEY
+from config.status_page_alert import LAST_CHECK_CACHE_KEY
 
 pytestmark = pytest.mark.django_db
 
 PAGE = "4-the-staff-operations-page"
 CAUSES = "common-causes"
+RELEASE = "a-release-is-not-complete"
 RUNBOOK_URL = "https://code.example.org/runbook.md"
 
 
@@ -66,10 +68,20 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         assert rating_freshness().status == "delayed"
     if state == "overdue question":
         monkeypatch.setattr(operations, "_overdue_question_count", lambda: 2)
+    if state == "migration not applied":
+        monkeypatch.setattr(operations, "unapplied_migrations", lambda: 2)
+    if state in ("worker differs", "no worker release"):
+        monkeypatch.setattr(django_settings, "SENTRY_RELEASE", "1.2.3")
+    if state == "worker differs":
+        ReleaseMarker.objects.create(kind="worker", value="1.2.2", at=now)
+    if state == "old status check":
+        monkeypatch.setattr(django_settings, "STATUS_CHECKS_ALERT_ENABLED", True)
+        cache.set(LAST_CHECK_CACHE_KEY, now - timedelta(minutes=70))
     if state == "valkey down":
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
     if state == "failed":
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
+        monkeypatch.setattr(operations, "unapplied_migrations", _down)
         monkeypatch.setattr("apps.operations.tabs.email_status", _down)
         monkeypatch.setattr("apps.operations.tabs.rating_freshness", _down)
         monkeypatch.setattr(operations, "_disputed_or_held_count", _down)
@@ -84,6 +96,16 @@ STATES = [
     ("tasks", "no heartbeat", Status.WARNING, PAGE),
     ("tasks", "failed", Status.UNAVAILABLE, PAGE),
     ("data-stores", "valkey down", Status.PROBLEM, CAUSES),
+    ("release", "migration not applied", Status.PROBLEM, RELEASE),
+    ("release", "worker differs", Status.WARNING, RELEASE),
+    ("release", "no worker release", Status.WARNING, RELEASE),
+    (
+        "release",
+        "old status check",
+        Status.WARNING,
+        "the-status-page-checks-stopped",
+    ),
+    ("release", "failed", Status.UNAVAILABLE, PAGE),
     ("delivery", "emails late", Status.PROBLEM, "emails-are-late"),
     ("delivery", "webhooks late", Status.PROBLEM, "webhook-events-arrive-late"),
     ("delivery", "both late", Status.PROBLEM, CAUSES),

@@ -11,15 +11,16 @@ function behind the public status page.
 """
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Final
 
+from django.conf import settings
 from django.urls import reverse
 from django.utils.timesince import timesince
 
 from apps.charts.components import ChartKind, Status, Threshold
 from apps.emails.status import email_status
-from apps.operations import task_health
+from apps.operations import release_tab, task_health
 from apps.operations.collectors import (
     EMAILS_WAITING,
     OLDEST_EMAIL_AGE,
@@ -44,6 +45,7 @@ from apps.operations.dashboard import (
     time_text,
 )
 from apps.operations.registry import ALL_STAFF
+from apps.operations.releases import running_release, short
 from apps.operations.thresholds import (
     HEARTBEAT_LATE_AFTER,
     QUEUE_PROBLEM,
@@ -55,6 +57,7 @@ from apps.webhooks.status import webhook_status
 from config import operations
 from config.operations import WorkerHeartbeat
 from config.scheduled_jobs import JobState
+from config.status_page_alert import LATE_AFTER as STATUS_CHECK_LATE_AFTER
 
 # The permission behind each count (OD26): the one that guards the admin
 # list its records are in.
@@ -194,6 +197,52 @@ def _judge_data_stores(view: View) -> Finding:
     if view.cache_answers:
         return Finding(Status.OK, "Postgres and Valkey answer.")
     return Finding(Status.PROBLEM, "Valkey cannot be reached.", Runbook.COMMON_CAUSES)
+
+
+# Release
+
+
+def _judge_release(view: View) -> Finding:
+    """The most serious thing that is known, even when a read failed."""
+    pending = _known(lambda: release_tab.unapplied(view))
+    reported = _known(lambda: release_tab.reported(view))
+    checked = _known(lambda: release_tab.last_status_check(view))
+    running = running_release()
+    if isinstance(pending, int) and pending:
+        return Finding(
+            Status.PROBLEM, f"Migrations not applied: {pending:,}.", Runbook.RELEASE
+        )
+    if running and isinstance(reported, release_tab.Reported):
+        worker = reported.worker
+        if worker != running:
+            what = (
+                "The worker has not reported its release yet"
+                if worker is None
+                else f"The web runs release {short(running)}, and the worker "
+                f"{short(worker)}"
+            )
+            return Finding(
+                Status.WARNING,
+                f"{what}. A worker reports within about 5 minutes of a deploy.",
+                Runbook.RELEASE,
+            )
+    if isinstance(checked, datetime) and view.now - checked > STATUS_CHECK_LATE_AFTER:
+        return Finding(
+            Status.WARNING,
+            f"The last successful status page check was {ago(checked, view)}.",
+            Runbook.STATUS_CHECKS,
+        )
+    if Unavailable in (type(pending), type(reported), type(checked)):
+        raise Unavailable
+    if running:
+        return Finding(
+            Status.OK, f"The web and the worker run release {short(running)}."
+        )
+    if settings.SENTRY_RELEASE:
+        return Finding(
+            Status.OK, "The release that is set is neither a commit nor a version."
+        )
+    return Finding(Status.OK, "No release is set.")
 
 
 # Delivery
@@ -428,6 +477,45 @@ TABS: Final = (
                 lambda view: "Answering: this page is read from it",
             ),
             Fact("Valkey", ALL_STAFF, _valkey_text),
+        ),
+    ),
+    Tab(
+        slug="release",
+        title="Release",
+        judge=_judge_release,
+        facts=(
+            Fact("Migrations not applied", ALL_STAFF, release_tab.unapplied_text),
+            Fact(
+                "Last successful status page check",
+                ALL_STAFF,
+                release_tab.status_check_text,
+            ),
+        ),
+        sections=(
+            Section(
+                "Running release",
+                ALL_STAFF,
+                "admin/operations/running_release.html",
+                release_tab.running,
+            ),
+            Section(
+                "Versions",
+                ALL_STAFF,
+                "admin/operations/named_values.html",
+                release_tab.versions,
+            ),
+            Section(
+                "Feature switches",
+                ALL_STAFF,
+                "admin/operations/named_values.html",
+                release_tab.switches,
+            ),
+            Section(
+                "Optional services",
+                ALL_STAFF,
+                "admin/operations/named_values.html",
+                release_tab.services,
+            ),
         ),
     ),
     Tab(

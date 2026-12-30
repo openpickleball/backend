@@ -127,6 +127,17 @@ REVIEWED_OPEN_PARTS: Final = {
     ("tasks", "Queues"): "Queue names from the settings, with totals of tasks.",
     ("data-stores", "Postgres"): "Fixed text.",
     ("data-stores", "Valkey"): "Whether it answers. It names no host.",
+    ("release", "Migrations not applied"): "A count. It names no migration.",
+    ("release", "Last successful status page check"): "The time of a check of "
+    "OPEN's own public page.",
+    ("release", "Running release"): "A commit of the public code, which the "
+    "database checks for its shape (OD12), and times.",
+    ("release", "Versions"): "Versions of the software OPEN runs on (OD9). "
+    "Valkey's has to look like one, so it can be no host.",
+    ("release", "Feature switches"): "On or off, for a fixed list. Never the "
+    "value of a setting.",
+    ("release", "Optional services"): "Set or not set, for a fixed list. Never "
+    "a key or an address.",
     ("delivery", "Emails waiting"): "One total, never split by kind (OD32).",
     ("delivery", "Oldest email"): "A time, not what the email is or for whom.",
     ("delivery", "Emails"): "On time or late, as on the public status page.",

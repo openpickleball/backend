@@ -71,6 +71,7 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(operations, "broker_queue_sizes", sizes)
     monkeypatch.setattr(operations, "_worker_queues", workers)
+    monkeypatch.setattr(operations, "valkey_version", lambda: "8.1.4")
     return calls
 
 
@@ -143,6 +144,7 @@ def test_od26_staff_see_no_tab_tile_or_page_they_may_not(
         "Overview",
         "Tasks",
         "Data stores",
+        "Release",
         "Delivery",
         "Ratings",
     ]

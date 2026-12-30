@@ -233,6 +233,8 @@ class Runbook(StrEnum):
     WEBHOOKS_LATE = "webhook-events-arrive-late"
     RATINGS_LATE = "ratings-are-late"
     SCHEDULED_JOB = "a-scheduled-job-is-late-or-failing"
+    RELEASE = "a-release-is-not-complete"
+    STATUS_CHECKS = "the-status-page-checks-stopped"
     COMMON_CAUSES = "common-causes"
 
 

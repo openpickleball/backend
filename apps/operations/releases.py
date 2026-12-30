@@ -3,7 +3,7 @@
 The web and the worker each report the commit they were built from, which
 ``SENTRY_RELEASE`` holds. ``report_release`` stores a marker when that is
 another one than before, and ``release_markers`` gives the markers to any
-chart.
+chart. ``apps.operations.release_tab`` shows the rest.
 """
 
 import hashlib
@@ -119,6 +119,14 @@ def delete_old_markers(now: datetime) -> None:
     ReleaseMarker.objects.filter(
         Exists(newer), at__lt=now - timedelta(days=DAILY_SAMPLE_DAYS)
     ).delete()
+
+
+def newest_marker(kind: ReleaseKind, value: str | None = None) -> ReleaseMarker | None:
+    """The newest marker of a kind, or of one release of it."""
+    markers = ReleaseMarker.objects.filter(kind=kind)
+    if value is not None:
+        markers = markers.filter(value=value)
+    return markers.order_by("-at").first()
 
 
 # Releases on a chart
