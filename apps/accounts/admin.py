@@ -57,6 +57,7 @@ from apps.accounts.validators import normalize_email_address
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_audit import capture_on_save
 from config.admin_autocomplete import CHOICE_ERRORS
+from config.admin_errors import AdminSessionEnded
 
 # allauth registers an admin for EmailAddress, whose __str__ returns the
 # address, so the admin log's object_repr would hold an identifying field
@@ -427,7 +428,7 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
                 if not old_key or not request.session.exists(old_key):
                     # Nothing may save the ended session: it would be a 400.
                     unread_session(request, old_key)
-                    raise PermissionDenied
+                    raise AdminSessionEnded
                 self._refuse_change_to_stored(request, stored.pk)
                 with capture_on_save(request, self.model, stored.pk):
                     response: HttpResponse = super().user_change_password(

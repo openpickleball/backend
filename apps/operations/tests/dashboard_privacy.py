@@ -11,7 +11,8 @@ What the checks do not cover:
   sentence is a plain number. ``test_tabs.py`` tests the judges.
 - What the counters of the requests would hold (#808). ``run_marked_tasks``
   fills those of the worker (#807), ``run_marked_calls`` those of the outside
-  services (#820), and ``recorded_cache`` sees both.
+  services (#820), ``run_marked_refusals`` those of what OPEN refused (#816),
+  and ``recorded_cache`` sees them all.
 """
 
 import hashlib
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
+from uuid import uuid4
 
 import pytest
 import requests
@@ -59,7 +61,9 @@ from django.utils.html import escape
 from django.utils.text import slugify
 
 from apps.accounts import breached
-from apps.accounts.tests.factories import UserFactory
+from apps.accounts.tests.factories import UserFactory, enroll_totp
+from apps.accounts.tests.headless import PASSWORD
+from apps.accounts.tests.passkey_flows import verified_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.models import (
@@ -159,6 +163,7 @@ from apps.webhooks.tests.factories import (
 from config import (
     data_stores,
     operations,
+    security_counts,
     service_calls,
     status_page_alert,
     task_counters,
@@ -177,6 +182,9 @@ from config.tests.valkey_info import VALKEY_INFO
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
+
+# As it is before ``recorded_cache`` replaces it.
+_cache_set = LocMemCache._set  # type: ignore[attr-defined]
 
 # In every text of the made-up records. No real text holds it.
 MARK: Final = "zqmark"
@@ -921,6 +929,73 @@ def _run_and_die() -> None:
         run_task("exit")
 
 
+def run_marked_refusals(at: datetime) -> None:
+    """One refusal of each kind, through the real views, by a client whose
+    every value is marked, and the mark of the readiness check (#816).
+
+    The limits of the sign-in views keep their own keys in the cache, which
+    were there before and are not a part of the dashboard. So only the
+    commands of the counters are recorded meanwhile. The log lines of the
+    requests are not a part of it either.
+    """
+    known = verified_account(email=f"{MARK}.{uuid4().hex}@example.com")
+    enroll_totp(known)
+    sender: dict[str, Any] = {
+        "REMOTE_ADDR": IP_ADDRESSES[0],
+        "headers": {"user-agent": f"{MARK} browser", "referer": f"https://{MARK}/"},
+    }
+    login = "/_allauth/app/v1/auth/login"
+    with (
+        _quiet("django.request"),
+        _quiet("apps.outbound_http.client"),
+        pytest.MonkeyPatch.context() as patch,
+        # A cache of its own, so no limit is used up already.
+        override_settings(
+            OAUTH_TOKEN_THROTTLE_PER_MINUTE=1,
+            CACHES={
+                "default": {
+                    "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                    "LOCATION": "refusals",
+                }
+            },
+        ),
+    ):
+        patch.setattr(LocMemCache, "_set", _cache_set)
+        patch.setattr(security_counts, "_time", at.timestamp)
+        cache.clear()
+        web = Client(**sender)
+        web.get("/api/v1/health/ready")
+
+        def post(path: str, data: dict[str, str], **headers: str) -> Any:
+            return web.post(
+                path, data, content_type="application/json", headers=headers
+            )
+
+        for email in (known.email, f"{MARK}.nobody@example.com"):
+            post(login, {"email": email, "password": MARK})
+        token = post(login, {"email": known.email, "password": PASSWORD}).json()
+        post(
+            "/_allauth/app/v1/auth/2fa/authenticate",
+            {"code": "000000"},
+            **{"x-session-token": token["meta"]["session_token"]},
+        )
+        for _ in range(2):
+            # The second one is over the limit.
+            web.post(
+                "/oauth/token/",
+                {
+                    "client_id": MARK,
+                    "client_secret": MARK,
+                    "grant_type": "client_credentials",
+                },
+            )
+        web.get("/api/v1/partner/matches", headers={"authorization": f"Bearer {MARK}"})
+        with suppress(client.DestinationRefused):
+            client.request("GET", f"http://{MARK}.example.com/{MARK}")
+        web.force_login(known)
+        web.get(reverse("admin:index"), {"q": MARK})
+
+
 @contextmanager
 def _quiet(name: str) -> Iterator[None]:
     logger = logging.getLogger(name)
@@ -940,6 +1015,7 @@ def run_collectors() -> None:
     run_marked_tasks(now)
     for at in (now - timedelta(days=1, hours=1), now - timedelta(hours=1), now):
         run_marked_calls(at)
+        run_marked_refusals(at)
     services.take_samples(now - timedelta(days=1))
     # The rates of the data stores need the run 5 minutes before.
     services.take_samples(now - timedelta(minutes=5))

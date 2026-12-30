@@ -20,7 +20,13 @@ from django.utils.timesince import timesince
 
 from apps.charts.components import ChartKind, Status, Threshold
 from apps.emails.status import email_status
-from apps.operations import data_stores, release_tab, service_health, task_health
+from apps.operations import (
+    data_stores,
+    release_tab,
+    security_tab,
+    service_health,
+    task_health,
+)
 from apps.operations.collectors import (
     EMAILS_WAITING,
     OLDEST_EMAIL_AGE,
@@ -56,7 +62,7 @@ from apps.operations.dashboard import (
     kept_check,
     time_text,
 )
-from apps.operations.registry import ALL_STAFF
+from apps.operations.registry import ALL_STAFF, SUPERUSERS
 from apps.operations.releases import running_release, short
 from apps.operations.thresholds import (
     HEARTBEAT_LATE_AFTER,
@@ -728,6 +734,25 @@ TABS: Final = (
             ),
         ),
         charts=service_health.CHARTS,
+    ),
+    Tab(
+        slug="security",
+        title="Security",
+        judge=security_tab.judge,
+        note="Counts of what OPEN refused, never who caused it. The charts get "
+        "each hour after it ends. The usual range is what that hour of the day "
+        "held on 8 of 10 days in the past 4 weeks. Only 24 hours and 7 days show "
+        "it, because the longer ranges add several hours together.",
+        facts=security_tab.FACTS,
+        sections=(
+            Section(
+                "Refusals by reason",
+                SUPERUSERS,
+                "admin/operations/security_reasons.html",
+                security_tab.reasons,
+            ),
+        ),
+        charts=security_tab.CHARTS,
     ),
     Tab(
         slug="ratings",

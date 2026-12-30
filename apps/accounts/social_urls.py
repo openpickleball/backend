@@ -31,6 +31,8 @@ from django.urls.resolvers import RoutePattern
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.social_callback import unread_session
+from config import security_counts
+from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -104,6 +106,8 @@ def _limited(view: Callable[..., Any]) -> Callable[..., Any]:
         if not ratelimit.consume(
             request, app="allauth.account", action="provider_callback", limit_get=True
         ):
+            # Its answer is a redirect, so the middleware sees no 429 (#816).
+            security_counts.note(Kind.RATE_LIMITED, "provider_callback")
             return _back_to_the_web_app("rate_limited")
         return view(request, *args, **kwargs)
 

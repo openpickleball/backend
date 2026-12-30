@@ -6,6 +6,7 @@ paths:
   - "config/counters.py"
   - "config/task_counters.py"
   - "config/service_calls.py"
+  - "config/security_counts.py"
   - "config/response_times.py"
   - "apps/devdata/operations.py"
   - "docs/operations-dashboard.md"
@@ -65,6 +66,13 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - A session of another database user has no state and no transaction time. Say so wherever the page shows them: unknown is not "none".
 - A rate is the difference between two samples in a row (`_counted_since()`). When the counters may have started again, or the sample before is missing, store a gap, never a sum of several steps.
 - The last cleanup of each table needs `accounts.view_user`, and the rows waiting for cleanup are one live total, never a sample (OD32).
+
+### What OPEN refused (#816)
+
+- `config/security_counts.py` counts refusals by kind and by a fixed reason. In a request or a task `note()` never raises and never waits: the write comes after the answer (`request_finished`), or after the task. Elsewhere, such as in a command, it writes at once. Never write before the answer, because its time could tell whether an address has an Account.
+- Never pass anything but a `Kind` and a name from code: no address, IP address, app, path, or hash of one (OD3, OD4). No finer time than the hour, in a key that expires at a fixed time.
+- A new throttle scope or allauth limit needs its name in `REASONS`, a readable name in `security_tab.py`, and an entry in `reviewed_dashboard.py`. A new way to refuse a sign-in, a code, a partner token, or an admin visit calls `note()`. An outbound refusal counts where OPEN would send or register, never in `validate_url()`: a caller that gives up on its own `validate_url()` calls `count_refusal()`. One exception: the target of a listing link's redirect counts through `validate_destination()`, though OPEN sends nothing there.
+- Everything on the Security tab is for superusers.
 
 ### The dashboard (#806)
 

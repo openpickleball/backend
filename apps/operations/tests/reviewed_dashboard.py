@@ -10,7 +10,7 @@ them. Never add an entry only to make the test pass.
 from dataclasses import dataclass
 from typing import Final
 
-from apps.operations.registry import ALL_STAFF
+from apps.operations.registry import ALL_STAFF, SUPERUSERS
 
 # The names of OPEN's own tasks, from its code. A new task needs its name
 # here: read OD2 and OD26, which let all staff see how often each one ran.
@@ -70,6 +70,33 @@ _SERVICE_RESULTS: Final = (
 _SERVICE_TIMES: Final = (
     *("to_50ms", "to_100ms", "to_200ms", "to_400ms", "to_800ms", "to_1500ms"),
     *("to_3000ms", "to_6000ms", "to_12000ms", "to_25000ms", "over_25000ms"),
+)
+
+# What OPEN refused, by the name of a limit or by a reason (#816). Each name is
+# fixed in the code, and says nothing about who sent the request.
+_LIMITS: Final = (
+    *("login", "login_failed", "signup", "reset_password", "reset_password_from_key"),
+    *("confirm_email", "reauthenticate", "change_password", "manage_email"),
+    *("provider_callback", "webauthn_login", "account", "partner", "oauth"),
+    *("embed_card", "status_email", "status_webhooks", "status_network"),
+    *("status_ratings", "list_listed_organizers", "player_search", "rankings"),
+    *("rating-simulation", "data_export", "profile_picture", "picture_report"),
+    *("club_members", "club_invite", "club_report", "club_picture"),
+    *("club_picture_report", "organizer_invite", "organizer_report"),
+    *("organizer_verification_request", "account_verification_request"),
+    *("organizer_verification_check", "account_verification_check"),
+    *("webhook_url_check", "other"),
+)
+# Why a partner token was refused, never whose it was.
+_TOKEN_REASONS: Final = (
+    *("invalid_token", "not_approved", "account_or_client", "insufficient_scope"),
+    *("invalid_client", "invalid_grant", "invalid_request", "invalid_scope"),
+    *("unauthorized_client", "unsupported_grant_type", "other"),
+)
+# What was wrong with a URL, never the URL.
+_URL_REASONS: Final = (
+    *("syntax", "scheme", "credentials", "port", "host", "ip_literal_form"),
+    *("address", "dns", "other"),
 )
 
 
@@ -193,6 +220,38 @@ REVIEWED_METRICS: Final = {
     ),
     "valkey_round_trip": ReviewedMetric(
         seen_by=ALL_STAFF, why="The time of a read of a key that is never set."
+    ),
+    # Superusers only: how often OPEN refuses is of use to an attacker, and a
+    # quiet hour may hold the refusals of one person (OD4, OD26). So there is
+    # no finer time than the hour (OD8).
+    **{
+        f"security_{name}": ReviewedMetric(seen_by=SUPERUSERS, why=why)
+        for name, why in {
+            "failed_sign_ins": "One total for every address, known or not (OD4).",
+            "failed_second_factors": "One total, never by method or Account.",
+            "rate_limited": "One total of all limits, never who went over one.",
+            "partner_tokens": "One total of all apps, never which one.",
+            "outbound": "One total, never the URL, its host, or who gave it.",
+            "admin_visits": "One total, never the page or the Account.",
+        }.items()
+    },
+    "security_rate_limited_by_reason": ReviewedMetric(
+        seen_by=SUPERUSERS, why="The names of the limits.", labels=_LIMITS
+    ),
+    "security_partner_tokens_by_reason": ReviewedMetric(
+        seen_by=SUPERUSERS,
+        why="Fixed reasons, most of them from OAuth, never which app.",
+        labels=_TOKEN_REASONS,
+    ),
+    "security_outbound_by_reason": ReviewedMetric(
+        seen_by=SUPERUSERS,
+        why="Which rule a URL broke, never the URL.",
+        labels=_URL_REASONS,
+    ),
+    "security_admin_visits_by_reason": ReviewedMetric(
+        seen_by=SUPERUSERS,
+        why="Which check refused the visit, never whose it was.",
+        labels=("not_staff", "no_second_factor", "no_permission", "other"),
     ),
 }
 

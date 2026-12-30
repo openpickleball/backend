@@ -57,6 +57,7 @@ from apps.operations.tests.dashboard_privacy import (
     recorded_cache,
     run_collectors,
     run_marked_calls,
+    run_marked_refusals,
     run_marked_tasks,
     start_row_ids_high,
 )
@@ -66,6 +67,7 @@ from apps.operations.tests.reviewed_dashboard import (
     REVIEWED_OPEN_PARTS,
     ReviewedMetric,
 )
+from apps.partners.auth import PartnerAuth
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from config import counters, operations, task_counters
@@ -314,6 +316,67 @@ def test_a_service_counter_that_holds_an_error_is_found(
     monkeypatch.setattr(breached, "_result", leak)
 
     _, problems = _called(monkeypatch, caplog)
+
+    assert any(p.startswith("the cache holds marked text") for p in problems)
+
+
+# The counters of what OPEN refused (#816)
+
+
+def _refused(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> tuple[list[str], list[str]]:
+    """What the refusals wrote, and what is wrong with it."""
+    caplog.clear()
+    with recorded_cache(monkeypatch) as cached:
+        run_marked_refusals(timezone.now())
+    return cached, check_written(cached, caplog.records)
+
+
+def test_od3_the_refusal_counters_hold_no_personal_data(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    written, problems = _refused(monkeypatch, caplog)
+
+    _assert_none(problems)
+    # Every kind was counted, so each was tested. Nothing but the hour, a name
+    # from the code, and a count is in any command.
+    hour = int(timezone.now().timestamp()) // 3600 * 3600
+    fields = set()
+    for command in written:
+        name, key, *rest = command.split(" ")
+        assert key.startswith("open-counters:security:")
+        start = int(key.rsplit(":", 1)[1])
+        assert start % 3600 == 0
+        assert hour - 3600 <= start <= hour
+        if name == "EXPIREAT":
+            # The same whenever the write was.
+            assert rest == [str(start + 7 * 3600)]
+        else:
+            assert (name, rest[1:]) == ("HINCRBY", ["1"])
+            fields.add(rest[0])
+    assert fields == {
+        "ticks",
+        "failed_sign_ins",
+        "failed_second_factors",
+        "rate_limited:oauth",
+        "partner_tokens:invalid_client",
+        "partner_tokens:invalid_token",
+        "outbound:scheme",
+        "admin_visits:not_staff",
+    }
+
+
+def test_a_refusal_counter_that_holds_the_reason_as_given_is_found(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def leak(request: Any, reason: str) -> None:
+        token = request.headers["authorization"]
+        counters.write([("HINCRBY", "made-up", token, 1)])
+
+    monkeypatch.setattr(PartnerAuth, "_refuse", staticmethod(leak))
+
+    _, problems = _refused(monkeypatch, caplog)
 
     assert any(p.startswith("the cache holds marked text") for p in problems)
 

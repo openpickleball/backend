@@ -93,7 +93,10 @@ from apps.accounts.mfa import (
 from apps.audit.admin_audit import audited_admin_class
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from config import security_counts
 from config.admin_autocomplete import safe_autocomplete_class
+from config.admin_errors import AdminSessionEnded
+from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -135,7 +138,12 @@ def _mfa_within(request: HttpRequest, account: "_User", seconds: int) -> bool:
 
 
 class OpenAdminSite(admin.AdminSite):
-    """Django's admin site, open only to active staff with a recent code."""
+    """Django's admin site, open only to active staff with a recent code.
+
+    A visit that is refused for good is counted by its reason (#816). The
+    redirect to the login page and the 403 of a refresh are not: they are
+    mostly a staff member's own session that ended (ADR 0165, OD4).
+    """
 
     # Django's index with a link to the Operations page above the app list.
     index_template = "admin/open_index.html"
@@ -279,7 +287,13 @@ class OpenAdminSite(admin.AdminSite):
                 return redirect_to_login(
                     request.path, reverse("admin:login", current_app=self.name)
                 )
-            return inner(request, *args, **kwargs)
+            try:
+                return inner(request, *args, **kwargs)
+            except AdminSessionEnded:
+                raise
+            except PermissionDenied:
+                security_counts.note(Kind.ADMIN_VISITS, "no_permission")
+                raise
 
         return cast(_View, update_wrapper(never_cache(guarded), inner))
 
@@ -315,7 +329,7 @@ class OpenAdminSite(admin.AdminSite):
                 if stored is None:
                     # Nothing may save the ended session: it would be a 400.
                     unread_session(request, old_key)
-                    raise PermissionDenied
+                    raise AdminSessionEnded
                 request.user = stored
                 self._refuse_non_staff(request)
             response = super().password_change(request, extra_context)
@@ -337,6 +351,7 @@ class OpenAdminSite(admin.AdminSite):
         """404 for a signed-in Account that is not active staff."""
         account = _account(request)
         if account is not None and not _is_active_staff(account):
+            security_counts.note(Kind.ADMIN_VISITS, "not_staff")
             raise Http404
 
     @staticmethod
@@ -375,6 +390,7 @@ class OpenAdminSite(admin.AdminSite):
         context = {**self.each_context(request), "title": "Log in", "subtitle": None}
         passkeys = bool(settings.ADMIN_WEBAUTHN_ORIGIN)
         if account is not None and not has_admin_method(account):
+            security_counts.note(Kind.ADMIN_VISITS, "no_second_factor")
             return TemplateResponse(
                 request,
                 "admin/open_mfa_required.html",

@@ -40,6 +40,7 @@ from apps.outbound_http.client import (
     OutboundRequestFailed,
     OutboundResponse,
     RefusalReason,
+    count_refusal,
     request,
     validate_url,
 )
@@ -187,7 +188,14 @@ def deliver(
     catch: every failure is an ``Attempt``."""
     endpoint = subscription.endpoint
     try:
-        if not host_allowed(validate_url(endpoint).host):
+        try:
+            destination = validate_url(endpoint)
+        except DestinationRefused as refused:
+            # Only here: the except below also sees what ``request`` refused,
+            # which has counted it.
+            count_refusal(refused)
+            raise
+        if not host_allowed(destination.host):
             return Attempt(Outcome.DROPPED, reason="host")
         headers = {
             "Authorization": vapid_authorization(endpoint, now=now),

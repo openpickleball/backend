@@ -23,6 +23,9 @@ for a server connection. Nothing here bounds a server that goes silent
 while the check holds a server connection: gunicorn's worker timeout ends
 that request.
 
+Whatever the result, `ready` also notes that the web counts what it refuses
+(`config/security_counts.py`, #816). That is written after the answer.
+
 Neither takes auth. A response says only whether the app is ready. It
 never names a check, so the public URL does not show which services OPEN
 depends on (#604, ADR 0112). The log names the check that failed and the
@@ -46,6 +49,7 @@ from ninja.decorators import decorate_view
 
 from apps.operations.models import ReleaseKind
 from apps.operations.releases import report_release
+from config import security_counts
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +143,11 @@ def ready(request: HttpRequest) -> Status[ReadyOut]:
     # Run both, so a second failure still reaches the log.
     database = _run("database", _check_database)
     cache_status = _run("cache", _check_cache)
-    if database == "ok" and cache_status == "ok":
+    is_ready = database == "ok" and cache_status == "ok"
+    if is_ready:
         report_release(ReleaseKind.WEB)
+    # Written after the answer, so it cannot change or delay it (#816).
+    security_counts.mark()
+    if is_ready:
         return Status(200, ReadyOut(status="ok"))
     return Status(503, ReadyOut(status="unavailable"))

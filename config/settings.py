@@ -1410,6 +1410,10 @@ MIDDLEWARE = [
     # Writes the device marker a completed login leaves (#100).
     "apps.accounts.middleware.DeviceMarkerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Counts a 429 of allauth's own limits by the limit's name, for the
+    # Security tab (#816, ADR 0165). It changes no answer. Last, so it sees
+    # the answer of allauth's views.
+    "config.security_counts.SecurityCountsMiddleware",
 ]
 if OPEN_SANDBOX:
     # Records the partner API's 409 duplicate_match and 429 answers per

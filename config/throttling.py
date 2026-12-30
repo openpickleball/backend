@@ -60,6 +60,9 @@ window already full) is kept in a ``threading.local``: ninja calls
 ``wait()``, with no request, right after ``allow_request`` returns False,
 on the same thread. ninja asks every
 throttle on an operation, so an operation has exactly one throttle.
+
+A refusal is counted by the throttle's scope, for the staff Security tab
+(``config/security_counts.py``, #816). A new scope goes in its list.
 """
 
 import ipaddress
@@ -72,6 +75,9 @@ from django.conf import settings
 from django.core.cache import cache as default_cache
 from django.http import HttpRequest
 from ninja.throttling import BaseThrottle
+
+from config import security_counts
+from config.security_counts import Kind
 
 MINUTE = 60
 DAY = 24 * 60 * 60
@@ -154,6 +160,7 @@ class FixedWindowThrottle(BaseThrottle):
             if self._count(key, timeout) > limit:
                 end = max(end, self._full_window_end(windows[index + 1 :], bucket, now))
                 self._refused.retry_after = max(1.0, end - now)
+                security_counts.note(Kind.RATE_LIMITED, self.scope)
                 return False
         return True
 

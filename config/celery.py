@@ -24,9 +24,12 @@ Late or failing scheduled jobs (#142, ADR 0169): the ``task_success`` and
 ``config.check_scheduled_jobs`` every 15 minutes. config/scheduled_jobs.py
 does the work of both.
 
-Counting tasks (#807, ADR 0165): the last group of receivers tells
+Counting tasks (#807, ADR 0165): a group of receivers tells
 config/task_counters.py what the worker runs, for the Tasks tab of the
 staff Operations pages. Each does nothing outside a worker.
+
+Counting refusals (#816, ADR 0165): the last two receivers let
+config/security_counts.py write what a task refused after the task ended.
 """
 
 import os
@@ -203,6 +206,24 @@ def count_end(task: Any = None, state: str | None = None, **kwargs: Any) -> None
     from config import task_counters
 
     task_counters.run_ended(task, state)
+
+
+# What a task refuses, such as an outbound request, is written after its end
+# (#816). An eager run belongs to the request or the task around it.
+@task_prerun.connect
+def begin_security_counts(task: Any = None, **kwargs: Any) -> None:
+    from config import security_counts
+
+    if not task.request.is_eager:
+        security_counts.begin()
+
+
+@task_postrun.connect
+def finish_security_counts(task: Any = None, **kwargs: Any) -> None:
+    from config import security_counts
+
+    if not task.request.is_eager:
+        security_counts.finish()
 
 
 # Named explicitly: queued messages carry the name, so a rename or move

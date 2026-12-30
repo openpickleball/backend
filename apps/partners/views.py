@@ -23,6 +23,7 @@ token view sends such a request through oauthlib like every other grant:
 the client authenticates, then the grant type is refused.
 """
 
+import json
 import math
 from typing import Any, Final
 from urllib.parse import urlencode
@@ -52,7 +53,9 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 from apps.partners import linking, oauth
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import linking_scopes_for
+from config import security_counts
 from config.auth import AgreementsRequired, MFARequired, require_mfa
+from config.security_counts import Kind
 from config.throttling import (
     DAY,
     MINUTE,
@@ -107,11 +110,36 @@ class _Throttled:
         return response
 
 
+def _count_refusal(response: HttpResponseBase) -> None:
+    """Count a refused request to the token or the revoke endpoint by its
+    OAuth error (#816). An answer without one, such as a 405, does not count."""
+    try:
+        error = json.loads(getattr(response, "content", b""))["error"]
+    except (ValueError, KeyError, TypeError):
+        return
+    security_counts.note(Kind.PARTNER_TOKENS, str(error))
+
+
+class _CountsRefusals:
+    """Counts what the endpoint refuses. For the two that check a client."""
+
+    def dispatch(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> HttpResponseBase:
+        response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
+            request, *args, **kwargs
+        )
+        # A 429 is a limit, and its throttle has counted it.
+        if response.status_code >= 400 and response.status_code != 429:
+            _count_refusal(response)
+        return response
+
+
 # The subclasses override dispatch, so django-oauth-toolkit's csrf_exempt
 # and login_not_required on its views' dispatch must be applied again.
 @method_decorator(csrf_exempt, name="dispatch")
 @method_decorator(login_not_required, name="dispatch")
-class TokenView(_Throttled, BaseTokenView):
+class TokenView(_CountsRefusals, _Throttled, BaseTokenView):
     """The token endpoint, ``/oauth/token/``.
 
     Each request runs in one transaction (the throttle counts before it),
@@ -134,7 +162,7 @@ class TokenView(_Throttled, BaseTokenView):
 
 @method_decorator(csrf_exempt, name="dispatch")
 @method_decorator(login_not_required, name="dispatch")
-class RevokeTokenView(_Throttled, BaseRevokeTokenView):
+class RevokeTokenView(_CountsRefusals, _Throttled, BaseRevokeTokenView):
     """The revoke endpoint, ``/oauth/revoke_token/``."""
 
 

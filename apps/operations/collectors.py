@@ -22,6 +22,7 @@ from django.core.cache import cache
 
 from apps.operations.registry import (
     ALL_STAFF,
+    SUPERUSERS,
     Cadence,
     Combine,
     Metric,
@@ -31,8 +32,9 @@ from apps.operations.registry import (
     floor,
 )
 from apps.operations.thresholds import valkey_limit
-from config import response_times, service_calls, task_counters
+from config import response_times, security_counts, service_calls, task_counters
 from config.counters import WINDOW_SECONDS
+from config.security_counts import REASONS, Kind
 from config.service_calls import Result, Service
 
 logger = logging.getLogger(__name__)
@@ -174,6 +176,45 @@ SERVICE_CALL_TIMES: Final = {
         response_times.LABELS,
     )
     for service, title in CHARTED_SERVICES
+}
+
+# What OPEN refused (#816). A total can be zero, and a reason is stored only
+# when it was counted, so the many reasons cost rows only while they happen.
+SECURITY_TITLES: Final = {
+    Kind.FAILED_SIGN_INS: "Failed sign-ins",
+    Kind.FAILED_SECOND_FACTORS: "Failed two-factor codes",
+    Kind.RATE_LIMITED: "Requests over a limit",
+    Kind.PARTNER_TOKENS: "Refused partner tokens",
+    Kind.OUTBOUND: "Refused outbound requests",
+    Kind.ADMIN_VISITS: "Refused admin visits",
+}
+
+
+def _security_metric(name: str, title: str, labels: Iterable[str] = ()) -> Metric:
+    return Metric(
+        name=name,
+        title=title,
+        unit=Unit.COUNT,
+        cadence=Cadence.HOUR,
+        combine=Combine.TOTAL,
+        seen_by=SUPERUSERS,
+        typical=3,
+        labels=tuple(labels) or ("",),
+        ranking=bool(labels),
+        finished=True,
+    )
+
+
+SECURITY_TOTALS: Final = {
+    kind: _security_metric(f"security_{kind}", title)
+    for kind, title in SECURITY_TITLES.items()
+}
+SECURITY_REASONS: Final = {
+    kind: _security_metric(
+        f"security_{kind}_by_reason", f"{title} by reason", REASONS[kind]
+    )
+    for kind, title in SECURITY_TITLES.items()
+    if REASONS[kind]
 }
 
 
@@ -567,3 +608,23 @@ def read_valkey_round_trip(now: datetime) -> Iterable[Reading]:
     from config import data_stores
 
     return [Reading(VALKEY_ROUND_TRIP.name, data_stores.valkey_round_trip())]
+
+
+@collector(*SECURITY_TOTALS.values(), *SECURITY_REASONS.values(), database=False)
+def read_security_counts(start: datetime) -> Iterable[Reading]:
+    counts = security_counts.read_hour(start.timestamp())
+    # Without a mark of the readiness check nothing is known (OD23).
+    if not counts.get(security_counts.TICKS):
+        return []
+    totals = Counter(counts)
+    for kind, reasons in REASONS.items():
+        for reason in reasons:
+            totals[str(kind)] += counts.get(f"{kind}:{reason}", 0)
+    return [
+        *(Reading(m.name, totals[str(kind)]) for kind, m in SECURITY_TOTALS.items()),
+        *(
+            Reading(metric.name, counts.get(f"{kind}:{reason}", 0), reason)
+            for kind, metric in SECURITY_REASONS.items()
+            for reason in metric.labels
+        ),
+    ]

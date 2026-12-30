@@ -3,8 +3,9 @@
 A process adds to a hash for each 5 minutes, and a collector of the
 Operations dashboard reads it afterwards (OD18, OD23). This module knows how
 to write and read, not what is counted: ``config/task_counters.py`` counts
-the background tasks, and ``config/service_calls.py`` the calls to outside
-services.
+the background tasks, ``config/service_calls.py`` the calls to outside
+services, and ``config/security_counts.py`` what OPEN refused, with one hash
+for each hour.
 
 What a caller of ``write()`` can rely on:
 
@@ -36,10 +37,13 @@ of their own, and one of them can report a hard time limit.
 import logging
 import os
 import queue
+import ssl
 import threading
 import time
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any, Final, Literal
+from urllib.parse import urlsplit
 
 import redis
 from django.conf import settings
@@ -254,6 +258,23 @@ def write(
         if helper:
             return writer.write_with_helper(commands)
         return writer.write_here(commands)
+
+
+def certificate_end() -> datetime | None:
+    """When the certificate of Valkey ends, from a connection of OPEN's own
+    (#816). None without TLS. Raises when it cannot be read.
+
+    For a page or a collector, never in a request that a player waits for.
+    """
+    if urlsplit(settings.REDIS_URL).scheme != "rediss":
+        return None
+    # redis-py has no public way to the certificate.
+    connection: Any = _connect(READ_SECONDS).connection_pool.get_connection()
+    try:
+        ends = connection._sock.getpeercert()["notAfter"]
+    finally:
+        connection.disconnect()
+    return datetime.fromtimestamp(ssl.cert_time_to_seconds(ends), UTC)
 
 
 def read(commands: Sequence[Command]) -> list[Any]:

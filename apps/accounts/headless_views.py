@@ -129,6 +129,7 @@ from apps.players.signup import (
     refuse_signup,
     store_signup_hold,
 )
+from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -159,10 +160,14 @@ class LoginView(LockoutAnswers429, BaseLoginView):
     allauth's ``login`` limit still decorates ``handle``.
     """
 
+    failure = Kind.FAILED_SIGN_INS
+
 
 class ReauthenticateView(LockoutAnswers429, BaseReauthenticateView):
     """allauth's password reauthentication, answering its failed login
     limit with 429 (#100)."""
+
+    failure = Kind.FAILED_SIGN_INS
 
 
 class RequestPasswordResetInput(BaseRequestPasswordResetInput):

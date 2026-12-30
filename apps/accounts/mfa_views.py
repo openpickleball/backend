@@ -170,7 +170,7 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 
 from apps.accounts.ended_session import ended_session_answer
-from apps.accounts.lockout import LockoutAnswers429
+from apps.accounts.lockout import CountsFailures, LockoutAnswers429
 from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
     accounts_with_mfa,
@@ -193,6 +193,7 @@ from apps.accounts.passkeys import (
 )
 from apps.accounts.sessions import end_other_sessions, signed_in_account
 from apps.accounts.stages import AuthenticateStage
+from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -448,6 +449,8 @@ class AuthenticateView(
     """allauth's MFA login stage, recording a recovery code's use. Its
     failed code lockout answers 429 (#100)."""
 
+    failure = Kind.FAILED_SECOND_FACTORS
+
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
         self.input.save()
@@ -463,6 +466,8 @@ class ReauthenticateView(
     """allauth's MFA reauthentication, recording a recovery code's use.
     Its failed code lockout answers 429 (#100)."""
 
+    failure = Kind.FAILED_SECOND_FACTORS
+
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         # allauth's own steps, with the row id removed before the answer.
         self.input.save()
@@ -472,8 +477,11 @@ class ReauthenticateView(
 
 
 @method_decorator(transaction.atomic, name="dispatch")
-class ManageTOTPView(_GuardsMFAChanges, BaseManageTOTPView):
-    """allauth's TOTP view, recording each authenticator added or removed."""
+class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
+    """allauth's TOTP view, recording each authenticator added or removed.
+
+    A wrong code here is part of setting it up, not a failed second factor,
+    so only the lockout is counted (#816)."""
 
     session_checked = frozenset({"POST", "DELETE"})
     mfa_changes = frozenset({"POST", "DELETE"})
@@ -713,6 +721,7 @@ class AuthenticateWebAuthnView(
     """allauth's MFA login stage with a passkey (#117), from an allowed
     origin, or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
+    failure = Kind.FAILED_SECOND_FACTORS
     input_class: ClassVar[dict[str, Any]] = {"POST": AuthenticatePasskeyInput}
 
     def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
@@ -734,6 +743,7 @@ class ReauthenticateWebAuthnView(
     """allauth's passkey reauthentication (#117), from an allowed origin,
     or from the admin's for active staff (#466). Its failed attempt lockout answers 429."""
 
+    failure = Kind.FAILED_SECOND_FACTORS
     input_class: ClassVar[dict[str, Any]] = {"POST": ReauthenticatePasskeyInput}
 
     def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
@@ -749,7 +759,7 @@ class ReauthenticateWebAuthnView(
 
 
 @method_decorator(transaction.atomic, name="dispatch")
-class LoginWebAuthnView(BaseLoginWebAuthnView):
+class LoginWebAuthnView(CountsFailures, BaseLoginWebAuthnView):
     """allauth's passkey login (#117), keeping its per-IP rate limit, with
     the Account found by the credential (``LoginPasskeyInput``).
 
@@ -765,6 +775,8 @@ class LoginWebAuthnView(BaseLoginWebAuthnView):
     allauth's login rules then apply (an inactive Account, the email
     verification stage, OPEN's adapter)."""
 
+    # The passkey is the whole sign-in here.
+    failure = Kind.FAILED_SIGN_INS
     input_class: ClassVar[dict[str, Any]] = {"POST": LoginPasskeyInput}
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":

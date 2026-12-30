@@ -16,7 +16,7 @@ shows how to add to them. This module loads no model until a page is read.
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
@@ -35,19 +35,20 @@ from apps.charts.components import (
     ChartKind,
     ChartSeries,
     Marker,
+    Point,
     Status,
     StatusTile,
     Threshold,
     TimeChart,
 )
 from apps.operations import registry
-from apps.operations.registry import ALL_STAFF, SUPERUSERS, Unit
+from apps.operations.registry import ALL_STAFF, SUPERUSERS, Cadence, Combine, Unit
 from apps.operations.thresholds import SAMPLES_LATE_AFTER
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
-    from apps.operations.services import Series, TimeRange
+    from apps.operations.services import Series, TimeRange, Usual
     from config.operations import Check, WorkerHeartbeat
 
 # How long a refresh may show a check that only a page load runs.
@@ -155,6 +156,21 @@ class View:
         return self.need("latest_samples", lambda: services.read_latest(names, since))
 
     @property
+    def usual_ranges(self) -> "Check[Usual]":
+        """What is usual at each hour of the day, for every metric that can
+        have it: an hourly total without labels (#816)."""
+        from apps.operations import services
+
+        names = [
+            metric.name
+            for metric in registry.metrics()
+            if metric.cadence is Cadence.HOUR
+            and metric.combine is Combine.TOTAL
+            and metric.labels == ("",)
+        ]
+        return self.check("usual_ranges", lambda: services.read_usual(names, self.now))
+
+    @property
     def last_sample_at(self) -> "Check[datetime | None]":
         from apps.operations import services
 
@@ -237,6 +253,7 @@ class Runbook(StrEnum):
     STATUS_CHECKS = "the-status-page-checks-stopped"
     OUTSIDE_SERVICE = "an-outside-service-is-failing"
     DATA_STORES = "a-data-store-is-filling-up"
+    SECURITY_SPIKE = "sign-in-failures-or-refused-requests-spike"
     COMMON_CAUSES = "common-causes"
 
 
@@ -314,6 +331,10 @@ class HistoryChart:
     Who may see it is the metric's own ``seen_by``. ``series_label`` names
     the line of a metric without labels. ``drawn`` works the lines out from
     the stored series, such as percentiles from counts in ranges.
+
+    ``usual`` adds the usual range at each hour of the day, as two more lines
+    (#816). It is for an hourly total without labels, and shows only while a
+    step is one hour: a longer step adds up hours that differ.
     """
 
     id: str
@@ -326,6 +347,7 @@ class HistoryChart:
     on_overview: bool = False
     kind: ChartKind = ChartKind.LINE
     drawn: Drawn | None = None
+    usual: bool = False
 
     @property
     def seen_by(self) -> str:
@@ -345,10 +367,35 @@ class HistoryChart:
             for one in found
         ]
 
+    def _usual_lines(self, one: "Series", usual: "Usual") -> list[ChartSeries]:
+        """Nothing while no hour of the day has a usual range yet."""
+        ranges = [
+            usual.get((self.metric, point.at.astimezone(UTC).hour))
+            for point in one.points
+        ]
+        if not any(ranges):
+            return []
+        return [
+            ChartSeries(
+                title,
+                tuple(
+                    Point(point.at, None if ends is None else ends[end], False)
+                    for point, ends in zip(one.points, ranges, strict=True)
+                ),
+            )
+            for end, title in enumerate(("Usual, low", "Usual, high"))
+        ]
+
     def draw(
-        self, series: "Iterable[Series]", markers: Sequence[Marker] = ()
+        self,
+        series: "Iterable[Series]",
+        markers: Sequence[Marker] = (),
+        usual: "Usual | None" = None,
     ) -> TimeChart:
         found = list(series)
+        lines = self._lines(found)
+        if usual:
+            lines += self._usual_lines(found[0], usual)
         return TimeChart(
             id=self.id,
             title=self.title,
@@ -356,7 +403,7 @@ class HistoryChart:
             unit=self.unit,
             y_label=self.y_label,
             step=found[0].step,
-            series=self._lines(found),
+            series=lines,
             threshold=None if self.threshold is None else self.threshold(),
             markers=markers,
         )
@@ -469,8 +516,18 @@ def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
         return [chart.unavailable() for chart in charts]
     history = found.value
     markers = releases.page_markers(view)
+
+    def usual(chart: HistoryChart) -> "Usual | None":
+        # Without it, when it cannot be read, the chart still shows.
+        if not chart.usual or history[chart.metric][0].step != Cadence.HOUR.value:
+            return None
+        return view.usual_ranges.value
+
     return [
-        _part(f"chart-{chart.id}", partial(chart.draw, history[chart.metric], markers))
+        _part(
+            f"chart-{chart.id}",
+            partial(chart.draw, history[chart.metric], markers, usual(chart)),
+        )
         or chart.unavailable()
         for chart in charts
     ]
