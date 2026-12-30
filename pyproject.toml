@@ -130,7 +130,7 @@ module = ["anymail", "anymail.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# botocore ships no type information.
+# These ship no type information.
 module = ["botocore", "botocore.*", "boto3.*", "s3transfer.*"]
 ignore_missing_imports = true
 

@@ -30,10 +30,24 @@ print(json.dumps({
     },
 }, default=str))
 """
+PRINT_LIMITS = """
+import json
+from django.conf import settings
+options = settings.STORAGES['profile_pictures']['OPTIONS']
+client, transfer = options['client_config'], options['transfer_config']
+print(json.dumps({
+    'connect_timeout': client.connect_timeout,
+    'read_timeout': client.read_timeout,
+    'retries': client.retries,
+    'num_download_attempts': transfer.num_download_attempts,
+    'use_threads': transfer.use_threads,
+}))
+"""
 
 # Made up for tests only. Not a real credential.
 SECRET_MARKER = "made-up-space-secret-x9"
 BUCKET = "PROFILE_PICTURES_BUCKET"
+LIMITS = ("client", "transfer")
 SPACE = {
     BUCKET: "open-pictures-test",
     "PROFILE_PICTURES_REGION": "nyc3",
@@ -101,6 +115,9 @@ def test_a_bucket_makes_a_private_s3_storage() -> None:
     storage = _load({**LOCAL_DEBUG, **SPACE})["STORAGE"]
     assert isinstance(storage, dict)
     assert storage["BACKEND"] == "storages.backends.s3.S3Storage"
+    # Compared by their values below: neither has an equality of its own.
+    limits = [storage["OPTIONS"].pop(f"{name}_config") for name in LIMITS]
+    assert all(limits)
     assert storage["OPTIONS"] == {
         "bucket_name": "open-pictures-test",
         "region_name": "nyc3",
@@ -111,6 +128,18 @@ def test_a_bucket_makes_a_private_s3_storage() -> None:
         "querystring_auth": True,
         "file_overwrite": False,
         "location": "",
+    }
+
+
+def test_a_call_to_the_space_ends_well_inside_gunicorns_30_seconds() -> None:
+    result = _run(["-c", PRINT_LIMITS], {**LOCAL_DEBUG, **SPACE})
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "connect_timeout": 3,
+        "read_timeout": 5,
+        "retries": {"total_max_attempts": 2, "mode": "standard"},
+        "num_download_attempts": 1,
+        "use_threads": True,
     }
 
 
