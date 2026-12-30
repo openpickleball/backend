@@ -69,6 +69,8 @@ from apps.players.ownership import (
     refuse_unless_owner,
 )
 from apps.players.services import is_name_format_locked
+from config import service_calls
+from config.service_calls import Result, Service
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -287,6 +289,17 @@ PREFIX: Final = "pictures"
 _KEY: Final = re.compile(r"[0-9a-f]{32}")
 
 
+# What S3 calls a request over its limit, with 400 or 503 as the status.
+_RATE_LIMIT_CODES: Final = frozenset(
+    {
+        "SlowDown",
+        "Throttling",
+        "ThrottlingException",
+        "TooManyRequests",
+        "RequestLimitExceeded",
+    }
+)
+
 STORAGE_FAILED_MESSAGE: Final = "The picture storage is not available."
 
 
@@ -315,6 +328,54 @@ def is_key(value: str) -> bool:
     return _KEY.fullmatch(value) is not None
 
 
+def _result(failure: Exception | None) -> Result | None:
+    """How a storage call went, for the Services tab (#820)."""
+    from botocore import exceptions as botocore
+
+    match failure:
+        case None | FileNotFoundError():
+            return Result.SUCCESS
+        case botocore.ClientError():
+            code = failure.response.get("Error", {}).get("Code")
+            status = failure.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if code in _RATE_LIMIT_CODES:
+                return Result.RATE_LIMITED
+            if not isinstance(status, int):
+                return None
+            # A missing object is a normal answer.
+            if status == 404:
+                return Result.SUCCESS
+            return service_calls.result_of_status(status, failed=True)
+        case botocore.ConnectTimeoutError() | botocore.ReadTimeoutError():
+            return Result.TIMEOUT
+        case botocore.HTTPClientError() | botocore.ConnectionError():
+            return Result.NO_CONNECTION
+    return None
+
+
+def _counted_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call`` and count it, then return or raise what it
+    did.
+
+    The count is outside the ``except`` block, so an error raised there never
+    carries the storage's own, whose text can hold the object URL. A soft
+    time limit covers a whole task, so it says nothing about one call.
+    """
+    began = service_calls.clock()
+    failure: Exception | None = None
+    try:
+        value = call(*args, **kwargs)
+    except (PictureStorageError, SoftTimeLimitExceeded):
+        raise
+    except Exception as error:
+        failure = error
+    took = service_calls.clock() - began
+    service_calls.record(Service.PICTURES, _result(failure), took)
+    if failure is not None:
+        raise failure
+    return value
+
+
 def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
     """Run one storage ``call``; any error but a missing object becomes
     ``PictureStorageError``.
@@ -324,7 +385,7 @@ def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwarg
     logged. Celery's soft time limit passes through.
     """
     try:
-        return call(*args, **kwargs)
+        return _counted_call(call, *args, **kwargs)
     except (FileNotFoundError, PictureStorageError, SoftTimeLimitExceeded):
         raise
     except Exception as error:
@@ -866,7 +927,8 @@ def _newest(storage: Storage, key: str) -> datetime | None:
     failure: Exception | None = None
     for size in SIZES:
         try:
-            times.append(storage.get_modified_time(object_name(key, size)))
+            name = object_name(key, size)
+            times.append(_counted_call(storage.get_modified_time, name))
         except FileNotFoundError:
             continue
         except SoftTimeLimitExceeded:
