@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from config.request_labels import OPERATION_IDS, PARTNER_CODES, PARTNER_FIELD_CODES
 
 # The names of OPEN's own tasks, from its code. A new task needs its name
 # here: read OD2 and OD26, which let all staff see how often each one ran.
@@ -71,6 +72,8 @@ _SERVICE_TIMES: Final = (
     *("to_50ms", "to_100ms", "to_200ms", "to_400ms", "to_800ms", "to_1500ms"),
     *("to_3000ms", "to_6000ms", "to_12000ms", "to_25000ms", "over_25000ms"),
 )
+# The areas of the requests (#808), but the sign-in area (OD32).
+_AREAS: Final = ("app", "partner", "public", "admin", "other")
 
 # What OPEN refused, by the name of a limit or by a reason (#816). Each name is
 # fixed in the code, and says nothing about who sent the request.
@@ -252,6 +255,72 @@ REVIEWED_METRICS: Final = {
         seen_by=SUPERUSERS,
         why="Which check refused the visit, never whose it was.",
         labels=("not_staff", "no_second_factor", "no_permission", "other"),
+    ),
+    "requests_by_result": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="One total of all areas but sign-in, so the sign-ins cannot be "
+        "worked out from it (OD32).",
+        labels=("2xx", "3xx", "4xx", "5xx"),
+    ),
+    "request_times": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals by area (OD5) and by fixed range (OD30), without sign-in.",
+        labels=tuple(f"{area}.{time}" for area in _AREAS for time in _SERVICE_TIMES),
+    ),
+    "web_busy": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="The share of the time that the web handled any request.",
+    ),
+    "web_at_once": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="How many processes were busy in the same second, and how many "
+        "there are. It says nothing about who asked.",
+        labels=("requests", "processes"),
+    ),
+    "sign_in_times": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="The number of sign-in requests by time, which OD32 keeps from "
+        "all staff. They see only the p50 and p95 that come from it.",
+        labels=_SERVICE_TIMES,
+    ),
+    "server_errors": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals by area. OD32 lets all staff see those of the sign-in area.",
+        labels=(*_AREAS, "sign_in"),
+    ),
+    "rate_limited_answers": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals by area, without sign-in (OD32).",
+        labels=_AREAS,
+    ),
+    "web_restarts": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="How often OPEN's own processes were replaced or ran over a limit.",
+        labels=("restarts", "timeouts"),
+    ),
+    # OD5 allows the name of any operation here, and only here.
+    "operation_errors": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Server errors only, never what works. Sign-in is not in it.",
+        labels=(*OPERATION_IDS, "other"),
+    ),
+    "operation_slow": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Requests over a second only. Sign-in is not in it, not even in "
+        "other, because its slow requests are counts behind its p95 (OD32).",
+        labels=(*OPERATION_IDS, "other"),
+    ),
+    "partner_errors": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="Totals of all partners by the codes of the public reference, "
+        "never by application (OD3).",
+        labels=(*PARTNER_CODES, "other"),
+    ),
+    "partner_field_errors": ReviewedMetric(
+        seen_by=ALL_STAFF,
+        why="The same for the codes of single fields. It names no field and "
+        "holds no value.",
+        labels=(*PARTNER_FIELD_CODES, "other"),
     ),
 }
 

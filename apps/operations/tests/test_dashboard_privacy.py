@@ -58,6 +58,7 @@ from apps.operations.tests.dashboard_privacy import (
     run_collectors,
     run_marked_calls,
     run_marked_refusals,
+    run_marked_requests,
     run_marked_tasks,
     start_row_ids_high,
 )
@@ -70,7 +71,7 @@ from apps.operations.tests.reviewed_dashboard import (
 from apps.partners.auth import PartnerAuth
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
-from config import counters, operations, task_counters
+from config import counters, operations, request_counters, task_counters
 from config.service_calls import Service
 
 if TYPE_CHECKING:
@@ -377,6 +378,53 @@ def test_a_refusal_counter_that_holds_the_reason_as_given_is_found(
     monkeypatch.setattr(PartnerAuth, "_refuse", staticmethod(leak))
 
     _, problems = _refused(monkeypatch, caplog)
+
+    assert any(p.startswith("the cache holds marked text") for p in problems)
+
+
+# The counters of the requests (#808)
+
+
+def _requested(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> tuple[str, list[str]]:
+    """What the requests left in the counters, and what is wrong with it."""
+    caplog.clear()
+    with recorded_cache(monkeypatch) as cached:
+        run_marked_requests(timezone.now())
+    return "\n".join(cached), check_written(cached, caplog.records)
+
+
+def test_od3_the_request_counters_hold_no_personal_data(
+    player: Player, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    written, problems = _requested(monkeypatch, caplog)
+
+    _assert_none(problems)
+    # Each of these came from a request, so each was tested.
+    for name in (
+        *("result:app:2xx", "result:sign_in:5xx", "result:other:4xx"),
+        *("errors:get_player", "errors:other", "slow:other", "limited:public"),
+        *("partner:validation_error", "partner_field:tie", "partner_field:other"),
+    ):
+        assert re.search(rf"^HINCRBY \S+ {name} \d+$", written, re.MULTILINE), name
+
+
+@pytest.mark.parametrize("what", ["path", "code"])
+def test_a_request_counter_that_holds_what_was_sent_is_found(
+    player: Player,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    what: str,
+) -> None:
+    if what == "path":
+        monkeypatch.setattr(
+            request_counters, "_names", lambda request, *args: [request.path]
+        )
+    else:
+        monkeypatch.setattr(request_counters, "_known", lambda code, codes: str(code))
+
+    _, problems = _requested(monkeypatch, caplog)
 
     assert any(p.startswith("the cache holds marked text") for p in problems)
 

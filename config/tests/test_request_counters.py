@@ -9,6 +9,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from statistics import median
 from typing import Any
 
@@ -19,10 +20,13 @@ from django.test import Client, RequestFactory
 from django.urls import URLPattern, URLResolver, get_resolver
 from django.urls.resolvers import ResolverMatch
 
-from apps.accounts.tests.factories import UserFactory
+from apps.operations.models import Sample
+from apps.operations.services import take_samples
 from apps.partners.auth import PartnerAuth
+from apps.players.tests.factories import PlayerFactory
 from config import counters, request_counters
 from config.api import api
+from config.logging import JsonFormatter
 from config.request_counters import Area, RequestCountersMiddleware
 from config.request_labels import OPERATION_IDS
 from config.tests.counter_store import CounterStore
@@ -696,14 +700,55 @@ def test_the_middleware_is_right_after_the_request_id() -> None:
 
 
 @pytest.mark.django_db
-def test_od3_no_log_line_of_its_own(
-    client: Client, caplog: pytest.LogCaptureFixture
+def test_od3_nothing_that_a_request_sends_is_counted_sampled_or_logged(
+    client: Client,
+    now: list[float],
+    took: list[float],
+    counter_store: CounterStore,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Through the whole of OPEN, with made-up data in each part of a request."""
     caplog.set_level(logging.DEBUG)
-    client.force_login(UserFactory.create())
-    client.get(f"/api/v1/players/{SECRET}?email={SECRET}@example.com")
+    took[0] = 1.5
+    code = str(PlayerFactory.create().public_code)
+    email, token = f"{SECRET}@example.com", "zq0token0zq"
+    sent: dict[str, Any] = {
+        "query_params": {"email": email, "token": token, "code": code},
+        "headers": {"Authorization": f"Bearer {token}", "X-Session-Token": token},
+    }
+    body = {"email": email, "password": token, "code": code}
+    for path in (
+        f"/api/v1/players/{code}",
+        f"/api/v1/players/{email}",
+        f"/nowhere/{code}/{email}/{token}",
+        "/api/v1/status/ratings",
+    ):
+        client.get(path, **sent)
+    for path in (
+        "/_allauth/app/v1/auth/login",
+        "/api/v1/partner/matches",
+        "/oauth/token/",
+        f"/api/v1/matches/{code}",
+    ):
+        client.post(path, body, content_type="application/json", **sent)
+    _look(START)
+    request_counters.flush()
+    take_samples(datetime.fromtimestamp(START + 3600, UTC))
 
-    assert not [r for r in caplog.records if r.name == LOGGER]
+    samples = Sample.objects.values_list("metric", "label", "at", "value")
+    assert {"operation_slow", "partner_errors"} <= {row[0] for row in samples}
+    # The line that OPEN writes for each 4xx names its path, as before (ADR
+    # 0076). It comes from Django's own logger.
+    logged = [r for r in caplog.records if r.name != "django.request"]
+    for text in (
+        "\n".join(counter_store.written),
+        str(list(samples)),
+        "\n".join(f"{r.getMessage()} {r.__dict__}" for r in logged),
+    ):
+        for secret in (SECRET, code, code[2:], token):
+            assert secret not in text
+    lines = "\n".join(JsonFormatter().format(r) for r in caplog.records)
+    assert SECRET not in lines
 
 
 def test_a_read_returns_numbers(counter_store: CounterStore) -> None:
