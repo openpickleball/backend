@@ -134,6 +134,8 @@ def run_check[T](name: str, fn: Callable[[], T]) -> Check[T]:
 def db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
     """``fn`` in its own transaction, under the statement timeout.
 
+    Without the JIT compiler of Postgres: on a long query over many matches it
+    takes longer than the timeout, and saves nothing on one that has to be short.
     ``SET LOCAL`` lasts until the transaction ends, so it is safe behind a
     pool in transaction mode (ADR 0038). Inside an outer transaction (a
     test) ``atomic()`` is a savepoint, and a failed query rolls back only
@@ -145,7 +147,8 @@ def db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"SET LOCAL statement_timeout = {int(OPERATIONS_CHECK_TIMEOUT_MS)}"
+                    f"SET LOCAL statement_timeout = {int(OPERATIONS_CHECK_TIMEOUT_MS)};"
+                    "SET LOCAL jit = off"
                 )
             return fn()
 

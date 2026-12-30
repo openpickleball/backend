@@ -622,6 +622,24 @@ def test_each_database_check_runs_under_the_statement_timeout() -> None:
     assert operations.db_check(show)() == "2s"
 
 
+def test_no_database_check_waits_for_the_compiler_of_postgres() -> None:
+    """With 50,000 matches, Postgres took 3 seconds to compile the query of the
+    counted matches, and half a second to run it (#813)."""
+
+    def show() -> str:
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW jit")
+            row = cursor.fetchone()
+        assert row is not None
+        return str(row[0])
+
+    with connection.cursor() as cursor:
+        # Its default. The root conftest.py turns it off.
+        cursor.execute("SET LOCAL jit = on")
+    assert show() == "on"
+    assert operations.db_check(show)() == "off"
+
+
 def test_a_broker_failure_shows_unavailable_and_the_page_loads(
     staff_client: Client,
     monkeypatch: pytest.MonkeyPatch,
