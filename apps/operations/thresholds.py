@@ -68,6 +68,11 @@ SECURITY_SPIKE_FACTOR: Final = 3
 # How long a spike stays a warning.
 SECURITY_SPIKE_HOURS: Final = 3
 
+# The fewest closed items of a review queue that get a median time to close
+# (#814). A median of one or two describes one item, or the work of one
+# moderator.
+LEAST_CLOSED: Final = 5
+
 
 def email_delay() -> timedelta:
     """How long an email may wait before the public status says delayed."""

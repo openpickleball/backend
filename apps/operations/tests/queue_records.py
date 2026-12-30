@@ -1,0 +1,66 @@
+"""Made-up items of each review queue (#814)."""
+
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any, Final
+
+from django.db.models import Model
+
+from apps.accounts.tests.factories import UserFactory
+from apps.clubs.models import (
+    OrganizerReport,
+    OrganizerReportReason,
+    OrganizerRereview,
+    OrganizerVerificationQuestion,
+    RereviewTrigger,
+)
+from apps.clubs.tests.factories import (
+    ClubPictureReportFactory,
+    ClubReportFactory,
+    OrganizerFactory,
+    OrganizerVerificationRequestFactory,
+)
+from apps.operations.review_queues import QUEUES, ReviewQueue
+from apps.partners.models import ApplicationReview
+from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.players.models import PictureReport, PictureReportReason
+from apps.players.tests.factories import PlayerFactory
+
+QUEUE: Final = {queue.slug: queue for queue in QUEUES}
+
+_MAKERS: Final[dict[str, Callable[[], Any]]] = {
+    "verification_requests": OrganizerVerificationRequestFactory.create,
+    "moderator_questions": lambda: OrganizerVerificationQuestion.objects.create(
+        request=OrganizerVerificationRequestFactory.create(), note="Made up"
+    ),
+    "rereviews": lambda: OrganizerRereview.objects.create(
+        organizer=OrganizerFactory.create(), trigger=RereviewTrigger.ADMIN_ADDED
+    ),
+    "app_reviews": lambda: ApplicationReview.objects.create(
+        application=PartnerApplicationFactory.create(), flag_count=3
+    ),
+    "organizer_reports": lambda: OrganizerReport.objects.create(
+        organizer=OrganizerFactory.create(),
+        reporter=UserFactory.create(),
+        reason=OrganizerReportReason.OTHER,
+    ),
+    "picture_reports": lambda: PictureReport.objects.create(
+        player=PlayerFactory.create(),
+        reporter=UserFactory.create(),
+        reason=PictureReportReason.OTHER,
+        picture_version="0" * 32,
+    ),
+    "club_reports": ClubReportFactory.create,
+    "club_picture_reports": ClubPictureReportFactory.create,
+}
+
+
+def make_item(slug: str, opened: datetime, closed: datetime | None = None) -> Model:
+    """One item of the queue, with the times that it was opened and closed."""
+    queue: ReviewQueue = QUEUE[slug]
+    item: Model = _MAKERS[slug]()
+    times: dict[str, Any] = {queue.opened: opened, queue.closed: closed}
+    if slug == "app_reviews" and closed:
+        times["close_rule"] = "moderator"
+    type(item)._default_manager.filter(pk=item.pk).update(**times)
+    return item
