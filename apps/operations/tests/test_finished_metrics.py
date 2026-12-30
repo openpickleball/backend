@@ -154,10 +154,10 @@ def test_one_collector_reads_finished_metrics_or_none() -> None:
         register(make_metric("a", finished=True), make_metric("b"))
 
 
-@pytest.mark.parametrize("cadence", [Cadence.DAY, Cadence.WEEK])
-def test_a_finished_metric_is_hourly_at_most(cadence: Cadence) -> None:
+def test_a_finished_metric_is_daily_at_most() -> None:
+    register(make_metric("by_day", cadence=Cadence.DAY, finished=True))
     with pytest.raises(ValueError, match="finished"):
-        register(make_metric(cadence=cadence, finished=True))
+        register(make_metric(cadence=Cadence.WEEK, finished=True))
 
 
 # Reading
