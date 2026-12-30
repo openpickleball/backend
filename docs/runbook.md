@@ -470,7 +470,7 @@ The Requests tab of the staff Operations page links here when many requests end 
 **The web processes are full.** Each process handles one request at a time. When all are busy, the next request waits, and players see a slow app. "Most requests at once" shows how many were in use, and of how many.
 
 1. Look at "Most requests over a second". One operation that leads the list points at a slow query. The p50 and p95 charts show it by area only. Look for the operation in Sentry, look at the locks and the connections on the Data stores tab, and look at the CPU of the cluster in the DigitalOcean console.
-2. Look at the charts "Requests per minute by result" and "429 answers by area". Many more requests than usual, with many 429 answers, are one client that asks too much. Its requests are limited already.
+2. Look at the charts "Requests per minute by result, without sign-in" and "429 answers by area, without sign-in". Many more requests than usual, with many 429 answers, are one client that asks too much. Its requests are limited already.
 3. If the traffic is real and stays, raise `WEB_CONCURRENCY` when the memory allows it, or choose a larger size for the `web` component.
 
 **Requests over the time limit.** gunicorn stops a process whose request runs for more than 30 seconds, and starts a new one. The player gets an error.
@@ -484,7 +484,7 @@ The Requests tab of the staff Operations page links here when many requests end 
 
 1. Search the web's log for "The counters were not written" and "The counters were slow". Valkey failed or was slow: see [Common causes](#common-causes).
 2. "The requests were not counted" is an error in OPEN's own code. The requests themselves were answered as usual.
-3. Without any of these lines, restart the `web` component in the App Platform console. Until then nothing else is wrong: the counters never hold up a request.
+3. Without any of these lines, restart the `web` component in the App Platform console. Until then nothing else is wrong: counting a request never holds it up.
 
 ### A data store is filling up
 

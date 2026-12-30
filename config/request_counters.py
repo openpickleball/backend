@@ -229,7 +229,8 @@ def _flush(process: _Process) -> None:
 
 def flush() -> None:
     """Write what this process has counted. It waits for Valkey, at most
-    ``counters.WAIT_SECONDS``, or twice that while the watcher writes."""
+    ``counters.WAIT_SECONDS``. While the watcher writes, it waits for that
+    write first, about 0.35 seconds in all."""
     _flush(_here())
 
 
