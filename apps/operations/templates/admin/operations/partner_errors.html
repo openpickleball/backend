@@ -11,4 +11,4 @@
 {% for name, value in section.field_codes %}<tr><th scope="row">{{ name }}</th><td>{{ value }}</td></tr>
 {% endfor %}</tbody>
 </table>
-{% endif %}<p>In the time range of the charts.{% if section.whole_days %} Today is not in it.{% endif %}{% if section.newest_missing %} The newest requests are unavailable, so the numbers may be too low.{% endif %} All partners together, at most ten codes in each table. A bulk submission counts each match that was refused. "other" is a code that is not in the public list. A refused token or client is not counted here: superusers see those on the Security tab.</p>
+{% endif %}<p>In the time range of the charts.{% if section.whole_days %} Today is not in it.{% endif %}{% if section.newest_missing %} The newest requests are unavailable, so the numbers may be too low.{% endif %} All partners together, at most ten codes in each table. A bulk submission counts each match that was refused. "other" is a code that is not in the public list. A request with a refused token or client, or without a token, is not counted here. Superusers see refused tokens and clients on the Security tab, which leaves out requests without a token.</p>

@@ -24,7 +24,8 @@ at once. A window without ``looks`` was not counted at all, and is a gap.
 
 Never a path as sent, a header, a body, an application, or an Account (OD3).
 The sign-in area is in no ranking and has no count of 429s (OD32). Nor is there
-a code of a refused token, which only superusers may see
+a code of a refused token or an error of OAuth, also not as ``other``: only
+superusers may see how often OPEN refuses a token
 (``config/security_counts.py``, OD26).
 
 Health checks are not counted, but they do keep a process busy. gunicorn
@@ -366,7 +367,9 @@ def _names(
         yield f"slow:{label}"
     if area is Area.PARTNER:
         if response is not None and result is Result.REFUSED:
-            yield from _code_names(*_codes_of(response))
+            answer = _answer(response)
+            if not _is_oauth_error(answer):
+                yield from _code_names(*_codes_of(answer))
         for code, field_codes in getattr(request, _FAILURES, ()):
             yield from _code_names(code, field_codes)
 
@@ -384,21 +387,30 @@ def _known(code: object, codes: frozenset[str]) -> str:
     return code if isinstance(code, str) and code in codes else OTHER
 
 
-def _codes_of(response: HttpResponseBase) -> tuple[object, list[object]]:
-    """The code of an error answer, and those of its fields."""
+def _answer(response: HttpResponseBase) -> dict[str, object]:
+    """The JSON object of an answer, or an empty one."""
     content = getattr(response, "content", b"")
     if response.streaming or len(content) > MAX_ANSWER_BYTES:
-        return None, []
+        return {}
     try:
         answer = json.loads(content)
     except (ValueError, RecursionError):
-        return None, []
-    if not isinstance(answer, dict):
-        return None, []
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def _is_oauth_error(answer: dict[str, object]) -> bool:
+    """Whether OAuth refused a token or a client: ``error`` and no ``code``.
+    By its shape and not by a list, so an error that is new here does not
+    count as ``other``."""
+    return not answer.get("code") and isinstance(answer.get("error"), str)
+
+
+def _codes_of(answer: dict[str, object]) -> tuple[object, list[object]]:
+    """The code of an error answer, and those of its fields."""
     errors = answer.get("errors")
     fields = errors if isinstance(errors, list) else []
-    # ``/oauth/token/`` answers as OAuth says, with ``error``.
-    return answer.get("code") or answer.get("error"), [
+    return answer.get("code"), [
         one.get("code") for one in fields if isinstance(one, dict)
     ]
 

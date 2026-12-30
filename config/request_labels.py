@@ -187,8 +187,8 @@ OPERATION_IDS: Final = (
     "withdraw_void_dispute",
 )
 
-# The ``code`` of an error answer that a partner can get, and the ``error`` of
-# ``/oauth/token/`` (config/error_codes.py).
+# The ``code`` of an error answer that a partner can get
+# (config/error_codes.py).
 PARTNER_CODES: Final = (
     "bad_request",
     "conflict",
@@ -205,21 +205,11 @@ PARTNER_CODES: Final = (
     "webhook_event_not_chosen",
 )
 
-# The codes of a refused token or client. They are not counted here, also not
-# as ``other``: how often OPEN refuses one is on the Security tab, which only
-# superusers see (#816, OD26).
-TOKEN_REFUSALS: Final = frozenset(
-    {
-        "insufficient_scope",
-        "invalid_client",
-        "invalid_grant",
-        "invalid_request",
-        "invalid_scope",
-        "unauthorized",
-        "unauthorized_client",
-        "unsupported_grant_type",
-    }
-)
+# The codes of a refused access token. They are not counted here, also not as
+# ``other``: how often OPEN refuses a token is on the Security tab, which only
+# superusers see (#816, OD26). The errors of OAuth are left out too, by the
+# shape of their answer (config/request_counters.py), so they need no list.
+TOKEN_REFUSALS: Final = frozenset({"insufficient_scope", "unauthorized"})
 
 # The ``code`` of one field in such an answer.
 PARTNER_FIELD_CODES: Final = (

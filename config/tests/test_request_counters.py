@@ -389,6 +389,7 @@ def test_a_refused_partner_request_counts_its_code_and_field_codes_once(
         HttpResponse(json.dumps({"code": SECRET}), status=400),
         HttpResponse(json.dumps({"code": ["tie"]}), status=400),
         HttpResponse(json.dumps({"code": None, "errors": SECRET}), status=400),
+        HttpResponse(json.dumps({"error": [SECRET]}), status=400),
         HttpResponse(json.dumps([SECRET]), status=400),
         HttpResponse(b"\xff\xfe not json", status=400),
         HttpResponse("[" * 60_000, status=400),

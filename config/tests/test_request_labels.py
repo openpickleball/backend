@@ -47,7 +47,7 @@ def test_od2_every_operation_id_is_listed() -> None:
 
 
 def test_od2_every_error_code_a_partner_can_get_is_listed() -> None:
-    codes = {entry.code for entry in (*API_ERROR_CODES, *TOKEN_ERROR_CODES)}
+    codes = {entry.code for entry in API_ERROR_CODES}
     refusals = request_labels.TOKEN_REFUSALS
     _check(tuple(sorted(refusals)), codes & refusals, "TOKEN_REFUSALS")
     _check(request_labels.PARTNER_CODES, codes - refusals, "PARTNER_CODES")
@@ -58,17 +58,16 @@ def test_od2_every_error_code_a_partner_can_get_is_listed() -> None:
     )
 
 
-def test_od26_the_codes_of_a_refused_token_are_no_label() -> None:
-    """Superusers alone see how often OPEN refused one (#816). A new OAuth
-    error goes in ``TOKEN_REFUSALS``, never in ``PARTNER_CODES``."""
-    # Two answers of the token endpoint that refuse the request, not the token.
-    not_a_token = {"throttled", "too_large"}
-    oauth = {entry.code for entry in TOKEN_ERROR_CODES} - not_a_token
+def test_od26_a_token_error_is_a_label_or_on_the_security_tab() -> None:
+    """Never both: superusers alone see how often OPEN refused a token (#816).
+    An error of OAuth is left out on purpose, and goes in ``REASONS``."""
+    labels = set(request_labels.PARTNER_CODES)
     refused = set(REASONS[Kind.PARTNER_TOKENS]) - {OTHER}
 
-    assert not (oauth | refused) & set(request_labels.PARTNER_CODES)
-    assert oauth <= request_labels.TOKEN_REFUSALS
-    assert "unauthorized" in request_labels.TOKEN_REFUSALS
+    assert not labels & refused
+    assert {entry.code for entry in TOKEN_ERROR_CODES} <= labels | refused
+    # The two codes of the API that refuse a token.
+    assert {"insufficient_scope", "unauthorized"} == request_labels.TOKEN_REFUSALS
 
 
 def test_the_names_load_nothing_else() -> None:

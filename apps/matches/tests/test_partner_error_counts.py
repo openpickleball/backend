@@ -11,6 +11,7 @@ from django.test import Client
 
 from apps.matches.tests.test_partner_api import MATCHES, Scene, _headers, _scene
 from apps.matches.tests.test_partner_bulk_submission import _bulk
+from apps.partners.views import oauth_endpoint_throttle
 from config import request_counters
 from config.request_labels import PARTNER_FIELD_CODES
 from config.tests.counter_store import CounterStore
@@ -139,3 +140,16 @@ def test_codes_that_cannot_be_read_do_not_change_the_answer(
     assert len(response.json()["succeeded"]) == 1
     assert "The requests were not counted: ValueError" in caplog.text
     assert "quillfeather" not in caplog.text
+
+
+def test_a_token_request_over_the_limit_counts_its_code(
+    codes: Callable[[], dict[str, int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It refuses the request and not the token, and has a ``code``."""
+    monkeypatch.setattr(oauth_endpoint_throttle, "allow_request", lambda request: False)
+    monkeypatch.setattr(oauth_endpoint_throttle, "wait", lambda: 1.0)
+
+    response = Client().post("/oauth/token/")
+
+    assert response.status_code == 429
+    assert codes() == {"partner:throttled": 1}
