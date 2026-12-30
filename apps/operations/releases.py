@@ -11,7 +11,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
@@ -22,6 +22,9 @@ from django.utils import timezone
 from apps.charts.components import Marker
 from apps.operations.models import ReleaseKind, ReleaseMarker, is_release
 from apps.operations.services import DAILY_SAMPLE_DAYS
+
+if TYPE_CHECKING:
+    from apps.operations.dashboard import View
 
 logger = logging.getLogger(__name__)
 
@@ -132,3 +135,15 @@ def release_markers(since: datetime) -> tuple[Marker, ...]:
         Marker(at, f"Release {short(value)}")
         for at, value in rows.order_by("at").values_list("at", "value")
     )
+
+
+# The longest step of a chart. One in a shorter range begins before it.
+_LONGEST_STEP: Final = timedelta(days=7)
+
+
+def page_markers(view: "View") -> tuple[Marker, ...]:
+    """The releases for every chart of one page, read once. Empty when they
+    cannot be read, so the charts still draw. A chart leaves out those from
+    before its first step."""
+    since = view.now - view.time_range.length - _LONGEST_STEP
+    return view.check("release_history", lambda: release_markers(since)).value or ()
