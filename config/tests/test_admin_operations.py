@@ -343,6 +343,7 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     assert "Nothing in this time range." in pages["activity"]
     totals = _section(pages["totals"], "facts")
     assert "Accounts 0 on" in totals
+    assert "Rated players Singles: 0, doubles: 0 on" in totals
     assert "Data exports waiting None" in totals
     builds = _section(pages["totals"], "data-export-builds")
     assert "Runs that ended without an error 0" in builds

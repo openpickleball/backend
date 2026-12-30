@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
-from apps.charts.components import ChartKind, ChartSeries, value_text
+from apps.charts.components import ChartKind, ChartSeries, Point, value_text
 from apps.operations import services
 from apps.operations.collectors import (
     ACCOUNT_DELETIONS,
@@ -28,7 +28,10 @@ from apps.operations.collectors import (
     ORGANIZERS_TOTAL,
     PARTNER_APPS_TOTAL,
     PICTURES_TO_DELETE,
+    PLAYERS_TOTAL,
     PROFILE_PICTURES_TOTAL,
+    PROVISIONAL_RATINGS,
+    SETTLED_RATINGS,
     TASK_COUNTS,
     TASK_FAILURES,
     TASK_SECONDS,
@@ -78,13 +81,27 @@ APP_STATES: Final[Mapping[str, str]] = {
     "revoked": "Revoked",
 }
 
+RATED_FORMATS: Final[Mapping[str, str]] = {"singles": "Singles", "doubles": "Doubles"}
+
+# The daily and weekly metrics that the tab reads, and who may see what it shows
+# of each. The last three belong to the Ratings tab (#812), so nothing is stored
+# twice. All staff may see the provisional ratings alone, but here they are part
+# of a number that needs the permission of the settled ones.
+VIEW_RATED: Final = SETTLED_RATINGS.seen_by
+_READ: Final = (
+    *((metric, metric.seen_by) for metric in TOTALS if metric.cadence.daily),
+    (PLAYERS_TOTAL, PLAYERS_TOTAL.seen_by),
+    (PROVISIONAL_RATINGS, VIEW_RATED),
+    (SETTLED_RATINGS, VIEW_RATED),
+)
+
 
 # The latest totals
 
 
 def _days(view: View) -> dict[tuple[str, str], tuple[date, float]]:
     """The newest row of each daily and weekly total this person may see."""
-    names = [m.name for m in TOTALS if m.cadence.daily and view.may_see(m.seen_by)]
+    names = [metric.name for metric, seen_by in _READ if view.may_see(seen_by)]
     since = _oldest_day(WEEKLY_TOTAL_KNOWN_FOR, view)
     return view.need("latest_totals", lambda: services.read_latest_days(names, since))
 
@@ -127,15 +144,28 @@ def _in_the_week_before(title: str, metric: Metric, note: str = "") -> Fact:
     return Fact(title, metric.seen_by, read)
 
 
+def _split_text(
+    day: date, values: Mapping[str, float], names: Mapping[str, str]
+) -> str:
+    parts = ", ".join(f"{name}: {values[label]:,.0f}" for label, name in names.items())
+    return f"{parts[0]}{parts[1:].lower()} on {day}"
+
+
 def _split(title: str, metric: Metric, names: Mapping[str, str]) -> Fact:
     def read(view: View) -> str:
-        day, values = _latest(metric, view)
-        parts = ", ".join(
-            f"{name}: {values[label]:,.0f}" for label, name in names.items()
-        )
-        return f"{parts[0]}{parts[1:].lower()} on {day}"
+        return _split_text(*_latest(metric, view), names)
 
     return Fact(title, metric.seen_by, read)
+
+
+def _rated_text(view: View) -> str:
+    """Each rating is provisional or settled, so together they are all."""
+    day, provisional = _latest(PROVISIONAL_RATINGS, view)
+    other_day, settled = _latest(SETTLED_RATINGS, view)
+    if day != other_day:
+        raise Unavailable
+    values = {label: provisional[label] + settled[label] for label in RATED_FORMATS}
+    return _split_text(day, values, RATED_FORMATS)
 
 
 def _exports_text(view: View) -> str:
@@ -152,6 +182,8 @@ def _exports_text(view: View) -> str:
 
 FACTS: Final = (
     _total("Accounts", ACCOUNTS_TOTAL),
+    _total("Players", PLAYERS_TOTAL),
+    Fact("Rated players", VIEW_RATED, _rated_text),
     _in_the_week_before("New Accounts", NEW_ACCOUNTS),
     # The number also holds what OD7 left out before. Never say more than this.
     _in_the_week_before(
@@ -178,6 +210,26 @@ def _named(names: Mapping[str, str]) -> Callable[[Sequence[Series]], list[ChartS
     return lambda found: [ChartSeries(names[one.label], one.points) for one in found]
 
 
+def _rated(found: Sequence[Series]) -> list[ChartSeries]:
+    """The provisional and the settled ratings of each format as one line. A gap
+    in either is a gap, never a part of the number (OD21). A series without a row
+    for today ends yesterday, and then so does the sum."""
+    lines = []
+    for label, name in RATED_FORMATS.items():
+        both = [one.points for one in found if one.label == label]
+        lines.append(ChartSeries(name, tuple(map(_sum, zip(*both, strict=False)))))
+    return lines
+
+
+def _sum(points: Sequence[Point]) -> Point:
+    values = [point.value for point in points if point.value is not None]
+    return Point(
+        points[0].at,
+        sum(values) if len(values) == len(points) else None,
+        any(point.incomplete for point in points),
+    )
+
+
 def _states(
     chart_id: str, metric: Metric, y_label: str, names: Mapping[str, str]
 ) -> HistoryChart:
@@ -200,6 +252,7 @@ CHARTS: Final = (
         "Total",
         series_label="Accounts",
         also=(
+            (PLAYERS_TOTAL.name, "Players"),
             (LINKED_APPS_TOTAL.name, "Linked apps"),
             (PROFILE_PICTURES_TOTAL.name, "Profile pictures"),
             (PICTURES_TO_DELETE.name, "Pictures waiting to be deleted"),
@@ -212,6 +265,14 @@ CHARTS: Final = (
         "Accounts",
         series_label="New Accounts",
         also=((ACCOUNT_DELETIONS.name, "Deletions"),),
+    ),
+    HistoryChart(
+        "rated-players",
+        "Rated players",
+        PROVISIONAL_RATINGS.name,
+        "Players",
+        also=((SETTLED_RATINGS.name, ""),),
+        drawn=Drawn(Unit.COUNT, _rated, seen_by=VIEW_RATED),
     ),
     _states("organizers-by-state", ORGANIZERS_TOTAL, "Organizers", ORGANIZER_STATES),
     _states("partner-apps-by-state", PARTNER_APPS_TOTAL, "Partner apps", APP_STATES),

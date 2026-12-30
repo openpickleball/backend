@@ -343,7 +343,8 @@ class HistoryChart:
     ``also`` adds more metrics without labels, each with the name of its line.
     They share the unit and the cadence of the first one, but each has its own
     ``seen_by``. A person gets the lines they may see, and nothing says that
-    there are others (#814). So the title must name none of them.
+    there are others (#814). So the title must name none of them. A metric with
+    labels fits only when ``drawn`` works the lines out from all of them.
 
     ``usual`` adds the usual range at each hour of the day, as two more lines
     (#816). It is for an hourly total without labels, and shows only while a

@@ -15,7 +15,12 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.charts.components import ChartKind, TimeChart
 from apps.operations import services, totals_tab
-from apps.operations.collectors import TOTALS
+from apps.operations.collectors import (
+    PLAYERS_TOTAL,
+    PROVISIONAL_RATINGS,
+    SETTLED_RATINGS,
+    TOTALS,
+)
 from apps.operations.dashboard import Page, View, build_page
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import Cadence
@@ -33,6 +38,8 @@ MONDAY = date(2026, 12, 28)
 DAY = timedelta(days=1)
 BUILD = "apps.exports.tasks.build_data_export"
 
+# What the tab reads: its own totals, and three that the Ratings tab has too.
+SHOWN = (*TOTALS, PLAYERS_TOTAL, PROVISIONAL_RATINGS, SETTLED_RATINGS)
 # What each permission shows: its facts, and the lines of the shared charts.
 MINE: dict[str, set[str]] = {
     "accounts.view_user": {
@@ -41,7 +48,12 @@ MINE: dict[str, set[str]] = {
         "Account deletions",
         "Data exports waiting",
     },
-    "players.view_player": {"Profile pictures", "Pictures waiting to be deleted"},
+    "players.view_player": {
+        "Players",
+        "Rated players",
+        "Profile pictures",
+        "Pictures waiting to be deleted",
+    },
     "partners.view_partnerapplication": {"Linked apps", "Partner apps"},
     "clubs.view_organizer": {"Organizers"},
     "clubs.view_club": {"Clubs"},
@@ -55,7 +67,7 @@ CHART_TITLES: dict[str, set[str]] = {
         "Data exports waiting",
         "Age of the oldest waiting data export",
     },
-    "players.view_player": {"Totals, counted each week"},
+    "players.view_player": {"Totals, counted each week", "Rated players"},
     "partners.view_partnerapplication": {
         "Totals, counted each week",
         "Partner apps by review state",
@@ -113,7 +125,7 @@ def _store_each_total() -> dict[str, int]:
     """A number for each series, none twice, by metric."""
     stored = {}
     number = 71_001
-    for metric in TOTALS:
+    for metric in SHOWN:
         stored[metric.name] = number
         for label in metric.labels:
             if metric.cadence.daily:
@@ -138,7 +150,7 @@ def test_od26_each_permission_shows_its_own_parts_alone(
     other_charts = set().union(*CHART_TITLES.values()) - SHARED
     other_charts -= CHART_TITLES[permission]
     other_numbers = {
-        f"{numbers[metric.name]:,}" for metric in TOTALS if metric.seen_by != permission
+        f"{numbers[metric.name]:,}" for metric in SHOWN if metric.seen_by != permission
     }
 
     page = _page(user)
@@ -208,7 +220,16 @@ def test_od26_only_what_the_person_may_see_is_read(
 
     _page(_staff("clubs.view_club", "players.view_player"))
 
-    assert asked == [{"clubs_total", "profile_pictures_total", "pictures_to_delete"}]
+    assert asked == [
+        {
+            "clubs_total",
+            "players_total",
+            "provisional_ratings",
+            "settled_ratings",
+            "profile_pictures_total",
+            "pictures_to_delete",
+        }
+    ]
 
 
 def test_nothing_is_counted_while_the_page_loads() -> None:
@@ -230,7 +251,7 @@ def test_nothing_is_counted_while_the_page_loads() -> None:
 def test_the_tab_draws_each_total_and_nothing_else() -> None:
     drawn = [name for chart in totals_tab.CHARTS for name in chart.metrics]
 
-    assert sorted(drawn) == sorted(metric.name for metric in TOTALS)
+    assert sorted(drawn) == sorted(metric.name for metric in SHOWN)
 
 
 # The facts
@@ -245,6 +266,7 @@ def superuser() -> User:
 def test_the_latest_totals(superuser: User) -> None:
     for name, value in {
         "accounts_total": 1234,
+        "players_total": 1240,
         "new_accounts": 5,
         "account_deletions": 1,
         "linked_apps_total": 60,
@@ -266,11 +288,16 @@ def test_the_latest_totals(superuser: User) -> None:
         ("not_requested", "requested", "approved", "suspended", "revoked"), 1
     ):
         _daily("partner_apps_total", number, MONDAY, label)
+    for label, provisional, settled in (("singles", 2, 1100), ("doubles", 0, 7)):
+        _daily("provisional_ratings", provisional, label=label)
+        _daily("settled_ratings", settled, label=label)
     Sample.objects.create(metric="data_exports_waiting", at=HOUR, value=2)
     Sample.objects.create(metric="oldest_data_export_age", at=HOUR, value=90)
 
     assert _facts(superuser) == {
         "Accounts": "1,234 on 2026-12-28",
+        "Players": "1,240 on 2026-12-28",
+        "Rated players": "Singles: 1,102, doubles: 7 on 2026-12-30",
         "New Accounts": "5 from 2026-12-21 to 2026-12-27",
         "Account deletions": "1 from 2026-12-21 to 2026-12-27. Deletions also hold "
         "Accounts that a moderator removed.",
@@ -303,6 +330,7 @@ def test_od21_nothing_stored_is_unavailable_and_not_zero(superuser: User) -> Non
     ("metric", "title", "known", "too_old"),
     [
         ("accounts_total", "Accounts", TODAY - 8 * DAY, TODAY - 9 * DAY),
+        ("players_total", "Players", TODAY - 8 * DAY, TODAY - 9 * DAY),
         ("clubs_total", "Clubs", TODAY - DAY, TODAY - 2 * DAY),
     ],
 )
@@ -397,6 +425,70 @@ def test_each_range_has_whole_weeks_and_days(
     assert weekly.series[0].points[-1].at.date() == MONDAY
     assert {len(line.points) for line in daily.series} == {days}
     assert daily.series[0].points[-1].at.date() == TODAY
+
+
+# Rated players
+
+
+def _ratings(day: date, provisional: float | None, settled: float | None) -> None:
+    for label in ("singles", "doubles"):
+        if provisional is not None:
+            _daily("provisional_ratings", provisional, day, label)
+        if settled is not None:
+            _daily("settled_ratings", settled, day, label)
+
+
+def test_rated_players_are_the_provisional_and_the_settled_ones(
+    superuser: User,
+) -> None:
+    _daily("provisional_ratings", 2, label="singles")
+    _daily("settled_ratings", 30, label="singles")
+    _daily("provisional_ratings", 5, label="doubles")
+    _daily("settled_ratings", 40, label="doubles")
+
+    chart = _charts(superuser, TimeRange.WEEK)["Rated players"]
+
+    assert chart.kind == ChartKind.LINE
+    assert [(line.label, line.points[-1].value) for line in chart.series] == [
+        ("Singles", 32),
+        ("Doubles", 45),
+    ]
+
+
+@pytest.mark.parametrize(("provisional", "settled"), [(3, None), (None, 3)])
+def test_od21_a_gap_in_either_is_a_gap_in_the_rated_players(
+    superuser: User, provisional: float | None, settled: float | None
+) -> None:
+    _ratings(TODAY - 3 * DAY, 1, 2)
+    _ratings(TODAY - 2 * DAY, provisional, settled)
+    _ratings(TODAY - DAY, 4, 5)
+    _ratings(TODAY, provisional, settled)
+
+    chart = _charts(superuser, TimeRange.WEEK)["Rated players"]
+
+    for line in chart.series:
+        # Today has only one of the two so far, which is not yet a gap.
+        assert line.points[-1].at.date() == TODAY - DAY
+        assert [point.value for point in line.points[-3:]] == [3, None, 9]
+    # The newest of the two are of different days, so there is no sum of them.
+    assert _facts(superuser)["Rated players"] == "unavailable"
+
+
+def test_od26_the_open_provisional_ratings_do_not_open_the_rated_players(
+    client: Client,
+) -> None:
+    """All staff see the provisional ones on the Ratings tab. Here they are part
+    of a guarded number."""
+    _store_each_total()
+    user = _staff("clubs.view_club")
+    client.force_login(user)
+
+    page = _page(user)
+
+    assert {row.title for row in page.facts} == {"Clubs"}
+    assert {chart.title for chart in page.charts} == {"Totals, counted each day"}
+    html = client.get(page_url("totals", TimeRange.DAY), headers=REFRESH)
+    assert "rated" not in html.content.decode().lower()
 
 
 # The builds of the data exports

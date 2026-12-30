@@ -20,10 +20,17 @@ from apps.clubs.models import Club, Organizer
 from apps.clubs.tests.factories import ClubFactory, OrganizerFactory, closed_organizer
 from apps.events.tests.factories import EventFactory
 from apps.exports.models import DataExport, ExportStatus
-from apps.operations import registry
+from apps.operations import registry, totals_tab
 from apps.operations.collectors import TOTALS
 from apps.operations.models import DailySample
-from apps.operations.registry import SUPERUSERS, Cadence, Collector, Combine, Unit
+from apps.operations.registry import (
+    ALL_STAFF,
+    SUPERUSERS,
+    Cadence,
+    Collector,
+    Combine,
+    Unit,
+)
 from apps.operations.services import take_samples
 from apps.operations.tests.registering import restored_registry
 from apps.partners.models import LinkConsent, PartnerApplication
@@ -49,6 +56,7 @@ VIEW_ACCOUNTS = "accounts.view_user"
 VIEW_APPS = "partners.view_partnerapplication"
 VIEW_PLAYERS = "players.view_player"
 ORGANIZER_STATES = ("verified", "in_trial", "unverified", "closed")
+OFFICIAL = ("singles", "doubles")
 APP_STATES = ("not_requested", "requested", "approved", "suspended", "revoked")
 
 # The whole list of what the tab may store: the cadence, how it combines, who
@@ -77,6 +85,14 @@ ALLOWED = {
     "pictures_to_delete": (Cadence.WEEK, Combine.LAST, VIEW_PLAYERS, ("",)),
     "data_exports_waiting": (Cadence.HOUR, Combine.HIGHEST, VIEW_ACCOUNTS, ("",)),
     "oldest_data_export_age": (Cadence.HOUR, Combine.HIGHEST, VIEW_ACCOUNTS, ("",)),
+}
+
+# Metrics of the Ratings tab (#812) that this tab shows too, and stores nothing
+# for. A deletion lowers the first, so it is weekly.
+REUSED = {
+    "players_total": (Cadence.WEEK, Combine.LAST, VIEW_PLAYERS, ("",)),
+    "provisional_ratings": (Cadence.DAY, Combine.LAST, ALL_STAFF, OFFICIAL),
+    "settled_ratings": (Cadence.DAY, Combine.LAST, VIEW_PLAYERS, OFFICIAL),
 }
 
 
@@ -145,6 +161,16 @@ def test_od8_each_total_has_its_cadence_and_its_permission() -> None:
     assert units.pop("oldest_data_export_age") is Unit.SECONDS
     assert set(units.values()) == {Unit.COUNT}
     assert SUPERUSERS not in {metric.seen_by for metric in TOTALS}
+
+
+def test_od8_the_tab_draws_these_series_and_no_others() -> None:
+    drawn = {name for chart in totals_tab.CHARTS for name in chart.metrics}
+    found = {
+        metric.name: (metric.cadence, metric.combine, metric.seen_by, metric.labels)
+        for metric in map(registry.get_metric, drawn)
+    }
+
+    assert found == ALLOWED | REUSED
 
 
 # Accounts

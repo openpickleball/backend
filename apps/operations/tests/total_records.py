@@ -2,7 +2,13 @@
 
 from datetime import datetime, timedelta
 
-from apps.operations.collectors import TASKS_ENDED, TOTALS
+from apps.operations.collectors import (
+    PLAYERS_TOTAL,
+    PROVISIONAL_RATINGS,
+    SETTLED_RATINGS,
+    TASKS_ENDED,
+    TOTALS,
+)
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import floor
 
@@ -10,7 +16,7 @@ from apps.operations.registry import floor
 def store_empty_totals(now: datetime) -> None:
     """Zero for every total, and an hour in which the worker ran nothing."""
     zeros = dict.fromkeys(("minimum", "average", "maximum", "last", "total"), 0)
-    for metric in TOTALS:
+    for metric in (*TOTALS, PLAYERS_TOTAL, PROVISIONAL_RATINGS, SETTLED_RATINGS):
         at = floor(now, metric.cadence.value)
         for label in metric.labels:
             if metric.cadence.daily:
