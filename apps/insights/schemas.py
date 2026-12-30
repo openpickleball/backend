@@ -571,7 +571,8 @@ class HighlightMatchOut(Schema):
     )
     opponent_rating: float = Field(
         description="The other team's rating just before the match: "
-        f"in doubles, the plain mean of the two players' ratings. {SHOWN_RATING}"
+        f"in doubles, the plain mean of the two players' ratings, each as it "
+        f"is shown. {SHOWN_RATING}"
     )
     opponent_reliability: float = Field(
         description="The reliability of that rating as of just after the match, "
@@ -773,7 +774,8 @@ class MatchMapItemOut(Schema):
     )
     opponent_rating: float = Field(
         description="The other team's rating just before the match: "
-        f"in doubles, the plain mean of the two players' ratings. {SHOWN_RATING}"
+        f"in doubles, the plain mean of the two players' ratings, each as it "
+        f"is shown. {SHOWN_RATING}"
     )
     opponent_reliability: float = Field(
         description="The reliability of opponent_rating as of just after the "

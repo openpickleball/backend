@@ -4917,7 +4917,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings, each as it is shown. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -5942,7 +5942,7 @@
             "type": "string"
           },
           "opponent_rating": {
-            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
+            "description": "The other team's rating just before the match: in doubles, the plain mean of the two players' ratings, each as it is shown. It is never below 2.0. From parameter set v2 on, a rating below 2.5 is compressed to stay at 2.0 or above, so it can differ from the number OPEN calculates with.",
             "title": "Opponent Rating",
             "type": "number"
           },
@@ -20949,7 +20949,7 @@
     },
     "/api/v1/me/insights/highlights": {
       "get": {
-        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each. The groups and the chances use the ratings OPEN calculates with.\nopponent_rating is the rating as it is shown. From parameter set v2 on,\nthe two can differ below 2.5, so the gap between shown ratings can be\nanother one than the group's.\n\nEvery chance and rating is from just before the match. Every\nrecalculation works them out again, so they can change for a past match.\nA value marked provisional has not been through one yet. No OPEN rating is live yet, so label these as not\nfinal, and show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
+        "description": "Your upsets, best wins, and results by rating gap, in one format.\n\nCovers all your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. The answer does not say\nwhich kind of doubles a match was.\n\nAn upset is a match won by a team with under a 40 percent chance, for\nyou (won) or against you (lost). Best wins are your wins against the\nhighest rated teams. rating_gaps sorts your matches into five fixed\ngroups by the other team's rating minus yours, with your wins and losses\nin each. The groups and the chances use the ratings OPEN calculates with.\nopponent_rating is the rating as it is shown. From parameter set v2 on,\nthe two can differ when a player's rating is below 2.5, so the gap\nbetween shown ratings can be another one than the group's.\n\nEvery chance and rating is from just before the match. Every\nrecalculation works them out again, so they can change for a past match.\nA value marked provisional has not been through one yet. No OPEN rating is live yet, so label these as not\nfinal, and show opponent_reliability with opponent_rating.\n\nmatches_left_out counts the matches that are in no part: one whose\nvalues are not worked out yet, one the engine did not count, or one with\na player whose Account is inactive. It never says which. Before the first\nrecalculation, every match can be in it.\n\nIt covers your own matches only, and every part is empty when you have\nno player yet. Not stored by clients: the answer is sent with\nCache-Control: no-store.",
         "operationId": "get_my_highlights",
         "parameters": [
           {

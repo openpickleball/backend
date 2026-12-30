@@ -389,8 +389,8 @@ def get_my_highlights(
     groups by the other team's rating minus yours, with your wins and losses
     in each. The groups and the chances use the ratings OPEN calculates with.
     opponent_rating is the rating as it is shown. From parameter set v2 on,
-    the two can differ below 2.5, so the gap between shown ratings can be
-    another one than the group's.
+    the two can differ when a player's rating is below 2.5, so the gap
+    between shown ratings can be another one than the group's.
 
     Every chance and rating is from just before the match. Every
     recalculation works them out again, so they can change for a past match.

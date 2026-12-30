@@ -148,7 +148,7 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Errors | `EvaluationError` for anything that is not a finite `int` or `float`. The database already refuses a rating that is not finite |
 | Where it is | Merged in openpickleball/engine#250 and released in engine 1.2.0 on 2026-12-29, together with `v2` |
 
-No other engine change is needed. The pin moved to 1.2.0 with this build. After its deploy, a recompute is needed by `docs/engine.md`, even while `v1` stays loaded.
+No other engine change is needed. The pin moved to 1.2.0 with this build. After its deploy, a full replay is needed even while `v1` stays loaded. `docs/engine.md` says how to run it by hand.
 
 A later engine release that changes what `shown_rating` returns would move shown numbers with no replay. Treat that as a new decision with its own record.
 
