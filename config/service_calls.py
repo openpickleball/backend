@@ -22,7 +22,9 @@ those of the service, not of a kind of process.
 
 **The breached password check keeps less** (OD32). Its last call is when
 somebody set a password. So it has no counts and no result, and only the day
-of its last call.
+of its last call. It has a state hash of its own, which expires at a time
+counted from that day: in a shared hash, or with a time to live that starts
+again at each call, Valkey itself would show the time.
 """
 
 import contextlib
@@ -68,6 +70,8 @@ _ANSWERED: Final = frozenset(
 
 # "<service>:last", ":success", ":failures", and ":result"
 STATE: Final = "open-counters:service-state"
+# ":last" and ":failures" of the breached password check
+PASSWORDS_STATE: Final = "open-counters:password-check-state"
 STATE_SECONDS: Final = 30 * 24 * 60 * 60
 _DAY: Final = 24 * 60 * 60
 
@@ -137,9 +141,10 @@ def record(service: Service, result: Result | None, took: float | None = None) -
     """Count one call that took ``took`` seconds.
 
     None as the result counts nothing: the mistake was OPEN's own, or
-    nothing was sent. Counting never fails the caller and holds it up for at
-    most ``counters.WAIT_SECONDS`` (OD18). Only Celery's soft time limit
-    passes through, so call this after what the call led to is stored.
+    nothing was sent. This raises no error of its own and holds the caller up
+    for at most ``counters.WAIT_SECONDS`` (OD18). An exception that a signal
+    raises, such as Celery's soft time limit, passes through. So when the
+    call must not be repeated, first store what it led to.
     """
     try:
         if result is not None and is_on(service):
@@ -162,20 +167,25 @@ def record_at_end(
         record(service, result, took)
 
 
+def _state_key(service: Service) -> str:
+    return PASSWORDS_STATE if service is Service.PASSWORDS else STATE
+
+
 def _commands(service: Service, result: Result, took: float | None) -> list[Command]:
     now = int(_time())
+    state = _state_key(service)
     works = result is Result.SUCCESS
     failures: Command = (
-        ("HSET", STATE, f"{service}:failures", 0)
+        ("HSET", state, f"{service}:failures", 0)
         if works
-        else ("HINCRBY", STATE, f"{service}:failures", 1)
+        else ("HINCRBY", state, f"{service}:failures", 1)
     )
-    expire: Command = ("EXPIRE", STATE, STATE_SECONDS)
     if service is Service.PASSWORDS:
+        day = now // _DAY * _DAY
         return [
-            ("HSET", STATE, f"{service}:last", now // _DAY * _DAY),
+            ("HSET", state, f"{service}:last", day),
             failures,
-            expire,
+            ("EXPIREAT", state, day + STATE_SECONDS),
         ]
     window = counters.window_key("services", now)
     commands: list[Command] = [("HINCRBY", window, f"{service}:{result}", 1)]
@@ -184,13 +194,13 @@ def _commands(service: Service, result: Result, took: float | None) -> list[Comm
         commands.append(("HINCRBY", window, f"{service}:{label}", 1))
     commands += [
         ("EXPIRE", window, counters.KEEP_SECONDS),
-        ("HSET", STATE, f"{service}:last", now),
-        ("HSET", STATE, f"{service}:result", result.value),
+        ("HSET", state, f"{service}:last", now),
+        ("HSET", state, f"{service}:result", result.value),
         failures,
     ]
     if works:
-        commands.append(("HSET", STATE, f"{service}:success", now))
-    return [*commands, expire]
+        commands.append(("HSET", state, f"{service}:success", now))
+    return [*commands, ("EXPIRE", state, STATE_SECONDS)]
 
 
 # Reading. Both raise when Valkey fails.
@@ -210,14 +220,16 @@ class State:
 
 def read_state() -> dict[Service, State]:
     """The state of every service."""
-    [stored] = counters.read([("HGETALL", STATE)])
+    keys = (STATE, PASSWORDS_STATE)
+    found = counters.read([("HGETALL", key) for key in keys])
+    stored = dict(zip(keys, found, strict=True))
 
     def number(service: Service, name: str) -> int | None:
-        text = stored.get(f"{service}:{name}", "")
+        text = stored[_state_key(service)].get(f"{service}:{name}", "")
         return int(text) if text.isdecimal() else None
 
     def result(service: Service) -> Result | None:
-        text = stored.get(f"{service}:result")
+        text = stored[_state_key(service)].get(f"{service}:result")
         return Result(text) if text in set(Result) else None
 
     return {

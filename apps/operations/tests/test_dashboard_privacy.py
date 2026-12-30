@@ -275,18 +275,33 @@ def test_od3_the_service_counters_hold_no_personal_data(
 
 
 def test_od32_the_password_check_leaves_only_its_day(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    written, _ = _called(monkeypatch, caplog)
+    # Every command of a password check, whatever it holds: only its calls are
+    # looked at.
+    commands: list[tuple[Any, ...]] = []
+    real_write = counters.write
 
-    lines = [line for line in written.splitlines() if "password" in line]
-    day = int(timezone.now().timestamp()) // 86400 * 86400
-    state = "open-counters:service-state"
-    assert lines == [
-        f"HSET {state} passwords:last {day}",
-        f"HSET {state} passwords:failures 0",
-        f"HSET {state} passwords:last {day}",
-        f"HINCRBY {state} passwords:failures 1",
+    def write(sent: Any, **options: Any) -> None:
+        if any("password" in str(part) for command in sent for part in command):
+            commands.extend(sent)
+        real_write(sent, **options)
+
+    monkeypatch.setattr(counters, "write", write)
+    now = timezone.now()
+
+    run_marked_calls(now)
+
+    day = int(now.timestamp()) // 86400 * 86400
+    state = "open-counters:password-check-state"
+    expires = ("EXPIREAT", state, day + 30 * 86400)
+    assert commands == [
+        ("HSET", state, "passwords:last", day),
+        ("HSET", state, "passwords:failures", 0),
+        expires,
+        ("HSET", state, "passwords:last", day),
+        ("HINCRBY", state, "passwords:failures", 1),
+        expires,
     ]
 
 

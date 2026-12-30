@@ -178,6 +178,8 @@ def is_breached(password: str) -> bool:
     encoded = password.encode("utf-8")
     digest = hashlib.sha1(encoded, usedforsecurity=False).hexdigest().upper()
     prefix, suffix = digest[:PREFIX_LENGTH], digest[PREFIX_LENGTH:]
+    failure: Exception | None = None
+    count = 0
     try:
         count = _breach_count(fetch_range(prefix), suffix)
     except (BreachServiceError, URLError, HTTPException, OSError, ValueError) as error:
@@ -190,10 +192,11 @@ def is_breached(password: str) -> bool:
             "was accepted.",
             type(error).__name__,
         )
-        service_calls.record(Service.PASSWORDS, _result(error))
-        return False
-    # Never what the answer says, or when it came (ADR 0165, OD32).
-    service_calls.record(Service.PASSWORDS, Result.SUCCESS)
+        failure = error
+    # Never what the answer says, or when it came (ADR 0165, OD32). Outside
+    # the except block, so nothing raised here carries the error's text.
+    result = Result.SUCCESS if failure is None else _result(failure)
+    service_calls.record(Service.PASSWORDS, result)
     return count > 0
 
 

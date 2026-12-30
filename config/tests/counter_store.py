@@ -7,7 +7,7 @@ text, for the privacy test of the Operations dashboard.
 
 from typing import Any, Self
 
-_WRITES = ("HINCRBY", "HSET", "HDEL", "EXPIRE")
+_WRITES = ("HINCRBY", "HSET", "HDEL", "EXPIRE", "EXPIREAT")
 
 
 class CounterStore:
@@ -48,7 +48,8 @@ class CounterStore:
                 if not found:
                     self.hashes.pop(key, None)
                 return int(removed)
-            case "EXPIRE":
+            # Seconds from now, or a time.
+            case "EXPIRE" | "EXPIREAT":
                 if key in self.hashes:
                     self.expires[key] = int(rest[0])
                 return int(key in self.hashes)

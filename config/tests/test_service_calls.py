@@ -21,6 +21,7 @@ from config.tests.counter_store import CounterStore
 NOW = 1_767_000_123.7
 WINDOW = "open-counters:services:1767000000"
 STATE = "open-counters:service-state"
+PASSWORDS_STATE = "open-counters:password-check-state"
 DAY_START = 1_766_966_400
 SECRET = "robin.quillfeather"
 ANSWERED = (Result.SUCCESS, Result.REFUSED, Result.RATE_LIMITED, Result.SERVER_ERROR)
@@ -72,9 +73,9 @@ def test_od32_a_password_check_writes_only_the_day_and_the_failures(
 
     failures = 0 if result is Result.SUCCESS else 1
     assert counter_store.written == [
-        f"{STATE} passwords:last {DAY_START}",
-        f"{STATE} passwords:failures {failures}",
-        f"{STATE} 2592000",
+        f"{PASSWORDS_STATE} passwords:last {DAY_START}",
+        f"{PASSWORDS_STATE} passwords:failures {failures}",
+        f"{PASSWORDS_STATE} {DAY_START + 30 * 24 * 60 * 60}",
     ]
 
 
@@ -190,6 +191,18 @@ def test_the_state_remembers_the_failures_since_the_last_success(
     service_calls.record(Service.EMAIL, Result.SUCCESS, 0.3)
 
     assert service_calls.read_state()[Service.EMAIL].failures == 0
+
+
+def test_the_password_check_is_read_with_the_others(
+    counter_store: CounterStore,
+) -> None:
+    service_calls.record(Service.PASSWORDS, Result.TIMEOUT)
+    counter_store.calls = 0
+
+    state = service_calls.read_state()
+
+    assert state[Service.PASSWORDS] == State(last=DAY_START, failures=1)
+    assert counter_store.calls == 1
 
 
 def test_a_field_that_is_not_known_is_ignored(counter_store: CounterStore) -> None:
