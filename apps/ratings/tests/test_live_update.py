@@ -226,12 +226,12 @@ def test_a_match_the_engine_finds_late_writes_nothing(
         engine_version="9.9.9",
         snapshot=seeded.snapshot,
     )
-    calls: list[tuple[list[str], date]] = []
+    calls: list[tuple[list[str], date, ReplayReason]] = []
     monkeypatch.setattr(
         services,
         "schedule_replay",
-        lambda found, earliest_date, **kwargs: calls.append(
-            (sorted(str(p.public_code) for p in found), earliest_date)
+        lambda found, earliest_date, *, reason: calls.append(
+            (sorted(str(p.public_code) for p in found), earliest_date, reason)
         ),
     )
 
@@ -243,6 +243,7 @@ def test_a_match_the_engine_finds_late_writes_nothing(
         (
             sorted(str(p.public_code) for p in _players(players)),
             PLAYED_ON - timedelta(days=3),
+            ReplayReason.LATE,
         )
     ]
 
