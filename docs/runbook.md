@@ -484,7 +484,7 @@ The Requests tab of the staff Operations page links here when many requests end 
 
 1. Search the web's log for "The counters were not written" and "The counters were slow". Valkey failed or was slow: see [Common causes](#common-causes).
 2. "The requests were not counted" is an error in OPEN's own code. The requests themselves were answered as usual.
-3. Without any of these lines, restart the `web` component in the App Platform console. Until then nothing else is wrong: counting a request never holds it up.
+3. Without any of these lines, restart the `web` component in the App Platform console. Until then nothing else is wrong: counting a request never holds up its answer.
 
 ### A data store is filling up
 

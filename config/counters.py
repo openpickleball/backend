@@ -22,7 +22,7 @@ What a caller of ``write()`` can rely on:
   ``SLOW_SECONDS`` counts, and then starts the same pause. Otherwise a slow
   Valkey would delay every task a little.
 
-The web may write too: gunicorn does not load the app before it forks, so
+The web writes too: gunicorn does not load the app before it forks, so
 the helper thread starts in each web worker, never in the process that forks.
 ``docs/operations-dashboard.md`` has what a write costs there.
 
@@ -34,7 +34,9 @@ the write of another thread. That one takes under ``SLOW_SECONDS``, or else it
 starts the pause and the caller does not write. So the whole wait is at most
 about ``WAIT_SECONDS`` and ``SLOW_SECONDS`` together. Two kinds of process
 have two threads that write. In a web process, the watcher of
-``config/request_counters.py`` writes beside the requests. In the worker's
+``config/request_counters.py`` writes beside the thread of the requests, which
+writes the calls to outside services during a request and the refusals after
+its answer. In the worker's
 main process, Celery fires its timers on a thread of their own as it stops,
 and one of them can report a hard time limit.
 """
