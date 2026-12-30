@@ -42,6 +42,11 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 
 At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, Unavailable, Off, or No recent calls, with the reason in one line and a link to the area's tab. A warning, a problem, or "Unavailable" on a tab links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. "Off" and "No recent calls" have no link. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
 
+- **Requests:** how many requests the web handles, how many end in a server error, how fast each area answers, and how full the web processes are (#808). The status looks at about the past 15 minutes: the last three whole 5 minutes and the one that is going on. See [The web server is slow, failing, or full](#the-web-server-is-slow-failing-or-full).
+  - The totals leave out the sign-in area, and say so. For that area the page shows only its server errors and how fast it answers.
+  - p50 and p95 are estimates. "At most" means the end of the range that the time falls in.
+  - "Most requests at once" needs two numbers to read it: when it equals the number of web processes, all were in use in that second. During a deploy, the old and the new processes both count.
+  - "Refused partner requests" adds up all partners. To find out which one, look at the partner's own report, not here. Refused tokens and clients are left out, and requests without a token too.
 - **Tasks:** the last worker heartbeat, each scheduled task, the workers, the tasks waiting in each queue and whether a worker reads it, what runs now, and how the runs of each task ended (more below). "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear. The tile also warns when many tasks wait in one queue (`apps/operations/thresholds.py`). Whether a worker reads a queue is checked when the page is loaded, not on a refresh, and the page shows the time of the check.
   - **Scheduled tasks** has a row for each entry of the schedule, with those that need a look first. "Late" and "Failing" follow the rules of the alert, see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing). "Never ran" is normal for a new entry, after the first deploy, and after a cache clear, until the entry's first run that succeeds. A later deploy does not cause it, because the times are kept for 30 days.
   - **Running now** shows how long each run has lasted. A rating replay may take 30 minutes. "Never finished" means that its process was killed, for example by a deploy or for lack of memory, or was stopped at its time limit. The section also lists the latest such run of each task in the last 7 days, with the time when it was lost. "Task runs" shows how many there were.
@@ -62,7 +67,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 
 "Unavailable" means a check failed. The reason is in the web logs as `Operations check <name> failed: <exception class>`.
 
-A warning that the last sample is old, or that none is stored, means that `take-operations-samples` has stored nothing for about 15 minutes. The worker is stopped or busy with a long task, or beat is down: look at the heartbeat on the Tasks tab. If the heartbeat is recent and the warning stays for more than 10 minutes, look for the Sentry issue "Operations samples task failed" (step 3). Without one, the worker is behind: look at the Queues table. After a first deploy it goes away within about 5 minutes. Until then the charts end early, and the Tasks tile does not know the queue lengths. A gap in only one chart is a metric that failed (step 3), except in the charts of rates on the Data stores tab: see "Data stores" above. A response time chart on the Services tab also has a gap for each step without calls. A gap in "How busy the worker is" or in "Task runs by how they ended" can also mean that the worker could not write its counters. Search the worker's log for "The counters were not written" and "The counters were slow": Valkey failed or answered slowly, and that process counted nothing for 30 seconds. The web log can have the same lines, because web processes count the calls to outside services. "A task was not counted" is an error in OPEN's own code. The tasks themselves ran as usual.
+A warning that the last sample is old, or that none is stored, means that `take-operations-samples` has stored nothing for about 15 minutes. The worker is stopped or busy with a long task, or beat is down: look at the heartbeat on the Tasks tab. If the heartbeat is recent and the warning stays for more than 10 minutes, look for the Sentry issue "Operations samples task failed" (step 3). Without one, the worker is behind: look at the Queues table. After a first deploy it goes away within about 5 minutes. Until then the charts end early, and the Tasks tile does not know the queue lengths. A gap in only one chart is a metric that failed (step 3), except in the charts of rates on the Data stores tab: see "Data stores" above. A response time chart on the Services tab also has a gap for each step without calls. A gap in "How busy the worker is" or in "Task runs by how they ended" can also mean that the worker could not write its counters. Search the worker's log for "The counters were not written" and "The counters were slow": Valkey failed or answered slowly, and that process counted nothing for 30 seconds. The web log can have the same lines, because web processes count the calls to outside services. A gap in "How busy the web processes are" means the same for the web. "A task was not counted" is an error in OPEN's own code. The tasks themselves ran as usual.
 
 The page is down when OPEN is down. The status page, the App Platform alerts, and Sentry stay the first alarm.
 
@@ -450,6 +455,36 @@ The Release tab warns when the last successful check that OPEN knows of is over 
 1. Look at when `check-status-page-runs` last succeeded, on the Tasks tab. If that is over 15 minutes ago, see to the worker and beat (step 2 of the checks at the top).
 2. If the alert was just switched on, the cache was just cleared, or the worker or beat has just come back, wait 15 minutes for the next run.
 3. If the task runs and the warning stays, search the worker's log for "Status page alert: the runs could not be read". It gives the reason. The Sentry issue follows after about an hour.
+
+### The web server is slow, failing, or full
+
+The Requests tab of the staff Operations page links here when many requests end in a server error, when the web processes are busy at least 80% of the time (a problem from 90%), when a request ran over the time limit, or when the web counted nothing. It judges about the past 15 minutes. The sign-in area has its own limit, because its number of requests is not shown (ADR 0165, OD32).
+
+**Server errors.**
+
+1. Look at "Server errors by area" and at "Most server errors" on the tab: they name the area and the operation. In the second one, "other" is an address outside the API, such as the admin. It leaves out the sign-in area, so for an error there go to step 2.
+2. Open the newest issues in Sentry (step 3), or search the web's log for the errors and their request IDs (step 2).
+3. If they began at a release line in the charts, deploy the release before it: see the README, "Releases and deploys".
+4. If Postgres or Valkey is down, start with [Common causes](#common-causes).
+
+**The web processes are full.** Each process handles one request at a time. When all are busy, the next request waits, and players see a slow app. "Most requests at once" shows how many were in use, and of how many.
+
+1. Look at "Most requests over a second". One operation that leads the list points at a slow query. The p50 and p95 charts show it by area only. Look for the operation in Sentry, look at the locks and the connections on the Data stores tab, and look at the CPU of the cluster in the DigitalOcean console.
+2. Look at the charts "Requests per minute by result, without sign-in" and "429 answers by area, without sign-in". Many more requests than usual, with many 429 answers, are one client that asks too much. Its requests are limited already.
+3. If the traffic is real and stays, raise `WEB_CONCURRENCY` when the memory allows it, or choose a larger size for the `web` component.
+
+**Requests over the time limit.** gunicorn stops a process whose request runs for more than 30 seconds, and starts a new one. The player gets an error.
+
+1. Search the web's log for "WORKER TIMEOUT" at that time. The line "Error handling request" just after it names the address and holds the traceback, which shows where the request was stuck.
+2. Look at the longest open transaction and the locks on the Data stores tab. A request that waits for a lock ends this way.
+
+**Restarts.** A restart without a timeout is a process that ended by itself, most likely for lack of memory. Look at the memory of the `web` component (step 2). The start of a deploy is not counted as a restart.
+
+**The web counted nothing.** If the page opens, the web works, but its counts do not reach Valkey.
+
+1. Search the web's log for "The counters were not written" and "The counters were slow". Valkey failed or was slow: see [Common causes](#common-causes).
+2. "The requests were not counted" is an error in OPEN's own code. The requests themselves were answered as usual.
+3. Without any of these lines, restart the `web` component in the App Platform console. Until then nothing else is wrong: counting a request never holds up its answer.
 
 ### A data store is filling up
 

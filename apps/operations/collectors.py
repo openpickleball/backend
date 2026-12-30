@@ -32,8 +32,21 @@ from apps.operations.registry import (
     floor,
 )
 from apps.operations.thresholds import valkey_limit
-from config import response_times, security_counts, service_calls, task_counters
+from config import (
+    request_counters,
+    response_times,
+    security_counts,
+    service_calls,
+    task_counters,
+)
 from config.counters import WINDOW_SECONDS
+from config.request_counters import Area
+from config.request_labels import (
+    OPERATION_IDS,
+    OTHER,
+    PARTNER_CODES,
+    PARTNER_FIELD_CODES,
+)
 from config.security_counts import REASONS, Kind
 from config.service_calls import Result, Service
 
@@ -626,5 +639,196 @@ def read_security_counts(start: datetime) -> Iterable[Reading]:
             Reading(metric.name, counts.get(f"{kind}:{reason}", 0), reason)
             for kind, metric in SECURITY_REASONS.items()
             for reason in metric.labels
+        ),
+    ]
+
+
+# The requests (#808), from what the web counts (config/request_counters.py)
+
+# All staff see no count that is mostly sign-ins (OD32). So every total but
+# that of the server errors leaves the sign-in area out.
+COUNTED_AREAS: Final = tuple(area for area in Area if area is not Area.SIGN_IN)
+
+
+def _web_metric(
+    name: str,
+    title: str,
+    labels: Iterable[str],
+    typical: float,
+    *,
+    cadence: Cadence = Cadence.HOUR,
+    unit: Unit = Unit.COUNT,
+    combine: Combine = Combine.TOTAL,
+    seen_by: str = ALL_STAFF,
+    ranking: bool = False,
+) -> Metric:
+    return Metric(
+        name=name,
+        title=title,
+        unit=unit,
+        cadence=cadence,
+        combine=combine,
+        seen_by=seen_by,
+        typical=typical,
+        labels=tuple(labels),
+        ranking=ranking,
+        finished=True,
+    )
+
+
+# An average, so that a step with a gap, or one that is not over, still shows
+# the right number for each minute.
+REQUESTS_BY_RESULT: Final = _web_metric(
+    "requests_by_result",
+    "Requests in 5 minutes by result, without sign-in",
+    [result.value for result in request_counters.Result],
+    40,
+    cadence=Cadence.FIVE_MINUTES,
+    combine=Combine.AVERAGE,
+)
+REQUEST_TIMES: Final = _web_metric(
+    "request_times",
+    "Requests by area and response time, without sign-in",
+    [f"{area}.{label}" for area in COUNTED_AREAS for label in response_times.LABELS],
+    3,
+    cadence=Cadence.FIVE_MINUTES,
+)
+WEB_BUSY: Final = _web_metric(
+    "web_busy",
+    "How busy the web processes are",
+    [""],
+    10,
+    cadence=Cadence.FIVE_MINUTES,
+    unit=Unit.PERCENT,
+    combine=Combine.AVERAGE,
+)
+WEB_AT_ONCE: Final = _web_metric(
+    "web_at_once",
+    "Most requests at once, and web processes",
+    ["requests", "processes"],
+    2,
+    cadence=Cadence.FIVE_MINUTES,
+    combine=Combine.HIGHEST,
+)
+# The counts behind p50 and p95 of the sign-in area.
+SIGN_IN_TIMES: Final = _web_metric(
+    "sign_in_times",
+    "Sign-in requests by response time",
+    response_times.LABELS,
+    3,
+    seen_by="accounts.view_user",
+)
+SERVER_ERRORS: Final = _web_metric(
+    "server_errors", "Server errors by area", [area.value for area in Area], 0.2
+)
+RATE_LIMITED_ANSWERS: Final = _web_metric(
+    "rate_limited_answers",
+    "429 answers by area, without sign-in",
+    [area.value for area in COUNTED_AREAS],
+    0.5,
+)
+WEB_RESTARTS: Final = _web_metric(
+    "web_restarts",
+    "Restarts and timeouts of the web processes",
+    ["restarts", "timeouts"],
+    0.2,
+)
+OPERATION_ERRORS: Final = _web_metric(
+    "operation_errors",
+    "Server errors by operation",
+    (*OPERATION_IDS, OTHER),
+    0.01,
+    ranking=True,
+)
+OPERATION_SLOW: Final = _web_metric(
+    "operation_slow",
+    "Slow requests by operation",
+    (*OPERATION_IDS, OTHER),
+    0.02,
+    ranking=True,
+)
+PARTNER_ERRORS: Final = _web_metric(
+    "partner_errors",
+    "Refused partner requests by code",
+    (*PARTNER_CODES, OTHER),
+    0.3,
+    ranking=True,
+)
+PARTNER_FIELD_ERRORS: Final = _web_metric(
+    "partner_field_errors",
+    "Refused fields of partner requests by code",
+    (*PARTNER_FIELD_CODES, OTHER),
+    0.1,
+    ranking=True,
+)
+# Each hourly metric whose number is one counter for each label.
+WEB_COUNTS: Final = (
+    (SIGN_IN_TIMES, f"time:{Area.SIGN_IN}:"),
+    (RATE_LIMITED_ANSWERS, "limited:"),
+    (WEB_RESTARTS, ""),
+    (OPERATION_ERRORS, "errors:"),
+    (OPERATION_SLOW, "slow:"),
+    (PARTNER_ERRORS, "partner:"),
+    (PARTNER_FIELD_ERRORS, "partner_field:"),
+)
+
+
+def highest(counts: Mapping[str, int], word: str) -> int | None:
+    """The highest number of ``<word>:<second>``, or None without one."""
+    return max(
+        (count for name, count in counts.items() if name.startswith(f"{word}:")),
+        default=None,
+    )
+
+
+@collector(REQUESTS_BY_RESULT, REQUEST_TIMES, WEB_BUSY, WEB_AT_ONCE, database=False)
+def read_requests(start: datetime) -> Iterable[Reading]:
+    [window] = request_counters.read_counts([start.timestamp()])
+    counts = Counter(window)
+    # Without a look at any process nothing is known (OD23).
+    if not counts["looks"]:
+        return []
+    at_once = {"requests": float(highest(counts, "on") or 0)}
+    if processes := highest(counts, "up"):
+        at_once["processes"] = processes
+    return [
+        *(
+            Reading(
+                REQUESTS_BY_RESULT.name,
+                sum(counts[f"result:{area}:{result}"] for area in COUNTED_AREAS),
+                result,
+            )
+            for result in REQUESTS_BY_RESULT.labels
+        ),
+        *(
+            Reading(
+                REQUEST_TIMES.name, counts[f"time:{area}:{label}"], f"{area}.{label}"
+            )
+            for area in COUNTED_AREAS
+            for label in response_times.LABELS
+        ),
+        Reading(WEB_BUSY.name, 100 * counts["busy"] / counts["looks"]),
+        *_by_label(WEB_AT_ONCE, at_once),
+    ]
+
+
+@collector(SERVER_ERRORS, *(metric for metric, _ in WEB_COUNTS), database=False)
+def read_request_hour(start: datetime) -> Iterable[Reading]:
+    windows = request_counters.read_counts(_windows(start))
+    if not any(windows):
+        return []
+    # One lost window never hides the others (OD23).
+    counts: Counter[str] = Counter()
+    for window in windows:
+        counts.update(window)
+    return [
+        *(
+            Reading(SERVER_ERRORS.name, counts[f"result:{area}:5xx"], area)
+            for area in SERVER_ERRORS.labels
+        ),
+        *(
+            Reading(metric.name, counts[f"{prefix}{label}"], label)
+            for metric, prefix in WEB_COUNTS
+            for label in metric.labels
         ),
     ]

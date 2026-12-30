@@ -81,6 +81,7 @@ def test_each_tab_has_its_own_short_address() -> None:
     slugs = [tab.slug for tab in TABS]
 
     assert slugs == [
+        "requests",
         "tasks",
         "data-stores",
         "release",

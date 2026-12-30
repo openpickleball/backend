@@ -4,15 +4,15 @@ A process adds to a hash for each 5 minutes, and a collector of the
 Operations dashboard reads it afterwards (OD18, OD23). This module knows how
 to write and read, not what is counted: ``config/task_counters.py`` counts
 the background tasks, ``config/service_calls.py`` the calls to outside
-services, and ``config/security_counts.py`` what OPEN refused, with one hash
-for each hour.
+services, ``config/security_counts.py`` what OPEN refused, with one hash for
+each hour, and ``config/request_counters.py`` the requests.
 
 What a caller of ``write()`` can rely on:
 
 - It never raises an error of its own, whatever Valkey does. An exception
   that a signal raises in the caller, such as Celery's soft time limit,
   passes through.
-- It takes at most ``WAIT_SECONDS``, the connection included. Socket
+- Its own write takes at most ``WAIT_SECONDS``, the connection included. Socket
   timeouts alone cannot promise that, because each part of a slow answer
   starts them again. So the commands run on a helper thread, and the caller
   stops waiting for it. With ``helper=False`` there is no such thread, and
@@ -22,16 +22,23 @@ What a caller of ``write()`` can rely on:
   ``SLOW_SECONDS`` counts, and then starts the same pause. Otherwise a slow
   Valkey would delay every task a little.
 
-The web may write too: gunicorn does not load the app before it forks, so
+The web writes too: gunicorn does not load the app before it forks, so
 the helper thread starts in each web worker, never in the process that forks.
 ``docs/operations-dashboard.md`` has what a write costs there.
 
 A count may be lost, or counted twice when Valkey did the work and its
 answer was lost. Both are accepted (OD23).
 
-Writes of one process run one after the other. The worker's main process may
-have two threads that write: as it stops, Celery fires its timers on a thread
-of their own, and one of them can report a hard time limit.
+Writes of one process run one after the other, so a caller may first wait for
+the write of another thread. That one takes under ``SLOW_SECONDS``, or else it
+starts the pause and the caller does not write. So the whole wait is at most
+about ``WAIT_SECONDS`` and ``SLOW_SECONDS`` together. Two kinds of process
+have two threads that write. In a web process, the watcher of
+``config/request_counters.py`` writes beside the thread of the requests, which
+writes the calls to outside services during a request and the refusals after
+its answer. In the worker's
+main process, Celery fires its timers on a thread of their own as it stops,
+and one of them can report a hard time limit.
 """
 
 import logging
@@ -72,7 +79,7 @@ def window_start(at: float) -> int:
     return int(at // WINDOW_SECONDS * WINDOW_SECONDS)
 
 
-def window_key(kind: Literal["worker", "services"], at: float) -> str:
+def window_key(kind: Literal["worker", "services", "web"], at: float) -> str:
     """The key of one kind of counts for the 5 minutes that hold ``at``."""
     return f"open-counters:{kind}:{window_start(at)}"
 

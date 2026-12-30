@@ -22,7 +22,7 @@ from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingReplayRequest, ReplayReason
-from config import data_stores, operations, service_calls
+from config import data_stores, operations, request_counters, service_calls
 from config.celery import HEARTBEAT_CACHE_KEY
 from config.service_calls import Result, Service
 from config.status_page_alert import LAST_CHECK_CACHE_KEY
@@ -35,6 +35,7 @@ RELEASE = "a-release-is-not-complete"
 CHECKS = "the-status-page-checks-stopped"
 SECURITY = "sign-in-failures-or-refused-requests-spike"
 SERVICES = "an-outside-service-is-failing"
+WEB = "the-web-server-is-slow-failing-or-full"
 STORES = "a-data-store-is-filling-up"
 RUNBOOK_URL = "https://code.example.org/runbook.md"
 
@@ -92,6 +93,13 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(service_calls, "is_on", lambda service: True)
         for _ in range(3 if state == "failing service" else 1):
             service_calls.record(Service.EMAIL, Result.TIMEOUT)
+    if state in ("many server errors", "a timeout"):
+        request_counters._look(request_counters._here(), now.timestamp())
+        request_counters.note("timeouts")
+        if state == "many server errors":
+            fields = [("result:app:5xx", 10)]
+            request_counters._here().add(now.timestamp(), fields)
+        request_counters.flush()
     if state in ("disk almost full", "disk filling up"):
         monkeypatch.setattr(django_settings, "OPERATIONS_POSTGRES_DISK_GIB", 1)
         share = 0.95 if state == "disk almost full" else 0.85
@@ -113,6 +121,10 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 # Every way in which each judge does not say OK.
 STATES = [
+    ("requests", "many server errors", Status.PROBLEM, WEB),
+    ("requests", "a timeout", Status.WARNING, WEB),
+    ("requests", "nothing counted", Status.WARNING, WEB),
+    ("requests", "failed", Status.UNAVAILABLE, PAGE),
     ("tasks", "late heartbeat", Status.PROBLEM, CAUSES),
     ("tasks", "very long queue", Status.PROBLEM, CAUSES),
     ("tasks", "long queue", Status.WARNING, CAUSES),

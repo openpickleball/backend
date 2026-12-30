@@ -1357,9 +1357,12 @@ MIDDLEWARE = [
     # is handled and in the X-Request-ID header (#66, ADR 0076). First, so
     # it covers every other middleware and every response.
     "config.request_id.RequestIdMiddleware",
+    # Counts the requests for the Operations dashboard (#808, ADR 0165). As
+    # early as it can be, so it sees every answer and nearly all of its time.
+    "config.request_counters.RequestCountersMiddleware",
     # The Content Security Policy, Permissions-Policy, and X-Frame-Options
-    # headers (ADR 0040). Right after the request ID, which returns no
-    # response of its own, so every response gets them: static files,
+    # headers (ADR 0040). After the request ID and the counters, which return
+    # no response of their own, so every response gets them: static files,
     # redirects, CORS preflights, health probe answers, and the 413s below
     # included.
     "csp.middleware.CSPMiddleware",

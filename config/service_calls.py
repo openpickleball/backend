@@ -142,9 +142,11 @@ def record(service: Service, result: Result | None, took: float | None = None) -
 
     None as the result counts nothing: the mistake was OPEN's own, or
     nothing was sent. This raises no error of its own and holds the caller up
-    for at most ``counters.WAIT_SECONDS`` (OD18). An exception that a signal
-    raises, such as Celery's soft time limit, passes through. So when the
-    call must not be repeated, first store what it led to.
+    for at most ``counters.WAIT_SECONDS`` (OD18). In a web process it may wait
+    for the write of the request counters first, about 0.35 seconds in all. An
+    exception that a signal raises, such as Celery's soft time limit, passes
+    through. So when the call must not be repeated, first store what it led
+    to.
     """
     try:
         if result is not None and is_on(service):

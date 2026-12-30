@@ -373,10 +373,12 @@ def test_csp_mode(env: dict[str, str], value: str, *, enforced: bool) -> None:
     }
 
 
-def test_the_header_middlewares_wrap_every_middleware_after_the_request_id() -> None:
-    assert settings.MIDDLEWARE[:6] == [
+def test_the_header_middlewares_wrap_every_middleware_that_can_answer() -> None:
+    assert settings.MIDDLEWARE[:7] == [
         # Sets the request ID (#66); it returns no response of its own.
         "config.request_id.RequestIdMiddleware",
+        # Counts the request (#808); it returns no response of its own.
+        "config.request_counters.RequestCountersMiddleware",
         "csp.middleware.CSPMiddleware",
         "config.security_headers.PermissionsPolicyMiddleware",
         "django.middleware.clickjacking.XFrameOptionsMiddleware",

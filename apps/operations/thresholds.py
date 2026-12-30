@@ -41,8 +41,19 @@ SERVICE_QUIET_AFTER: Final = timedelta(days=1)
 # this counts from the start of that day.
 PASSWORDS_QUIET_AFTER: Final = timedelta(days=8)
 
+# The requests of about the past 15 minutes (#808). A share of server errors, in
+# percent, counts only from this many errors on, because one error in a quiet
+# hour is a large share. The sign-in area has limits for the number alone: all
+# staff see its errors but not its requests (OD32), so its share would tell.
+# First choices: no alert sets a limit for any of them.
+ERRORS_WARNING: Final = (1, 3)
+ERRORS_PROBLEM: Final = (5, 5)
+SIGN_IN_ERRORS_WARNING: Final = 3
+SIGN_IN_ERRORS_PROBLEM: Final = 10
+
 # How full the disk, the memory, or the connections of a data store may be, in
 # percent. The DigitalOcean alerts of both clusters are at the first one.
+# The web processes are judged by the same shares (#808).
 FULL_WARNING: Final = 80
 FULL_PROBLEM: Final = 90
 # A transaction open for longer keeps Postgres from cleaning up. The longest

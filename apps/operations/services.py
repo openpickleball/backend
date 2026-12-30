@@ -617,6 +617,19 @@ def read_times(name: str, since: datetime) -> set[datetime]:
     )
 
 
+def windows_without_hour(name: str, now: datetime) -> list[datetime]:
+    """The 5 minutes that the counters still hold and whose hour has no
+    sample of this hourly metric yet. A page adds them to the stored totals.
+
+    An older hour is stored already or stays a gap, here as in the charts.
+    """
+    hour, window = Cadence.HOUR.value, Cadence.FIVE_MINUTES.value
+    first = first_known_step(now, hour)
+    stored = read_times(name, first)
+    starts = [first + n * window for n in range((now - first) // window + 1)]
+    return [at for at in starts if registry.floor(at, hour) not in stored]
+
+
 def last_sample_at() -> datetime | None:
     """The time of the newest sample, to warn about old data (OD25).
 

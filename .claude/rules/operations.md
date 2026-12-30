@@ -5,6 +5,8 @@ paths:
   - "config/data_stores.py"
   - "config/counters.py"
   - "config/task_counters.py"
+  - "config/request_counters.py"
+  - "config/request_labels.py"
   - "config/service_calls.py"
   - "config/security_counts.py"
   - "config/response_times.py"
@@ -28,7 +30,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Write samples and daily rows only through `apps/operations/services.py` (and the seed). Release markers have their own module (see Releases). `save()` and `bulk_create()` refuse a series outside the registry, and check constraints refuse text that is not shaped like a name. `QuerySet.update` and raw SQL skip the first check.
 - `take_samples` lets `SoftTimeLimitExceeded` through: it is an `Exception`, and catching it would run into the hard limit, which kills the worker process. Keep that `except` first.
 - `roll_up` rolls days up oldest first and deletes only after every day succeeded. Never delete samples anywhere else, except in the development seed, which replaces the history.
-- `read_series` is the only read for history charts. `read_totals` (sums over a range) and `read_days` (sums for each UTC day) serve the sections of the Tasks tab, and both leave out what has no row. `read_series` combines in the database, runs one query for each step length (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
+- `read_series` is the only read for history charts. `read_totals` (sums over a range) and `read_days` (sums for each UTC day) serve the sections of the Tasks and Requests tabs, and both leave out what has no row. `read_series` combines in the database, runs one query for each step length (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
 - The series limits (200 every 5 minutes, 1,000 every hour, 1,400 in the daily rows, OD14) are tested. Raising one needs a new size estimate in the pull request.
 - Beat: `take-operations-samples` runs at minute 3 of every 5 with `expire_seconds` 120, and `roll-up-operations-samples` runs daily at 00:27 UTC. Neither has a Sentry cron monitor (OD20): only `worker-heartbeat` has one, and `config/scheduled_jobs.py` reports a late or failing entry (ADR 0169). Keep other entries off the sampling minutes; a test checks it.
 - `queue_length` for `webhooks` often reads 1 with nothing stuck: `send-due-webhook-events` runs each minute, so its message can still wait while the sampler reads. Never set a threshold there at 1.
@@ -43,6 +45,17 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - `TASK_NAMES` are the metrics' labels. A task that beat does not send goes in `OTHER_TASKS`, and every name goes in `reviewed_dashboard.py`. Tests check both.
 - A metric over counters has `finished=True`: the collector gets the start of a step that has ended, and may be asked again for one that had nothing. Return nothing when nothing was counted: no window with any field, or no `ticks` for a number that divides by it. The sampler asks only for steps that the counters still hold whole (`first_known_step()`).
 - Tests get an in-memory store (`counter_store` in the root `conftest.py`). `config/tests/counted_tasks.py` runs a task through the real signals.
+
+### Requests (#808, OD5, OD18, OD32)
+
+- `config/request_counters.py` counts each request in memory, and one watcher thread for each web process writes the counts. Never write to Valkey from a request here. The middleware never changes an answer and never stops an exception, `SystemExit` included.
+- The hooks in `gunicorn.conf.py` import inside the function: the process that forks must load no settings and start no thread.
+- A field holds an area, a result, a range, or a name from `config/request_labels.py`. Never a path, a field's name, a message, or an application. A new operation id or error code goes in that file, and a test says so.
+- Never count the code of a refused token (`TOKEN_REFUSALS`) or an error of OAuth, also not under `other`. An answer under `oauth/` counts only when it has a readable `code`, so never decide there by the `error` or a list: all staff see this tab, and those numbers are for superusers (#816).
+- Never count a 429, a slow request, or an operation of the sign-in area, also not under `other`. Every total for all staff leaves the area out, except server errors. Its p50 and p95 are shown through `percentile_at_most()` only.
+- `Drawn.seen_by` opens a chart of a guarded metric. Use it only for lines that do not tell the counts, with an entry in `reviewed_dashboard.py`.
+- Tests get no watcher thread (`_no_request_counter_thread` in the root `conftest.py`).
+- A test that seeds a history of the whole registry has the marker `operations_history`, which empties the tables afterwards. Its dead rows would slow down the first read of a later test (`apps/operations/tests/history.py`). Tests in `apps/devdata/tests` seed one metric of each kind without it.
 
 ### Releases (#817, OD12)
 

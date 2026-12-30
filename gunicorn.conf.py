@@ -27,6 +27,7 @@ strings, and the app logs every 4xx and 5xx response itself.
 """
 
 import os
+from typing import Any
 
 
 def _whole_number(
@@ -60,3 +61,47 @@ limit_request_field_size = 8190
 
 # gunicorn's own records as JSON lines on stdout.
 logger_class = "config.gunicorn_logging.JsonErrorLogger"
+
+
+# What the Requests tab of the staff dashboard counts (#808, ADR 0165). Each
+# hook imports inside itself and only in a worker: the process that forks the
+# workers must load no settings and start no thread.
+
+
+def _is_loaded(worker: Any) -> bool:
+    """Whether this process is that worker, with the app loaded. gunicorn also
+    calls ``worker_exit`` in the process that forks."""
+    return bool(worker.booted) and worker.pid == os.getpid()
+
+
+def post_worker_init(worker: Any) -> None:
+    from config import request_counters
+
+    try:
+        # The first workers have the ages 1 to ``workers``. A later one
+        # replaces one that ended. Before the start, which may fail.
+        if worker.age > worker.cfg.workers:
+            request_counters.note("restarts")
+        request_counters.start()
+    except Exception as exc:  # Counting must never keep a worker from working.
+        worker.log.warning("Counting did not start: %s", type(exc).__name__)
+
+
+def worker_abort(worker: Any) -> None:
+    """gunicorn ends a worker whose request ran over ``timeout``. It kills the
+    worker a second later, so this must be short."""
+    if not _is_loaded(worker):
+        return
+    from config import request_counters
+
+    try:
+        request_counters.note("timeouts")
+    except Exception as exc:
+        worker.log.warning("A timeout was not counted: %s", type(exc).__name__)
+
+
+def worker_exit(server: Any, worker: Any) -> None:
+    if _is_loaded(worker):
+        from config import request_counters
+
+        request_counters.stop()

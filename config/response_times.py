@@ -22,6 +22,24 @@ def label_for(seconds: float) -> str:
     return OVER
 
 
+def percentile_at_most(counts: Mapping[str, float], share: float) -> float | None:
+    """The end of the range that holds the percentile, in seconds.
+
+    Unlike ``percentile``, it does not change with the number of calls in
+    each range, so it says nothing about how many there were (OD32). The last
+    range has no end, so its start is the answer there.
+    """
+    left = share * sum(counts.get(label, 0) for label in LABELS)
+    if not left:
+        return None
+    for bound in BOUNDS:
+        left -= counts.get(f"to_{bound}ms", 0)
+        # A sum of whole numbers and a share, so allow for rounding.
+        if left <= 1e-9:
+            return bound / 1000
+    return BOUNDS[-1] / 1000
+
+
 def percentile(counts: Mapping[str, float], share: float) -> float | None:
     """About how many seconds ``share`` of the calls took at most.
 

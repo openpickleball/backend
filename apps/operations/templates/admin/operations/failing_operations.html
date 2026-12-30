@@ -1,0 +1,5 @@
+{% load charts %}{% if section.errors.ranked %}{% ranking_chart section.errors %}
+{% else %}<p>No server error is counted in this time range.</p>
+{% endif %}{% if section.slow.ranked %}{% ranking_chart section.slow %}
+{% else %}<p>No request over a second is counted in this time range.</p>
+{% endif %}<p>In the time range of the charts.{% if section.whole_days %} Today is not in it.{% endif %}{% if section.newest_missing %} The newest requests are unavailable, so the numbers may be too low.{% endif %} Each list shows at most ten. "other" is every address without an operation of the API, such as the admin. Sign-in is not counted here: the number of its slow requests would say how many people sign in.</p>

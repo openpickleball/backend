@@ -9,10 +9,11 @@ What the checks do not cover:
 
 - A judge that counts guarded records without asking ``view.may_see``. Its
   sentence is a plain number. ``test_tabs.py`` tests the judges.
-- What the counters of the requests would hold (#808). ``run_marked_tasks``
-  fills those of the worker (#807), ``run_marked_calls`` those of the outside
-  services (#820), ``run_marked_refusals`` those of what OPEN refused (#816),
-  and ``recorded_cache`` sees them all.
+- The rest of OPEN while it answers a request. ``run_marked_requests`` fills
+  the counters of the web (#808) through their own middleware only.
+  ``run_marked_tasks`` fills those of the worker (#807), ``run_marked_calls``
+  those of the outside services (#820), ``run_marked_refusals`` those of what
+  OPEN refused (#816), and ``recorded_cache`` sees them all.
 """
 
 import hashlib
@@ -54,7 +55,8 @@ from django.core.cache.backends.locmem import LocMemCache
 from django.core.files.base import ContentFile
 from django.core.files.storage import InMemoryStorage
 from django.db import connection, models
-from django.test import Client, override_settings
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
@@ -163,6 +165,7 @@ from apps.webhooks.tests.factories import (
 from config import (
     data_stores,
     operations,
+    request_counters,
     security_counts,
     service_calls,
     status_page_alert,
@@ -923,6 +926,63 @@ def _call_each_service(at: datetime) -> None:
     status_page_alert._read(at)
 
 
+def run_marked_requests(at: datetime) -> None:
+    """Requests with marked data in the path, the query, the headers, the body,
+    the answer, and the error, through the counters' middleware (#808).
+
+    They leave each thing that a request can: every area, a slow request, a
+    server error, a 429, and a partner's refused fields.
+    """
+    code = IssuedCode.objects.values_list("code", flat=True).first() or MARK
+    refused = JsonResponse(
+        {
+            "code": "validation_error",
+            "message": MARK,
+            "errors": [
+                {"field": f"body.{MARK}", "code": one, "message": MARK}
+                for one in ("tie", MARK)
+            ],
+        },
+        status=422,
+    )
+
+    def fail(request: HttpRequest) -> HttpResponse:
+        raise RuntimeError(f"{MARK} {request.body!r}")
+
+    clock = itertools.count(step=2)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(request_counters, "_time", at.timestamp)
+        patch.setattr(request_counters, "_clock", lambda: float(next(clock)))
+        for path in (
+            f"/api/v1/players/{code}",
+            "/api/v1/partner/matches",
+            "/api/v1/status/ratings",
+            "/_allauth/app/v1/auth/login",
+            f"/{MARK}/{code}/{MARK}@example.com",
+        ):
+            for answer in (
+                lambda _: HttpResponse(MARK),
+                lambda _: HttpResponse(MARK, status=429),
+                lambda _: refused,
+                fail,
+            ):
+                request = RequestFactory().generic(
+                    "POST" if "matches" in path or "login" in path else "GET",
+                    path,
+                    json.dumps({"email": f"{MARK}@example.com", "code": code}),
+                    content_type="application/json",
+                    query_params={"token": MARK, "email": f"{MARK}@example.com"},
+                    headers={"Authorization": f"Bearer {MARK}", "X-Made-Up": code},
+                    REMOTE_ADDR=IP_ADDRESSES[0],
+                )
+                with suppress(RuntimeError):
+                    request_counters.RequestCountersMiddleware(answer)(request)
+        request_counters._look(request_counters._here(), at.timestamp() // 300 * 300)
+        request_counters.note("restarts")
+        request_counters.note("timeouts")
+        request_counters.flush()
+
+
 def _run_and_die() -> None:
     """The process ends during the run, so its entry stays."""
     with pytest.raises(SystemExit):
@@ -1016,6 +1076,9 @@ def run_collectors() -> None:
     for at in (now - timedelta(days=1, hours=1), now - timedelta(hours=1), now):
         run_marked_calls(at)
         run_marked_refusals(at)
+        run_marked_requests(at)
+        # The last whole 5 minutes, which the last run stores.
+        run_marked_requests(at - timedelta(minutes=5))
     services.take_samples(now - timedelta(days=1))
     # The rates of the data stores need the run 5 minutes before.
     services.take_samples(now - timedelta(minutes=5))
@@ -1071,13 +1134,21 @@ def facts_and_sections(tab: Tab) -> tuple[Fact | Section, ...]:
 def check_open_parts(
     tabs: Iterable[Tab], reviewed: Mapping[tuple[str, str], str]
 ) -> list[str]:
-    """Each fact and section for all staff. This is what finds a new tab
-    without a permission: the server does what the part declares."""
+    """Each fact and section for all staff, and each chart that opens a metric
+    that they may not see. This is what finds a new tab without a permission:
+    the server does what the part declares."""
+    tabs = list(tabs)
     parts = {
         (tab.slug, part.title)
         for tab in tabs
         for part in facts_and_sections(tab)
         if part.seen_by == ALL_STAFF
+    } | {
+        (tab.slug, chart.title)
+        for tab in tabs
+        for chart in tab.charts
+        if chart.seen_by == ALL_STAFF
+        and registry.get_metric(chart.metric).seen_by != ALL_STAFF
     }
     return [
         *(
