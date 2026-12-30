@@ -13,7 +13,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import replace
+from dataclasses import astuple, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,7 +27,9 @@ from django.utils import timezone
 
 from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory
-from apps.operations import match_records, registry
+from apps.emails import tasks as email_tasks
+from apps.emails.models import QueuedEmail
+from apps.operations import delivery_records, match_records, registry
 from apps.operations.collectors import TOTALS
 from apps.operations.dashboard import Drawn, Fact, HistoryChart, Tab
 from apps.operations.registry import ALL_STAFF, SUPERUSERS, Reading, Unit
@@ -65,6 +67,7 @@ from apps.operations.tests.dashboard_privacy import (
     recorded_cache,
     run_collectors,
     run_marked_calls,
+    run_marked_deliveries,
     run_marked_refusals,
     run_marked_requests,
     run_marked_tasks,
@@ -80,7 +83,14 @@ from apps.partners.auth import PartnerAuth
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingReplay
-from config import counters, operations, request_counters, task_counters
+from config import (
+    counters,
+    delivery_counts,
+    operations,
+    request_counters,
+    task_counters,
+)
+from config.delivery_counts import EmailEnd, PushEnd
 from config.service_calls import Service
 
 if TYPE_CHECKING:
@@ -166,6 +176,14 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
     assert files.times
     assert files.errors == {"other": 1}
     assert files.rows["recorded"] == 2
+    hour = registry.floor(now, timedelta(hours=1))
+    of_the_hour = (hour - timedelta(hours=1), hour)
+    tries = delivery_records.webhook_tries(*of_the_hour)
+    assert tries.results["server_error"] == tries.times["to_800ms"] == 3
+    assert tries.retries == 3
+    assert delivery_records.lost_events(*of_the_hour)["failed"] == 3
+    assert delivery_records.waiting_events()
+    assert all(astuple(delivery_records.endpoints(now)))
     assert overdue_questions(now) > 0
     for queue in QUEUES:
         waiting, _ = waiting_and_oldest(queue, now)
@@ -349,6 +367,55 @@ def test_a_service_counter_that_holds_an_error_is_found(
     monkeypatch.setattr(breached, "_result", leak)
 
     _, problems = _called(monkeypatch, caplog)
+
+    assert any(p.startswith("the cache holds marked text") for p in problems)
+
+
+# The counters of what became of emails and pushes (#811)
+
+
+def _delivered(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> tuple[str, list[str]]:
+    caplog.clear()
+    with recorded_cache(monkeypatch) as cached:
+        run_marked_deliveries(timezone.now())
+    return "\n".join(cached), check_written(cached, caplog.records)
+
+
+def test_od3_the_delivery_counters_hold_no_personal_data(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    written, problems = _delivered(monkeypatch, caplog)
+
+    _assert_none(problems)
+    # Every end was counted, so every one was tested.
+    for field in (
+        *(f"email:{end}" for end in EmailEnd),
+        *(f"push:{end}" for end in PushEnd),
+        *(f"account:{end}" for end in EmailEnd),
+    ):
+        assert re.search(rf"^HINCRBY \S+ {field} 1$", written, re.MULTILINE), field
+    for word in ("fcm", "googleapis", "example.com"):
+        assert word not in written
+
+
+@pytest.mark.parametrize("what", ["template", "to"])
+def test_a_delivery_counter_that_holds_what_was_sent_is_found(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, what: str
+) -> None:
+    def leak(template: str) -> str:
+        return str(QueuedEmail.objects.values_list(what, flat=True)[0])
+
+    def count(end: EmailEnd, group: str, **options: Any) -> None:
+        counters.write([("HINCRBY", "made-up", f"{group}:{end}", 1)])
+
+    # A row that is still there when a sent one is gone.
+    QueuedEmail.objects.create(template=f"x/email/{MARK}", to=f"{MARK}@example.com")
+    monkeypatch.setattr(email_tasks, "group_of", leak)
+    monkeypatch.setattr(delivery_counts, "count_email", count)
+
+    _, problems = _delivered(monkeypatch, caplog)
 
     assert any(p.startswith("the cache holds marked text") for p in problems)
 
