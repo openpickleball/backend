@@ -182,7 +182,7 @@ def test_a_match_that_the_engine_refused_in_a_replay_is_not_unrated() -> None:
     assert found["unrated_matches", ""] == found["oldest_unrated_age", ""] == 0
 
 
-def test_the_snapshot_size_is_the_bytes_of_its_text() -> None:
+def test_the_snapshot_size_comes_from_the_bytes_of_its_text() -> None:
     _match(played_on=date(2026, 3, 1))
     recompute_ratings()
     with connection.cursor() as cursor:
@@ -191,7 +191,9 @@ def test_the_snapshot_size_is_the_bytes_of_its_text() -> None:
         )
         [size] = cursor.fetchone()
 
-    assert _read("unrated_matches")["engine_snapshot_size", ""] == size > 100
+    assert operations.unrated_matches().snapshot_bytes == size > 100
+    # Stored rounded up, because the exact size counts players (OD8).
+    assert _read("unrated_matches")["engine_snapshot_size", ""] == 100_000
 
 
 def test_without_a_row_for_the_loaded_config_every_counted_match_waits() -> None:

@@ -87,7 +87,8 @@ class UnratedMatches:
     count: int | None
     # When the oldest one was recorded.
     oldest: datetime | None
-    # Of the engine snapshot, as text.
+    # Of the engine snapshot, as text. The exact size tells how many players
+    # it holds, so it is stored rounded (OD8).
     snapshot_bytes: int
 
 
@@ -189,9 +190,8 @@ def unrated_matches() -> UnratedMatches:
         .values_list("text", flat=True)
         .first()
     )
-    considered = snapshot_considered_match_ids(
-        None if text is None else json.loads(text)
-    )
+    snapshot = None if text is None else json.loads(text)
+    considered = snapshot_considered_match_ids(snapshot)
     found = (
         Match.objects.counted()
         .exclude(public_code__in=considered)
@@ -204,7 +204,7 @@ def unrated_matches() -> UnratedMatches:
     return UnratedMatches(
         count=None if tells_the_total else found["count"],
         oldest=found["oldest"],
-        snapshot_bytes=0 if text is None else len(text.encode()),
+        snapshot_bytes=len(text.encode()) if text and snapshot else 0,
     )
 
 

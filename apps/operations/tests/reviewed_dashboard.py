@@ -348,7 +348,9 @@ REVIEWED_METRICS: Final = {
         seen_by=ALL_STAFF, why="An age by the hour. It names no match."
     ),
     "engine_snapshot_size": ReviewedMetric(
-        seen_by=ALL_STAFF, why="The size of the whole snapshot, never what it holds."
+        seen_by=ALL_STAFF,
+        why="The size of the whole snapshot, rounded up to 100 KB. The exact size "
+        "would tell how many players were rated for the first time.",
     ),
     "provisional_ratings": ReviewedMetric(
         seen_by=ALL_STAFF,
@@ -530,8 +532,8 @@ REVIEWED_OPEN_PARTS: Final = {
     "tell the total of counted matches.",
     ("ratings", "Provisional ratings"): "Totals in singles and in doubles only, "
     "which all staff may see (OD6, OD26).",
-    ("ratings", "Engine snapshot"): "Its size and the time of its last change "
-    "(OD9), never what it holds.",
+    ("ratings", "Engine snapshot"): "Its size, rounded up to 100 KB, and the "
+    "time of its last change (OD9), never what it holds.",
     ("ratings", "Replay requests waiting"): "One total of work that waits, never "
     "by reason.",
     ("ratings", "Last percentile refresh"): "A time that a scheduled task writes.",

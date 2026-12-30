@@ -146,7 +146,7 @@ def test_the_snapshot_shows_its_sampled_size_and_its_last_change(
     assert _fact(staff, "Engine snapshot") == f"size not known, {last}"
 
     _sample("engine_snapshot_size", 2_700_000, datetime(2026, 3, 11, 12, tzinfo=UTC))
-    assert _fact(staff, "Engine snapshot") == f"2.7 MB, {last}"
+    assert _fact(staff, "Engine snapshot") == f"up to 2.7 MB, {last}"
 
 
 def test_the_replay_requests_that_wait_are_one_total(staff: User) -> None:

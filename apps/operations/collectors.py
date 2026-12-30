@@ -13,6 +13,7 @@ finished metrics takes the start of a step that has ended (OD22).
 """
 
 import logging
+import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
@@ -719,7 +720,7 @@ OLDEST_UNRATED_AGE: Final = _ratings_metric(
 )
 ENGINE_SNAPSHOT_SIZE: Final = _ratings_metric(
     "engine_snapshot_size",
-    "Size of the engine snapshot",
+    "Size of the engine snapshot, rounded up to 100 KB",
     typical=3e6,
     unit=Unit.BYTES,
     combine=Combine.LAST,
@@ -807,6 +808,9 @@ def read_replay_requests(now: datetime) -> Iterable[Reading]:
     return [Reading(REPLAY_REQUESTS_WAITING.name, RatingReplayRequest.objects.count())]
 
 
+# One match between new players adds about a kilobyte, so the exact size would
+# tell all staff how many players were rated for the first time (OD8, OD26).
+_SNAPSHOT_SIZE_STEP: Final = 100_000
 # A little over the hour that the key names.
 _UNRATED_READ_KEPT_SECONDS: Final = 3700
 
@@ -833,7 +837,10 @@ def read_unrated_matches(now: datetime) -> Iterable[Reading]:
     return [
         *count,
         Reading(OLDEST_UNRATED_AGE.name, age),
-        Reading(ENGINE_SNAPSHOT_SIZE.name, found.snapshot_bytes),
+        Reading(
+            ENGINE_SNAPSHOT_SIZE.name,
+            math.ceil(found.snapshot_bytes / _SNAPSHOT_SIZE_STEP) * _SNAPSHOT_SIZE_STEP,
+        ),
     ]
 
 

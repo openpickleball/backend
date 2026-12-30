@@ -147,8 +147,13 @@ def snapshot_text(view: View) -> str:
     if changed is None:
         return "none yet"
     size = _hourly(view).get(ENGINE_SNAPSHOT_SIZE)
-    text = "size not known" if size is None else value_text(Unit.BYTES, size[1])
+    text = "size not known" if size is None else _size_text(size[1])
     return f"{text}, last changed {time_text(changed, view, none='')}"
+
+
+def _size_text(size: float) -> str:
+    """The stored size is rounded up."""
+    return f"up to {value_text(Unit.BYTES, size)}" if size else "empty"
 
 
 def requests_text(view: View) -> str:
@@ -577,7 +582,7 @@ CHARTS: Final[tuple[HistoryChart, ...]] = (
     ),
     _chart(
         "engine-snapshot-size",
-        "Size of the engine snapshot",
+        "Size of the engine snapshot, rounded up to 100 KB",
         ENGINE_SNAPSHOT_SIZE,
         "Size",
         series_label="Snapshot",
