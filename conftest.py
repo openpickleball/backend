@@ -20,6 +20,8 @@ The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
 `counter_store` stands in for the Valkey of the task counters (#807).
+`_no_request_counter_thread` starts every test with no counted request, and
+without the thread that writes the counts (#808).
 `_no_valkey_info` stands in for the answer of Valkey to `INFO` (#809).
 `_throttle_clock_stands_still` fixes the API throttles' clock in every test,
 so no window edge falls between two requests (#616).
@@ -62,7 +64,7 @@ from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
 from apps.webhooks.tests.receiver import FakeReceiver
 from apps.webhooks.tests.resolver import FakeResolver
-from config import counters, data_stores
+from config import counters, data_stores, request_counters
 from config.api import api
 from config.tests.counter_store import CounterStore
 from config.tests.planner_statistics import turn_off_autovacuum, turn_off_jit
@@ -187,6 +189,18 @@ def counter_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[CounterStore]:
     counters.forget()
     yield store
     counters.forget()
+
+
+@pytest.fixture(autouse=True)
+def _no_request_counter_thread(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No thread counts between two tests, and none writes on its own (#808).
+
+    A test that reads the counts calls ``request_counters.flush()``.
+    """
+    monkeypatch.setattr(request_counters, "start", lambda: None)
+    request_counters.forget()
+    yield
+    request_counters.forget()
 
 
 @pytest.fixture(autouse=True)

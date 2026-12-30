@@ -4,8 +4,8 @@ A process adds to a hash for each 5 minutes, and a collector of the
 Operations dashboard reads it afterwards (OD18, OD23). This module knows how
 to write and read, not what is counted: ``config/task_counters.py`` counts
 the background tasks, ``config/service_calls.py`` the calls to outside
-services, and ``config/security_counts.py`` what OPEN refused, with one hash
-for each hour.
+services, ``config/security_counts.py`` what OPEN refused, with one hash for
+each hour, and ``config/request_counters.py`` the requests.
 
 What a caller of ``write()`` can rely on:
 
@@ -72,7 +72,7 @@ def window_start(at: float) -> int:
     return int(at // WINDOW_SECONDS * WINDOW_SECONDS)
 
 
-def window_key(kind: Literal["worker", "services"], at: float) -> str:
+def window_key(kind: Literal["worker", "services", "web"], at: float) -> str:
     """The key of one kind of counts for the 5 minutes that hold ``at``."""
     return f"open-counters:{kind}:{window_start(at)}"
 
