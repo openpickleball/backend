@@ -63,7 +63,7 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "webauthn_login": "Sign-in with a passkey",
         "account": "Requests of a signed-in player",
         "partner": "Partner requests",
-        "oauth": "Token endpoint",
+        "oauth": "Token, revoke, and authorize endpoints",
         "embed_card": "Rating card",
         "status_email": "Public status of emails",
         "status_webhooks": "Public status of webhooks",
@@ -95,9 +95,11 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "not_approved": "Access token of an app that is not approved",
         "account_or_client": "Access token of an Account or app that may not use it",
         "insufficient_scope": "Access token without the scope",
-        "invalid_client": "Token request with a wrong client ID or secret",
-        "invalid_grant": "Token request with a wrong or used code",
-        "invalid_request": "Token request that is not complete",
+        "invalid_client": "Token or revoke request with a wrong client ID or secret",
+        "invalid_grant": (
+            "Token request with a code or refresh token that is wrong, used, or ended"
+        ),
+        "invalid_request": "Token or revoke request that is not complete",
         "invalid_scope": "Token request for a scope the app does not have",
         "unauthorized_client": "Token request of an app that may not ask",
         "unsupported_grant_type": "Token request of an unknown kind",

@@ -102,7 +102,8 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "not_approved",
         "account_or_client",
         "insufficient_scope",
-        # The errors of the token endpoint (RFC 6749, section 5.2).
+        # The errors of the token and revoke endpoints (RFC 6749, section
+        # 5.2, and RFC 7009, section 2.2.1).
         "invalid_client",
         "invalid_grant",
         "invalid_request",
