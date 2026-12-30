@@ -1,4 +1,4 @@
-# 0178. Load parameter set v2, and never put a v1 rating beside a v2 one
+# 0178. Load parameter set v2, and never compare a v1 rating with a v2 one
 
 - Status: Proposed (built in issue #881)
 - Date: 2026-12-29
@@ -10,7 +10,7 @@ This is the decision record for issue #881.
 
 - **`OPEN_ENGINE_PARAMETER_SET` is `v2`.** It is still a fixed value in code.
 - **It is a change of units, not a more accurate rating.** The chances to win are the same as before, up to rounding and the ends of the scale.
-- **A `v1` rating is never compared with a `v2` one,** and OPEN never sends the two side by side.
+- **OPEN never compares a `v1` rating with a `v2` one.** It sends no change worked out from the two, and no old rating beside a new one as a before and after. "Where both sets can still be seen" below has the limits.
 - **It needs one full replay,** and it must be live before any match counts in production.
 
 ## Context
@@ -30,7 +30,7 @@ The two claims in the engine's changelog were checked with the released packages
 
 ## Decision
 
-### Never side by side
+### Never compared
 
 Ratings from two sets are in different units, so a pair of them looks like a jump that never happened. The set stored with each rating decides.
 
@@ -42,7 +42,16 @@ Ratings from two sets are in different units, so a pair of them looks like a jum
 | Change on a match or in the history | Null, as ADR 0170 decided |
 | Group standing | `unavailable` until the next monthly release of the charts, as ADR 0168 and ADR 0170 decided |
 
-A webhook for a rating that a replay removed keeps the old pair, since there is no new rating beside it. The rating history keeps every row, and each says its own set.
+A webhook for a rating that a replay removed keeps the old pair, since there is no new rating beside it.
+
+### Where both sets can still be seen
+
+This matters only if a rating was stored under `v1`. Production has none, and the order below keeps it so. That is why each of these is accepted.
+
+- **The rating history.** The stored row names its set, but the answers for players and for partners do not. They list `v1` and `v2` rows one after another. A null `delta` does not mark the change of scale, because every replay row has one. So nothing in the answer tells an app where the scale changes. The history is append-only (hard rule 3), so the `v1` rows can't be converted or taken out.
+- **The data export.** One `rating.change` event can hold a `v1` rating before and a `v2` one after. Each half names its set, and so does each row of the export's rating history. The export gives the record as it was made.
+- **The community rating charts.** One released under `v1` stays until its next weekly or monthly release. Its answer does not name the set, so an app that marks a player's `v2` rating in it marks the wrong band. It passes by itself, and staff can withdraw the chart sooner (`docs/engine.md`).
+- **Between the deploy and the recompute,** some lists and averages can mix the two (Consequences).
 
 ### Rating gap groups
 
@@ -54,6 +63,13 @@ The steps of the highlights were 0.1 and 0.3, in `v1` units. They are 0.25 and 0
 | End of `higher` | 0.3: 20% | 0.7: 19% |
 
 So the groups mean about the same as before, and `higher` still begins just under the 40 percent line of an upset. The API sends the steps, so an app that builds its words from them needs no change.
+
+### The bands and the margin of the community charts stay
+
+Two more numbers in rating points were looked at and kept:
+
+- **The 0.5 bands of the rating spread, from 2.0 to 8.0 (ADR 0153, CS9).** They are steps on the scale people see, which still runs from 2.0 to 8.0. They say how many players have ratings near a number, not how strong one player is against another. A band now covers a smaller gap in strength. The rule that merges small bands does not depend on the units.
+- **The 0.05 margin of group standing (ADR 0168).** It covers the rounding of the chart's numbers, which are rounded to one decimal in any units.
 
 ### The published predictions stay
 
@@ -68,8 +84,14 @@ So the groups mean about the same as before, and `higher` still begins just unde
 - Every rating stored from now on has `params_version` `v2`.
 - Ratings can go below 2.0 in the database. OPEN sends the shown rating (ADR 0170).
 - "A one-point gap means about 11-4" holds from 2.5 up only. Text for players and partners must not promise it below that.
-- Between the deploy and the recompute, a match between players with no rating is rated under `v2` at once, while the others are still on `v1`. An average of opponents' ratings could then mix the two. That is why the recompute runs at once, and why it comes before any match counts.
-- The next change of units needs the same review: the rating gap steps, the made-up levels in `apps/devdata/insights.py`, and `scripts/compare_improvement_measures.py`. Tests tie the last two to the loaded set.
+- Between the deploy and the recompute, a match is rated under `v2` at once when no player in it has a stored `v1` rating in a rating format it updates. The others are still on `v1`. These can then mix the two, and the recompute clears all of it:
+  - The average of a player's opponents' ratings.
+  - Rankings. They sort the stored ratings and do not look at the set. A `v2` rating must first become established to be listed.
+  - Highlights. The gaps of `v1` matches are sorted by the `v2` steps, and the best wins are in order across both sets.
+  - The match map, which lists opponents' ratings from both.
+
+  Percentiles and the community rating charts do not mix them, because they leave out provisional ratings, and a live update makes a rating provisional. This is why the recompute runs at once, and why it comes before any match counts.
+- The next change of units needs the same review: the rating gap steps, the bands of the rating spread, the margin of group standing, the made-up levels in `apps/devdata/insights.py`, and `scripts/compare_improvement_measures.py`. Tests tie the made-up levels and the script to the loaded set.
 - The comparison of improvement measures was run again with `v2`. Its recommendation did not change ([results](../insights/05-improvement-results.md)).
 
 ## Alternatives considered

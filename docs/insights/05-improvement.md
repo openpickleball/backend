@@ -20,7 +20,7 @@ We made pools of 240 players who play for two years. We know each one's true ski
 
 The engine OPEN uses (1.2.0, parameter set `v2`) rated every match. The script works out no rating itself.
 
-The first run used engine 1.1.0 and `v1`. Its rating points were 2.28 times larger, so every number below that is in rating points was changed to the same step in `v2`. The players stayed the same, and so did the results: no share in the page's tables moved by more than half a point.
+The first run used engine 1.1.0 and `v1`. Its rating points were 2.28 times larger, so every number below that is in rating points was changed to the same step in `v2`. The players stayed the same, with one exception. The ends of the scale differ: 0.0 to 8.0 in `v2` is about 2.2 to 5.7 in `v1` units, where `v1` goes from 2.0 to 8.0. So a few more of the made-up players have a true skill outside what the engine can rate: in the usual pools, about 1 in 75 instead of 1 in 440, by their skill before or after their true change. The results stayed about the same: no share in the page's tables moved by more than half a point.
 
 | What varies | Values |
 | --- | --- |

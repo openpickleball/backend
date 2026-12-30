@@ -50,7 +50,9 @@ from open_engine import (
 
 # Every number below that is in rating points is in the units of this set. In v2
 # they are 2.28 times those of v1, the set of the first run. Take them with you
-# when the set changes, and nothing else, so that the players stay the same.
+# when the set changes, and nothing else, so that the players stay the same. The
+# ends of the scale do not follow: 0.0 to 8.0 in v2 is about 2.2 to 5.7 in v1
+# units, so a few more players have a true skill outside what the engine can rate.
 CONFIG = Config.published("v2")
 SCALE = CONFIG.scale_by_scoring[ScoringType.SIDE_OUT]
 

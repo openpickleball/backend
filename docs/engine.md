@@ -101,8 +101,9 @@ explains it under
 - The parameter set stored with each rating decides. A `v1` rating is sent as
   it is stored.
 - A `v1` rating and a `v2` one are in different units. OPEN never compares
-  them or sends the two side by side: a recap, a webhook, and an email that
-  span the change leave out the old one (ADR 0178).
+  them or sends a change between the two: a recap, a webhook, and an email that
+  span the change leave out the old one. A rating history lists both, one after
+  another, and does not name the set. ADR 0178 has this and the other limits.
 - A later engine release that changes what `shown_rating` returns would move
   the numbers people see with no replay. That needs a decision and a record of
   its own (ADR 0170).
@@ -244,8 +245,9 @@ old release" below as "the old set". Until then:
   and moves every rating to the new engine in one transaction. Until then, the
   match shows no rating change, and after it only its own players see one, each
   their own (ADR 0166). After a change of parameter set, one kind of match is
-  different: when no player in it has a rating yet, it is rated at once, under
-  the new set. No rating change email
+  different: when no player in it has a stored rating from the old set in a
+  rating format the match updates, it is rated at once, under the new set. "What
+  can mix two parameter sets" below says what follows. No rating change email
   goes out for it either, or for any other match that replay is the first to
   rate, unless it gives the player a first rating.
 - The weekly scheduled replay moves every rating too, if no match comes first.
@@ -297,6 +299,23 @@ Running the recompute again is safe. If you go back to the old release, the
 same gap opens the other way, so run these steps on it too. Going back from
 1.1.0, created can be above 0 in the dry run: the category ratings that the
 shared limit removed come back.
+
+### What can mix two parameter sets
+
+After a change of `OPEN_ENGINE_PARAMETER_SET`, a match that is rated at once
+gives its players ratings under the new set, while the others are still on the
+old one. Until the recompute, these can mix the two:
+
+- The average of a player's opponents' ratings.
+- Rankings. They sort the stored ratings and do not look at the set. A rating
+  under the new set must first become established to be listed.
+- Highlights. Matches rated under the old set are put into rating gap groups by
+  the new set's steps, and the best wins are in order across both sets.
+- The match map, which lists opponents' ratings from both.
+
+Percentiles and the community rating charts do not mix them. They leave out
+provisional ratings, and a live update makes a rating provisional. The
+recompute clears all of it.
 
 ### Which set the ratings are from
 
@@ -356,13 +375,27 @@ ratings are stored.
 
 What else you see when ratings were stored under `v1`:
 
-- A player's rating history keeps the `v1` rows, and the first `v2` row stands
-  next to them with no change. It looks like a jump, but only the units changed.
+- A rating history, the player's own and the one partners read, keeps the `v1`
+  rows, with the `v2` rows after them. It looks like a jump, but only the units
+  changed. Nothing in the answer marks the place: it does not name the set, and
+  `delta` is null on every replay row.
 - A season or month recap that spans the change has no rating before it.
 - A rating change email that was waiting says only the new rating.
 - Group standing says `unavailable` until the next monthly release of the
   community charts. The two prediction charts wait for 20 new matches, so they
   can show `v1` chances for a while. The chances are in the same units.
+- The community charts `rating_spread`, `ratings_by_age`, and
+  `ratings_by_division` show `v1` ratings until their next release, weekly for
+  the first and monthly for the other two. The answer does not name the set, so
+  an app that marks a player's `v2` rating in one marks the wrong band. To take
+  one down sooner, run this for each, after step 4 and never before it, because
+  a chart can come back with the next daily run:
+
+  `python manage.py withdraw_community_chart rating_spread`
+
+  "No release has that chart." means there is nothing to take down.
+  [The runbook](runbook.md#a-community-chart-is-wrong-or-unsafe) says when each
+  comes back.
 
 Do not go back to a release from before #863 once a match has counted under
 `v2`. That release sends a stored rating as it is, so it can show one below 2.0:

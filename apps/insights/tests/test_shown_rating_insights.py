@@ -119,9 +119,10 @@ def test_the_other_teams_rating_is_the_mean_of_the_shown_ones(me: Player) -> Non
 
 def test_the_rating_gap_stays_on_the_real_ratings(me: Player) -> None:
     replay = make_replay(params_version="v2")
-    # Shown, the teams are 2.18 and 2.04: closer than 0.3. For real, 0.8 apart.
+    # Shown, the teams are 2.18 and 2.04, which would be "even" (under 0.25).
+    # For real they are 0.8 apart, past the 0.7 step of "much_higher".
     _won(me, replay, 1.2, (2.0, 2.0))
-    assert shown(2.0) - shown(1.2) < 0.3
+    assert shown(2.0) - shown(1.2) < 0.25
     found = highlights(me.account, MatchFormat.DOUBLES)
     counts = {gap.name: gap.matches_count for gap in found.rating_gaps}
     assert counts["much_higher"] == 1
