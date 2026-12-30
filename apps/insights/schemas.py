@@ -638,8 +638,8 @@ class RatingGapOut(Schema):
 
     The gap is the other team's rating minus your team's, both just before
     the match. In doubles a team's rating is the plain mean of its players'.
-    It is the gap OPEN calculates with, so near or below 2.5 it can differ
-    from the gap between the ratings shown.
+    It is the gap OPEN calculates with. From parameter set v2 on, it can
+    differ from the gap between the ratings shown when a rating is below 2.5.
     """
 
     name: Literal["much_lower", "lower", "even", "higher", "much_higher"] = Field(

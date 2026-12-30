@@ -41,8 +41,7 @@ class PlayerMatchOut(MatchOut):
 
     ``rating_change`` is the listed player's change, never the viewer's. It
     is null when no change can be shown, which does not mean that the
-    rating stayed the same: a match that left the shown rating the same has a
-    delta of 0, and a very small change can be 0 too.
+    rating stayed the same: a change of 0 is sent as 0, never as null.
     """
 
     rating_change: MatchRatingChangeOut | None = Field(
@@ -56,9 +55,8 @@ class PlayerMatchOut(MatchOut):
             "On another player's list, and in the view_as preview, it is the "
             "delta in the player's rating history, from when a live update "
             "first rated the match, and a replay does not move it. So the "
-            "player and another viewer can see different numbers. 0 when the "
-            "match left the shown rating the same: a very small change can be "
-            "0 too. Null when no change can be "
+            "player and another viewer can see different numbers. A change of "
+            "0 is sent as 0, never as null. Null when no change can be "
             "shown: the match does not count now (pending, disputed, voided, "
             "or on hold), or no change is stored for it (OPEN has not rated "
             "it yet, or did not count it). For anyone but the player it is "

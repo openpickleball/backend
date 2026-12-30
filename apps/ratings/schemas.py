@@ -160,8 +160,9 @@ DEMONSTRATION_RATINGS: Final = True
 
 # What a rating and a change are in every answer (issue #863, ADR 0170).
 SHOWN_RATING: Final = (
-    "It is never below 2.0. Below 2.5 it can be compressed to stay above 2.0, "
-    "so it can differ from the number OPEN calculates with."
+    "It is never below 2.0. From parameter set v2 on, a rating below 2.5 is "
+    "compressed to stay at 2.0 or above, so it can differ from the number OPEN "
+    "calculates with."
 )
 SHOWN_CHANGE: Final = (
     "From parameter set v2 on, it is the difference between the ratings before "
@@ -1199,8 +1200,8 @@ class MatchRatingChangeOut(Schema):
             "recalculates ratings, for example after a late match, a "
             "correction, or a void. For anyone else it is the delta in the "
             "player's rating history, from when the match was first rated, "
-            "which does not move, so the two can differ. 0 when the match "
-            "left the shown rating the same."
+            "which does not move, so the two can differ. A change of 0 is "
+            "sent as 0, never as null."
         )
     )
     provisional: bool = Field(
@@ -1926,8 +1927,8 @@ class MatchPredictionQuery(_OwnMatchQuery):
 class PredictionPlayerOut(Schema):
     """One player in a prediction, with their current rating as it is shown.
 
-    The chance comes from the ratings OPEN calculates with, which can differ
-    from the shown ones below 2.5.
+    The chance comes from the ratings OPEN calculates with. From parameter set
+    v2 on, those can differ from the shown ones below 2.5.
     """
 
     code: str = Field(description="The player's OPEN Code.")
