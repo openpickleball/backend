@@ -347,13 +347,17 @@ The Release tab of the staff Operations page (step 4) says "Migrations not appli
 
 For migrations that are not applied:
 
-1. Look at the `migrate` job of the last deployment, on the app's Activity tab in App Platform. Its log names the migration that failed.
-2. If the job failed, follow [Roll back a deploy](#roll-back-a-deploy), or fix the migration and release again. If it passed, load the page again: the count is kept for up to an hour, and a refresh shows the old one with its time.
-3. Never run `migrate` from the `web` component. It has no rights to change tables.
+A failed `migrate` job is not the cause. It stops the deploy, so the old web still serves, and the old code counts 0. A count above 0 means that the code that serves now runs on a database without its migrations.
+
+1. Load the page again. The count is kept for up to an hour, and a refresh shows the old one with its time.
+2. Look at the last deployment on the app's Activity tab in App Platform. If it has no `migrate` job, the live spec lost the job: put it back (`.do/production.yaml`) and deploy again.
+3. If the job ran and passed, it migrated another database than the one `web` uses. Compare the database that `DIRECT_DATABASE_URL` names on the job with the one that `DATABASE_URL` names on `web`. Correct the wrong one and deploy again.
+4. If an older database was restored, deploy again. The deploy runs `migrate` on it.
+5. Never run `migrate` from the `web` component. It has no rights to change tables.
 
 For different releases, or a worker that has not reported:
 
-1. Wait 5 minutes after a deploy. The worker reports with the task that takes the samples, every 5 minutes. A long task, such as a rating replay, delays it by up to 30 minutes.
+1. Wait 5 minutes after a deploy. The worker reports with the task that takes the samples, every 5 minutes. A long task, such as a rating replay, delays it by up to 30 minutes. After a deploy that was abandoned, the warning clears itself within about 20 minutes: a process that still runs replaces another release's report once that is 15 minutes old.
 2. Look at the last worker heartbeat on the Tasks tab. A late one means that the worker or beat is down: see step 2.
 3. If the heartbeat is recent, compare the deployment of the `worker` component with the one of `web` on the Activity tab. Deploy the release again if the worker still has the old image.
 4. If both have the same image, search the worker's log for "The release of the worker was not stored". It names the kind of error.
@@ -362,7 +366,7 @@ A release appears on every history chart of the Operations page as a line, at th
 
 ### The status page checks stopped
 
-The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of three things:
+The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. The Release tab of the staff Operations page links here too (see below). The issue means one of three things:
 
 - There was no successful check of the public status page for over an hour, so the page may show old results.
 - OPEN could not read GitHub's public API for over an hour, so it does not know.
@@ -376,6 +380,8 @@ The end of the message says how the last read went. `ok` means the first of the 
 4. Resolve the issue in Sentry once a new check has succeeded. One stoppage can open two issues (see below): resolve both.
 
 Each run of the task that names the same last check adds an event to the same issue, and a later stoppage opens its own. One stoppage can open two issues when OPEN could not read GitHub for part of it: the first names the last check OPEN knew of (or says "may have stopped" when it knew of none), and the second, once a read works, names the real last check. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
+
+The Release tab warns when the last successful check that OPEN knows of is over 90 minutes old, or when OPEN knows of none. The Sentry issue comes first, after 60 minutes. The tab reads only the time that the task keeps, for 2 hours, so it has one more cause: OPEN's own task did not run. If Sentry has no issue, look at `check-status-page-runs` on the Tasks tab first. If it is late or keeps failing, see to the worker and beat (step 2 of the checks at the top). If it was switched on a moment ago, wait 15 minutes for its first run.
 
 ### Common causes
 

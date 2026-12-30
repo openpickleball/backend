@@ -87,10 +87,12 @@ A metric that comes from counters has `finished=True`. Its numbers are complete 
 The tab (#817) shows what runs: the commit of the web and of the worker, the versions, and which settings are on. All staff see it.
 
 - **The running release** is `SENTRY_RELEASE`, the commit that the image was built from. The web's comes from the process that answers. The worker's is the last one it reported.
-- **A marker** (`operations.ReleaseMarker`) is stored when a process reports another release than the last one of its kind. The web reports at the first readiness check that passes, and the worker each time before it takes samples. A process that has reported does not ask again. So a restart adds nothing, and a rollback adds a marker. Markers are kept 397 days, and the newest of each kind always stays.
+- **A marker** (`operations.ReleaseMarker`) is stored when a process reports another release than the last one of its kind. The web reports at the first readiness check that passes, and the worker each time before it takes samples. So a restart adds nothing, and a rollback adds a marker. Markers are kept 397 days, and the newest of each kind always stays.
+- **A process compares again every 4 minutes.** Its first comparison stores a change at once. A later one replaces another release's marker only when that is at least 15 minutes old, or stores one when there is none. So the old and new processes of a deploy do not take turns, and the marker of an abandoned deploy corrects itself within about 20 minutes. Two releases that run side by side for longer add a marker each time. A release that is deployed again soon after it was abandoned may get no second marker.
+- **A report never waits for another one.** A process that finds another one storing, or whose report failed, tries again after 30 seconds. That try does not count as a comparison. Each query has half a second, because the readiness check waits for the report. ADR 0088 says what no timeout bounds.
 - **A value of another shape** than a commit or a version is never stored or shown. The tab then says that a release is set, but is not a commit or a version.
 - **The migrations and the version of Valkey** are read on a page load only (`kept_check()`). The first loads every migration file.
-- **The status page check** is the time that the alert keeps in the cache (`config/status_page_alert.py`). The page asks nobody.
+- **The status page check** is the time that the alert keeps in the cache (`config/status_page_alert.py`). The page asks nobody. The task renews the time every 15 minutes, so the page warns only after 90 minutes (`status_check_delay()`), later than the alert. With the alert on and no known time, it warns too.
 
 To show another setting, add it to `SWITCHES` (on or off) or `SERVICES` (set or not set) in `release_tab.py`, with a function that returns a bool. Never show a value: a setting can hold a key or an address. A setting that is not in a list does not appear. The tests in `test_release_tab.py` name every entry, and every setting that may hold a secret, so a new one of either fails there until you add it.
 
@@ -105,7 +107,7 @@ TimeChart(..., markers=page_markers(view))  # on a page: read once, never fails
 TimeChart(..., markers=release_markers(since))  # anywhere else
 ```
 
-They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times.
+They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow.
 
 ## Who sees what
 

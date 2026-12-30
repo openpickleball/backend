@@ -5,7 +5,9 @@ models refuse a series outside the registry (OD2), and the database
 refuses a name or label that is not shaped like one, so neither table can
 hold an email address or typed text. A release marker holds a commit or a
 version, and both refuse any other text (OD12). The tables have no foreign key
-(OD11) and no admin. Write them only through ``apps.operations.services``.
+(OD11) and no admin. Write samples and daily rows only through
+``apps.operations.services``, and release markers only through
+``apps.operations.releases``.
 """
 
 import re
