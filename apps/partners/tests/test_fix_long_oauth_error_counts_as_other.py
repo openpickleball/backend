@@ -39,6 +39,6 @@ def test_od26_a_long_oauth_error_counts_no_partner_code(
     request_counters.flush()
     counted = {name for fields in counter_store.hashes.values() for name in fields}
     # Superusers see it on the Security tab.
-    assert "partner_tokens:other" in counted
+    assert "partner_tokens:invalid_target" in counted
     assert "result:partner:4xx" in counted
     assert not [n for n in counted if n.startswith(("partner:", "partner_field:"))]

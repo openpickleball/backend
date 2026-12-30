@@ -543,8 +543,9 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ),
 )
 
-# The OAuth errors of /oauth/token/ (RFC 6749, section 5.2), and the
-# ErrorResponse codes of the body limit and throttle on that path.
+# The OAuth errors of /oauth/token/ (RFC 6749, section 5.2, and RFC 8707,
+# section 2), and the ErrorResponse codes of the body limit and throttle on
+# that path.
 TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "invalid_request",
@@ -606,6 +607,14 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "holds gets it too.",
         Retry.AFTER_FIX,
         "Name each scope you need once, from your Scope Set.",
+    ),
+    ErrorCode(
+        "invalid_target",
+        400,
+        "The `resource` parameter is not an absolute URI, or names a resource "
+        "that the authorization code or refresh token was not issued for.",
+        Retry.AFTER_FIX,
+        "Leave `resource` out. OPEN does not need it.",
     ),
     ErrorCode(
         "too_large",

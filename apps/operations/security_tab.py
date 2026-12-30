@@ -101,6 +101,7 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         ),
         "invalid_request": "Token or revoke request that is not complete",
         "invalid_scope": "Token request for a scope the app does not have",
+        "invalid_target": "Token request with a resource that is not allowed",
         "unauthorized_client": "Token request of an app that may not ask",
         "unsupported_grant_type": "Token request of an unknown kind",
         OTHER: "Another reason",

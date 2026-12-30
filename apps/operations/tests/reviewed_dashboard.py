@@ -100,7 +100,7 @@ _LIMITS: Final = (
 _TOKEN_REASONS: Final = (
     *("invalid_token", "not_approved", "account_or_client", "insufficient_scope"),
     *("invalid_client", "invalid_grant", "invalid_request", "invalid_scope"),
-    *("unauthorized_client", "unsupported_grant_type", "other"),
+    *("invalid_target", "unauthorized_client", "unsupported_grant_type", "other"),
 )
 # What was wrong with a URL, never the URL.
 _URL_REASONS: Final = (
