@@ -52,8 +52,10 @@ from apps.webhooks.schemas import (
     secret_out,
     sent_test_event_out,
 )
+from config import security_counts
 from config.api_errors import ErrorResponse
 from config.conflicts import Conflict, ConflictCode, conflict_responses
+from config.security_counts import Kind
 from config.throttling import (
     DAY,
     MINUTE,
@@ -122,9 +124,10 @@ def _service_errors(request: HttpRequest) -> Iterator[None]:
         raise Conflict(error.code, str(error)) from None
     except services.ApplicationNotApproved:
         # As PartnerAuth refuses the application's next request.
-        PartnerAuth._refuse(request, "invalid_token")
+        PartnerAuth._refuse(request, "not_approved")
         raise AuthenticationError from None
     except services.ScopeLost:
+        security_counts.note(Kind.PARTNER_TOKENS, "insufficient_scope")
         raise InsufficientScope([Scope.WEBHOOKS_MANAGE]) from None
 
 

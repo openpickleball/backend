@@ -23,6 +23,7 @@ token view sends such a request through oauthlib like every other grant:
 the client authenticates, then the grant type is refused.
 """
 
+import json
 import math
 from typing import Any, Final
 from urllib.parse import urlencode
@@ -52,7 +53,9 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 from apps.partners import linking, oauth
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import linking_scopes_for
+from config import security_counts
 from config.auth import AgreementsRequired, MFARequired, require_mfa
+from config.security_counts import Kind
 from config.throttling import (
     DAY,
     MINUTE,
@@ -107,6 +110,16 @@ class _Throttled:
         return response
 
 
+def _count_refusal(response: HttpResponseBase) -> None:
+    """Count a refused token request by its OAuth error (#816). An answer
+    without one, such as a 405, refused no token."""
+    try:
+        error = json.loads(getattr(response, "content", b""))["error"]
+    except (ValueError, KeyError, TypeError):
+        return
+    security_counts.note(Kind.PARTNER_TOKENS, str(error))
+
+
 # The subclasses override dispatch, so django-oauth-toolkit's csrf_exempt
 # and login_not_required on its views' dispatch must be applied again.
 @method_decorator(csrf_exempt, name="dispatch")
@@ -130,6 +143,15 @@ class TokenView(_Throttled, BaseTokenView):
                 return response
             response = super().post(request, *args, **kwargs)
             return response
+
+    def dispatch(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> HttpResponseBase:
+        response = super().dispatch(request, *args, **kwargs)
+        # A 429 is a limit, and its throttle has counted it.
+        if response.status_code >= 400 and response.status_code != 429:
+            _count_refusal(response)
+        return response
 
 
 @method_decorator(csrf_exempt, name="dispatch")

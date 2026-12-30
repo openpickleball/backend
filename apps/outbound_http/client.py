@@ -72,6 +72,8 @@ from urllib3.exceptions import (
 )
 
 from apps.sandbox.checks import in_sandbox
+from config import security_counts
+from config.security_counts import Kind
 
 from .addresses import IPAddress, is_allowed_address, is_sandbox_receiver_address
 
@@ -217,6 +219,7 @@ class OutboundResponse:
 
 def _refuse(reason: RefusalReason) -> DestinationRefused:
     logger.warning("Outbound request refused: %s.", reason)
+    security_counts.note(Kind.OUTBOUND, reason)
     return DestinationRefused(reason)
 
 

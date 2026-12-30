@@ -25,6 +25,15 @@ class CounterStore:
     def close(self) -> None:
         pass
 
+    def refusals(self) -> dict[str, int]:
+        """What ``config.security_counts`` wrote, over every hour (#816)."""
+        found: dict[str, int] = {}
+        for key, fields in self.hashes.items():
+            if key.startswith("open-counters:security:"):
+                for name, count in fields.items():
+                    found[name] = found.get(name, 0) + int(count)
+        return found
+
     def run(self, command: tuple[Any, ...]) -> Any:
         name, key, *rest = command
         if name in _WRITES:
