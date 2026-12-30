@@ -26,6 +26,7 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The Activity tab | `apps/operations/activity.py` |
 | The review queues, and what their samples hold | `apps/operations/review_queues.py` |
 | The group of each Audit Event action | `apps/operations/audit_groups.py` |
+| The Totals tab | `apps/operations/totals_tab.py` |
 | The ranges for response times | `config/response_times.py` |
 | The rules for a late or failing scheduled task | `config/scheduled_jobs.py` |
 | The view and its addresses | `config/admin.py` (`OpenAdminSite.operations`) |
@@ -170,7 +171,7 @@ The tab (#814) shows the review queues, the Audit Events, and what the system it
 - **What "closed" means for a Moderator Question:** the Organizer answered it. A question that was never answered, because its request was closed, is in neither number.
 - **The median needs 5 closed items** (`LEAST_CLOSED` in `thresholds.py`). With fewer, no median is stored. Nothing is counted by moderator.
 - **An Audit Event is read by its action and its time only** (OD7). A day is counted once, one hour after it ended, because a row gets its time before its transaction commits. A day that was missed is counted later, up to 397 days back. So the first run after the deploy fills the whole history.
-- **Five actions are in no count and in no group total:** `player.underage_remove`, `session.end`, `account.delete`, `social.signup`, and `organizer.name_remove`, which only an Account deletion or an under-13 removal writes. `LEFT_OUT` in `audit_groups.py` says why, and the page names them.
+- **Five actions are in no count of this tab and in no group total:** `player.underage_remove`, `session.end`, `account.delete`, `social.signup`, and `organizer.name_remove`, which only an Account deletion or an under-13 removal writes. `LEFT_OUT` in `audit_groups.py` says why, and the page names them.
 - **The change from the period before** compares two periods of the same length. The 13-month range has none, because nothing older is kept. The page says when a day of either period is not counted yet.
 - **System events** are whole UTC days, of every kind, from 00:00 of the first day of the time range. The section names that day. Bulk voids and endpoints also need their day to be counted, so it says up to which day that is. From 00:00 to about 01:10 UTC yesterday is still missing.
 - **The status** is a warning when a Moderator Question is overdue. Else it gives the number that waits in the queues this person may see. Moderator Questions are not in that sum: a question waits for the Organizer, and its request is in the sum already. It never says that a hidden queue could not be read.
@@ -196,6 +197,31 @@ The tab (#812) shows whether live updates and replays keep up. All ratings are d
 - **A new reason** of `ReplayReason` needs a place in `REASON_GROUPS`. A test fails until it has one.
 - **Every chart of the tab marks a change of version:** a replay that ran under another engine, spec, config, parameter set, or config fingerprint than the replay before it. The label says what changed. The Activity tab lists the changes of the engine from the same query, `version_changes()`.
 - **When to redesign rating updates (#703)** compares OPEN with the points at which that work starts: 5,000 players, 25,000 counted matches, live updates that take a second on average over 7 days, or late ratings. The numbers are in `thresholds.py`. The average includes quick runs that change nothing, such as a second delivery. Late ratings count only when the load of the updates can be the cause. So the row is "not known" while the last worker heartbeat is late or missing, and while the loaded parameters have no snapshot because their replay has not run. A replay that takes longer than the limit of the heartbeat (`HEARTBEAT_LATE_AFTER`, 15 minutes) makes it "not known" too. The row cannot always tell the cause. It can still say "reached" for a short time while the worker is down, after that until the worker has caught up, and while the replay under new parameters has not run but a live update has left a snapshot row. The totals of players and of counted matches each need their own permission. Without it the row is not read, and nothing says that it is missing. The memory of the worker is not measured here.
+
+## The Totals tab
+
+The tab (#815) shows how many records there are and how that changed. Totals only: nothing says who came back or was active (OD4), and nothing is split by age, gender division, place, or Club (OD6). It has no status of its own, because a number of records is neither good nor bad. The page reads stored rows and counts nothing.
+
+| Total | Counted | What it holds | Seen by |
+| --- | --- | --- | --- |
+| Accounts | Weekly | Every Account, also one that staff deactivated. Not the rows that stay of deleted ones (`is_deleted_account()`) | `accounts.view_user` |
+| New Accounts, Account deletions | Weekly | The whole week before, from Monday to Sunday in UTC | `accounts.view_user` |
+| Linked apps | Weekly | Each pair of an Account and an app once, from the Link Consents and the players' own platform links. Not a link that an Organizer made, and not a token or a code that has no consent | `partners.view_partnerapplication` |
+| Profile pictures | Weekly | Players with a picture | `players.view_player` |
+| Organizers | Daily | Each in one state: closed, in trial, verified (its trial has ended), or unverified | `clubs.view_organizer` |
+| Partner apps | Daily | Each in one state. The first that fits counts: revoked, suspended, approved, requested, not requested | `partners.view_partnerapplication` |
+| Clubs, Events, webhook endpoints | Daily | Every row, also a Club that was taken down and an endpoint that is off | The view permission of each |
+| Pictures waiting to be deleted | Daily | Stored pictures of players and of Clubs that OPEN has still to delete | `players.view_player` |
+| Data exports waiting, and the age of the oldest | Hourly | Exports that are not built yet | `accounts.view_user` |
+
+- **What an Account deletion lowers is weekly.** The difference between two daily totals would show the day on which somebody left (OD8). A new total that a deletion lowers must be weekly too. `test_od8_no_daily_total_falls_when_an_account_is_deleted` checks those that exist.
+- **New Accounts and deletions are those of the week before.** So a late run, another try, or a first run in the middle of a week counts whole weeks only. An Account that is deleted before the count is not a new one: who joined and left in one week is only in the deletions. The past before the first run is not filled in.
+- **Deletions are one number.** It holds the removals by a moderator too, and nothing may split it or name them on the page. OD7 in ADR 0165 says why.
+- **A row that is too old** reads "unavailable", never zero: a weekly one after 8 days, a daily one from before yesterday, and the data exports after 2 hours (`thresholds.py`).
+- **Data export builds** come from the counts of the task `build_data_export` (see "The Tasks tab"), because no row says how a build went: a download or a new request deletes the export. The average is the time of the build, without the wait for the worker. A build that fails is tried again, so one export can count more than once.
+- **The titles of the shared charts and the note name no total.** A person may see one line and not the others.
+
+To add a total: define it with `_total()` in `collectors.py`, put it in `TOTALS`, and give it a collector of its own. Then add a fact and a line in `totals_tab.py`, an entry in `reviewed_dashboard.py`, an entry in `ALLOWED` in `test_totals_collectors.py`, and a marked record in `make_marked_records()`. Read OD3 to OD8 first.
 
 ## Counters
 

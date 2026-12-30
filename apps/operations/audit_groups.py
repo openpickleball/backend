@@ -38,8 +38,9 @@ GROUP_TITLES: Final[Mapping[AuditGroup, str]] = {
     AuditGroup.STAFF: "Staff",
 }
 
-# In no count and in no total. A total would give the number away to anyone who
-# subtracts the actions that are shown.
+# In no count and in no total of the Activity tab. A total would give the number
+# away to anyone who subtracts the actions that are shown. The weekly number of
+# Account deletions holds two of them as one number (#815, OD7 as amended).
 LEFT_OUT: Final[Mapping[AuditAction, str]] = {
     AuditAction.PLAYER_UNDERAGE_REMOVE: "It counts children (OD6).",
     AuditAction.SESSION_END: "It is about sessions (OD4).",

@@ -30,7 +30,7 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Write samples and daily rows only through `apps/operations/services.py` (and the seed). Release markers have their own module (see Releases). `save()` and `bulk_create()` refuse a series outside the registry, and check constraints refuse text that is not shaped like a name. `QuerySet.update` and raw SQL skip the first check.
 - `take_samples` lets `SoftTimeLimitExceeded` through: it is an `Exception`, and catching it would run into the hard limit, which kills the worker process. Keep that `except` first.
 - `roll_up` rolls days up oldest first and deletes only after every day succeeded. Never delete samples anywhere else, except in the development seed, which replaces the history.
-- `read_series` is the only read for history charts. `read_totals` (sums over a range) and `read_days` (sums for each UTC day) serve the sections of the Requests, Tasks, Security, and Activity tabs, and both leave out what has no row. `read_series` combines in the database, runs one query for each pair of a step length and a newest step (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
+- `read_series` is the only read for history charts. `read_totals` (sums over a range) and `read_days` (sums for each UTC day) serve the sections of the Requests, Tasks, Security, Activity, and Totals tabs, and both leave out what has no row. `read_series` combines in the database, runs one query for each pair of a step length and a newest step (and one more for a year, to ask which day was rolled up last), and returns None for a gap. A year works out a finished day that has no daily row yet from its samples, with the same SQL as the roll-up (`_DAYS_FROM_SAMPLES`), so a late or missed roll-up leaves no false gap. Keep that read in one statement: a roll-up may commit at any moment.
 - The series limits (200 every 5 minutes, 1,000 every hour, 1,400 in the daily rows, OD14) are tested. Raising one needs a new size estimate in the pull request.
 - Beat: `take-operations-samples` runs at minute 3 of every 5 with `expire_seconds` 120, and `roll-up-operations-samples` runs daily at 00:27 UTC. Neither has a Sentry cron monitor (OD20): only `worker-heartbeat` has one, and `config/scheduled_jobs.py` reports a late or failing entry (ADR 0169). Keep other entries off the sampling minutes; a test checks it.
 - `queue_length` for `webhooks` often reads 1 with nothing stuck: `send-due-webhook-events` runs each minute, so its message can still wait while the sampler reads. Never set a threshold there at 1.
@@ -104,6 +104,14 @@ ADR 0165 holds the rules, each with a number (OD1 to OD33). Read it before addin
 - Never count a review queue while a page loads, and never sample one more often than each hour (OD8). Never count or time anything by moderator. A median needs `LEAST_CLOSED` closed items.
 - `HistoryChart.also` puts metrics with different permissions in one chart. Its title must name none of them. `HistoryChart.for_viewer()` takes out the lines that a person may not see: draw charts only through `draw_charts()`.
 - A daily metric with `finished=True` counts whole days: its collector gets the start of a day that ended an hour ago (`SETTLED_AFTER`), and every kept day without a row is asked for in one run. Its reads end with `last_shown_day()`.
+
+### Totals (#815)
+
+- `totals_tab.py` shows the metrics in `TOTALS`. A total that an Account deletion lowers is weekly, never daily (OD8). Plain counts only: select no field of a row.
+- New Accounts and deletions are those of the whole week before the row's Monday. Never fill the past in from other records.
+- Deletions hold `account.delete` and `player.underage_remove` as one number (OD7, as amended). Never split it, never count either alone, and never name the second on the page.
+- `is_deleted_account()` in `apps/accounts/deleted.py` finds the kept rows of deleted Accounts. Leave them out of every total of Accounts.
+- Each total has its own permission. The note, the titles of the shared charts, and any status name none of them.
 
 ### The dashboard (#806)
 
