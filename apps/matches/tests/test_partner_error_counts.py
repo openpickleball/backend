@@ -118,3 +118,20 @@ def test_a_refused_token_request_counts_the_oauth_error(
 
     assert response.json()["error"] == "invalid_client"
     assert codes() == {"partner:invalid_client": 1}
+
+
+def test_codes_that_cannot_be_read_do_not_change_the_answer(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The matches are recorded by then, so a 500 would be wrong."""
+
+    def fail(*args: Any) -> None:
+        raise ValueError("robin.quillfeather")
+
+    monkeypatch.setattr(request_counters, "setattr", fail, raising=False)
+    response = _bulk(scene, [scene.payload(external_id="made-up-1"), _tie(scene)])
+
+    assert response.status_code == 200
+    assert len(response.json()["succeeded"]) == 1
+    assert "The requests were not counted: ValueError" in caplog.text
+    assert "quillfeather" not in caplog.text

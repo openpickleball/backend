@@ -401,9 +401,14 @@ def note_failures(
     request: HttpRequest, failures: "Iterable[SubmissionFailureOut]"
 ) -> None:
     """Tell the middleware the codes of the matches that a bulk request
-    refused. Its answer is a 200, so nothing else counts them."""
-    codes = [(one.code, [error.code for error in one.errors]) for one in failures]
-    setattr(request, _FAILURES, codes)
+    refused. Its answer is a 200, so nothing else counts them.
+
+    The other matches are recorded by now, so this never raises."""
+    try:
+        codes = [(one.code, [error.code for error in one.errors]) for one in failures]
+        setattr(request, _FAILURES, codes)
+    except Exception as exc:  # Counting must never change the answer.
+        _log(exc)
 
 
 # The middleware
