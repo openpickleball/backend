@@ -43,6 +43,7 @@ from apps.operations.tests.match_samples import (
 )
 from apps.operations.tests.queue_records import store_empty_queues
 from apps.operations.tests.total_records import store_empty_totals
+from apps.operations.tests.webhook_records import store_no_webhooks
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.tests.builders import saved_match
@@ -332,6 +333,7 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     store_empty_totals(timezone.now())
     store_no_matches(timezone.now())
     store_no_confirmed_match(timezone.now())
+    store_no_webhooks(timezone.now())
     pages = {name: _html(superuser_client, name) for name in PAGES}
 
     ratings = _section(pages["ratings"], "facts")
@@ -356,7 +358,10 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     builds = _section(pages["totals"], "data-export-builds")
     assert "Runs that ended without an error 0" in builds
     assert "Average time of a run none ended" in builds
-    assert "Emails waiting 0" in _section(pages["delivery"], "facts")
+    delivery = _section(pages["delivery"], "facts")
+    assert "Emails waiting 0" in delivery
+    assert "Webhook events waiting None" in delivery
+    assert "No hour of this time range is stored yet." in pages["delivery"]
     assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
     for html in pages.values():
         # The gray color of a task that never ran has that name too.
