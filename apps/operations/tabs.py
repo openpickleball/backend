@@ -210,12 +210,9 @@ def _valkey_text(view: View) -> str:
 
 def _judge_data_stores(view: View) -> Finding:
     """The most serious thing that is known, even when a read failed."""
-    if not view.cache_answers:
-        return Finding(
-            Status.PROBLEM, "Valkey cannot be reached.", Runbook.COMMON_CAUSES
-        )
     size = _known(lambda: data_stores.size(view))
     sessions = _known(lambda: data_stores.sessions(view))
+    # It fails without asking when the cache does not answer.
     valkey = _known(lambda: data_stores.valkey(view))
     disk = data_stores.judge_size(size) if isinstance(size, int) else []
     judged = list(disk)
@@ -223,6 +220,13 @@ def _judge_data_stores(view: View) -> Finding:
         judged += data_stores.judge_sessions(sessions)
     if isinstance(valkey, ValkeyInfo):
         judged += data_stores.judge_valkey(valkey)
+    if not view.cache_answers:
+        problems = [one.text for one in judged if one.status is Status.PROBLEM]
+        return Finding(
+            Status.PROBLEM,
+            " ".join(["Valkey cannot be reached.", *problems]),
+            Runbook.COMMON_CAUSES,
+        )
     for status in (Status.PROBLEM, Status.WARNING):
         if texts := [one.text for one in judged if one.status is status]:
             return Finding(status, " ".join(texts), Runbook.DATA_STORES)
