@@ -54,7 +54,7 @@ def _record_replays(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], da
     monkeypatch.setattr(
         services,
         "schedule_replay",
-        lambda found, earliest_date: calls.append(
+        lambda found, earliest_date, **kwargs: calls.append(
             (sorted(str(p.public_code) for p in found), earliest_date)
         ),
     )

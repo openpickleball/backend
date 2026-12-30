@@ -447,7 +447,8 @@ class ReplayReason(models.TextChoices):
 
     The ``MatchChange`` values (``apps.matches.signals``), plus ``late``
     (a match played before a player's last match), ``replay_needed``
-    (a live update that could not be queued or failed in a worker), and
+    (a live update that the stored snapshot cannot continue, that could not
+    be queued, or that failed in a worker), and
     ``scheduled`` (the scheduled replay that moves inactive players'
     reliability forward, #52, ADR 0060).
     """

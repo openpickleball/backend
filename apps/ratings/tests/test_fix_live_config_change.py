@@ -56,7 +56,7 @@ def test_a_snapshot_under_another_config_needs_a_replay(
     monkeypatch.setattr(
         services,
         "schedule_replay",
-        lambda found, earliest_date: calls.append(earliest_date),
+        lambda found, earliest_date, **kwargs: calls.append(earliest_date),
     )
 
     outcome = update_ratings_for_match(second.pk)
