@@ -148,6 +148,7 @@ from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, normalize
 from apps.public_ids.models import IssuedCode
 from apps.ratings import services as rating_services
+from apps.ratings.engine_adapter import live_config
 from apps.ratings.models import (
     EngineSnapshot,
     LiveUpdateRefusal,
@@ -331,7 +332,12 @@ def make_marked_records() -> None:
     )
     newcomer = _player(8, womens)
     for rating_format in RatingFormat.values:
-        make_state(newcomer, rating_format=rating_format)
+        # Under the loaded parameters, or the unrated matches get no count.
+        make_state(
+            newcomer,
+            rating_format=rating_format,
+            parameter_fingerprint=live_config().parameter_fingerprint,
+        )
 
     request = verification_request(
         organizer,

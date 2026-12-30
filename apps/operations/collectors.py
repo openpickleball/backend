@@ -818,6 +818,8 @@ def read_unrated_matches(now: datetime) -> Iterable[Reading]:
 
     The key is set before the load and names the hour. So a load that fails is
     not tried again until the next hour, and without the cache there is none.
+    The number of matches is a gap while it would tell the total of counted
+    matches (OD26).
     """
     from config import operations
 
@@ -827,8 +829,9 @@ def read_unrated_matches(now: datetime) -> Iterable[Reading]:
         return []
     found = operations.db_check(operations.unrated_matches)()
     age = 0.0 if found.oldest is None else _age(found.oldest, now)
+    count = [] if found.count is None else [Reading(UNRATED_MATCHES.name, found.count)]
     return [
-        Reading(UNRATED_MATCHES.name, found.count),
+        *count,
         Reading(OLDEST_UNRATED_AGE.name, age),
         Reading(ENGINE_SNAPSHOT_SIZE.name, found.snapshot_bytes),
     ]

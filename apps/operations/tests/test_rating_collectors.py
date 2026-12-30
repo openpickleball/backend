@@ -194,7 +194,7 @@ def test_the_snapshot_size_is_the_bytes_of_its_text() -> None:
     assert _read("unrated_matches")["engine_snapshot_size", ""] == size > 100
 
 
-def test_without_a_row_for_the_loaded_config_every_counted_match_is_unrated() -> None:
+def test_without_a_row_for_the_loaded_config_every_counted_match_waits() -> None:
     _recorded(_match(played_on=date(2026, 3, 1)), timedelta(hours=2))
     recompute_ratings()
     raw = EngineSnapshot.objects.get()
@@ -205,8 +205,8 @@ def test_without_a_row_for_the_loaded_config_every_counted_match_is_unrated() ->
             [raw.pk],
         )
 
+    # No count: it would tell the total of counted matches (OD26).
     assert _read("unrated_matches") == {
-        ("unrated_matches", ""): 1,
         ("oldest_unrated_age", ""): 2 * 3600,
         ("engine_snapshot_size", ""): 0,
     }

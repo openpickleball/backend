@@ -83,7 +83,8 @@ class RatingCounts:
 
 @dataclass(frozen=True)
 class UnratedMatches:
-    count: int
+    # None while the number would tell the total of counted matches.
+    count: int | None
     # When the oldest one was recorded.
     oldest: datetime | None
     # Of the engine snapshot, as text.
@@ -170,14 +171,20 @@ def unrated_matches() -> UnratedMatches:
     config after an engine upgrade), no counted Match is considered yet, and
     the size is 0.
 
+    All staff see the count, but the total of counted Matches needs
+    ``matches.view_match`` (OD26). So there is no count while Matches wait and
+    the snapshot has considered none, or a stored rating is still under other
+    parameters: a live update between new players can then have started the
+    snapshot, and nearly every counted Match is still unrated. A replay ends
+    both.
+
     It loads the whole snapshot, so only the sampling task calls it, at most
     once an hour (ADR 0165, OD19). The text gives the size too, so the
     snapshot is read once.
     """
+    loaded = live_config().parameter_fingerprint
     text: str | None = (
-        EngineSnapshot.objects.filter(
-            parameter_fingerprint=live_config().parameter_fingerprint
-        )
+        EngineSnapshot.objects.filter(parameter_fingerprint=loaded)
         .annotate(text=Cast("snapshot", TextField()))
         .values_list("text", flat=True)
         .first()
@@ -190,8 +197,12 @@ def unrated_matches() -> UnratedMatches:
         .exclude(public_code__in=considered)
         .aggregate(count=Count("pk"), oldest=Min("created_at"))
     )
+    tells_the_total = found["count"] > 0 and (
+        not considered
+        or RatingState.objects.exclude(parameter_fingerprint=loaded).exists()
+    )
     return UnratedMatches(
-        count=found["count"],
+        count=None if tells_the_total else found["count"],
         oldest=found["oldest"],
         snapshot_bytes=0 if text is None else len(text.encode()),
     )

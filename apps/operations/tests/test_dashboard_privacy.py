@@ -158,7 +158,7 @@ def test_the_made_up_records_mark_each_identifying_field(records: None) -> None:
         assert closed, queue.slug
         assert median, queue.slug
     unrated = operations.unrated_matches()
-    assert unrated.count > 0
+    assert unrated.count
     assert unrated.oldest is not None
     assert unrated.snapshot_bytes > 0
     assert RatingReplay.objects.get().reasons

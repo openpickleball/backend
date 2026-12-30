@@ -116,15 +116,23 @@ def latest_change_text(view: View) -> str:
 
 def unrated_text(view: View) -> str:
     found = _hourly(view)
-    if UNRATED_MATCHES not in found or OLDEST_UNRATED_AGE not in found:
+    if OLDEST_UNRATED_AGE not in found:
         return "not known"
-    at, count = found[UNRATED_MATCHES]
-    _, age = found[OLDEST_UNRATED_AGE]
+    at, age = found[OLDEST_UNRATED_AGE]
     # A sample has the time of its hour, not of the read.
     read = f"(read in the hour from {at.astimezone(UTC):%H:%M} UTC)"
+    recorded = timesince(at, at + timedelta(seconds=age))
+    counted_at, count = found.get(UNRATED_MATCHES, (None, 0))
+    if counted_at != at:
+        # An older count is not the number now, and why there is no new one
+        # says it in words (``operations.unrated_matches``).
+        return (
+            "not counted, because no match is rated yet or they wait for the "
+            f"replay under the new parameters. The oldest was recorded {recorded} "
+            f"before {read}"
+        )
     if not count:
         return f"none {read}"
-    recorded = timesince(at, at + timedelta(seconds=age))
     return f"{count:,.0f}, the oldest recorded {recorded} before {read}"
 
 

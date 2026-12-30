@@ -340,7 +340,9 @@ REVIEWED_METRICS: Final = {
     ),
     "unrated_matches": ReviewedMetric(
         seen_by=ALL_STAFF,
-        why="A total by the hour (OD8), which OD26 lets all staff see.",
+        why="A total by the hour (OD8), which OD26 lets all staff see. Not stored "
+        "while nothing is rated under the loaded parameters, when it would tell the "
+        "total of counted matches.",
     ),
     "oldest_unrated_age": ReviewedMetric(
         seen_by=ALL_STAFF, why="An age by the hour. It names no match."
@@ -524,7 +526,8 @@ REVIEWED_OPEN_PARTS: Final = {
     "only whether it works (OD32), and push names no service.",
     ("ratings", "Latest rating change"): "A time. It names no player.",
     ("ratings", "Unrated matches"): "A total and an age by the hour, which all "
-    "staff may see (OD26). It names no match.",
+    "staff may see (OD26). It names no match, and shows no number while that would "
+    "tell the total of counted matches.",
     ("ratings", "Provisional ratings"): "Totals in singles and in doubles only, "
     "which all staff may see (OD6, OD26).",
     ("ratings", "Engine snapshot"): "Its size and the time of its last change "
