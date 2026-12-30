@@ -21,6 +21,7 @@ from django.utils.timesince import timesince
 from apps.charts.components import ChartKind, Status, Threshold
 from apps.emails.status import email_status
 from apps.operations import (
+    activity,
     data_stores,
     release_tab,
     request_health,
@@ -83,9 +84,6 @@ from config.scheduled_jobs import JobState
 # The permission behind each count (OD26): the one that guards the admin
 # list its records are in.
 VIEW_MATCHES: Final = "matches.view_match"
-VIEW_QUESTIONS: Final = "clubs.view_organizerverificationrequest"
-VIEW_REREVIEWS: Final = "clubs.view_organizerrereview"
-VIEW_APP_REVIEWS: Final = "partners.view_applicationreview"
 VIEW_ACCOUNTS: Final = "accounts.view_user"
 
 
@@ -395,44 +393,6 @@ def _disputed_or_held_text(view: View) -> Value:
 def _judge_matches(view: View) -> Finding:
     # Never a problem: moderators do not review single matches (ADR 0034).
     return Finding(Status.OK, f"{_disputed_or_held(view):,} disputed or held.")
-
-
-# Activity
-
-_open_questions = _number("open_questions", lambda: operations._open_question_count())
-_overdue_questions = _number(
-    "overdue_questions", lambda: operations._overdue_question_count()
-)
-_open_rereviews = _number("open_rereviews", lambda: operations._open_rereview_count())
-_open_app_reviews = _number(
-    "open_app_reviews", lambda: operations._open_app_review_count()
-)
-
-# Each queue that adds to the number waiting. The overdue questions are
-# some of the open ones.
-_REVIEW_QUEUES: Final = (
-    (VIEW_QUESTIONS, _open_questions),
-    (VIEW_REREVIEWS, _open_rereviews),
-    (VIEW_APP_REVIEWS, _open_app_reviews),
-)
-
-
-def _judge_activity(view: View) -> Finding:
-    """Only from the counts this person may see."""
-    if view.may_see(VIEW_QUESTIONS) and (overdue := _overdue_questions(view)):
-        return Finding(
-            Status.WARNING,
-            f"Overdue moderator questions: {overdue:,}.",
-            Runbook.OPERATIONS_PAGE,
-        )
-    waiting = sum(
-        count(view) for seen_by, count in _REVIEW_QUEUES if view.may_see(seen_by)
-    )
-    return Finding(Status.OK, f"Waiting for review: {waiting:,}.")
-
-
-def _count_fact(title: str, seen_by: str, count: Callable[[View], int]) -> Fact:
-    return Fact(title, seen_by, lambda view: f"{count(view):,}")
 
 
 TABS: Final = (
@@ -808,15 +768,11 @@ TABS: Final = (
     Tab(
         slug="activity",
         title="Activity",
-        judge=_judge_activity,
+        judge=activity.judge,
+        note=activity.NOTE,
         facts_title="Review queues",
-        facts=(
-            _count_fact("Open moderator questions", VIEW_QUESTIONS, _open_questions),
-            _count_fact(
-                "Overdue moderator questions", VIEW_QUESTIONS, _overdue_questions
-            ),
-            _count_fact("Open re-reviews", VIEW_REREVIEWS, _open_rereviews),
-            _count_fact("Open app reviews", VIEW_APP_REVIEWS, _open_app_reviews),
-        ),
+        facts=activity.FACTS,
+        sections=activity.SECTIONS,
+        charts=activity.CHARTS,
     ),
 )

@@ -76,7 +76,7 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         )
         assert rating_freshness().status == "delayed"
     if state == "overdue question":
-        monkeypatch.setattr(operations, "_overdue_question_count", lambda: 2)
+        Sample.objects.create(metric="moderator_questions_overdue", at=now, value=2)
     if state == "migration not applied":
         monkeypatch.setattr(operations, "unapplied_migrations", lambda: 2)
     if state in ("worker differs", "no worker release"):
@@ -116,7 +116,7 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("apps.operations.tabs.email_status", _down)
         monkeypatch.setattr("apps.operations.tabs.rating_freshness", _down)
         monkeypatch.setattr(operations, "_disputed_or_held_count", _down)
-        monkeypatch.setattr(operations, "_overdue_question_count", _down)
+        monkeypatch.setattr("apps.operations.services.read_latest", _down)
 
 
 # Every way in which each judge does not say OK.
@@ -154,6 +154,7 @@ STATES = [
     ("matches", "failed", Status.UNAVAILABLE, PAGE),
     ("activity", "overdue question", Status.WARNING, PAGE),
     ("activity", "failed", Status.UNAVAILABLE, PAGE),
+    ("activity", "no samples", Status.UNAVAILABLE, PAGE),
 ]
 
 

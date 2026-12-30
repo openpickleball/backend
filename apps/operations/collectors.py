@@ -2,7 +2,9 @@
 
 ``OperationsConfig.ready()`` imports this module, which registers them.
 Beat and the web processes load it too, so import models and
-``config.operations`` inside a function, never at the top.
+``config.operations`` inside a function, never at the top. The one exception is
+``audit_groups``, which needs ``AuditAction`` for its labels: every model is loaded
+when ``ready()`` runs. So never import this module before that.
 
 A collector takes the time of the run and returns its readings. It leaves
 out what it cannot know, which shows as a gap, and returns 0 for a real
@@ -19,7 +21,10 @@ from typing import Final
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import Count
 
+from apps.operations import review_queues
+from apps.operations.audit_groups import GROUPS, AuditGroup
 from apps.operations.registry import (
     ALL_STAFF,
     SUPERUSERS,
@@ -31,6 +36,7 @@ from apps.operations.registry import (
     collector,
     floor,
 )
+from apps.operations.review_queues import MODERATOR_QUESTIONS, QUEUES, ReviewQueue
 from apps.operations.thresholds import valkey_limit
 from config import (
     request_counters,
@@ -832,3 +838,134 @@ def read_request_hour(start: datetime) -> Iterable[Reading]:
             for label in metric.labels
         ),
     ]
+
+
+# Audit Events (#814)
+
+VIEW_AUDIT_EVENTS: Final = "audit.view_auditevent"
+AUDIT_EVENTS: Final = Metric(
+    name="audit_events",
+    title="Audit Events",
+    unit=Unit.COUNT,
+    cadence=Cadence.DAY,
+    combine=Combine.TOTAL,
+    seen_by=VIEW_AUDIT_EVENTS,
+    typical=20,
+    labels=tuple(map(str, AuditGroup)),
+    finished=True,
+)
+AUDIT_ACTIONS: Final = Metric(
+    name="audit_actions",
+    title="Audit Events by action",
+    unit=Unit.COUNT,
+    cadence=Cadence.DAY,
+    combine=Combine.TOTAL,
+    seen_by=VIEW_AUDIT_EVENTS,
+    # Most actions happen on few days.
+    typical=0.5,
+    labels=tuple(map(str, GROUPS)),
+    ranking=True,
+    finished=True,
+)
+
+
+@collector(AUDIT_EVENTS, AUDIT_ACTIONS)
+def read_audit_events(day: datetime) -> Iterable[Reading]:
+    """The events of one UTC day. Never select another column than the action
+    and the time (OD7)."""
+    from apps.audit.models import AuditEvent
+
+    counted = (
+        AuditEvent.objects.filter(
+            created_at__gte=day,
+            created_at__lt=day + Cadence.DAY.value,
+            action__in=AUDIT_ACTIONS.labels,
+        )
+        .order_by()
+        .values_list("action")
+        .annotate(count=Count("*"))
+    )
+    actions: dict[str, int] = dict(counted)
+    groups = dict.fromkeys(AUDIT_EVENTS.labels, 0)
+    for action, group in GROUPS.items():
+        groups[group] += actions.get(action, 0)
+    return [*_by_label(AUDIT_EVENTS, groups), *_by_label(AUDIT_ACTIONS, actions)]
+
+
+# The review queues (#814)
+
+
+def _queue_metrics(
+    name: str,
+    title: str,
+    unit: Unit,
+    cadence: Cadence,
+    combine: Combine,
+    typical: float,
+) -> dict[str, Metric]:
+    """One metric for each queue, by the queue's slug. Its own permission guards
+    it (OD26), so no metric holds two queues."""
+    return {
+        queue.slug: Metric(
+            name=f"{queue.slug}_{name}",
+            title=f"{queue.title}: {title}",
+            unit=unit,
+            cadence=cadence,
+            combine=combine,
+            seen_by=queue.seen_by,
+            typical=typical,
+        )
+        for queue in QUEUES
+    }
+
+
+# Not finer than the hour: the time of a report could tell who sent it (OD8).
+QUEUE_WAITING: Final = _queue_metrics(
+    "waiting", "waiting", Unit.COUNT, Cadence.HOUR, Combine.HIGHEST, 3
+)
+QUEUE_OLDEST: Final = _queue_metrics(
+    "oldest_age", "age of the oldest", Unit.SECONDS, Cadence.HOUR, Combine.HIGHEST, 9e4
+)
+QUEUE_CLOSED: Final = _queue_metrics(
+    "closed", "closed in 30 days", Unit.COUNT, Cadence.DAY, Combine.LAST, 12
+)
+QUEUE_CLOSE_TIME: Final = _queue_metrics(
+    "close_time", "median time to close", Unit.SECONDS, Cadence.DAY, Combine.LAST, 9e4
+)
+QUESTIONS_OVERDUE: Final = Metric(
+    name=f"{MODERATOR_QUESTIONS.slug}_overdue",
+    title=f"{MODERATOR_QUESTIONS.title}: overdue",
+    unit=Unit.COUNT,
+    cadence=Cadence.HOUR,
+    combine=Combine.HIGHEST,
+    seen_by=MODERATOR_QUESTIONS.seen_by,
+    # Mostly 0. In made-up data a spike of a single hour must still reach 1.
+    typical=1 / 3,
+)
+
+
+def _collect_queue(queue: ReviewQueue) -> None:
+    """Collectors of its own, so a queue that cannot be read hides no other."""
+    has_limit = queue is MODERATOR_QUESTIONS
+    waiting, oldest = QUEUE_WAITING[queue.slug], QUEUE_OLDEST[queue.slug]
+    closed, close_time = QUEUE_CLOSED[queue.slug], QUEUE_CLOSE_TIME[queue.slug]
+
+    @collector(waiting, oldest, *([QUESTIONS_OVERDUE] if has_limit else []))
+    def read_waiting(now: datetime) -> Iterable[Reading]:
+        count, age = review_queues.waiting_and_oldest(queue, now)
+        yield Reading(waiting.name, count)
+        yield Reading(oldest.name, age)
+        if has_limit:
+            overdue = review_queues.overdue_questions(now)
+            yield Reading(QUESTIONS_OVERDUE.name, overdue)
+
+    @collector(closed, close_time)
+    def read_closed(now: datetime) -> Iterable[Reading]:
+        count, median = review_queues.closed_count_and_median(queue, now)
+        yield Reading(closed.name, count)
+        if median is not None:
+            yield Reading(close_time.name, median)
+
+
+for _queue in QUEUES:
+    _collect_queue(_queue)

@@ -38,6 +38,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat, Team
 from apps.matches.tests.factories import raw_update
 from apps.operations.tabs import TABS
+from apps.operations.tests.queue_records import store_empty_queues
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingReplayRequest, ReplayReason
@@ -324,6 +325,7 @@ def test_the_page_has_no_inline_script_or_style(
 
 
 def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
+    store_empty_queues(timezone.now())
     pages = {name: _html(superuser_client, name) for name in PAGES}
 
     ratings = _section(pages["ratings"], "facts")
@@ -332,6 +334,10 @@ def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
     assert "Provisional ratings none" in ratings
     assert "No replays yet" in _section(pages["ratings"], "replays")
     assert "Disputed or held matches 0" in _section(pages["matches"], "facts")
+    assert "Club reports None waiting. None closed" in _section(
+        pages["activity"], "facts"
+    )
+    assert "Nothing in this time range." in pages["activity"]
     assert "Emails waiting 0" in _section(pages["delivery"], "facts")
     assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
     for html in pages.values():

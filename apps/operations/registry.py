@@ -77,7 +77,8 @@ class Metric:
     # Stores no zeros, so a missing row is not a gap (OD21).
     ranking: bool = False
     # The number of a step is complete only when the step ends, as a count
-    # is. It is stored after that, at the time of its step (OD22).
+    # is. It is stored after that, at the time of its step (OD22). A daily one
+    # reads a table that keeps its rows, so its first run fills the history.
     finished: bool = False
 
 
@@ -140,8 +141,8 @@ def _check_metric(metric: Metric) -> None:
         _PERMISSION_PATTERN, metric.seen_by
     ):
         raise ValueError(f"{metric.name} must say who may see it.")
-    if metric.finished and metric.cadence.daily:
-        raise ValueError(f"{metric.name} is daily, so it cannot be finished.")
+    if metric.finished and metric.cadence is Cadence.WEEK:
+        raise ValueError(f"{metric.name} is weekly, so it cannot be finished.")
 
 
 def collector(*metrics: Metric, database: bool = True) -> Callable[[Read], Read]:

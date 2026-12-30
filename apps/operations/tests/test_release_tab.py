@@ -714,6 +714,8 @@ def test_od12_each_chart_of_a_page_holds_the_release(client: Client, tab: str) -
         for one in TABS
         for chart in one.charts
         if (one.slug == tab if tab else chart.on_overview)
+        # A count of whole days ends yesterday, and the release is of today.
+        and not registry.get_metric(chart.metric).cadence.daily
     ]
     assert len(charts) == len(drawn) > 0
     for chart in charts:

@@ -15,15 +15,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.charts.components import Status
 from apps.operations import registry
-from apps.operations.dashboard import (
-    Fact,
-    Finding,
-    HistoryChart,
-    Runbook,
-    Section,
-    Tab,
-    View,
-)
+from apps.operations.dashboard import Finding, Runbook, Tab, View
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
@@ -108,19 +100,17 @@ def test_each_chart_and_section_has_its_own_element_id() -> None:
 
 
 def test_od26_every_part_names_a_permission_that_exists() -> None:
-    parts: list[Fact | Section | HistoryChart] = []
+    named: set[str] = set()
     for tab in TABS:
-        parts += tab.facts
-        parts += tab.sections
-        parts += tab.charts
+        named.update(fact.seen_by for fact in tab.facts)
+        named.update(section.seen_by for section in tab.sections)
+        named.update(who for chart in tab.charts for who in chart.seen_by_any_of)
 
-    for part in parts:
-        if part.seen_by in (registry.ALL_STAFF, registry.SUPERUSERS):
-            continue
-        app_label, codename = part.seen_by.split(".")
+    for permission in named - {registry.ALL_STAFF, registry.SUPERUSERS}:
+        app_label, codename = permission.split(".")
         assert Permission.objects.filter(
             content_type__app_label=app_label, codename=codename
-        ).exists(), part.title
+        ).exists(), permission
 
 
 def test_each_runbook_link_names_a_heading() -> None:
@@ -275,57 +265,7 @@ def test_late_ratings_say_how_late(staff: User) -> None:
     assert "2\xa0hours" in found.reason
 
 
-# Activity: the status is made only of what this person may see (OD26)
-
-QUESTIONS = "clubs.view_organizerverificationrequest"
-REREVIEWS = "clubs.view_organizerrereview"
-APP_REVIEWS = "partners.view_applicationreview"
-
-
-@pytest.fixture
-def queues(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    counts = {
-        "_open_question_count": 4,
-        "_overdue_question_count": 1,
-        "_open_rereview_count": 20,
-        "_open_app_review_count": 300,
-    }
-    for name in counts:
-        monkeypatch.setattr(operations, name, lambda n=name: counts[n])
-    return counts
-
-
-@pytest.mark.parametrize(
-    ("permissions", "status", "number"),
-    [
-        ((REREVIEWS,), Status.OK, "20"),
-        ((APP_REVIEWS,), Status.OK, "300"),
-        ((REREVIEWS, APP_REVIEWS), Status.OK, "320"),
-        # The overdue ones are 1 of the 4 open ones.
-        ((QUESTIONS,), Status.WARNING, "1"),
-    ],
-)
-def test_od26_activity_counts_only_what_the_person_may_see(
-    staff: User,
-    queues: dict[str, Any],
-    permissions: tuple[str, ...],
-    status: Status,
-    number: str,
-) -> None:
-    found = _find("activity", _grant(staff, *permissions))
-
-    assert found.status is status
-    assert re.findall(r"\d+", found.reason) == [number]
-
-
-def test_od26_a_hidden_count_that_fails_shows_nowhere(
-    staff: User, queues: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(operations, "_open_app_review_count", _down)
-
-    assert _find("activity", _grant(staff, REREVIEWS)).status is Status.OK
-    both = _grant(staff, REREVIEWS, APP_REVIEWS)
-    assert _find("activity", both).status is Status.UNAVAILABLE
+# Matches (test_activity_tab.py has the Activity tab)
 
 
 def test_matches_give_the_count(staff: User, monkeypatch: pytest.MonkeyPatch) -> None:

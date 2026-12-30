@@ -66,7 +66,7 @@ from apps.accounts import breached
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.accounts.tests.headless import PASSWORD
 from apps.accounts.tests.passkey_flows import verified_account
-from apps.audit.models import AuditAction
+from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event
 from apps.clubs.models import (
     Club,
@@ -119,8 +119,10 @@ from apps.operations import registry, services
 from apps.operations.dashboard import Fact, Section, Tab
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from apps.operations.review_queues import QUEUES
 from apps.operations.services import TimeRange
 from apps.operations.tests.reviewed_dashboard import ReviewedMetric
+from apps.operations.thresholds import LEAST_CLOSED
 from apps.outbound_http import client
 from apps.partners.models import (
     ApplicationReview,
@@ -376,6 +378,47 @@ def make_marked_records() -> None:
     _make_account_records(player, account, application)
     _make_club_records(club, organizer, account, application)
     _make_match_records(held, disputed, player, account)
+    _make_closed_items()
+    _make_old_events(player, account)
+
+
+def _make_closed_items() -> None:
+    """Closed copies of the marked item in each review queue, enough for a
+    median."""
+    now = timezone.now()
+    for queue in QUEUES:
+        manager = apps.get_model(queue.model)._default_manager
+        item = manager.get()
+        extra = {"close_rule": "moderator"} if queue.slug == "app_reviews" else {}
+        for hours in range(LEAST_CLOSED):
+            item.pk = None
+            item._state.adding = True
+            for name, value in {queue.closed: now, **extra}.items():
+                setattr(item, name, value)
+            item.save()
+            times = {
+                queue.opened: now - timedelta(days=5, hours=hours),
+                queue.closed: now - timedelta(days=3),
+            }
+            manager.filter(pk=item.pk).update(**times)
+
+
+def _make_old_events(player: Player, account: "_User") -> None:
+    """An event of every action, on a day that has ended and is counted."""
+    AuditEvent.objects.bulk_create(
+        AuditEvent(
+            created_at=timezone.now() - timedelta(days=days),
+            action=action,
+            actor_user=account,
+            target_content_type=ContentType.objects.get_for_model(Player),
+            target_object_id=str(player.pk),
+            before={"note": MARK},
+            after={"note": MARK},
+            reason=f"{MARK} reason",
+        )
+        for days in (2, 3)
+        for action in AuditAction
+    )
 
 
 def _make_account_records(
@@ -1147,8 +1190,9 @@ def check_open_parts(
         (tab.slug, chart.title)
         for tab in tabs
         for chart in tab.charts
-        if chart.seen_by == ALL_STAFF
-        and registry.get_metric(chart.metric).seen_by != ALL_STAFF
+        for name in chart.metrics
+        if chart.line_seen_by(name) == ALL_STAFF
+        and registry.get_metric(name).seen_by != ALL_STAFF
     }
     return [
         *(
@@ -1187,6 +1231,10 @@ def check_page(html: str) -> list[str]:
     )
 
 
+def _may_see_any(account: "_User", seen_by: Iterable[str]) -> bool:
+    return any(_may_see(account, one) for one in seen_by)
+
+
 def _may_see(account: "_User", seen_by: str) -> bool:
     """OD26, worked out here and never with ``dashboard.may_see``."""
     if seen_by == ALL_STAFF:
@@ -1214,13 +1262,14 @@ def check_access(client: Client, account: "_User", tabs: Iterable[Tab]) -> list[
     for tab in tabs:
         parts = {
             **{
-                f'<th scope="row">{escape(part.title)}</th>': part.seen_by
+                f'<th scope="row">{escape(part.title)}</th>': (part.seen_by,)
                 for part in tab.facts
             },
-            **{f'id="ops-{slugify(p.title)}"': p.seen_by for p in tab.sections},
-            **{f'id="{part.id}"': part.seen_by for part in tab.charts},
+            **{f'id="ops-{slugify(p.title)}"': (p.seen_by,) for p in tab.sections},
+            # One chart may have lines of several metrics.
+            **{f'id="{part.id}"': part.seen_by_any_of for part in tab.charts},
         }
-        visible = [mark for mark, who in parts.items() if _may_see(account, who)]
+        visible = [mark for mark, who in parts.items() if _may_see_any(account, who)]
         opens = account.is_staff and bool(visible)
         expected = 200 if opens else 403 if account.is_staff else 404
         for headers in ({}, FRAGMENT, REFRESH):
@@ -1241,7 +1290,7 @@ def check_access(client: Client, account: "_User", tabs: Iterable[Tab]) -> list[
             f'id="operations-tab-{tab.slug}"': opens,
             **{
                 f'id="{chart.id}"': account.is_staff
-                and _may_see(account, chart.seen_by)
+                and _may_see_any(account, chart.seen_by_any_of)
                 for chart in tab.charts
                 if chart.on_overview
             },
