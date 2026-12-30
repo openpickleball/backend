@@ -1,8 +1,8 @@
 """The checks behind the staff Operations pages in the admin (#141, #806).
 
-They read whether ratings, replays, and background work are keeping up. ``apps.operations.tabs`` shows them, and
-``apps.operations.collectors`` stores some of them over time. They read
-only, and they hold no personal data: times, counts, versions, and
+They read whether ratings, replays, and background work are keeping up.
+``apps.operations.tabs`` shows them, and ``apps.operations.collectors``
+stores some of them over time. They read only, and they hold no personal data: times, counts, versions, and
 fingerprints, never a name, an address, or an OPEN Code.
 
 Each check (each value with its own query or broker call) runs on its own

@@ -1,7 +1,7 @@
 """The staff Operations pages in the admin (#141, #806). Made-up data only.
 
 ``<ADMIN_URL>operations/`` is an overview, and each tab has an address
-under it. They show staff whether ratings, replays, moderation, and
+under it. They show staff whether ratings, replays, and
 background work are keeping up. They read only: they offer no action,
 record no Audit Event, and show no personal data. They open under the
 same rules as every other admin page (#101). A check that fails shows

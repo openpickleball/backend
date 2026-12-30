@@ -270,7 +270,7 @@ def valkey_info() -> ValkeyInfo:
 
 def _read_info() -> Mapping[str, object]:
     """The answer to ``INFO``, which also holds hosts and paths."""
-    # Not at the top: it loads the match admin and the engine.
+    # Not at the top: it loads app models and the engine.
     from config.operations import _broker_connection
 
     with _broker_connection() as conn:

@@ -89,7 +89,8 @@ EXPORTS_WAITING_KNOWN_FOR: Final = timedelta(hours=2)
 # fewer, they describe one match and how fast its players answered.
 LEAST_CONFIRMED: Final = 5
 # A bulk void of 1,000 matches takes minutes. One that is unfinished after this
-# long keeps failing, and the sweep queues it again and again.
+# long may keep failing. It can also be very large, or wait for another run of the
+# same scope or for long replays.
 BULK_VOID_LATE_AFTER: Final = timedelta(hours=1)
 
 # Where the work on lighter rating updates starts (#703): about this many

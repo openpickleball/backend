@@ -76,10 +76,10 @@ _DAY: Final = timedelta(days=1)
 _HOUR: Final = timedelta(hours=1)
 
 NOTE: Final = (
-    "What is open is counted once an hour, and the rest for whole UTC days, an hour "
-    "after each day ended. A correction, or a match that restores a voided one, is not "
-    "recorded again, but it is the one that counts. p50 and p95 are estimates from "
-    "counts in ranges."
+    "What is open is counted once an hour, and the counted matches once a day, soon "
+    "after 00:00 UTC. The rest is for whole hours or UTC days that ended. A "
+    "correction, or a match that restores a voided one, is not recorded again, but it "
+    "is the one that counts. p50 and p95 are estimates from counts in ranges."
 )
 
 # Now

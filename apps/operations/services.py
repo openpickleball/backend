@@ -195,7 +195,7 @@ def _stored_steps(
 
 
 def _take(collector: Collector, now: datetime) -> None:
-    # Not at the top: it loads the match admin and the engine, which the
+    # Not at the top: it loads app models and the engine, which the
     # processes that only find this module's tasks do not need.
     from config.operations import db_check
 
