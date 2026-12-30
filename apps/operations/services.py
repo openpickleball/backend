@@ -24,6 +24,7 @@ from django.utils import timezone
 from apps.operations import registry
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import Cadence, Collector, Combine, Metric, Reading
+from apps.operations.thresholds import SECURITY_SPIKE_HOURS
 
 logger = logging.getLogger(__name__)
 
@@ -676,10 +677,12 @@ def read_usual(names: Iterable[str], now: datetime) -> Usual:
     """What each hour of the day usually holds, for hourly metrics without
     labels: 8 of 10 days are inside. One query.
 
-    From the last 4 weeks, without the hour that ``now`` is in. An hour of the
-    day with too few samples is left out: nothing is usual there yet.
+    From the 4 weeks before the hours that the Security tab judges
+    (``SECURITY_SPIKE_HOURS``), so a spike never raises its own limit. An hour
+    of the day with too few samples is left out: nothing is usual there yet.
     """
-    end = registry.floor(now, Cadence.HOUR.value)
+    hour = Cadence.HOUR.value
+    end = registry.floor(now, hour) - SECURITY_SPIKE_HOURS * hour
     with connection.cursor() as cursor:
         cursor.execute(
             _USUAL,
