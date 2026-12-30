@@ -751,15 +751,25 @@ def _heat_cell(
     return HeatCell(level, text, f"{where}: {text}")
 
 
-def _heat_legend(highest: float, display: _Display) -> tuple[HeatCell, ...]:
-    """The key: what each level means, from no data to the highest."""
+def _heat_legend(
+    unit: str, points: Sequence[PointLike], display: _Display
+) -> tuple[HeatCell, ...]:
+    """The key: what each level means, from no data to the highest.
+
+    When every value is a whole number, so is every limit, and a level that
+    holds none is left out: up to 0.75 failures says nothing.
+    """
+    highest = _highest(points)
+    limits = [highest * level / HEAT_LEVELS for level in range(HEAT_LEVELS + 1)]
+    if unit == Unit.COUNT and all(float(p.value or 0).is_integer() for p in points):
+        limits = [math.floor(limit) for limit in limits]
     return (
         HeatCell("gap", NO_DATA),
         HeatCell("zero", display.text(0)),
         *(
-            HeatCell(str(level), f"up to {display.text(highest * level / HEAT_LEVELS)}")
-            for level in range(1, HEAT_LEVELS + 1)
-            if highest
+            HeatCell(str(level), f"up to {display.text(limit)}")
+            for level, (below, limit) in enumerate(itertools.pairwise(limits), start=1)
+            if limit > below
         ),
     )
 
@@ -814,7 +824,7 @@ class Heatmap:
 
     @property
     def legend(self) -> tuple[HeatCell, ...]:
-        return _heat_legend(_highest(self.points), self._display)
+        return _heat_legend(self.unit, self.points, self._display)
 
     @property
     def hours(self) -> tuple[str, ...]:
@@ -929,7 +939,7 @@ class CategoryHeatmap:
 
     @property
     def legend(self) -> tuple[HeatCell, ...]:
-        return _heat_legend(_highest(self._points), self._display)
+        return _heat_legend(self.unit, self._points, self._display)
 
     @property
     def summary(self) -> tuple[str, ...]:
@@ -976,18 +986,24 @@ class TimelineEvent:
     text: str
     # A short word for the kind of event, such as "Release".
     kind: str = ""
+    # Only the UTC day is known, so no time shows.
+    whole_day: bool = False
 
     def __post_init__(self) -> None:
         _check_time(self.at)
         _check_text("event text", self.text)
 
     @property
+    def _day(self) -> str:
+        return self.at.astimezone(UTC).date().isoformat()
+
+    @property
     def time_text(self) -> str:
-        return _time_text(self.at)
+        return self._day if self.whole_day else _time_text(self.at)
 
     @property
     def machine_time(self) -> str:
-        return self.at.astimezone(UTC).isoformat()
+        return self._day if self.whole_day else self.at.astimezone(UTC).isoformat()
 
 
 @dataclass(frozen=True, slots=True)

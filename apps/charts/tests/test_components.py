@@ -488,6 +488,44 @@ def test_a_category_heatmap_has_a_row_for_each_label_and_a_cell_for_each_day() -
     ]
 
 
+@pytest.mark.parametrize(
+    ("highest", "levels"),
+    [
+        (1, ["4: up to 1"]),
+        (2, ["2: up to 1", "4: up to 2"]),
+        (3, ["2: up to 1", "3: up to 2", "4: up to 3"]),
+        (6, ["1: up to 1", "2: up to 3", "3: up to 4", "4: up to 6"]),
+        (8, ["1: up to 2", "2: up to 4", "3: up to 6", "4: up to 8"]),
+    ],
+)
+def test_the_key_of_whole_numbers_has_whole_numbers(
+    highest: int, levels: list[str]
+) -> None:
+    """A count is never 0.75, and a level that no count has is left out."""
+    made = by_day(first=days(*range(highest + 1)))
+
+    key = [cell for cell in made.legend if cell.level.isdigit()]
+    assert [f"{cell.level}: {cell.text}" for cell in key] == levels
+    # Each cell has a level of the key, and no more than the key says.
+    limits = {cell.level: int(cell.text.removeprefix("up to ")) for cell in key}
+    for value, cell in enumerate(made.lines[0].cells[1:], start=1):
+        assert value <= limits[cell.level]
+
+
+def test_the_key_of_other_numbers_keeps_its_fractions() -> None:
+    parts = by_day(first=days(0.5, 3))
+    assert [cell.text for cell in parts.legend][2:] == [
+        "up to 0.75",
+        "up to 1.5",
+        "up to 2.25",
+        "up to 3",
+    ]
+    seconds = CategoryHeatmap(
+        "c", "C", Unit.SECONDS, "Task", [ChartSeries("a", days(1, 3))]
+    )
+    assert seconds.legend[2].text == "up to 0.75 s"
+
+
 def test_a_category_heatmap_without_rows_or_numbers_says_so() -> None:
     assert by_day().message == "No data yet"
     assert by_day(first=days(None, None)).message == "No data yet"
@@ -517,3 +555,11 @@ def test_a_timeline_is_newest_first() -> None:
     )
     assert [event.text for event in made.events] == ["new", "old"]
     assert made.events[0].time_text == "2026-12-01 10:05 UTC"
+
+
+def test_an_event_of_a_whole_day_has_no_time() -> None:
+    [event] = Timeline(
+        "t", "T", [TimelineEvent(MIDNIGHT, "Made up", whole_day=True)]
+    ).events
+    assert event.time_text == "2026-12-01"
+    assert event.machine_time == "2026-12-01"
