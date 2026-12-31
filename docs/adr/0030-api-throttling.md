@@ -17,6 +17,7 @@
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's member list has its own throttle, with player search's fixed limits, in place of the Account throttle)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: a Club's member list and its ranking share one throttle, `ClubMembersThrottle`, in place of the Account throttle)
 - Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a Club's match list shares `ClubMembersThrottle` too, so three operations count together)
+- Amended by: issue #933, 2026-12-30 (when Valkey does not answer, a counted request gets a 503 with `Retry-After`, not a 500, and the cache waits 2 seconds, not 5)
 
 ## Context
 
@@ -47,6 +48,8 @@ Whether App Platform replaces or strips a `do-connecting-ip` header that the cli
 - Fixed windows allow up to about twice a limit within seconds across a window edge. Accepted, as in ADR 0018.
 - If the client IP header is missing in production, every public request shares the fallback bucket, so one busy client can block the rest. That is an outage, not a way around the limit.
 - The counters live in Valkey. If Valkey is down, every throttled operation fails, which is every first-party operation that needs sign-in, not only search. The health checks still answer. Clearing the cache resets the counters.
+- A request that cannot be counted is refused, never let through (#933). It gets a 503 with code `unavailable`, `Retry-After: 30`, and `Cache-Control: no-store`. The same holds for allauth's endpoints (sign-in, password reset) and for `/oauth/`, each in its own error format. A social login callback goes back to the web app. Only redis-py's connection errors and timeouts count. Its connection errors include a refused password, so a wrong or rotated password in `REDIS_URL` gives the 503 too: nobody can use the service, and the client did nothing wrong. Any other error, such as the one a full Valkey answers, stays a 500.
+- A request waits at most 2 seconds for each connect to Valkey and for each answer. It was 5. Production runs two web workers with no threads, so two requests that wait hold the whole API that long. Two seconds still survive one lost connection packet, which TCP sends again after 1 second. The readiness query and the Operations page use the same bound, and a command normally takes about a millisecond. The broker's timeouts did not change.
 - The client IP, with IPv6 cut to its /64, is held in cache keys. A key expires 60 seconds after its window ends (personal data inventory). Every key gets an expiry, even when Valkey evicts it between the existence check and the increment.
 - A client that holds more than one /64 (a /56 or /48 delegation, or a 6to4 address) gets one bucket per /64. Revisit the prefix length, or add a coarser window, before a public operation goes live (ADR 0031).
 - One budget covers all of a Partner Application's partner requests, across all its tokens. Bulk submission tuning is #72: a bulk request counts once (ADR 0091). Edge or CDN rate limits are out of scope.

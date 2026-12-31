@@ -217,6 +217,29 @@ def test_a_missing_oasdiff_is_an_error(stub: dict[str, Any], tmp_path: Path) -> 
     assert partner_contract.main(["check", "--oasdiff", missing]) == 3
 
 
+def test_the_release_version_is_not_a_contract_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # info.version moves with every release (#914). oasdiff would list that,
+    # and no changelog could say that nothing changed.
+    def document(version: str) -> str:
+        info = {"title": "OPEN API", "version": version}
+        return json.dumps({"openapi": "3.1.0", "info": info, "paths": {}})
+
+    (tmp_path / "openapi").mkdir()
+    (tmp_path / "openapi" / "openapi.json").write_text(
+        document("0.5.0"), encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(partner_contract, "_git", lambda *args: document("0.4.0"))
+
+    base, revision = partner_contract._documents("v0.4.0", tmp_path)
+
+    assert json.loads(base.read_text(encoding="utf-8")) == json.loads(
+        revision.read_text(encoding="utf-8")
+    )
+
+
 def test_changelog_compares_with_the_release_before(
     stub: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -242,7 +265,7 @@ def test_changelog_compares_with_the_release_before(
     assert text.startswith("# Partner API changes in v0.1.1\n")
     assert "Compared with v0.1.0." in text
     assert "endpoint added" in text
-    # oasdiff's own title names info.version, not the release.
+    # oasdiff's own title names info.version, not the tag.
     assert "API Changelog" not in text
     args = _args(stub)
     assert args[0] == "changelog"

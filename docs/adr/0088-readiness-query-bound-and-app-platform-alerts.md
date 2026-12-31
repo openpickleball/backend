@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Amended by: issue #66, 2026-12-08 (the owner settled log retention by amending ADR 0009: runtime logs are kept at most 30 days and not forwarded; and added DigitalOcean Insights alert rules for the database clusters, listed in the runbook's Alerts section); issue #604, 2026-12-15 (the public readiness response says only `ok` or `unavailable`, never which check failed; ADR 0112); issue #817, 2026-12-29 (after both checks pass, the web stores its running release if it changed; ADR 0165)
+- Amended by: issue #933, 2026-12-30 (the cache check's timeouts are 2 seconds, not 5, see [ADR 0030](0030-api-throttling.md))
 
 This answers the rest of issue #66.
 

@@ -60,7 +60,7 @@ CheckStatus = Literal["ok", "fail"]
 # The bound on the readiness database query, the same as the Operations
 # page's database checks (ADR 0066). It bounds the database check's part
 # only: connect plus this stays under the probe's timeout, but the cache
-# check runs after with its own 5 second timeouts, so a slow database and a
+# check runs after with its own 2 second timeouts, so a slow database and a
 # slow cache together can still outlast the probe. After both checks, the
 # report of the running release has its own, shorter limit for each query
 # (``QUERY_TIMEOUT_MS`` in apps/operations/releases.py). No timeout bounds a

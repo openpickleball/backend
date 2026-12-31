@@ -224,6 +224,7 @@ match (hard rule 7).
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -324,6 +325,7 @@ from apps.matches.schemas import (
     with_results_file_counts,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
+from apps.matches.start_time import offset_minutes
 from apps.matches.submission_format import (
     MatchSubmissionIn,
     PartnerBulkCheckOut,
@@ -2449,6 +2451,19 @@ def _changeable_match(application: "PartnerApplication", code: str) -> Match:
     return match
 
 
+def _corrected_start_time(
+    payload: PartnerMatchCorrectionIn, match: Match
+) -> tuple[datetime | None, int | None]:
+    """The start time and UTC offset of a partner's correction: the given
+    one, else the stored one while the date stays, else none (ADR 0179).
+    Null is the same as left out, so it never clears a stored time."""
+    if payload.played_at is not None:
+        return payload.played_at, offset_minutes(payload.played_at)
+    if payload.played_on == match.played_on:
+        return match.played_at, match.played_at_utc_offset
+    return None, None
+
+
 _PARTNER_CHANGE_RESPONSES = {
     200: SubmittedMatchOut,
     404: ErrorResponse,
@@ -2485,7 +2500,8 @@ def update_partner_match(
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out
     keeps the match's value, and a missing best-of is inferred from the
-    games. The correction is checked like a new submission: invalid scores
+    games. A start time left out is kept while the date stays the same, and
+    cleared when it changes. The correction is checked like a new submission: invalid scores
     get 422, and a correction that repeats another match gets 409.
 
     A disputed match is corrected only with a `reason`, which is kept in
@@ -2536,7 +2552,7 @@ def update_partner_match(
         )
     except MatchValidationError as error:
         raise located(error, "body") from None
-    same_day = payload.played_on == match.played_on
+    played_at, played_at_utc_offset = _corrected_start_time(payload, match)
     try:
         with transaction.atomic():
             corrected = workflow.edit_match(
@@ -2563,8 +2579,8 @@ def update_partner_match(
                 ),
                 win_by=payload.win_by if payload.win_by is not None else match.win_by,
                 score_cap=_kept_score_cap(payload, match),
-                played_at=match.played_at if same_day else None,
-                played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
+                played_at=played_at,
+                played_at_utc_offset=played_at_utc_offset,
                 location=(
                     payload.location if payload.location is not None else match.location
                 ),

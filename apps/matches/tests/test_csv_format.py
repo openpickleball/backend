@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from apps.matches.csv_format import (
+    ALL_COLUMNS,
     COLUMNS,
     CsvFileError,
     CsvIssue,
@@ -783,3 +784,14 @@ def test_template_parses_with_no_errors() -> None:
     assert ScoringType.RALLY in {match.scoring_type for match in matches}
     assert BestOf.THREE in {match.best_of for match in matches}
     assert [match.sequence for match in matches] == list(range(1, len(matches) + 1))
+
+
+def test_template_gives_a_start_time_for_every_match_of_a_day_or_for_none() -> None:
+    content = TEMPLATE.read_bytes()
+    assert content.splitlines()[0].decode() == ",".join(ALL_COLUMNS)
+
+    timed: dict[date, set[bool]] = {}
+    for match in parse_results_csv(content).matches:
+        timed.setdefault(match.played_on, set()).add(match.played_at is not None)
+
+    assert sorted(timed.values(), key=str) == [{False}, {True}]

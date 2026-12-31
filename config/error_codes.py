@@ -12,7 +12,7 @@ the committed copy is stale). It lists:
 - ``FIELD_ERROR_CODES``: the ``code`` of an item in ``errors``, which a
   partner operation's 422 (and the duplicate match 409) carries.
 - ``TOKEN_ERROR_CODES``: the OAuth ``error`` of ``/oauth/token/``, plus the
-  ``ErrorResponse`` codes of its body limit and throttle.
+  ``ErrorResponse`` codes of its body limit, its throttle, and an outage.
 
 The tests check codes found in the code against the entries, and the
 409 entries both ways against the partner operations' documented codes.
@@ -214,6 +214,16 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         Retry.AFTER_WAIT,
         "Wait the number of seconds in the `Retry-After` header, then send "
         "the request again. Slow down or batch your requests.",
+    ),
+    ErrorCode(
+        "unavailable",
+        503,
+        "OPEN cannot answer right now. It is a problem at OPEN, not in your request.",
+        Retry.AFTER_WAIT,
+        "Wait the number of seconds in the `Retry-After` header, then send "
+        "the request again. Wait longer each time it fails. Send a match "
+        "again with the same `external_id`: if OPEN did record it the first "
+        "time, you get `duplicate_match`, never a second match.",
     ),
 )
 
@@ -491,6 +501,32 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "date.",
     ),
     ErrorCode(
+        "invalid_played_at",
+        422,
+        "The start time in `played_at` is not in the form "
+        "`YYYY-MM-DDTHH:MM` and a UTC offset, it does not exist, or its "
+        "offset is not from `-12:00` to `+14:00`. Seconds are optional.",
+        Retry.AFTER_FIX,
+        "Send a time such as `2026-06-01T18:30-05:00`, or leave `played_at` out.",
+    ),
+    ErrorCode(
+        "utc_offset_required",
+        422,
+        "The start time in `played_at` has no UTC offset, or has `Z` or "
+        "`-00:00`, which do not say the offset of the place.",
+        Retry.AFTER_FIX,
+        "Send the local time and UTC offset where the match was played. Do "
+        "not change `Z` to `+00:00`: OPEN reads that as the offset of the "
+        "place.",
+    ),
+    ErrorCode(
+        "played_at_not_on_played_on",
+        422,
+        "The date written in `played_at` is not `played_on`.",
+        Retry.AFTER_FIX,
+        "Send the local time where the match was played, on the date played.",
+    ),
+    ErrorCode(
         "outside_event_dates",
         422,
         "The date played is outside the Event's dates.",
@@ -544,8 +580,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
 )
 
 # The OAuth errors of /oauth/token/ (RFC 6749, section 5.2, and RFC 8707,
-# section 2), and the ErrorResponse codes of the body limit and throttle on
-# that path.
+# section 2), and the ErrorResponse codes of the body limit, the throttle, and
+# an outage on that path.
 TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "invalid_request",
@@ -638,6 +674,16 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Wait the number of seconds in `Retry-After`. Reuse an access token "
         "until it expires instead of asking for one per request.",
     ),
+    ErrorCode(
+        "unavailable",
+        503,
+        "OPEN cannot answer right now. It is a problem at OPEN, not in your "
+        "request. This body is an `ErrorResponse`, not an OAuth error.",
+        Retry.AFTER_WAIT,
+        "Wait the number of seconds in `Retry-After`, then send the request "
+        "again. An access token you already have stays valid until "
+        "it expires.",
+    ),
 )
 
 # Codes first-party code sets in an ErrorResponse that no partner
@@ -653,7 +699,7 @@ NOT_PARTNER_CODES: Final[dict[str, str]] = {
         "their previews only"
     ),
     "method_not_allowed": "ninja answers a wrong method with plain text",
-    "error": "only a status with no code of its own, such as a 503",
+    "error": "only a status with no code of its own, such as a view's own 503",
 }
 
 # Field codes set in a module that FIELD_CODE_MODULES scans which no
@@ -683,6 +729,7 @@ FIELD_CODE_MODULES: Final[tuple[str, ...]] = (
     "apps/matches/partner_submissions.py",
     "apps/matches/schemas.py",
     "apps/matches/services.py",
+    "apps/matches/start_time.py",
     "apps/matches/submission_format.py",
     "apps/partners/api.py",
     "apps/platform_links/player_api.py",
@@ -704,6 +751,7 @@ _STATUS_NAMES: Final[dict[int, str]] = {
     413: "Content Too Large",
     422: "Unprocessable Content",
     429: "Too Many Requests",
+    503: "Service Unavailable",
 }
 
 _HEADER: Final = f"""<!--
@@ -747,8 +795,8 @@ the same request again can succeed, and what your platform should do.
   the single submission would send (`forbidden`, `duplicate_match`, or
   `validation_error`). There the status in the tables does not apply.
 - **The token endpoint answers in OAuth's format**: a JSON body whose
-  `error` holds the code, as RFC 6749 describes. Its 413 and 429 are
-  `ErrorResponse` bodies.
+  `error` holds the code, as RFC 6749 describes. Its 413, 429, and
+  503 are `ErrorResponse` bodies.
 - A path that matches no operation gets a plain 404 page, a wrong method a
   plain-text 405, and a request line over 8190 bytes a 414 before OPEN reads
   it. None of these has an error body.
@@ -817,7 +865,7 @@ def render_error_codes() -> str:
         "## Token endpoint errors",
         "",
         "The `error` of an answer from `/oauth/token/`, and the `code` of its "
-        "413 and 429.",
+        "413, 429, and 503.",
         "",
     ]
     lines += _table(TOKEN_ERROR_CODES, with_status=True)
