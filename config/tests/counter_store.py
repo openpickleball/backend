@@ -7,7 +7,23 @@ text, for the privacy test of the Operations dashboard.
 
 from typing import Any, Self
 
+from config import counters
+
 _WRITES = ("HINCRBY", "HSET", "HDEL", "EXPIRE", "EXPIREAT")
+
+
+def wait_for_the_helper() -> None:
+    """Wait until the helper thread of the counters has ended, if there is one.
+
+    The made-up clock moves on at once, but a thread needs time to end. The
+    thread comes from the writer: ``threading.enumerate()`` stops listing a
+    thread a moment before it ends (#936).
+    """
+    writer = counters._writer
+    if writer is None or writer.thread is None:
+        return
+    writer.thread.join(5)
+    assert not writer.thread.is_alive(), "The helper thread has not ended."
 
 
 class CounterStore:
