@@ -444,7 +444,7 @@ class PartnerOAuth2Validator(OAuth2Validator):
         previous secret with its overlap not ended; otherwise
         ``PreviousSecretEnded`` (401 ``invalid_client``) and nothing is
         stored. The same read rereads the approval: a player's token
-        needs the application to hold linking scopes still
+        needs the application to hold scopes for a player still
         (``linking_scopes_for``), any other token needs ``is_approved``;
         otherwise ``ApplicationNoLongerAllowed`` (401 ``invalid_client``)
         and nothing is stored. A revocation, suspension, or withdrawal
@@ -535,8 +535,8 @@ class PartnerOAuth2Validator(OAuth2Validator):
         **kwargs: Any,
     ) -> bool:
         """True when at least one scope is named, none twice, and all are
-        held: linking scopes for an authorization request (#75), the Scope
-        Set's otherwise."""
+        held: in ``linking_scopes_for`` for an authorization request (#75),
+        in the Scope Set otherwise."""
         requested = list(scopes or [])
         if not requested or len(set(requested)) != len(requested):
             return False
@@ -572,8 +572,8 @@ class PartnerOAuth2Validator(OAuth2Validator):
     ) -> bool:
         """django-oauth-toolkit's check (the code exists for this client and
         has not expired), and OPEN's (#75): an S256 PKCE challenge, an
-        active Account, and scopes, each named once, that are linking
-        scopes the application holds now.
+        active Account, and scopes, each named once, that the application
+        may hold for a player now (``linking_scopes_for``).
 
         Locks parents first: the code's Account ``FOR KEY SHARE``
         (``hold_active_account``), then its application ``FOR KEY
@@ -710,8 +710,8 @@ class PartnerOAuth2Validator(OAuth2Validator):
         self, refresh_token: str, request: Any, *args: Any, **kwargs: Any
     ) -> list[str]:
         """The refreshed token's scopes that the application still holds:
-        the linking scopes for a player's token (#75), the Scope Set's
-        otherwise.
+        those of ``linking_scopes_for`` for a player's token (#75), the
+        Scope Set's otherwise.
 
         Raises ``InvalidScopeError`` (400 ``invalid_scope``) when it holds
         none of them, or when the request names a scope twice, before

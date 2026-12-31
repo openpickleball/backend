@@ -3,9 +3,10 @@
 - Status: Accepted
 - Date: 2026-12-24
 - Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. A security review of this design the same day changed sections 1 to 3 and 6 to 8 and added section 12)
-- Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below is built yet)
+- Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below was built yet)
+- Updated: 2026-12-31 (#942 built the kind of application in section 2 and the scope in section 3, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
 
-This answers issue #250. The project owner has accepted it, and **nothing here is built yet**. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
+This answers issue #250. The project owner has accepted it, and **only the kind of application (section 2) and its scope (section 3) are built** (#942, ADR 0180). No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
 ## What the owner decided
 
@@ -37,7 +38,7 @@ This answers issue #250. The project owner has accepted it, and **nothing here i
 
 **What that changes.** MCP has [authorization rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for servers reached over HTTP, and this server must follow them. The assistant, not OPEN's server, is the OAuth client: it sends the player to sign in and keeps the tokens.
 
-Log in with OPEN ([ADR 0115](0115-log-in-with-open.md)) is built for platforms that keep a client secret. Assistants usually connect as public clients, which have none. OPEN refuses those today, and ADR 0115 left them to this decision. The operations the server needs take only a signed-in session, not an OAuth token.
+Log in with OPEN ([ADR 0115](0115-log-in-with-open.md)) is built for platforms that keep a client secret. Assistants usually connect as public clients, which have none. OPEN refused those when this was written, and ADR 0115 left them to this decision. The operations the server needs take only a signed-in session, not an OAuth token.
 
 ## Decision
 
@@ -74,7 +75,7 @@ This is the flow platforms use today (authorization code with PKCE, `S256` only)
 
 Each assistant is one Partner Application, approved by moderators like any platform: once for production and once for Log in with OPEN. The approval rules would need a reviewed exception for a client with no secret and no Scope Set, limited to the sign-in and refresh grants.
 
-**An assistant is its own kind of application.** Today every application approved for Log in with OPEN may ask for the same scopes. OPEN would store whether one is an assistant or a platform, and only the approval service could set it. An assistant could hold `players:read` and nothing else. A platform could never hold it.
+**An assistant is its own kind of application.** When this was written, every application approved for Log in with OPEN could ask for the same scopes. OPEN would store whether one is an assistant or a platform, and only the approval service could set it. An assistant could hold `players:read` and nothing else. A platform could never hold it. (Built in #942, ADR 0180.)
 
 MCP names three ways for a client to be known:
 
