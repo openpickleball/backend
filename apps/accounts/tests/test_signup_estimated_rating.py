@@ -289,3 +289,14 @@ def test_the_document_lists_an_optional_described_field_without_an_example() -> 
     assert field["type"] == "string"
     assert "own estimate" in field["description"]
     assert "example" not in json.dumps(field)
+
+
+def test_the_document_says_who_sees_the_estimate() -> None:
+    """Not "only the player": the maintainer's evaluation export for scoring
+    holds it too (ADR 0157)."""
+    spec = Client().get("/_allauth/openapi.json").json()
+    properties = spec["components"]["schemas"]["BaseSignup"]["properties"]
+    description = properties["estimated_rating"]["description"]
+
+    assert "Only the player" not in description
+    assert description.endswith("No other player and no partner application sees it.")

@@ -335,7 +335,7 @@ _Avoid_: what-if, projection.
 A Player's starting Rating before any OPEN matches: the engine's default in singles and doubles, never a rating from another system (ADR 0150). A Category Stat starts from the Player's doubles Rating when they have one.
 
 **Estimated Rating**:
-What a Player thinks their own rating is, from 2.00 to 8.00, asked once at signup and optional (ADR 0150, #862). The Player may remove it later, never change it. It is not a Rating and never a Seed: nothing that rates, ranks, or replays reads it. Only the Player sees it.
+What a Player thinks their own rating is, from 2.00 to 8.00, asked once at signup and optional (ADR 0150, #862). The Player may remove it later, never change it. It is not a Rating and never a Seed: nothing that rates, ranks, or replays reads it. Only the Player sees it, except that the maintainer has it in the private files of a scoring Evaluation Export.
 _Avoid_: self-rating, seed, external rating.
 
 **Replay**:
@@ -360,7 +360,7 @@ A de-identified copy of the counted Matches, made for one approved volunteer to 
 _Avoid_: anonymous data, public dataset, data export (a player's copy of their own data), Evaluation Export (the maintainer's own, with OPEN Codes).
 
 **Evaluation Export**:
-The maintainer's private files of the counted Matches (without those of a Player removed for being under 13), with OPEN Codes and real dates, that `openpickleball/evaluation` reads to check how well ratings predict Matches. It is identifiable personal data, is never shared or published, and is kept at most 18 months. Backend: `apps.ratings.evaluation_export`, written by `manage.py export_evaluation_data` (ADR 0157).
+The maintainer's private files of the counted Matches (without those of a Player removed for being under 13), with OPEN Codes and real dates, that `openpickleball/evaluation` reads to check how well ratings predict Matches. An export for scoring also holds those Players' Estimated Ratings. It is identifiable personal data, is never shared or published, and is kept at most 18 months. Backend: `apps.ratings.evaluation_export`, written by `manage.py export_evaluation_data` (ADR 0157).
 _Avoid_: Engine Dataset (a volunteer's de-identified copy), data export.
 
 **Rating History**:

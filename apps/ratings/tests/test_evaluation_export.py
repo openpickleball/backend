@@ -1,5 +1,5 @@
-"""What ``matches.csv`` of the evaluation export holds (#789). Made-up data
-only.
+"""What ``matches.csv`` and ``estimates.csv`` of the evaluation export hold
+(#789, #862). Made-up data only.
 
 ``test_export_evaluation_data_command`` covers the command, the refusals,
 the Audit Event, and the writing.
@@ -12,6 +12,7 @@ import io
 import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -35,12 +36,15 @@ from apps.matches.models import (
 )
 from apps.partners.tests.factories import PartnerApplicationFactory
 from apps.players.models import GenderDivision, Player
+from apps.players.services import update_profile
 from apps.players.tests.factories import PlayerFactory
 from apps.players.underage import remove_underage_player
 from apps.ratings.engine_dataset import _underage_accounts
 from apps.ratings.evaluation_export import (
     ExportedMatches,
+    estimates_csv,
     matches_csv,
+    read_estimates,
     read_matches,
 )
 from apps.ratings.tests.builders import saved_match
@@ -248,7 +252,7 @@ def test_only_matches_that_count_are_rows() -> None:
     exported = _export()
 
     assert [row.match_id for row in exported.rows] == [counted.public_code]
-    assert (exported.players, exported.left_out) == (2, 0)
+    assert (len(exported.players), exported.left_out) == (2, 0)
 
 
 def test_matches_of_a_player_removed_for_being_under_13_are_left_out() -> None:
@@ -261,7 +265,7 @@ def test_matches_of_a_player_removed_for_being_under_13_are_left_out() -> None:
     exported = _export()
 
     assert [row.match_id for row in exported.rows] == [kept.public_code]
-    assert (exported.players, exported.left_out) == (2, 1)
+    assert (len(exported.players), exported.left_out) == (2, 1)
     assert str(child.public_code) not in matches_csv(exported.rows).decode()
 
 
@@ -375,3 +379,106 @@ def test_the_number_of_queries_does_not_grow_and_none_reads_a_private_column() -
 
 def test_an_empty_ledger_gives_only_the_header() -> None:
     assert matches_csv(_export().rows).decode() == f"{HEADER}\n"
+
+
+# estimates.csv
+
+
+def _estimated(*estimates: str | None, **kwargs: Any) -> list[Player]:
+    return [
+        PlayerFactory.create(
+            estimated_rating=None if estimate is None else Decimal(estimate), **kwargs
+        )
+        for estimate in estimates
+    ]
+
+
+def _estimates() -> str:
+    return estimates_csv(read_estimates(_export().players)).decode()
+
+
+def _estimate_lines(estimates: dict[Player, str]) -> str:
+    """The file that should hold these estimates."""
+    lines = sorted(
+        f"{player.public_code},{value}" for player, value in estimates.items()
+    )
+    return "".join(f"{line}\n" for line in ["player,estimated_rating", *lines])
+
+
+def test_estimates_has_one_row_for_each_player_who_gave_one() -> None:
+    low, high, middle, none = _estimated("2", "8", "3.5", None)
+    event = EventFactory.create()
+    _doubles([high, none], [low, middle], event=event)
+    # A second match adds no second row.
+    _singles(low, high, event=event)
+
+    assert _estimates() == _estimate_lines({low: "2.00", high: "8.00", middle: "3.50"})
+
+
+def test_estimates_is_only_the_header_when_nobody_gave_one() -> None:
+    _singles(*_estimated(None, None), event=EventFactory.create())
+
+    assert _estimates() == "player,estimated_rating\n"
+
+
+def test_an_empty_ledger_has_no_estimates() -> None:
+    _estimated("4.25")
+
+    assert _estimates() == "player,estimated_rating\n"
+
+
+def test_estimates_leaves_out_whoever_is_in_no_row_as_a_player() -> None:
+    a, b, sender, pending = _estimated("4.25", "4.50", "5.00", "5.25")
+    event = EventFactory.create()
+    _singles(a, b, event=event, submitted_by_user=sender.account)
+    _singles(a, pending, event=event, status=MatchStatus.PENDING)
+
+    assert _estimates() == _estimate_lines({a: "4.25", b: "4.50"})
+
+
+def test_a_removed_estimate_is_not_exported() -> None:
+    removed, deleted, kept = _estimated("4.25", "4.50", "5.00")
+    event = EventFactory.create()
+    _singles(removed, kept, event=event)
+    _singles(deleted, kept, event=event)
+    update_profile(
+        player=removed, actor=removed.account, changes={"estimated_rating": None}
+    )
+    delete_account(deleted.account, actor=deleted.account)
+
+    assert len(_export().rows) == 2
+    assert _estimates() == _estimate_lines({kept: "5.00"})
+
+
+def test_a_player_removed_for_being_under_13_has_no_estimate() -> None:
+    child, only_with_child, a, b = _estimated("4.25", "4.50", "5.00", "5.25")
+    event = EventFactory.create()
+    _singles(child, only_with_child, event=event)
+    _singles(a, b, event=event)
+    _remove_underage(child)
+
+    assert _estimates() == _estimate_lines({a: "5.00", b: "5.25"})
+
+
+def test_a_player_aged_13_to_17_is_in_estimates_like_anyone_else() -> None:
+    year = datetime.now(UTC).year - 15
+    [minor] = _estimated("3.25", birth_year=year, birth_month=1)
+    [adult] = _estimated("3.75")
+    _singles(minor, adult, event=EventFactory.create())
+
+    assert _estimates() == _estimate_lines({minor: "3.25", adult: "3.75"})
+
+
+def test_the_estimates_are_one_query_with_only_the_code_and_the_estimate() -> None:
+    _singles(*_estimated("4.25", "4.50"), event=EventFactory.create())
+    players = _export().players
+
+    with CaptureQueriesContext(connection) as captured:
+        assert len(read_estimates(players)) == 2
+
+    [query] = captured.captured_queries
+    selected = query["sql"].partition(" FROM ")[0]
+    assert re.findall(r'"(\w+)"(?:,|$)', selected) == [
+        "public_code",
+        "estimated_rating",
+    ]

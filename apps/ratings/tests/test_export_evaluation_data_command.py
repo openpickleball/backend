@@ -15,6 +15,7 @@ import stat
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -198,20 +199,51 @@ def test_a_count_or_a_lock_writes_only_the_matches(
     assert KEY not in printed + caplog.text
 
 
-def test_a_scoring_export_also_writes_the_chain_counts(
-    players: list[Player], runner: "_User", tmp_path: Path
+@pytest.mark.parametrize("purpose", ["count", "lock"])
+def test_a_count_or_a_lock_never_reads_an_estimate(
+    purpose: str, players: list[Player], runner: "_User", tmp_path: Path
 ) -> None:
+    with CaptureQueriesContext(connection) as captured:
+        _run(runner, tmp_path / "export", purpose=purpose)
+
+    assert captured.captured_queries
+    assert not [
+        query
+        for query in captured.captured_queries
+        if "estimated_rating" in query["sql"]
+    ]
+
+
+def test_a_scoring_export_also_writes_the_chain_counts_and_the_estimates(
+    players: list[Player],
+    runner: "_User",
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    estimated: Player = PlayerFactory.create(estimated_rating=Decimal("4.5"))
+    saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [estimated], Team.B: [players[0]]},
+        event=EventFactory.create(),
+        submitted_by_user=players[0].account,
+    )
     dispute_match(
         confirm_report(report(players, S1), players), actor=players[0].account
     )
     output = tmp_path / "export"
 
-    printed = _run(runner, output, *SCORE, purpose="score")
+    with caplog.at_level(logging.DEBUG):
+        printed = _run(runner, output, *SCORE, purpose="score")
 
     assert {path.name for path in output.iterdir()} == {
         "matches.csv",
         "window_counts.json",
+        "estimates.csv",
     }
+    assert {stat.S_IMODE(path.stat().st_mode) for path in output.iterdir()} == {0o600}
+    assert (output / "estimates.csv").read_bytes() == (
+        f"player,estimated_rating\n{estimated.public_code},4.50\n".encode()
+    )
     counts = json.loads((output / "window_counts.json").read_text())
     assert counts["matches_sha256"] == _sha256(output / "matches.csv")
     assert counts["withheld_sha256"] is None
@@ -230,19 +262,34 @@ def test_a_scoring_export_also_writes_the_chain_counts(
         "matches",
         "matches_sha256",
         "window_counts_sha256",
+        "estimates_sha256",
         "delete_by",
     }
+    assert event.after["estimates_sha256"] == _sha256(output / "estimates.csv")
     assert event.after["window_counts_sha256"] == _sha256(output / "window_counts.json")
     assert printed.splitlines() == [
-        "Matches exported: 2",
-        "Different players in them: 4",
+        "Matches exported: 3",
+        "Different players in them: 5",
         "Counted matches left out: 0",
+        "Estimated ratings exported: 1",
         "Chains withheld: 1",
         "Chains never confirmed: 0",
         "Chains corrected and counted: 0",
         "Chains disputed and not counted: 1",
         "Matches overdue for the daily expiry: 0",
     ]
+    assert [r for r in caplog.records if r.name.startswith("apps.ratings")] == []
+    assert str(estimated.public_code) not in printed
+
+
+def test_a_scoring_export_with_no_estimate_writes_only_the_header(
+    players: list[Player], runner: "_User", tmp_path: Path
+) -> None:
+    printed = _run(runner, tmp_path / "export", *SCORE, purpose="score")
+
+    text = (tmp_path / "export" / "estimates.csv").read_text()
+    assert text == "player,estimated_rating\n"
+    assert "Estimated ratings exported: 0" in printed.splitlines()
 
 
 def test_a_player_removed_for_being_under_13_is_in_no_file(
@@ -362,6 +409,57 @@ def test_the_shipped_command_needs_an_acceptance_of_version_29(
     _run(runner, tmp_path / "export")
 
     assert len(_events()) == 1
+
+
+@pytest.mark.parametrize("plays", [True, False])
+def test_the_shipped_scoring_export_needs_an_acceptance_of_version_32(
+    plays: bool,
+    clock: Callable[[datetime], None],
+    runner: "_User",
+    tmp_path: Path,
+    settings: "Settings",
+) -> None:
+    """``MIN_SCORE_PRIVACY_VERSION`` is unpatched on purpose: 32 is the first
+    version that says the files hold estimated ratings. A count and a lock
+    still need 29 only."""
+    settings.PRIVACY_POLICY_VERSION = 32
+    a, b, sender = (PlayerFactory.create() for _ in range(3))
+    saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [a], Team.B: [b]},
+        event=EventFactory.create(),
+        submitted_by_user=sender.account,
+    )
+    account = a.account if plays else sender.account
+    _accept_only(account, 31)
+    _assert_refused(
+        runner, tmp_path / "export", "has not accepted", *SCORE, purpose="score"
+    )
+
+    _accept_only(account, 32)
+    _run(runner, tmp_path / "export", *SCORE, purpose="score")
+    _accept_only(account, 29)
+    _run(runner, tmp_path / "count")
+    _run(runner, tmp_path / "lock", purpose="lock")
+
+    assert len(_events()) == 3
+
+
+def test_the_shipped_scoring_export_is_refused_while_open_asks_for_version_31(
+    clock: Callable[[datetime], None],
+    runner: "_User",
+    tmp_path: Path,
+    settings: "Settings",
+) -> None:
+    settings.PRIVACY_POLICY_VERSION = 31
+
+    _assert_refused(
+        runner, tmp_path / "export", "does not ask", *SCORE, purpose="score"
+    )
+    _run(runner, tmp_path / "count")
+    _run(runner, tmp_path / "lock", purpose="lock")
+
+    assert len(_events()) == 2
 
 
 def test_it_refuses_when_a_player_has_not_accepted_that_version(
@@ -660,11 +758,11 @@ def test_no_data_is_written_until_the_event_is_committed(
         )
         _run(runner, output, *SCORE, purpose="score")
 
-    assert at_commit[-1] == ([0, 0], 1)
+    assert at_commit[-1] == ([0, 0, 0], 1)
     assert all(path.stat().st_size > 0 for path in output.iterdir())
 
 
-@pytest.mark.parametrize("failing_write", [1, 2])
+@pytest.mark.parametrize("failing_write", [1, 2, 3])
 def test_a_failed_write_keeps_the_event_and_no_file(
     failing_write: int,
     players: list[Player],
