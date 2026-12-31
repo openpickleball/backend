@@ -8,13 +8,19 @@ name: Release
 # the tagged commit. This asset is the reviewed copy from this repository. The
 # published Apache-2.0 copy will live in partner-docs.
 #
+# The document's `info.version` must be the release's tag without the "v"
+# (#914). The build fails before it hashes anything when they differ, so a
+# document that names another release is never signed or attached.
+#
 # A release created with GITHUB_TOKEN does not start workflows.
 # Maintainers publish releases themselves, so this runs for each one.
 #
 # A manual run (workflow_dispatch) is the dry run: it checks the document
 # and attests it, then keeps both as workflow artifacts only. It never
-# touches a release. Its attestation names the branch it ran on, never a
-# release tag, so a check against a tag refuses it.
+# touches a release. Run it from a branch: its attestation then names that
+# branch, never a release tag, so a check against a tag refuses it. A run
+# by hand on a tag signs with that tag's identity, so the document's
+# version is checked against the tag there too.
 on:
   release:
     types: [published]
@@ -47,6 +53,29 @@ jobs:
       - run: cp .env.example .env
       # Never sign or attach a document that differs from the tagged API.
       - run: uv run python manage.py export_openapi_schema --check
+      # The document must name the release it is signed for (#914). A run
+      # from a branch has no tag to compare. A release event uses this file
+      # as it is at the release's own tag, so rerunning a release from
+      # before this step never runs it. Values come in through env, never
+      # ${{ }} inside run (script injection).
+      - name: Check the document's version against the tag
+        env:
+          TAG: ${{ github.event.release.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: |
+          set -eu
+          if [ -z "$TAG" ]; then
+            echo "No tag, so there is no version to compare."
+            exit 0
+          fi
+          if ! version=$(jq -er .info.version openapi/openapi.json); then
+            echo "::error::openapi/openapi.json has no info.version."
+            exit 1
+          fi
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG, but info.version in openapi/openapi.json says $version. Set the version in a pull request, then release from a new tag (README, Releases and deploys)."
+            exit 1
+          fi
+          echo "The document's version is $version, as the tag says."
       - name: Install oasdiff
         run: sh scripts/install_oasdiff.sh "$RUNNER_TEMP"
       # The partner contract's changes since the release before this one

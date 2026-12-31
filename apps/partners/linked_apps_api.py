@@ -50,8 +50,8 @@ class LinkedAppOut(Schema):
     last_used_at: datetime | None
 
 
-# For a stored scope that is not a linking scope; a player's token holds
-# linking scopes only, so this should never show.
+# For a stored scope with no consent text; a player's token holds only
+# scopes that have one, so this should never show.
 UNKNOWN_SCOPE_DESCRIPTION = "Another permission OPEN gave this app."
 
 

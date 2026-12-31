@@ -142,6 +142,7 @@ _AUDIT_ACTIONS: Final = (
     *("club_organizer_grant.remove", "oauth_app.register", "oauth_app.request"),
     *("oauth_app.approve", "oauth_app.reject", "oauth_app.revoke", "oauth_app.suspend"),
     *("oauth_app.unsuspend", "oauth_app.scope_set", "oauth_app.linking_approve"),
+    *("oauth_app.assistant",),
     *("oauth_app.linking_withdraw", "oauth_app.direct_approve"),
     *("oauth_app.direct_withdraw", "oauth_app.direct_trial_end"),
     *("oauth_link.authorize", "oauth_link.revoke", "oauth_app.secret_rotate"),

@@ -5,6 +5,7 @@
 - Amends: [ADR 0066](0066-staff-operations-page.md) (the Operations page also shows stored history, and counts of records need a permission), [ADR 0049](0049-flag-unusual-submissions.md) (#813: staff with `matches.view_match` also see the unusual submission flags as daily totals of OPEN by rule)
 - Amended: 2026-12-27, by the owner's decision on #805 (Chart.js draws the line, area, and bar charts; see OD28 and Alternatives considered), and by the owner's decision on #806 (HTMX updates the pages; see OD33)
 - Amended by: [ADR 0169](0169-open-reports-its-own-late-scheduled-jobs.md) (OD20: no entry but `worker-heartbeat` has a Sentry cron monitor, and OPEN reports late or failing jobs itself)
+- Amended by: issue #933, 2026-12-30 (OD18: the cache's own timeouts are 2 seconds, not 5, which is still too long for a counter, see [ADR 0030](0030-api-throttling.md))
 
 This answers issue #803, the first step of epic #802.
 

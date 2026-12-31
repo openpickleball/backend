@@ -95,7 +95,7 @@ Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 - Google shows `deleted_client`: the client was deleted, perhaps for lack of use. Create a new one, and set both credentials.
 - The PWA gets `error=cancelled`: the player cancelled at Google.
 - The PWA gets `error=rate_limited`: more than 30 provider sign-ins came back from one IP address in a minute. OPEN sent nothing to Google for this one. Wait a minute, then try again.
-- The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another. So is a page reloaded while signing in, or a session that ended meanwhile, such as by a sign-out in another tab or a password change on another device: start again.
+- The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another. So is a page reloaded while signing in, or a session that ended meanwhile, such as by a sign-out in another tab or a password change on another device: start again. Or Valkey did not answer: the runtime log then has "The cache did not answer" (runbook, [Common causes](runbook.md#common-causes)).
 - The PWA gets `error=permission_denied`: a connect had no signed-in session, or the Account can no longer use it. The same happens when that Google account was connected or disconnected at the same moment. Sign in, then try again.
 - The PWA gets `error=reauthentication_required`: a connect needs a recent reauthentication. The player reauthenticates, then connects again.
 - The PWA gets `error=connected_other`: another Account already has that Google account.
@@ -216,6 +216,6 @@ The `error` values in [Troubleshooting](#troubleshooting) mean the same with Fac
 
 - Facebook refuses the redirect URI: it is not in Valid OAuth Redirect URIs exactly. Compare the scheme, host, path, and trailing slash.
 - Only people with a role on the app can sign in: the app is not live, or the two permissions have only Standard Access.
-- The PWA gets `error=unknown` for every player: the App Secret is wrong, Meta ended the app's access, or Meta now answers with a newer Graph API version that changed something.
+- The PWA gets `error=unknown` for every player: the App Secret is wrong, Meta ended the app's access, or Meta now answers with a newer Graph API version that changed something. Or Valkey did not answer: the runtime log then has "The cache did not answer" (runbook, [Common causes](runbook.md#common-causes)).
 - A connected player gets the signup form: the Meta app was replaced, or the player used another Facebook account.
 - The app does not start and names a `FACEBOOK_` variable: one credential is missing, or the flag is on without both.

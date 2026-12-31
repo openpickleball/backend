@@ -4,6 +4,8 @@ Show a player's rating from OPEN on your own website. OPEN hosts the card, so it
 
 You can build and try yours in the partner sandbox first.
 
+The `/embed/v2/` addresses, the `open-rating-card` element, and its attributes are in the [partner contract](../adr/0121-partner-api-versioning-and-deprecation.md). What the card shows and how it looks can change.
+
 ## What you need
 
 - A Partner Application approved for production, with `ratings:read`, and approved for Log in with OPEN.

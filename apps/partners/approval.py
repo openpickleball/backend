@@ -3,7 +3,8 @@
 Approval decides whether an application may get production tokens, so it
 is security-sensitive (CLAUDE.md, hard rule 8). These are the only ways
 to write the review fields (``REVIEW_FIELDS``): approve, reject, suspend,
-unsuspend, revoke, and set the Scope Set.
+unsuspend, revoke, and set the Scope Set. The same service is the only way
+to say that an application is an AI assistant (``set_assistant``).
 
 Every call takes a reason (1 to ``REASON_MAX_LENGTH`` characters) and an
 actor that is an active Account with ``partners.review_partnerapplication``
@@ -62,7 +63,8 @@ after an unsuspension every player is asked again.
 Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``), at the
 same bar as production approval: ``approve_linking`` needs the rules of
 ``linking_problem`` (production approval, not suspended or revoked, a
-confidential client, at least one redirect URI and all https, an owner
+confidential client, or a public one for an AI assistant, at least one
+redirect URI and all https, an owner
 Account that is active with MFA, and, for an Organizer-owned application,
 a verified owning Organizer that the owner still administers) and the
 same actor rules. A platform needs two different moderators, as for
@@ -102,6 +104,23 @@ starts a new trial. Each
 records one Audit Event of its own (``oauth_app.direct_approve`` and
 ``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
 the direct fields, plus ``stage`` in an approval's ``after``.
+
+An AI assistant (#942, ADR 0159, ``ASSISTANT_FIELDS``) is its own kind of
+application: a public client with no Scope Set, which only
+``set_assistant`` marks, under the same reason and actor rules. The kind
+changes only before any approval: never on an approved, suspended, or
+revoked application, nor while a first approval is pending, so a review
+never relied on the other kind and no token outlives a change. Marking
+one makes it a public client and clears the requested Scope Set; unmarking
+makes it confidential, and the owner or staff name a Scope Set again. An open
+production access request stays open. It records one
+``oauth_app.assistant`` event with ``is_assistant``, ``client_type``, and
+``requested_scope_set``. An assistant is then approved by every rule above
+but the Scope Set's: production approval names none, set Scope Set is
+refused, and Log in with OPEN needs a public client instead of a
+confidential one. Nothing but an assistant is ever approved with no Scope
+Set, and an assistant never gets the direct submission approval, which
+needs ``matches:write``.
 
 An app review (#560, ADR 0128, ``apps.partners.reviews``) is cleared with
 ``clear_application_review``, under the same reason and actor rules, with
@@ -151,6 +170,7 @@ from apps.clubs.models import Organizer, OrganizerMember
 from apps.clubs.self_service import _is_admin
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
+    ASSISTANT_FIELDS,
     DIRECT_FIELDS,
     LINKING_FIELDS,
     NOT_IN_FULL_SAVE,
@@ -193,6 +213,7 @@ __all__ = [
     "revoke_application",
     "revoke_player_tokens",
     "revoke_tokens",
+    "set_assistant",
     "set_scope_set",
     "suspend_application",
     "unsuspend_application",
@@ -247,6 +268,9 @@ _LINKING_FIRST_FIELDS = ["linking_first_approved_at", "linking_first_approved_by
 # The direct submission approval (#554): the only fields its events hold.
 _DIRECT_SNAPSHOT_FIELDS = list(DIRECT_FIELDS)
 _DIRECT_FIRST_FIELDS = ["direct_first_approved_at", "direct_first_approved_by"]
+# What marking an application an AI assistant writes (#942), and the only
+# fields its event holds.
+_ASSISTANT_SNAPSHOT_FIELDS = [*ASSISTANT_FIELDS, "client_type", "requested_scope_set"]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
 # A revocation also clears the Log in with OPEN approval, so its event
@@ -333,6 +357,15 @@ DIRECT_FIRST_STALE = (
     "The first direct submission approval no longer counts. Withdraw it, "
     "then two moderators approve again."
 )
+ASSISTANT_NO_SCOPE_SET = "An AI assistant has no Scope Set. Leave it blank."
+ASSISTANT_NOT_PUBLIC = "An AI assistant must be a public client."
+ASSISTANT_SETTLED = (
+    "Whether an application is an AI assistant cannot change once it is approved."
+)
+ASSISTANT_PENDING = (
+    "Whether an application is an AI assistant cannot change while its first "
+    "approval is pending. Reject it first."
+)
 CHANGED_SINCE_REVIEW = (
     "The application changed after your page loaded. Reload the page and "
     "review it again."
@@ -360,7 +393,8 @@ def review_version(application: PartnerApplication) -> str:
     """A keyed digest of what a moderator reviews on ``application`` (#631).
 
     Every field a full save writes (not in ``NOT_IN_FULL_SAVE``), except
-    the client secret and ``updated``: the name, redirect URIs, client
+    the client secret and ``updated``, and whether it is an AI assistant
+    (#942): the name, redirect URIs, client
     type, owner, Organizer, purpose, security contact, requested Scope
     Set, the sharing rules date, and the rest. So a staff edit changes it,
     and the review state, which the service's own rules cover, does not.
@@ -371,7 +405,8 @@ def review_version(application: PartnerApplication) -> str:
     values = [
         [field.attname, _version_value(field.value_from_object(application))]
         for field in PartnerApplication._meta.concrete_fields
-        if field.name not in NOT_IN_FULL_SAVE and field.name not in _NOT_REVIEWED
+        if (field.name not in NOT_IN_FULL_SAVE and field.name not in _NOT_REVIEWED)
+        or field.name in ASSISTANT_FIELDS
     ]
     digest: str = salted_hmac(
         _REVIEW_VERSION_SALT,
@@ -426,7 +461,10 @@ def linking_problem(application: PartnerApplication) -> str | None:
         return SUSPENDED
     if application.approved_at is None:
         return LINKING_NEEDS_APPROVAL
-    if application.client_type != PartnerApplication.CLIENT_CONFIDENTIAL:
+    if application.is_assistant:
+        if application.client_type != PartnerApplication.CLIENT_PUBLIC:
+            return ASSISTANT_NOT_PUBLIC
+    elif application.client_type != PartnerApplication.CLIENT_CONFIDENTIAL:
         return LINKING_NOT_CONFIDENTIAL
     uris = application.redirect_uris.split()
     if not uris:
@@ -508,8 +546,10 @@ def approve_application(
     reviewed: str | None = None,
 ) -> ApprovalOutcome:
     """Approve ``application`` with ``scope_set``, or record a platform's
-    first approval. See the module docstring for the rules."""
-    granted = _check_scope_set(scope_set)
+    first approval. ``scope_set`` is blank for an AI assistant (#942), and
+    only for one. See the module docstring for the rules."""
+    # Whether it may be blank is told under the lock.
+    granted = ScopeSet.NONE if scope_set == "" else _check_scope_set(scope_set)
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
@@ -519,6 +559,10 @@ def approve_application(
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is not None:
             raise ApprovalRefused(SUSPENDED)
+        if granted == ScopeSet.NONE and not locked.is_assistant:
+            raise ApprovalRefused(SCOPE_SET_MESSAGE)
+        if granted != ScopeSet.NONE and locked.is_assistant:
+            raise ApprovalRefused(ASSISTANT_NO_SCOPE_SET)
         if locked.approved_at is not None:
             current = locked.scope_set
             if current == granted:
@@ -782,6 +826,53 @@ def revoke_application(
     return True
 
 
+def set_assistant(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    assistant: bool,
+    reason: str,
+) -> bool:
+    """Say that ``application`` is an AI assistant (#942, ADR 0159), or is
+    not. False, recording nothing, when that is what it is.
+
+    Refused once it is revoked or approved (suspended included), and while
+    a first approval is pending. See the module docstring."""
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    with transaction.atomic():
+        locked = _lock(application, account)
+        if locked.revoked_at is not None:
+            raise ApprovalRefused(REVOKED)
+        if locked.approved_at is not None:
+            raise ApprovalRefused(ASSISTANT_SETTLED)
+        if locked.first_approved_at is not None:
+            raise ApprovalRefused(ASSISTANT_PENDING)
+        if locked.is_assistant == assistant:
+            return False
+        before = snapshot(locked, _ASSISTANT_SNAPSHOT_FIELDS)
+        locked.is_assistant = assistant
+        locked.client_type = (
+            PartnerApplication.CLIENT_PUBLIC
+            if assistant
+            else PartnerApplication.CLIENT_CONFIDENTIAL
+        )
+        locked.requested_scope_set = ScopeSet.NONE
+        locked.save(update_fields=_ASSISTANT_SNAPSHOT_FIELDS)
+        record_event(
+            action=AuditAction.OAUTH_APP_ASSISTANT,
+            target=locked,
+            actor=account,
+            before=before,
+            after=snapshot(locked, _ASSISTANT_SNAPSHOT_FIELDS),
+            reason=reason,
+        )
+    for name in _ASSISTANT_SNAPSHOT_FIELDS:
+        setattr(application, name, getattr(locked, name))
+    _copy(locked, application)
+    return True
+
+
 def set_scope_set(
     application: PartnerApplication,
     *,
@@ -793,8 +884,8 @@ def set_scope_set(
     (an application approved before #28), within its requested set.
 
     Never widens a non-empty set: that is approval. Never moves between
-    two sets that do not hold each other (#678). Clears any pending first
-    approval. A set without ``matches:write`` also clears the
+    two sets that do not hold each other (#678). Refused for an AI
+    assistant, which has none (#942). Clears any pending first approval. A set without ``matches:write`` also clears the
     direct submission approval and any pending first one (#554), so
     widening the set again, which one moderator may do for an
     Organizer-owned application, never brings direct authority back
@@ -808,6 +899,8 @@ def set_scope_set(
         locked = _lock(application, account)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
+        if locked.is_assistant:
+            raise ApprovalRefused(ASSISTANT_NO_SCOPE_SET)
         if locked.approved_at is None:
             raise ApprovalRefused(NOT_APPROVED)
         current = locked.scope_set
@@ -1205,13 +1298,9 @@ def _approval_problem(
         return REVOKED
     if application.suspended_at is not None and not suspended_ok:
         return SUSPENDED
-    if application.requested_scope_set not in GRANTED_SCOPE_SETS:
-        return NOT_REQUESTED
-    if scope_set not in GRANTED_SCOPE_SETS:
-        return SCOPE_SET_MESSAGE
-    requested_problem = _requested_problem(application, ScopeSet(scope_set))
-    if requested_problem is not None:
-        return requested_problem
+    set_problem = _scope_set_problem(application, scope_set)
+    if set_problem is not None:
+        return set_problem
     if needs_request and application.production_requested_at is None:
         return NO_REQUEST
     if application.organizer_id is not None and not _organizer_verified(
@@ -1229,6 +1318,24 @@ def _approval_problem(
     if application.organizer_id is not None and not _owner_is_admin(application):
         return OWNER_NOT_ORGANIZER_ADMIN
     return None
+
+
+def _scope_set_problem(application: PartnerApplication, scope_set: str) -> str | None:
+    """Why ``application`` may not be approved with ``scope_set``, whatever
+    its other fields hold: an AI assistant (#942) is a public client and
+    names none, and any other application names a set within the one it
+    requested."""
+    if application.is_assistant:
+        if scope_set != ScopeSet.NONE:
+            return ASSISTANT_NO_SCOPE_SET
+        if application.client_type != PartnerApplication.CLIENT_PUBLIC:
+            return ASSISTANT_NOT_PUBLIC
+        return None
+    if application.requested_scope_set not in GRANTED_SCOPE_SETS:
+        return NOT_REQUESTED
+    if scope_set not in GRANTED_SCOPE_SETS:
+        return SCOPE_SET_MESSAGE
+    return _requested_problem(application, ScopeSet(scope_set))
 
 
 def _organizer_verified(organizer_id: int) -> bool:
