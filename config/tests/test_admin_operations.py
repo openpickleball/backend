@@ -328,12 +328,18 @@ def test_the_page_has_no_inline_script_or_style(
 # Empty states
 
 
-def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
-    store_empty_queues(timezone.now())
-    store_empty_totals(timezone.now())
-    store_no_matches(timezone.now())
-    store_no_confirmed_match(timezone.now())
-    store_no_webhooks(timezone.now())
+# The day before is shown from 01:10 UTC on, and the day before that until then.
+@pytest.mark.parametrize("time", ["00:00", "00:17", "01:15", "12:00"])
+def test_every_section_has_an_empty_state(
+    superuser_client: Client, monkeypatch: pytest.MonkeyPatch, time: str
+) -> None:
+    now = datetime.fromisoformat(f"2026-03-10T{time}+00:00")
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    store_empty_queues(now)
+    store_empty_totals(now)
+    store_no_matches(now)
+    store_no_confirmed_match(now)
+    store_no_webhooks(now)
     pages = {name: _html(superuser_client, name) for name in PAGES}
 
     ratings = _section(pages["ratings"], "facts")
