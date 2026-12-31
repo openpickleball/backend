@@ -14,15 +14,24 @@ budget.
 monthly limit. One alert a UTC day covers both.
 
 **Once.** A hash in Valkey for each month and one for each day hold the count and
-the claims, written through ``config.counters``. Whoever makes a claim 1 sends
-the alert. When Valkey does not answer, nobody does: after an outage an alert may
-be missing, but it never comes twice. Each key ends at a time that its period
-alone decides, so it does not show when the last email went (OD32).
+the claims, written through ``config.counters``. A claim holds a random name of
+the process that made it first, and only that process sends the alert. It
+remembers what it has told, so it tells once. Valkey can make a claim and lose
+its answer. Then nothing is known and nobody tells, but the next try of the same
+process finds its own name. An alert may be missing, when Valkey does not answer
+or when the process that holds a claim ends before it tells, but it never comes
+twice. Each key ends at a time that its period alone decides, so it does not show
+when the last email went (OD32).
 """
 
 import contextlib
 import logging
+import os
 import re
+import secrets
+import threading
+from collections import deque
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Final, Literal
 
@@ -50,6 +59,8 @@ REFUSED: Final = "refused"
 # How long a hash stays, from the start of its period.
 MONTH_KEPT: Final = timedelta(days=45)
 DAY_KEPT: Final = timedelta(days=3)
+# More than one process can claim while its periods last.
+TOLD_KEPT: Final = 100
 
 
 def refused_limit(failure: Exception | None) -> Limit | None:
@@ -114,7 +125,7 @@ def _note(message: EmailMessage | None, failure: Exception | None) -> None:
     if used is not None:
         _judge_month(used, source, today)
     if limit := refused_limit(failure):
-        _tell_refusal(limit, today)
+        _judge_refusal(limit, today)
 
 
 def _response_of(holder: object) -> requests.Response | None:
@@ -133,9 +144,15 @@ def _judge_month(used: int, source: str, today: date) -> None:
     if used < budget.warning_share(limit):
         return
     month = _month(today)
-    warned, reached = _claim_month(today, reached=used >= limit)
     numbers: dict[str, int | str] = {"used": used, "limit": limit, "source": source}
-    if warned:
+    due = [WARNED, REACHED] if used >= limit else [WARNED]
+    for claim in _claimed(_month_key(today), due, _month_ends(today)):
+        _tell_month(claim, month, numbers)
+
+
+def _tell_month(claim: str, month: str, numbers: dict[str, int | str]) -> None:
+    used, limit, source = numbers["used"], numbers["limit"], numbers["source"]
+    if claim == WARNED:
         logger.warning(
             "Email limit: %s of %s monthly sends used (%s).", used, limit, source
         )
@@ -145,7 +162,7 @@ def _judge_month(used: int, source: str, today: date) -> None:
             message=f"Email: {used} of {limit} monthly sends used in {month} (UTC).",
             numbers=numbers,
         )
-    if reached:
+    else:
         logger.warning(
             "Email limit reached: %s of %s monthly sends used (%s).",
             used,
@@ -164,9 +181,12 @@ def _judge_month(used: int, source: str, today: date) -> None:
         )
 
 
+def _judge_refusal(limit: Limit, today: date) -> None:
+    for _ in _claimed(_day_key(today), [REFUSED], _ends(today, DAY_KEPT)):
+        _tell_refusal(limit, today)
+
+
 def _tell_refusal(limit: Limit, today: date) -> None:
-    if _add(_day_key(today), [REFUSED], _ends(today, DAY_KEPT)) != [1]:
-        return
     if limit == "daily":
         kind, setting = LimitAlert.REFUSED_DAILY, settings.EMAIL_DAILY_BUDGET
     else:
@@ -208,25 +228,62 @@ def _ends(start: date, kept: timedelta) -> int:
     return int((datetime.combine(start, time(), UTC) + kept).timestamp())
 
 
-def _add(key: str, fields: list[str], ends: int) -> list[int] | None:
-    """Add one to each of ``fields``, and return what they are now. None when
-    Valkey did not answer."""
-    commands: list[Command] = [("HINCRBY", key, field, 1) for field in fields]
-    replies = counters.write([*commands, ("EXPIREAT", key, ends)])
-    return None if replies is None else replies[: len(fields)]
-
-
-def _add_to_month(day: date, fields: list[str]) -> list[int] | None:
-    return _add(_month_key(day), fields, _ends(day.replace(day=1), MONTH_KEPT))
+def _month_ends(day: date) -> int:
+    return _ends(day.replace(day=1), MONTH_KEPT)
 
 
 def _count_accepted(day: date) -> int | None:
-    replies = _add_to_month(day, [SENT])
+    """Count one email, and return the month's count. None when Valkey did not
+    answer."""
+    key = _month_key(day)
+    replies = counters.write(
+        [("HINCRBY", key, SENT, 1), ("EXPIREAT", key, _month_ends(day))]
+    )
     return None if replies is None else replies[0]
 
 
-def _claim_month(day: date, *, reached: bool) -> tuple[bool, bool]:
-    """Whether this process is the one that sends the month's warning, and the
-    alert that the budget is reached."""
-    replies = _add_to_month(day, [WARNED, REACHED] if reached else [WARNED]) or [0]
-    return replies[0] == 1, reached and replies[-1] == 1
+class _Holder:
+    """This process, as the holder of claims, and what it has told."""
+
+    def __init__(self) -> None:
+        self.name = secrets.token_hex(8)
+        self._told: deque[tuple[str, str]] = deque(maxlen=TOLD_KEPT)
+        self._lock = threading.Lock()
+
+    def first_time(self, key: str, field: str) -> bool:
+        with self._lock:
+            if (key, field) in self._told:
+                return False
+            self._told.append((key, field))
+            return True
+
+
+_holder = _Holder()
+
+
+def forget() -> None:
+    """Be another holder that has told nothing: a forked child, or a test."""
+    global _holder
+    _holder = _Holder()
+
+
+# The worker forks its children, and two of them must not hold one claim.
+os.register_at_fork(after_in_child=forget)
+
+
+def _claimed(key: str, fields: list[str], ends: int) -> Iterator[str]:
+    """Claim ``fields``, and give each that this process holds and has not told.
+
+    Each is marked as told when it is given, before the alert goes out. So a soft
+    time limit during one alert leaves the next for a later email.
+    """
+    holder = _holder
+    commands: list[Command] = []
+    for field in fields:
+        commands += [("HSETNX", key, field, holder.name), ("HGET", key, field)]
+    replies = counters.write([*commands, ("EXPIREAT", key, ends)])
+    if replies is None:
+        return
+    for field, name in zip(fields, replies[1::2], strict=True):
+        if name == holder.name and holder.first_time(key, field):
+            yield field

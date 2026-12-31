@@ -58,6 +58,7 @@ from apps.accounts.tests.factories import UserFactory, hold_totp_clock
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
 from apps.clubs import verification_checks
 from apps.clubs.tests.network import FakeNetwork
+from apps.emails import provider_limits
 from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
@@ -219,6 +220,8 @@ def counter_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[CounterStore]:
     monkeypatch.setattr(counters, "SLOW_SECONDS", 5.0)
     monkeypatch.setattr(counters, "_connect", lambda seconds: store)
     counters.forget()
+    # What this process told in the last test is not told in this one (#955).
+    provider_limits.forget()
     yield store
     counters.forget()
 

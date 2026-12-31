@@ -2,6 +2,8 @@
 (#955). Each alert goes out once. Made-up values only."""
 
 import json
+import multiprocessing
+import re
 import threading
 from datetime import UTC, date, datetime
 from typing import Any
@@ -319,9 +321,11 @@ def test_only_counts_and_claims_are_stored(counter_store: CounterStore) -> None:
     _accept(10)
     provider_limits.note_send(EmailMessage(), _refusal())
 
+    holder = provider_limits._holder.name
+    assert re.fullmatch(r"[0-9a-f]{16}", holder)
     assert counter_store.hashes == {
-        MONTH_HASH: {"sent": "10", "warned": "3", "reached": "1"},
-        DAY_HASH: {"refused": "1"},
+        MONTH_HASH: {"sent": "10", "warned": holder, "reached": holder},
+        DAY_HASH: {"refused": holder},
     }
 
 
@@ -344,6 +348,70 @@ def test_many_threads_send_one_event_each() -> None:
         thread.join()
 
     assert sorted(_kinds()) == ["monthly-reached", "monthly-warning", "refused-monthly"]
+
+
+@pytest.mark.usefixtures("sentry_on")
+def test_another_process_never_tells_what_one_has_claimed(
+    counter_store: CounterStore, clock: list[float]
+) -> None:
+    """Even when the one that holds the claim has not told anybody yet."""
+    counter_store.lost_replies = 1
+    refused = _refusal("monthly", used="10")
+    provider_limits.note_send(EmailMessage(), _refusal())
+    wait_for_the_helper()
+    clock[0] += 60
+    first = provider_limits._holder
+    provider_limits.forget()
+
+    for _ in range(3):
+        provider_limits.note_send(EmailMessage(), refused)
+
+    # The second process holds only what the first had not claimed.
+    assert _kinds() == ["monthly-warning", "monthly-reached"]
+
+    provider_limits._holder = first
+    for _ in range(3):
+        provider_limits.note_send(EmailMessage(), refused)
+
+    assert _kinds() == ["monthly-warning", "monthly-reached", "refused-monthly"]
+
+
+def test_a_forked_child_has_a_name_of_its_own() -> None:
+    context = multiprocessing.get_context("fork")
+    here, there = context.Pipe()
+
+    child = context.Process(target=lambda: there.send(provider_limits._holder.name))
+    child.start()
+    try:
+        assert here.poll(30)
+        assert here.recv() != provider_limits._holder.name
+    finally:
+        child.kill()
+        child.join()
+
+
+@pytest.mark.usefixtures("sentry_on")
+def test_a_time_limit_during_one_alert_leaves_the_next_for_later() -> None:
+    failure = _error(status=500, used="10")
+    with mock.patch.object(
+        sentry_sdk, "capture_event", side_effect=SoftTimeLimitExceeded
+    ) as capture:
+        provider_limits.note_send(EmailMessage(), failure)
+    assert capture.call_count == 1
+
+    provider_limits.note_send(EmailMessage(), failure)
+
+    assert _kinds() == ["monthly-reached"]
+
+
+def test_what_was_told_takes_little_memory() -> None:
+    holder = provider_limits._Holder()
+
+    for number in range(500):
+        assert holder.first_time("made-up", str(number))
+
+    assert len(holder._told) == provider_limits.TOLD_KEPT
+    assert not holder.first_time("made-up", "499")
 
 
 @pytest.mark.usefixtures("sentry_on")
