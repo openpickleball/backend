@@ -2,8 +2,9 @@
 
 ``parse_results_csv`` reads a CSV file in the 22 column results layout
 that ``docs/csv-format.md`` describes, the layout a standard external
-rating system's export uses, with an optional 23rd column of OPEN's own,
-``matchNumber`` (#712, ADR 0148). Each data row becomes a ``CsvMatch`` (the
+rating system's export uses, with two optional columns of OPEN's own after
+them: ``matchNumber`` (#712, ADR 0148), then ``playedAt``, the start time
+(#941, ADR 0179), which ``apps.matches.start_time`` reads. Each data row becomes a ``CsvMatch`` (the
 row passed) or a ``CsvRowError`` (the row's issues). A failed row
 reports every cell issue and the ``validate_match`` issues that remain
 checkable. Only the games before the first bad game reach
@@ -35,7 +36,7 @@ import io
 import re
 from collections.abc import Hashable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Final, cast
 
 from apps.matches.models import (
@@ -49,6 +50,11 @@ from apps.matches.models import (
     WinBy,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, validate_match
+from apps.matches.start_time import (
+    StartTimeError,
+    check_start_date,
+    parse_start_time,
+)
 from apps.public_ids.codes import CodeType, normalize
 
 MATCH_TYPES: Final[dict[str, MatchFormat]] = {
@@ -98,7 +104,14 @@ GAME_COLUMNS: Final[tuple[str, ...]] = COLUMNS[12:]
 # The Organizer's own number for a match, which tells two matches with the
 # same teams, date, and scores apart. A header may leave the column out.
 MATCH_NUMBER_COLUMN: Final = "matchNumber"
-ALL_COLUMNS: Final[tuple[str, ...]] = (*COLUMNS, MATCH_NUMBER_COLUMN)
+NUMBERED_COLUMNS: Final[tuple[str, ...]] = (*COLUMNS, MATCH_NUMBER_COLUMN)
+# The match's start time. A header with it also has the match number column,
+# so the number of columns says which layout a file has.
+START_TIME_COLUMN: Final = "playedAt"
+ALL_COLUMNS: Final[tuple[str, ...]] = (*NUMBERED_COLUMNS, START_TIME_COLUMN)
+_LAYOUTS: Final[dict[int, tuple[str, ...]]] = {
+    len(columns): columns for columns in (COLUMNS, NUMBERED_COLUMNS, ALL_COLUMNS)
+}
 
 EVENT_LABEL_MAX: Final = cast(int, Match._meta.get_field("event_label").max_length)
 
@@ -126,6 +139,8 @@ _FIELD_COLUMNS: Final[dict[str, tuple[str, ...]]] = {
     "format": ("matchType",),
     "scoring_type": ("scoreType",),
     "played_on": ("date",),
+    "played_at": (START_TIME_COLUMN,),
+    "played_at_utc_offset": (START_TIME_COLUMN,),
     "games": GAME_COLUMNS,
     "best_of": GAME_COLUMNS,
     "game_target": (),
@@ -181,8 +196,10 @@ class CsvMatch:
     """A row that passed every check, ready for #71 to look up and record.
 
     ``row`` is the CSV record number (see the module docstring).
-    ``sequence`` is the row's position among the data rows, the order of
-    play stored on the Match.
+    ``sequence`` is the row's position among the data rows, stored on the
+    Match. It orders the matches of a day that have no start time, or the
+    same one. ``played_at`` is the start time at the UTC offset of the
+    place, or None.
     """
 
     row: int
@@ -199,6 +216,7 @@ class CsvMatch:
     win_by: WinBy = WinBy.TWO
     score_cap: int | None = None
     match_number: int | None = None
+    played_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -233,20 +251,21 @@ def _is_blank(record: Sequence[str]) -> bool:
 
 
 def _check_header(record: list[str]) -> tuple[str, ...]:
-    """The file's columns: ``COLUMNS``, or ``ALL_COLUMNS`` with the match
-    number."""
+    """The file's columns: ``COLUMNS``, ``NUMBERED_COLUMNS`` with the match
+    number, or ``ALL_COLUMNS`` with the start time too."""
     # Every header cell is ASCII: changing the case of some other letters
     # (a long s, a Kelvin sign, a dotless i) gives an ASCII letter.
     cells = [cell.strip() for cell in record]
     while cells and not cells[-1]:
         cells.pop()
-    columns = ALL_COLUMNS if len(cells) == len(ALL_COLUMNS) else COLUMNS
-    if len(cells) != len(columns):
+    columns = _LAYOUTS.get(len(cells))
+    if columns is None:
         raise CsvFileError(
             "bad_header",
             f"The first row that is not blank must be the header, with "
-            f"{len(COLUMNS)} columns, or {len(ALL_COLUMNS)} with "
-            f"{MATCH_NUMBER_COLUMN}.",
+            f"{len(COLUMNS)} columns, {len(NUMBERED_COLUMNS)} with "
+            f"{MATCH_NUMBER_COLUMN}, or {len(ALL_COLUMNS)} with "
+            f"{MATCH_NUMBER_COLUMN} and {START_TIME_COLUMN}.",
         )
     for index, (cell, label) in enumerate(zip(cells, columns, strict=True)):
         pattern = _ID_HEADERS.get(index)
@@ -331,6 +350,21 @@ def _parse_match_number(value: str, row: _Row) -> int | None:
         )
         return None
     return int(number[1])
+
+
+def _parse_start_time(value: str, played_on: date | None, row: _Row) -> datetime | None:
+    """The start time, checked against the row's date when that was read."""
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        started = parse_start_time(text)
+        if played_on is not None:
+            check_start_date(started, played_on)
+    except StartTimeError as error:
+        row.issues.append(CsvIssue((START_TIME_COLUMN,), error.code, error.message))
+        return None
+    return started
 
 
 def _parse_team(
@@ -505,6 +539,7 @@ def _parse_row(
     team_b, references_b, columns_b = _parse_team("B", cells, row)
     games = _parse_games(cells, row)
     match_number = _parse_match_number(cells.get(MATCH_NUMBER_COLUMN, ""), row)
+    played_at = _parse_start_time(cells.get(START_TIME_COLUMN, ""), played_on, row)
 
     # Fields whose cells already have an issue: validate_match's issue on
     # the substitute value would only repeat it.
@@ -571,6 +606,7 @@ def _parse_row(
         win_by=validated.win_by,
         score_cap=validated.score_cap,
         match_number=match_number,
+        played_at=played_at,
     )
 
 

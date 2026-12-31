@@ -16,6 +16,7 @@ import re
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, datetime
 from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
@@ -35,14 +36,21 @@ from apps.accounts.validators import (
 from apps.matches.csv_format import (
     ALL_COLUMNS,
     COLUMNS,
+    NUMBERED_COLUMNS,
     CsvFileError,
     CsvMatch,
     CsvRowError,
     parse_results_csv,
 )
-from apps.matches.models import GameTarget, WinBy
+from apps.matches.models import (
+    MAX_UTC_OFFSET_MINUTES,
+    MIN_UTC_OFFSET_MINUTES,
+    GameTarget,
+    WinBy,
+)
 from apps.matches.partner_submissions import _failure, _parsed, _readable_external_id
 from apps.matches.services import MatchValidationError, validate_match
+from apps.matches.start_time import offset_minutes
 from apps.matches.submission_format import (
     MatchSubmissionIn,
     PartnerBulkSubmissionIn,
@@ -322,6 +330,35 @@ def check_email(value: EmailInput) -> None:
         )
 
 
+# A match's start time, in the CSV format and the submission format
+
+
+_START_TIMES: Final = (
+    "2026-11-02T18:30-05:00",
+    "2026-11-02T00:00:00.123456789+14:00",
+    "2026-11-02T23:59:59-12:00",
+    "2026-11-01T18:30-05:00",
+    "2026-11-02T18:30",
+    "2026-11-02T18:30Z",
+    "2026-11-02T24:00-05:00",
+    "2026-11-02T18:30+99:59",
+    "0001-01-01T00:00+14:00",
+    "9999-12-31T23:59-12:00",
+    f"{MARKER}T18:30-05:00",
+)
+
+
+def _check_start_time(played_at: datetime | None, played_on: date) -> None:
+    if played_at is None:
+        return
+    _require(played_at.utcoffset() is not None, "a start time has its offset")
+    _require(
+        MIN_UTC_OFFSET_MINUTES <= offset_minutes(played_at) <= MAX_UTC_OFFSET_MINUTES,
+        "a start time's offset can be stored",
+    )
+    _require(played_at.date() == played_on, "a start time is on the date played")
+
+
 # The CSV results format
 
 
@@ -389,6 +426,7 @@ def _csv_row(reader: Reader, columns: tuple[str, ...]) -> list[str]:
         "playerB2Id": PLAYER_CODES[3] if doubles else "",
         "playerA1": _pick(reader, ("", MARKER)),
         "matchNumber": _pick(reader, ("", "7")),
+        "playedAt": _pick(reader, _START_TIMES) if _one_in(reader, 3) else "",
     }
     for number, (score_a, score_b) in enumerate(
         _GAMES[: _pick(reader, (1, 3))], start=1
@@ -420,7 +458,7 @@ def build_csv(reader: Reader) -> CsvInput:
     cap = target + reader.ConsumeIntInRange(1, 9) if _one_in(reader, 4) else None
     if _one_in(reader, 8):
         return CsvInput(reader.ConsumeBytes(4_000), target, win_by, cap)
-    columns = _pick(reader, (COLUMNS, ALL_COLUMNS))
+    columns = _pick(reader, (COLUMNS, NUMBERED_COLUMNS, ALL_COLUMNS))
     header = list(columns)
     if _one_in(reader, 8):
         place = reader.ConsumeIntInRange(0, len(header) - 1)
@@ -457,6 +495,7 @@ def _check_csv_row(row: CsvMatch | CsvRowError) -> None:
         row.match_number is None or 1 <= row.match_number <= 999_999,
         "a match number is in range",
     )
+    _check_start_time(row.played_at, row.played_on)
 
 
 def check_csv(value: CsvInput) -> None:
@@ -521,6 +560,7 @@ _SUBMISSION_VALUES: Final = (
     "2026-02-30",
     "9999-12-31",
     "2026-11-02T00:00:00",
+    "2026-11-02T18:30-05:00",
     *PLAYER_CODES,
 )
 _TEXT_FIELDS: Final = ("external_id", "location", "event_label", "bracket_label")
@@ -577,6 +617,8 @@ def _match_body(reader: Reader) -> dict[str, Any]:
         "team_b": [refs[1], refs[3]] if doubles else [refs[1]],
         "games": games,
     }
+    if _one_in(reader, 3):
+        body["played_at"] = _pick(reader, _START_TIMES)
     for _ in range(reader.ConsumeIntInRange(0, 3)):
         if _one_in(reader, 4):
             game = games[reader.ConsumeIntInRange(0, len(games) - 1)]
@@ -635,6 +677,7 @@ def _check_match(match: MatchSubmissionIn | PartnerMatchCorrectionIn) -> None:
             "an external ID can be stored",
         )
         match.external_id.encode()
+    _check_start_time(match.played_at, match.played_on)
     try:
         valid = validate_match(
             format=match.format,

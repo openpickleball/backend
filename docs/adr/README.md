@@ -225,3 +225,4 @@ Add each record here when it merges.
 - [0176. A Club lists its matches](0176-a-club-lists-its-matches.md) (issue #887; built)
 - [0177. A Club's match list has the matches of its Events](0177-a-clubs-match-list-has-its-events-matches.md) (issue #905; built)
 - [0178. Load parameter set v2, and never compare a v1 rating with a v2 one](0178-load-parameter-set-v2.md) (issue #881; built)
+- [0179. Partners and results files may give a start time](0179-optional-start-time.md) (issue #941; built)

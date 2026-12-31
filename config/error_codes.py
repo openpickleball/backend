@@ -501,6 +501,32 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "date.",
     ),
     ErrorCode(
+        "invalid_played_at",
+        422,
+        "The start time in `played_at` is not in the form "
+        "`YYYY-MM-DDTHH:MM` and a UTC offset, it does not exist, or its "
+        "offset is not from `-12:00` to `+14:00`. Seconds are optional.",
+        Retry.AFTER_FIX,
+        "Send a time such as `2026-06-01T18:30-05:00`, or leave `played_at` out.",
+    ),
+    ErrorCode(
+        "utc_offset_required",
+        422,
+        "The start time in `played_at` has no UTC offset, or has `Z` or "
+        "`-00:00`, which do not say the offset of the place.",
+        Retry.AFTER_FIX,
+        "Send the local time and UTC offset where the match was played. Do "
+        "not change `Z` to `+00:00`: OPEN reads that as the offset of the "
+        "place.",
+    ),
+    ErrorCode(
+        "played_at_not_on_played_on",
+        422,
+        "The date written in `played_at` is not `played_on`.",
+        Retry.AFTER_FIX,
+        "Send the local time where the match was played, on the date played.",
+    ),
+    ErrorCode(
         "outside_event_dates",
         422,
         "The date played is outside the Event's dates.",
@@ -698,6 +724,7 @@ FIELD_CODE_MODULES: Final[tuple[str, ...]] = (
     "apps/matches/partner_submissions.py",
     "apps/matches/schemas.py",
     "apps/matches/services.py",
+    "apps/matches/start_time.py",
     "apps/matches/submission_format.py",
     "apps/partners/api.py",
     "apps/platform_links/player_api.py",

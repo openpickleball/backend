@@ -8,6 +8,7 @@ import pytest
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match
+from apps.matches.tests.test_partner_api import PLAYED_ON, _scene
 from apps.ratings.engine_adapter import in_order_of_play, to_engine_match
 from apps.ratings.tests.builders import saved_match
 
@@ -74,4 +75,34 @@ def test_it_is_the_engines_own_order(event: Event) -> None:
     assert [match.public_code for match in ordered] == [
         match.match_id
         for match in sorted(map(to_engine_match, matches), key=open_engine.ledger_order)
+    ]
+
+
+def test_a_partners_day_plays_the_matches_with_no_start_time_first() -> None:
+    # Sent in another order than played. The untimed one is played before the
+    # timed ones, whatever its real place in the day (#941, ADR 0179).
+    scene = _scene()
+    day = PLAYED_ON.isoformat()
+    sent = {
+        "evening": f"{day}T19:00-05:00",
+        "no time": None,
+        "morning": f"{day}T09:00-05:00",
+        # The clock reads later than the morning match, but it started earlier.
+        "another offset": f"{day}T12:00+02:00",
+    }
+    names = {}
+    for loser, (name, played_at) in enumerate(sent.items()):
+        response = scene.post(
+            scene.payload(played_at=played_at, games=[{"team_a": 11, "team_b": loser}])
+        )
+        assert response.status_code == 201, response.content
+        names[response.json()["code"]] = name
+
+    ordered = in_order_of_play(Match.objects.filter(public_code__in=names))
+
+    assert [names[match.public_code] for match in ordered] == [
+        "no time",
+        "another offset",
+        "morning",
+        "evening",
     ]
