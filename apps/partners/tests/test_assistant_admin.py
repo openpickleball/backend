@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from django.contrib.auth.models import Group, Permission
+from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
 from django.test import Client
 from django.urls import reverse
@@ -113,7 +114,10 @@ def test_a_moderator_marks_and_unmarks() -> None:
     assert messages == ["1 application(s) marked as not an AI assistant."]
     assert not _stored(application).is_assistant
     # The service's events, and no second one from the admin.
-    events = AuditEvent.objects.filter(target_object_id=str(application.pk))
+    events = AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(PartnerApplication),
+        target_object_id=str(application.pk),
+    )
     assert [event.action for event in events] == [AuditAction.OAUTH_APP_ASSISTANT] * 2
     assert not AuditEvent.objects.filter(action=AuditAction.ADMIN_ACTION).exists()
 
