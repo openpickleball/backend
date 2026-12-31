@@ -3,7 +3,12 @@
 # alerts) are separate and come as soon as an advisory is published.
 version: 2
 updates:
-  # uv.lock and pyproject.toml.
+  # uv.lock and pyproject.toml. Until the issue below is fixed, check the
+  # packages with extras (such as django-allauth[mfa]) by hand. Dependabot
+  # looks for the name with its extras in uv.lock, does not find it, and
+  # reports "No update possible" while the range in pyproject.toml already
+  # allows the new version:
+  # https://github.com/dependabot/dependabot-core/issues/16431
   - package-ecosystem: uv
     directory: /
     schedule:
