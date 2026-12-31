@@ -588,6 +588,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
           or once the owner is gone, an empty name once the owner is gone,
           and the always read-only ones a full save writes (``registration_source``,
           ``cimd_expires_at``, and ``sharing_rules_accepted_at``);
+        - the application became an AI assistant, or stopped being one,
+          since it was read (#942): the client type and requested Scope
+          Set it was read with belong to the other kind;
         - the save would change the owner to an Account that is deleted
           now: the data its deletion cleared could come back with it.
 
@@ -623,6 +626,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             .first()
         )
         if stored is None:
+            raise PermissionDenied
+        if obj.is_assistant != stored.is_assistant:
             raise PermissionDenied
         readonly = set(self.get_readonly_fields(request, stored))
         for field in PartnerApplication._meta.concrete_fields:
