@@ -112,8 +112,14 @@ def _live(player: Player, match: Match, summary: RatingSummary) -> RatingHistory
 # The spec version setting
 
 
-def test_the_spec_version_is_the_rating_spec_release_candidate() -> None:
-    assert settings.OPEN_RATING_SPEC_VERSION == "1.0.0rc1"
+def test_the_spec_version_is_the_pilot_spec_for_the_loaded_method() -> None:
+    """A pilot spec names one engine version and one parameter set (ADR 0181),
+    so a change of either needs a new spec, and this test."""
+    assert (
+        settings.OPEN_RATING_SPEC_VERSION,
+        engine_version(),
+        settings.OPEN_ENGINE_PARAMETER_SET,
+    ) == ("pilot-1", "1.2.0", "v2")
 
 
 # Live updates

@@ -266,7 +266,7 @@ def test_a_redelivered_live_update_after_a_version_change_writes_nothing(
 
     assert again is None
     assert RatingHistory.objects.count() == 1
-    assert RatingState.objects.get(player=player).spec_version == "1.0.0rc1"
+    assert RatingState.objects.get(player=player).spec_version == "pilot-1"
 
 
 def test_the_database_refuses_a_second_live_update_row_for_one_match(

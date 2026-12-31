@@ -151,11 +151,20 @@ players need more than this is still open in issue #51.
 ## The rating spec version
 
 `OPEN_RATING_SPEC_VERSION` in `config/settings.py` names the
-openpickleball/rating-spec version the ratings follow. It is `1.0.0rc1`, a
-placeholder label: rating-spec has no tag or release yet. Every rating
-state, history row, and replay stores a spec version, by default this one (ADR
-0025). When rating-spec publishes its first tag, set the setting to that
-version, deploy, then run the recompute (`recompute_ratings`, below).
+openpickleball/rating-spec tag the ratings follow. It is `pilot-1`, a
+[pilot spec](https://github.com/openpickleball/rating-spec/tree/main/pilot),
+which is not an official version (ADR 0181). Every rating state, history row,
+and replay stores a spec version, by default this one (ADR 0025).
+
+A pilot spec names one engine version and one parameter set. So an engine
+upgrade or a new parameter set needs the next pilot spec:
+
+1. Publish it in rating-spec, and make its tag.
+2. Change the setting in the same pull request as the engine or the set.
+3. Deploy, then run the recompute (`recompute_ratings`, below).
+
+When the governing board approves an official version, change the setting to
+that version in the same way.
 
 ## The engine version
 

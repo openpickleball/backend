@@ -2240,11 +2240,12 @@ OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS = _seconds(
 )
 
 # The rating spec version stored with every rating change (#45, decision Q7
-# in #1): the openpickleball/rating-spec version the ratings follow. rating-spec
-# has no tag or release yet, so 1.0.0rc1 is a placeholder label the project
-# owner chose. Change it when rating-spec publishes its first tag, then run
+# in #1): the openpickleball/rating-spec tag the ratings follow. pilot-1 is a
+# pilot spec, not an official version, which only the governing board can
+# approve (ADR 0181). Name only a tag that exists. A new engine version or
+# parameter set needs a new spec: change this with it, then run
 # recompute_ratings (#48).
-OPEN_RATING_SPEC_VERSION = "1.0.0rc1"
+OPEN_RATING_SPEC_VERSION = "pilot-1"
 
 # Where a player's public profile lives (#53): the rating lookup's
 # profile_url is this followed by the player's OPEN Code. An absolute URL

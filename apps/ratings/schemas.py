@@ -242,7 +242,12 @@ _ESTABLISHED = (
     "the rating, at a lower weight, but never make it established on their "
     "own. " + _WHAT_TO_SHOW
 )
-_SPEC_VERSION = "The OPEN rating spec version the rating follows."
+_PILOT_SPEC = (
+    " During the pilot it names a pilot spec, such as `pilot-1`, which is not "
+    "an official OPEN rating spec. Each one is published at "
+    "https://github.com/openpickleball/rating-spec/tree/main/pilot."
+)
+_SPEC_VERSION = "The rating spec the rating follows." + _PILOT_SPEC
 _DEMONSTRATION = (
     "Always true: no OPEN rating is live yet. Where you show these numbers, "
     "say that they are not final and can change."
@@ -557,7 +562,7 @@ class ReplayProvenanceOut(Schema):
         description="The version of the engine's parameter set, or null when it "
         "has none."
     )
-    spec_version: str = Field(description="The OPEN rating spec version.")
+    spec_version: str = Field(description="The rating spec used." + _PILOT_SPEC)
 
 
 class PeakRatingOut(Schema):
@@ -1637,7 +1642,7 @@ class RatingStatusOut(Schema):
             "not yet in ratings has waited. Null when nothing is waiting."
         )
     )
-    spec_version: str = Field(description="The OPEN rating spec version in use.")
+    spec_version: str = Field(description="The rating spec in use." + _PILOT_SPEC)
     engine_version: str = Field(
         description=(
             "The version of the rating engine installed now, which computes new "
