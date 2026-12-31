@@ -9,10 +9,7 @@ from collections.abc import Callable
 import pytest
 
 from config import counters
-from config.tests.test_counters import (  # noqa: F401 - valkey is a fixture
-    _wait_for_the_helpers,
-    valkey,
-)
+from config.tests.test_counters import valkey  # noqa: F401 - valkey is a fixture
 
 COUNT = [("HINCRBY", "made-up", "started", 1)]
 DELAY = 0.15
@@ -60,7 +57,5 @@ def test_od18_a_slow_write_counts_and_then_starts_the_pause(
     assert "slow" in message
     assert "not written" not in message
 
-    # The made-up clock moves on at once, but a thread needs time to end.
-    _wait_for_the_helpers()
     now[0] += 31
     assert counters.write(COUNT, helper=helper) == [1]

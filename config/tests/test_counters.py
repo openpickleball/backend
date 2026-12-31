@@ -14,7 +14,7 @@ import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 
 from config import counters
-from config.tests.counter_store import CounterStore
+from config.tests.counter_store import CounterStore, wait_for_the_helper
 
 LOGGER = "config.counters"
 SECRET = "robin.quillfeather"
@@ -117,7 +117,7 @@ def test_od18_a_failure_is_logged_by_class_and_stops_counting_for_30_seconds(
 
     assert counters.write(COUNT, helper=helper) is None
     counter_store.error = None
-    _wait_for_the_helpers()
+    wait_for_the_helper()
     now[0] += 29.9
     assert counters.write(COUNT, helper=helper) is None
     assert counter_store.calls == 1
@@ -146,7 +146,7 @@ def test_a_failure_opens_a_new_connection_after_the_pause(
     counter_store.error = ConnectionError(SECRET)
     counters.write(COUNT, helper=helper)
     counter_store.error = None
-    _wait_for_the_helpers()
+    wait_for_the_helper()
     now[0] += 31
     counters.write(COUNT, helper=helper)
 
@@ -155,12 +155,6 @@ def test_a_failure_opens_a_new_connection_after_the_pause(
 
 def _helpers() -> set[threading.Thread]:
     return {t for t in threading.enumerate() if t.name == counters.HELPER}
-
-
-def _wait_for_the_helpers() -> None:
-    """The made-up clock moves on at once, but a thread needs time to end."""
-    for thread in _helpers():
-        thread.join(5)
 
 
 def _refuse(connection: socket.socket) -> None:
@@ -280,6 +274,49 @@ def test_a_helper_that_is_stuck_gets_no_second_one(
     assert _helpers() - others == stuck
 
 
+def test_a_helper_that_is_no_longer_listed_is_still_waited_for(
+    counter_store: CounterStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thread leaves ``threading.enumerate()`` a moment before it ends. A
+    wait that looks there can miss it, and the next write then finds a
+    helper that is still alive (#936). Here that moment is long."""
+    now = [1000.0]
+    monkeypatch.setattr(counters, "_clock", lambda: now[0])
+    # An earlier test may have left a helper. A wait for that one would hide
+    # that this one was missed.
+    monkeypatch.setattr(counters, "HELPER", "made-up-helper")
+    left, release = threading.Event(), threading.Event()
+    delete = threading.Thread._delete  # type: ignore[attr-defined]
+
+    def leave_and_stay_alive(thread: threading.Thread) -> None:
+        delete(thread)
+        if thread.name == counters.HELPER:
+            left.set()
+            release.wait(5)
+
+    monkeypatch.setattr(threading.Thread, "_delete", leave_and_stay_alive)
+    try:
+        assert counters.write(COUNT) == [1]
+        counter_store.error = ConnectionError(SECRET)
+        assert counters.write(COUNT) is None
+        counter_store.error = None
+        assert left.wait(5)
+        assert counters._writer is not None
+        thread = counters._writer.thread
+        assert thread is not None
+        assert thread not in threading.enumerate()
+        assert thread.is_alive()
+
+        threading.Timer(0.2, release.set).start()
+        wait_for_the_helper()
+
+        assert not thread.is_alive()
+        now[0] += 31
+        assert counters.write([("HGET", "made-up", "started")]) == ["1"]
+    finally:
+        release.set()
+
+
 def test_a_late_answer_does_not_become_the_answer_of_the_next_write(
     counter_store: CounterStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -297,7 +334,7 @@ def test_a_late_answer_does_not_become_the_answer_of_the_next_write(
     assert counters.write([("HGET", "made-up", "first")]) is None
     go.set()
     monkeypatch.setattr(counters, "WAIT_SECONDS", 5.0)
-    _wait_for_the_helpers()
+    wait_for_the_helper()
     now[0] += 31
 
     assert counters.write(COUNT) == [1]

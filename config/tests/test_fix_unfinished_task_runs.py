@@ -2,7 +2,6 @@
 0165, OD23). A run whose end could not be written leaves its entry behind,
 and that entry must never count. Made-up data only."""
 
-import threading
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +15,7 @@ from celery.worker.request import Request
 
 from config import celery_app, counters, task_counters
 from config.tests.counted_tasks import NAME, made_up_counted_task, run
-from config.tests.counter_store import CounterStore
+from config.tests.counter_store import CounterStore, wait_for_the_helper
 
 NOW = 1_772_971_350.0
 MINUTE = 60
@@ -101,9 +100,7 @@ def _run_without_its_end(
         )
         run()
     store.error = None
-    for thread in threading.enumerate():
-        if thread.name == counters.HELPER:
-            thread.join(5)
+    wait_for_the_helper()
     assert store.hashes[task_counters.RUNNING]
 
 
