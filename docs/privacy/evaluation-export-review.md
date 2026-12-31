@@ -2,7 +2,8 @@
 
 - Status: **approved, and the 20 questions are answered.** The project owner accepted every recommendation and approved the review on 2026-12-24. [ADR 0157](../adr/0157-evaluation-export.md) records the answers. The export is built, and the Privacy Policy describes it since version 29. No export may run yet: the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever) lists what is still open.
 - **Settled after the 20 questions, on the same day:** the Audit Event holds the last possible day of deletion ([question 17](#17-what-does-the-audit-event-record)), and METHOD.md will allow the real game rules (win by 1, and a score cap). **Still open:** how METHOD.md describes the matches confirmed without a player on each team. The export does not depend on it. See [Differences found](#differences-found).
-- Date: 2026-12-23, answers added 2026-12-24
+- **Added on 2026-12-31:** [question 21](#21-do-the-files-hold-the-players-own-estimated-ratings), about the players' own estimated ratings (#862), and its answer.
+- Date: 2026-12-23, answers added 2026-12-24, question 21 added 2026-12-31
 - Issue: [#789](https://github.com/openpickleball/backend/issues/789)
 - Reviewed against: [METHOD.md](https://github.com/openpickleball/evaluation/blob/491cc1e5c69e142a25bbcc03114f47a481192a62/METHOD.md) of `openpickleball/evaluation` (a draft, "not locked"), Privacy Policy version 28 and Terms version 9 as openpb.org showed them on this date, [ADR 0009](../adr/0009-personal-data.md), and [ADR 0144](../adr/0144-de-identified-engine-dataset.md)
 
@@ -19,7 +20,7 @@ The evaluation checks how well OPEN's ratings predict real matches. For that it 
 - **METHOD.md sets no end date for the files.** Question 16 sets one.
 - **METHOD.md and the backend disagree on the game rules.** A counted match can be win by 1 or have a score cap, and METHOD.md allows neither. The owner decided that METHOD.md will allow the real values, and it has to change before cycle 1 locks. See [Differences found](#differences-found).
 
-There were 20 questions. [Questions for the project owner](#questions-for-the-project-owner) lists them with the answers.
+There were 20 questions, and one was added later. [Questions for the project owner](#questions-for-the-project-owner) lists them with the answers.
 
 ## What the export would hold
 
@@ -382,6 +383,25 @@ The volunteers' command refuses to make a copy with fewer than 50 players. METHO
 - C. Export at any size, but publish a cycle's report only when its scored matches have at least 50 different players. A cycle that ends after 12 months with few matches might never be reported.
 
 METHOD.md change: none for A. B adds a condition to section 8, "Order of lock, wait and score", and C to sections 8 and 14.
+
+### 21. Do the files hold the players' own estimated ratings?
+
+**Decided: A** (2026-12-31, on #862).
+
+Signup asks for an optional estimate of the player's own rating, from 2.00 to 8.00 ([ADR 0150](../adr/0150-no-external-ratings.md)). It is kept only to compare it with the scores of real matches. [METHOD.md](https://github.com/openpickleball/evaluation/blob/7eb60ccdf344b71e9c7e44b9896ce4a122553846/METHOD.md), section 2, defines a second file for that, `estimates.csv`: the OPEN Code and the estimate of each player in that export's `matches.csv` who gave one and has not removed it. This question was not one of the first 20, because the estimate did not exist yet.
+
+- **A. Yes, in scoring exports only, once Privacy Policy version 32 or later names it and is accepted.** Recommended. Weekly counts and locks do not need it, so they stay at version 29. Nobody else gets the files, and only totals are published.
+- B. Yes, but with the policy text in a later version than 32.
+- C. No. The cycle report then has no comparison, and signup should stop asking, because nothing else uses the estimate.
+
+What A includes:
+
+- Players aged 13 to 17 are in it, as their matches are (question 12).
+- The time when the estimate was given is not in it.
+- A player who removes the estimate, or deletes their Account, is in no later file. A file made before keeps it until its own day of deletion (question 16).
+- The Audit Event also holds the sha256 of the file. While very few players in an export gave an estimate, someone who can read the audit log and knows who they are could test guesses against that hash. The Audit Event never holds the estimates or how many there are.
+
+METHOD.md change: none. It defines the file already.
 
 ## Suggested Privacy Policy text
 
