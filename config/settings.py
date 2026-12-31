@@ -367,10 +367,10 @@ def _database(url: str, name: str = "DATABASE_URL") -> dict[str, object]:
             f"{name} is not a database URL. Use the form "
             "postgres://USER:PASSWORD@HOST:PORT/NAME (see .env.example)."
         )
-    # Give up on a connect after 5 seconds, like the cache. Without it, a
-    # Postgres that drops packets holds a request (a readiness probe
-    # included) for psycopg's own default of 130 seconds, and gunicorn
-    # kills the worker first. A connect_timeout in the URL's query wins.
+    # Give up on a connect after 5 seconds. Without it, a Postgres that
+    # drops packets holds a request (a readiness probe included) for
+    # psycopg's own default of 130 seconds, and gunicorn kills the worker
+    # first. A connect_timeout in the URL's query wins.
     # It bounds only the connect, not a query on an open connection.
     options = config.setdefault("OPTIONS", {})
     if isinstance(options, dict):
@@ -1413,6 +1413,9 @@ MIDDLEWARE = [
     # Writes the device marker a completed login leaves (#100).
     "apps.accounts.middleware.DeviceMarkerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Answers 503, not 500, when Valkey does not answer the cache (#933). It
+    # acts only on that error, raised by a view.
+    "config.unavailable.CacheUnavailableMiddleware",
     # Counts a 429 of allauth's own limits by the limit's name, for the
     # Security tab (#816, ADR 0165). It changes no answer. Last, so it sees
     # the answer of allauth's views.
@@ -1542,9 +1545,13 @@ CACHES = {
         "KEY_PREFIX": "open",
         "TIMEOUT": 300,
         "OPTIONS": {
-            # Fail fast instead of hanging a request when Valkey is unreachable.
-            "socket_connect_timeout": 5,
-            "socket_timeout": 5,
+            # How long a request may wait for a Valkey that does not answer,
+            # before its 503 (config/unavailable.py). Production has two web
+            # workers, so two such requests hold the whole API that long. Two
+            # seconds still survive one lost connection packet, which TCP
+            # sends again after one second (#933, ADR 0030).
+            "socket_connect_timeout": 2,
+            "socket_timeout": 2,
             # See VALKEY_HEALTH_CHECK_INTERVAL. A failed PING raises unless
             # the connection has a retry, so the check alone does not help.
             # The retry is once, at once, on a connection error only, the
@@ -1620,8 +1627,8 @@ CELERY_TASK_SOFT_TIME_LIMIT = 300
 CELERY_TASK_TIME_LIMIT = 360
 # Valkey redelivers a task not acknowledged within the visibility timeout.
 # With late acks, every time limit (and every countdown or ETA) must stay
-# below it, or a task is delivered twice. Connecting fails after 5 seconds,
-# like the cache, so a .delay() cannot hang on an unreachable broker. The
+# below it, or a task is delivered twice. Connecting fails after 5 seconds
+# (the cache waits 2), so a .delay() cannot hang on an unreachable broker. The
 # redis transport reads the connect timeout only from these options. The
 # health check is kombu's default, set here so it stays equal to the
 # cache's (see VALKEY_HEALTH_CHECK_INTERVAL). Never set retry_on_timeout

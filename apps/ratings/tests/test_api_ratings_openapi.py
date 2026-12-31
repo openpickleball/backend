@@ -2,10 +2,8 @@
 
 The rating lookup, the peak ratings, the rating history, the stats, the
 partner records, and the head-to-head record have explicit
-operation ids, need sign-in, and document their 200, 401, 403, 404, 422,
-and 429 answers. Every rating schema requires a
-non-null reliability next to the rating and a ``demonstration`` that is
-always true, and the descriptions say why. Made-up data only.
+operation ids, need sign-in, and document their 200, 401, 403, 404, 422, 429,
+and 503 answers. Every rating schema requires a non-null reliability next to the rating and a ``demonstration`` that is always true, and the descriptions say why. Made-up data only.
 """
 
 import json
@@ -88,10 +86,10 @@ def test_the_lookup_is_documented_with_sign_in(document: dict[str, Any]) -> None
     operation = document["paths"][LOOKUP]["get"]
 
     assert operation["operationId"] == "get_player_ratings"
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation.get("security")
     assert operation["security"] == document["paths"][HISTORY]["get"]["security"]
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
@@ -104,9 +102,9 @@ def test_the_history_is_documented_with_sign_in(document: dict[str, Any]) -> Non
     operation = document["paths"][HISTORY]["get"]
 
     assert operation["operationId"] == "list_player_rating_history"
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation.get("security")
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
 
@@ -247,9 +245,9 @@ def test_the_stats_are_documented_with_sign_in(document: dict[str, Any]) -> None
     operation = document["paths"][STATS]["get"]
 
     assert operation["operationId"] == "get_player_stats"
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation["security"] == document["paths"][LOOKUP]["get"]["security"]
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
@@ -292,9 +290,9 @@ def test_the_records_are_documented_with_sign_in(
     operation = document["paths"][path]["get"]
 
     assert operation["operationId"] == operation_id
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation["security"] == document["paths"][STATS]["get"]["security"]
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
