@@ -3,6 +3,7 @@
 - Status: Accepted
 - Amended by: [ADR 0088](0088-readiness-query-bound-and-app-platform-alerts.md) (the readiness query is bounded by a 2 second `SET LOCAL statement_timeout`, and the spec has App Platform alerts)
 - Amended by: [ADR 0169](0169-open-reports-its-own-late-scheduled-jobs.md) (`worker-heartbeat` is the only beat entry with a Sentry cron monitor)
+- Amended by: issue #933, 2026-12-30 (the cache's connect and read timeouts are 2 seconds, not 5, see [ADR 0030](0030-api-throttling.md))
 - Date: 2026-11-29
 
 This answers issue #66.

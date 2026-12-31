@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
+- Amended by: issue #933, 2026-12-30 (the cache's connect and socket timeouts are 2 seconds, not 5; the broker's did not change, see [ADR 0030](0030-api-throttling.md))
 
 This answers issue #468. It amends [ADR 0066](0066-staff-operations-page.md) (the Operations page's broker checks).
 
