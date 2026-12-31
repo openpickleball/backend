@@ -15,8 +15,8 @@ Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``):
 ``linking_approved_at`` and ``linking_approved_by``, with a platform's
 pending first linking approval, are written the same way, only by the
 approval service through ``update_fields``. While set, the application may
-hold the linking scopes for players (``apps.partners.scopes.
-linking_scopes_for``).
+hold the linking scopes for players, or an AI assistant ``players:read``
+(``apps.partners.scopes.linking_scopes_for``).
 
 Direct submission (#554, ADR 0128) needs its own approval too
 (``DIRECT_FIELDS``): ``direct_approved_at`` and ``direct_approved_by``,
@@ -1175,7 +1175,7 @@ class LinkRequest(models.Model):
 
     ``/oauth/authorize/`` stores one for a signed-in Account after it
     checked the client, the exact redirect URI, the S256 PKCE challenge,
-    and the linking scopes; the consent API (``apps.partners.
+    and the scopes; the consent API (``apps.partners.
     linking_api``) reads it, and approval (either kind) or denial deletes
     it, as does the player removing the app (``apps.partners.linked_apps``,
     #77). The opaque handle the PWA carries is never stored:

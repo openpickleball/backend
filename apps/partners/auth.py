@@ -21,7 +21,7 @@ operation's or router's ``auth``. It accepts a request only when:
   a scope reaches nothing it lost. For a token without an Account (client
   credentials, #28) that is the Scope Set
   (``apps.partners.scopes.scopes_for``); for a token issued for a player
-  (Log in with OPEN, #75) it is the linking scopes
+  (Log in with OPEN, #75) it is what the application may hold for one
   (``apps.partners.scopes.linking_scopes_for``), so a player token never
   reaches a write or webhook scope, and stops at once when the linking
   approval is withdrawn.
@@ -279,7 +279,7 @@ class PartnerAuth(HttpOAuth2):
         ):
             return self._refuse(request, "account_or_client")
         # The token's scopes, capped by what the application holds now: the
-        # linking scopes for a player's token, the Scope Set otherwise.
+        # ``linking_scopes_for`` for a player's token, the Scope Set otherwise.
         held = (
             scopes_for(application)
             if account is None

@@ -1,8 +1,8 @@
 """The linked apps list survives a stored scope that is not a linking
 scope (issue #77).
 
-A player's token holds linking scopes only, but a row with another scope
-must not fail the whole list. Made-up data only.
+A platform's token for a player holds linking scopes only, but a row
+with another scope must not fail the whole list. Made-up data only.
 """
 
 import secrets

@@ -28,7 +28,7 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   stays so the player can deny it. The platform never learns why: a
   refused player denies, and the platform sees ``access_denied``.
   Then the row is deleted and oauthlib issues the code from the stored
-  values only (its checks of the client, redirect URI, PKCE, and linking
+  values only (its checks of the client, redirect URI, PKCE, and
   scopes run again), and one ``oauth_link.authorize`` Audit Event records
   it, only when oauthlib's answer added a code and no error: the Account
   as actor, the Player as target, the ``client_id``, the sorted scopes,

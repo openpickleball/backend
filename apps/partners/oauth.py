@@ -15,8 +15,10 @@ consent request (``apps.partners.linking``):
 - Only an approved Partner Application gets a token: an unapproved,
   suspended, or revoked one (``is_approved``, #29), and one still marked
   ``is_sandbox`` outside a sandbox deployment (#74, ADR 0114), gets 400
-  ``unauthorized_client``. The authorization code and refresh token
-  grants also need the Log in with OPEN approval and a confidential
+  ``unauthorized_client``. An AI assistant in any of these states is no
+  known client, so it gets 401 ``invalid_client`` instead (#942).
+  The authorization code and refresh token grants also need the Log in
+  with OPEN approval and a confidential
   client, or an approved AI assistant (``apps.partners.scopes.linking_scopes_for``); that approval,
   not the grant type the application was registered for, is their gate.
   ``code`` is the only response type, through the same gate. Which
@@ -41,13 +43,14 @@ consent request (``apps.partners.linking``):
   and every one must be in the application's Scope Set
   (``apps.partners.scopes.scopes_for``), or it gets 400 ``invalid_scope``.
   No scope is given by default. An authorization request (#75) must name
-  linking scopes only, by the same rules.
+  only scopes the application may hold for a player
+  (``linking_scopes_for``), by the same rules.
 - An authorization code (#75) is exchanged only with its PKCE S256
   verifier (no challenge, a ``plain`` one, or a wrong or missing verifier
   is refused), within ``AUTHORIZATION_CODE_EXPIRE_SECONDS``, once
   (django-oauth-toolkit deletes it), by the application it was issued
   to, for an Account that is still active, and only when its scopes are
-  linking scopes the application holds; otherwise 400 ``invalid_grant``
+  ones the application may hold for a player; otherwise 400 ``invalid_grant``
   (``invalid_request`` for a missing verifier or a changed redirect URI).
   The exchange runs in one transaction that locks the code's Account and
   application ``FOR KEY SHARE``, then the code's row ``FOR UPDATE``
@@ -56,8 +59,8 @@ consent request (``apps.partners.linking``):
   The redirect URI must be named and be the code's stored one as the
   exact string. A refresh locks its Account and application first too.
 - A refreshed token keeps only the original scopes the application still
-  holds: the linking scopes for a player's token, the Scope Set
-  otherwise. When it holds none of them, or the refresh names a scope
+  holds: those of ``linking_scopes_for`` for a player's token, the Scope
+  Set otherwise. When it holds none of them, or the refresh names a scope
   twice, it gets 400 ``invalid_scope`` and nothing is issued or rotated:
   oauthlib's refresh grant never calls ``validate_scopes``. A refresh
   token of an Account that is no longer active gets ``invalid_grant``.
@@ -101,7 +104,7 @@ consent request (``apps.partners.linking``):
   after validation leaves no token either (401 ``invalid_client``).
 
 ``PartnerAuth`` checks the held scopes again on every request (the Scope
-Set, or the linking scopes for a player's token), so a token issued
+Set, or ``linking_scopes_for`` for a player's token), so a token issued
 before the application lost a scope reaches nothing it lost.
 """
 
