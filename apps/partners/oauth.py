@@ -122,6 +122,7 @@ from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     InvalidClientError,
+    InvalidRequestError,
     InvalidScopeError,
 )
 
@@ -158,6 +159,13 @@ _MATCHED_HASH = "open_matched_secret_hash"
 _ASSISTANT_CLIENT = "open_assistant_client"
 
 
+class InvalidResource(InvalidRequestError):  # type: ignore[misc]
+    """400 ``invalid_target`` (RFC 8707) for a ``resource`` with a NUL."""
+
+    error = "invalid_target"
+    description = "A resource may not contain a NUL character."
+
+
 class ClientNotAuthenticated(InvalidClientError):  # type: ignore[misc]
     """401 ``invalid_client`` raised from a token save for a request whose
     client is not, or is no longer, authenticated. Raised from the save,
@@ -186,6 +194,12 @@ class ApplicationNoLongerAllowed(ClientNotAuthenticated):
     """The application lost what the token needs before it was saved
     (#75): its Log in with OPEN approval, for a player's token, or its
     approval (a suspension or revocation), for any token."""
+
+
+def _has_nul(value: Any) -> bool:
+    """Whether a parameter holds a NUL, which Postgres takes in no text:
+    a query with one fails."""
+    return isinstance(value, str) and "\x00" in value
 
 
 def _application(client: Any) -> "PartnerApplication | None":
@@ -365,6 +379,22 @@ class PartnerOAuth2Validator(OAuth2Validator):
         # A public client is refused, with or without a secret (#75), an AI
         # assistant that sends one included (#942).
         return authenticated and _is_confidential(request.client)
+
+    def _load_application(self, client_id: Any, request: Any) -> Any | None:
+        """django-oauth-toolkit's lookup, where a client id with a NUL is
+        unknown (#942). Postgres takes no NUL in text, so the query would
+        fail. Every client lookup of the three endpoints comes here."""
+        if _has_nul(client_id):
+            request.client = None
+            return None
+        return super()._load_application(client_id, request)
+
+    def _validate_resource_uris(self, request: Any, resources: Any) -> None:
+        """django-oauth-toolkit's check, where a resource with a NUL is not
+        valid either (#942): the token's row could not store it."""
+        if any(_has_nul(resource) for resource in resources):
+            raise InvalidResource(request=request)
+        super()._validate_resource_uris(request, resources)
 
     def client_authentication_required(
         self, request: Any, *args: Any, **kwargs: Any
@@ -585,7 +615,11 @@ class PartnerOAuth2Validator(OAuth2Validator):
         the application's grants. Either way this waits at its first
         parent lock, so neither deadlocks with it. A second
         exchange of the same code waits on the row, then finds it deleted.
+
+        A code with a NUL is unknown, refused before any query (#942).
         """
+        if _has_nul(code):
+            return False
         application = _application(client)
         grants = get_grant_model().objects.filter(code=code, application=client)
         account_id = grants.values_list("user_id", flat=True).first()
