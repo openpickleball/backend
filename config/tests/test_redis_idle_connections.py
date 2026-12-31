@@ -45,6 +45,7 @@ print(json.dumps({
         for error in retry._supported_errors
     ),
     'SOCKET_TIMEOUT': connection.socket_timeout,
+    'SOCKET_CONNECT_TIMEOUT': connection.socket_connect_timeout,
 }))
 """
 
@@ -123,7 +124,9 @@ def test_cache_connection_checks_health_and_retries_once(case: str) -> None:
     assert values["BACKOFF"] == "NoBackoff"
     # Not TimeoutError: a hung Valkey still fails after one socket timeout.
     assert values["SUPPORTED_ERRORS"] == ["redis.exceptions.ConnectionError"]
-    assert values["SOCKET_TIMEOUT"] == 5
+    # A hung Valkey holds one of two web workers for this long (#933).
+    assert values["SOCKET_TIMEOUT"] == 2
+    assert values["SOCKET_CONNECT_TIMEOUT"] == 2
 
 
 TRANSPORT = "config.valkey_transport.Transport"

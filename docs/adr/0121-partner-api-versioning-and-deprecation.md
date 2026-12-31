@@ -4,6 +4,7 @@
 - Date: 2026-12-08
 - Extends: [ADR 0005](0005-api-versioning-and-error-format.md)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a third Log in with OPEN operation, `GET /api/v1/me/eligibility`, is in the partner contract)
+- Updated: 2026-12-30 (#914: from v0.4.0, `info.version` is the release version)
 
 The owner decided on #521 on 2026-12-07. The decision below follows that comment. The tooling it names (the CI check, the changelog, the headers) is built in later pull requests.
 
@@ -77,7 +78,7 @@ Notes for whoever builds the check:
 - A platform knows what can change under it, how much notice it gets (6 months, or 12 for `/api/v1/` after `/api/v2/`), and where it hears about it.
 - The PWA keeps changing first-party operations without a window.
 - Follow-up work, each in its own pull request: the oasdiff CI check and its label, the generated `changelog.md` release asset, the `Deprecation` and `Sunset` headers on deprecated operations, the policy in `CONTRIBUTING.md` and the partner guide, and the rendering on partner.openpb.org.
-- `info.version` stays `0.1.0` today. A platform comparing releases should use the release tag until the document's version follows it.
+- From `v0.4.0`, `info.version` is the release's tag without the `v` (#914). The release workflow refuses to sign a document that names another version. Every earlier release says `0.1.0`, so a platform comparing with one of those should use the release tag.
 - A breaking partner change becomes slower and more visible: a label, a changelog entry, an email, and a 6-month wait. That is the point.
 
 ## Alternatives considered
