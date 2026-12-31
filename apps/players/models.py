@@ -333,8 +333,9 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     # nothing that rates, ranks, or replays reads it. Given once, by the time
     # the Player is created: after that the player may only remove it
     # (``update_profile``). A removal, Account deletion, and the under-13
-    # removal clear both. Only the player sees it. Plain, like
-    # ``RatingState.rating``: it identifies nobody, and the database can
+    # removal clear both. Only the player sees it, with one exception: the
+    # maintainer's private evaluation export for scoring (ADR 0157). Plain,
+    # like ``RatingState.rating``: it identifies nobody, and the database can
     # check it.
     estimated_rating = models.DecimalField(
         max_digits=3,

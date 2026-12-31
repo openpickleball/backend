@@ -1,4 +1,4 @@
-"""The private export for the evaluation of the ratings (#789, ADR 0157).
+"""The private export for the evaluation of the ratings (#789, #862, ADR 0157).
 
 ``openpickleball/evaluation`` checks how well OPEN's ratings predict real
 matches, on a file of every match that counts. ``docs/privacy/
@@ -6,6 +6,10 @@ evaluation-export-review.md`` says what the file may hold, and why, and its
 answers are binding: nothing may be added here without changing them and
 the published Privacy Policy first. METHOD.md of that repository, section
 2, says what each column means.
+
+A scoring export also has ``estimates.csv``: what players said of their own
+rating at sign-up. It is a file of its own because an estimate belongs to a
+player, not to a match. A count and a lock never read an estimate.
 
 The files are identifiable personal data. They hold OPEN Codes, real dates,
 and who submitted each match. The codes of players and matches are the same
@@ -60,6 +64,8 @@ from apps.matches.models import (
     ScoringType,
     Team,
 )
+from apps.players.estimate import format_estimated_rating
+from apps.players.models import Player
 from apps.ratings.engine_adapter import in_order_of_play
 from apps.ratings.engine_dataset import _create_private, _underage_accounts
 from apps.ratings.evaluation_chains import (
@@ -75,10 +81,14 @@ from apps.ratings.evaluation_chains import (
 # 9 A of the review). It does not say that an export may run:
 # docs/runbooks/evaluation-export.md does.
 MIN_PRIVACY_VERSION = 29
+# The first version that says the files of a scoring export hold players'
+# estimated ratings.
+MIN_SCORE_PRIVACY_VERSION = 32
 # The last possible day of deletion, in calendar months after the export.
 KEEP_MONTHS = 18
 MATCHES_FILE = "matches.csv"
 COUNTS_FILE = "window_counts.json"
+ESTIMATES_FILE = "estimates.csv"
 # The daily expiry job's runs that a scoring export names.
 EXPIRY_RUNS_PERIOD = datetime.timedelta(hours=48)
 SCORE_FROM = datetime.time(12)  # UTC
@@ -122,27 +132,38 @@ class EvaluationRow:
 
 
 @dataclass(frozen=True)
+class EstimateRow:
+    """One row of ``estimates.csv``: these columns, in this order, and no
+    others."""
+
+    player: str
+    estimated_rating: str
+
+
+@dataclass(frozen=True)
 class ExportedMatches:
     """The rows, in order of play, and what is known about them.
 
-    ``players`` are the different players in them, ``left_out`` the counted
-    matches that are not in them, and ``accounts`` the Accounts, not
-    deleted, that played in or submitted one.
+    ``players`` are the row ids of the different players in them,
+    ``left_out`` the counted matches that are not in them, and ``accounts``
+    the Accounts, not deleted, that played in or submitted one.
     """
 
     rows: tuple[EvaluationRow, ...]
-    players: int
+    players: frozenset[int]
     left_out: int
     accounts: frozenset[int]
 
 
 @dataclass(frozen=True)
 class ExportCounts:
-    """What the operator sees: numbers only."""
+    """What the operator sees: numbers only. ``estimates`` and ``chains`` are
+    None unless the export is for scoring."""
 
     matches: int
     players: int
     left_out: int
+    estimates: int | None
     chains: ChainCounts | None
 
 
@@ -160,7 +181,18 @@ class _Links:
 
 def matches_csv(rows: Iterable[EvaluationRow]) -> bytes:
     """The bytes of ``matches.csv``."""
-    columns = [field.name for field in fields(EvaluationRow)]
+    return _csv(EvaluationRow, rows)
+
+
+def estimates_csv(rows: Iterable[EstimateRow]) -> bytes:
+    """The bytes of ``estimates.csv``: only the header when nobody gave one."""
+    return _csv(EstimateRow, rows)
+
+
+def _csv[Row: (EvaluationRow, EstimateRow)](
+    row_type: type[Row], rows: Iterable[Row]
+) -> bytes:
+    columns = [field.name for field in fields(row_type)]
     text = io.StringIO()
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(columns)
@@ -251,9 +283,26 @@ def read_matches(key: bytes, *, removed_accounts: Collection[int]) -> ExportedMa
             accounts.add(match.submitted_by_user_id)
     return ExportedMatches(
         rows=tuple(rows),
-        players=len(players),
+        players=frozenset(players),
         left_out=len(counted) - len(exported),
         accounts=frozenset(accounts),
+    )
+
+
+def read_estimates(players: Collection[int]) -> tuple[EstimateRow, ...]:
+    """The estimates of these players, by row id, in order of OPEN Code.
+
+    A player with none has no row. When it was given is never read. Run it in
+    the export's transaction, on ``ExportedMatches.players``.
+    """
+    found = (
+        Player.objects.filter(pk__in=players, estimated_rating__isnull=False)
+        .order_by("public_code")
+        .values_list("public_code", "estimated_rating")
+    )
+    return tuple(
+        EstimateRow(str(code), str(format_estimated_rating(estimate)))
+        for code, estimate in found
     )
 
 
@@ -409,9 +458,9 @@ def export_evaluation_data(
     ``run_by`` is the id of the superuser who runs it. ``read_key`` returns
     the key of the ``S-`` codes as hex digits, and is called only once the
     arguments, the policy, and the path are allowed. The last four are for
-    ``purpose`` ``score`` only, which also writes ``window_counts.json``.
-    Raises ``EvaluationExportRefused`` before any data is written when a
-    rule refuses the run.
+    ``purpose`` ``score`` only, which also writes ``window_counts.json`` and
+    ``estimates.csv``. Raises ``EvaluationExportRefused`` before any data is
+    written when a rule refuses the run.
 
     One repeatable read holds every read, so the matches, the chains, the
     removals, and the acceptances agree. Its first query takes the snapshot
@@ -430,7 +479,7 @@ def export_evaluation_data(
     window = _window(
         Purpose(purpose), window_start, stopping_date, expiry_runs, no_expiry_runs
     )
-    policy = _policy_version()
+    policy = _policy_version(Purpose(purpose))
     path = _new_directory_path(output_dir)
     key = _key(read_key())
     accounts = get_user_model().objects
@@ -455,7 +504,7 @@ def export_evaluation_data(
             if not matches.accounts <= _accepted_accounts(policy):
                 raise EvaluationExportRefused(_NOT_ACCEPTED)
             data = {MATCHES_FILE: matches_csv(matches.rows)}
-            chains = None
+            chains = estimates = None
             if window is not None:
                 chains = count_window_chains(
                     window, now=exported_at, removed_accounts=removed
@@ -467,6 +516,8 @@ def export_evaluation_data(
                     matches_sha256=_sha256(data[MATCHES_FILE]),
                     expiry_runs=expiry_runs,
                 ).encode()
+                estimates = read_estimates(matches.players)
+                data[ESTIMATES_FILE] = estimates_csv(estimates)
             try:
                 path.mkdir(mode=0o700)
             except FileExistsError:
@@ -484,8 +535,11 @@ def export_evaluation_data(
                     "matches": len(matches.rows),
                     "matches_sha256": _sha256(data[MATCHES_FILE]),
                     **(
-                        {"window_counts_sha256": _sha256(data[COUNTS_FILE])}
-                        if COUNTS_FILE in data
+                        {
+                            "window_counts_sha256": _sha256(data[COUNTS_FILE]),
+                            "estimates_sha256": _sha256(data[ESTIMATES_FILE]),
+                        }
+                        if window is not None
                         else {}
                     ),
                     "delete_by": _delete_by(exported_at).isoformat(),
@@ -507,8 +561,9 @@ def export_evaluation_data(
         raise
     return ExportCounts(
         matches=len(matches.rows),
-        players=matches.players,
+        players=len(matches.players),
         left_out=matches.left_out,
+        estimates=None if estimates is None else len(estimates),
         chains=chains,
     )
 
@@ -555,12 +610,15 @@ def _check_time(
         raise EvaluationExportRefused(_RUN_PERIOD)
 
 
-def _policy_version() -> int:
-    """The first Privacy Policy version that describes the export, when OPEN
-    asks for it or a later one."""
-    if settings.PRIVACY_POLICY_VERSION < MIN_PRIVACY_VERSION:
+def _policy_version(purpose: Purpose) -> int:
+    """The first Privacy Policy version that describes an export for
+    ``purpose``, when OPEN asks for it or a later one."""
+    first = (
+        MIN_SCORE_PRIVACY_VERSION if purpose == Purpose.SCORE else MIN_PRIVACY_VERSION
+    )
+    if first > settings.PRIVACY_POLICY_VERSION:
         raise EvaluationExportRefused(_NOT_ASKED)
-    return MIN_PRIVACY_VERSION
+    return first
 
 
 def _accepted_accounts(version: int) -> set[int]:
