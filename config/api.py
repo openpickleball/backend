@@ -265,6 +265,7 @@ from config.conflicts import (
 )
 from config.health import router as health_router
 from config.status import status_router as service_status_router
+from config.unavailable import UNAVAILABLE_STATUS
 
 _SCHEMA_REF = "#/components/schemas/{model}"
 
@@ -513,6 +514,53 @@ def _document_throttled(
         responses[THROTTLED_STATUS] = response
 
 
+_UNAVAILABLE_DESCRIPTION = (
+    "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds "
+    "in Retry-After."
+)
+
+# Follows an operation's own description of its 503.
+_OWN_UNAVAILABLE_DESCRIPTION = (
+    "Code `error`: the case that the operation's description names, with no "
+    "Retry-After."
+)
+
+
+def _document_unavailable(
+    operation: dict[str, Any], error_ref: dict[str, str], response: dict[str, Any]
+) -> None:
+    """Document the 503 a throttled operation returns when the cache does
+    not answer (#933), with `Retry-After`.
+
+    An operation may declare its own 503 only with `ErrorResponse`. It
+    keeps its description, with this case added.
+    """
+    responses = operation.setdefault("responses", {})
+    # ninja keys responses by int status; JSON rendering makes them strings.
+    declared = [code for code in responses if str(code) == str(UNAVAILABLE_STATUS)]
+    for code in declared:
+        content = responses[code].get("content", {}).get("application/json", {})
+        if content.get("schema") != error_ref:
+            raise ImproperlyConfigured(
+                f"API operation {operation.get('operationId')} declares its own "
+                f"{UNAVAILABLE_STATUS} response, but a throttled operation's "
+                f"{UNAVAILABLE_STATUS} always returns {ErrorResponse.__name__}. "
+                f"Declare {ErrorResponse.__name__}."
+            )
+        own = responses[code].get("description", "").rstrip()
+        if own and not own.endswith("."):
+            own = f"{own}."
+        responses[code] = {
+            **responses[code],
+            "description": (
+                f"{own} {_OWN_UNAVAILABLE_DESCRIPTION} {_UNAVAILABLE_DESCRIPTION}"
+            ).strip(),
+            "headers": {**responses[code].get("headers", {}), **response["headers"]},
+        }
+    if not declared:
+        responses[UNAVAILABLE_STATUS] = response
+
+
 _MFA_REQUIRED_DESCRIPTION = (
     "Code `mfa_required`: an Account that must have two-factor "
     "authentication (staff, superusers, moderators, and owners of a "
@@ -740,7 +788,8 @@ def _document_errors(
 ) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
     401 and a 403 response to every operation that takes auth, and a 429
-    response to every operation in `throttled`.
+    and a 503 response to every operation in `throttled` (the 503 is for a
+    throttle that cannot count, #933).
 
     The 403 is `mfa_required` (ADR 0043), or `reauthentication_required`
     on the operations that need a recent reauthentication or step-up
@@ -776,11 +825,22 @@ def _document_errors(
         },
         "content": {"application/json": {"schema": error_ref}},
     }
+    unavailable = {
+        "description": _UNAVAILABLE_DESCRIPTION,
+        "headers": {
+            "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {"type": "integer", "minimum": 1},
+            }
+        },
+        "content": {"application/json": {"schema": error_ref}},
+    }
     for path_item in schema.get("paths", {}).values():
         for operation in path_item.values():
             _document_conflicts(operation, error_ref)
             if operation.get("operationId") in throttled:
                 _document_throttled(operation, error_ref, too_many)
+                _document_unavailable(operation, error_ref, unavailable)
             if operation.get("security"):
                 _document_security(
                     operation,

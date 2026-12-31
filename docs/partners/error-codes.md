@@ -39,8 +39,8 @@ the same request again can succeed, and what your platform should do.
   the single submission would send (`forbidden`, `duplicate_match`, or
   `validation_error`). There the status in the tables does not apply.
 - **The token endpoint answers in OAuth's format**: a JSON body whose
-  `error` holds the code, as RFC 6749 describes. Its 413 and 429 are
-  `ErrorResponse` bodies.
+  `error` holds the code, as RFC 6749 describes. Its 413, 429, and
+  503 are `ErrorResponse` bodies.
 - A path that matches no operation gets a plain 404 page, a wrong method a
   plain-text 405, and a request line over 8190 bytes a 414 before OPEN reads
   it. None of these has an error body.
@@ -104,6 +104,12 @@ The top-level `code` of an error from a partner operation, by status.
 | --- | --- | --- | --- |
 | `throttled` | Your application sent more requests than its limit for a minute or a day. Every token of the application shares one budget. Webhook URL checks have a lower limit of their own. | Yes, after the `Retry-After` wait. | Wait the number of seconds in the `Retry-After` header, then send the request again. Slow down or batch your requests. |
 
+### 503 Service Unavailable
+
+| Code | Meaning | Retry? | What to do |
+| --- | --- | --- | --- |
+| `unavailable` | OPEN cannot answer right now. It is a problem at OPEN, not in your request. | Yes, after the `Retry-After` wait. | Wait the number of seconds in the `Retry-After` header, then send the request again. Wait longer each time it fails. Send a match again with the same `external_id`: if OPEN did record it the first time, you get `duplicate_match`, never a second match. |
+
 ## Field codes
 
 The `code` of an item in `errors`. A 422 `validation_error` carries one item per problem, and a 409 `duplicate_match` one item. The item's `field` is the path of the value, such as `body.team_a.0` or, in a bulk request, `body.matches.3.games.1`. Codes not listed here come from the schema validator (such as `string_type` or `int_parsing`) or from a database rule; treat each as a value to fix.
@@ -152,7 +158,7 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 
 ## Token endpoint errors
 
-The `error` of an answer from `/oauth/token/`, and the `code` of its 413 and 429.
+The `error` of an answer from `/oauth/token/`, and the `code` of its 413, 429, and 503.
 
 | Code | Status | Meaning | Retry? | What to do |
 | --- | --- | --- | --- | --- |
@@ -165,3 +171,4 @@ The `error` of an answer from `/oauth/token/`, and the `code` of its 413 and 429
 | `invalid_target` | 400 | The `resource` parameter is not an absolute URI, or names a resource that the authorization code or refresh token was not issued for. | Only after you fix the request. | Leave `resource` out. OPEN does not need it. |
 | `too_large` | 413 | The request body is over the size limit. This body is an `ErrorResponse`, not an OAuth error. | Only after you fix the request. | Send a smaller body. |
 | `throttled` | 429 | Too many requests from your IP address to `/oauth/` for a minute or a day. This body is an `ErrorResponse`, not an OAuth error. | Yes, after the `Retry-After` wait. | Wait the number of seconds in `Retry-After`. Reuse an access token until it expires instead of asking for one per request. |
+| `unavailable` | 503 | OPEN cannot answer right now. It is a problem at OPEN, not in your request. This body is an `ErrorResponse`, not an OAuth error. | Yes, after the `Retry-After` wait. | Wait the number of seconds in `Retry-After`, then send the request again. An access token you already have stays valid until it expires. |

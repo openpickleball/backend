@@ -53,6 +53,7 @@ from apps.players.api import SearchThrottle
 from apps.players.club_api import ClubMembersThrottle
 from apps.ratings.api import RankingThrottle, RatingSimulationThrottle
 from config.api import OpenNinjaAPI, api
+from config.api_errors import ErrorResponse
 from config.auth import account_auth, account_auth_unheld
 from config.throttling import (
     AccountThrottle,
@@ -547,3 +548,70 @@ def test_unthrottled_operation_gets_no_429() -> None:
     document = throwaway.get_openapi_schema(path_prefix="")
 
     assert _response(_document_operations(document)["free"], 429) is None
+
+
+# The 503 of a throttle whose cache does not answer (#933)
+
+
+def test_every_throttled_or_partner_operation_documents_503_with_retry_after() -> None:
+    documented = _document_operations(_document())
+    counted = {
+        operation_id
+        for operation_id, operation in _by_id().items()
+        if operation.throttle_objects or _is_partner(operation)
+    }
+    assert len(counted) > 100
+
+    for operation_id in counted:
+        response = _response(documented[operation_id], 503)
+        assert response is not None, operation_id
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": ERROR_REF
+        }, operation_id
+        header = response["headers"]["Retry-After"]
+        assert header["schema"]["type"] == "integer", operation_id
+        assert "`unavailable`" in response["description"], operation_id
+
+
+def test_health_checks_document_no_retry_after() -> None:
+    documented = _document_operations(_document())
+
+    assert _response(documented["health_live"], 503) is None
+    ready = _response(documented["health_ready"], 503)
+    assert ready is not None
+    assert "headers" not in ready
+
+
+def _throwaway_with_503(schema: Any, **options: Any) -> OpenNinjaAPI:
+    throwaway = OpenNinjaAPI(urls_namespace=f"test-{uuid.uuid4().hex}")
+
+    @throwaway.get(
+        "/limited",
+        response={200: None, 503: schema},
+        throttle=ClientIPThrottle("own_503"),
+        operation_id="own_503",
+        **options,
+    )
+    def limited(request: HttpRequest) -> None:
+        return None
+
+    return throwaway
+
+
+def test_an_operations_own_503_keeps_its_description() -> None:
+    own = {"responses": {503: {"description": "The made-up storage failed"}}}
+    throwaway = _throwaway_with_503(ErrorResponse, openapi_extra=own)
+
+    document = throwaway.get_openapi_schema(path_prefix="")
+
+    response = _response(_document_operations(document)["own_503"], 503)
+    assert response is not None
+    assert response["description"].startswith("The made-up storage failed. Code `")
+    assert "`error`" in response["description"]
+    assert "`unavailable`" in response["description"]
+    assert "Retry-After" in response["headers"]
+
+
+def test_own_503_schema_on_a_throttled_operation_fails_the_document() -> None:
+    with pytest.raises(ImproperlyConfigured, match="own_503"):
+        _throwaway_with_503(_Other).get_openapi_schema(path_prefix="")

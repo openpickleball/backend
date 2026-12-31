@@ -12,7 +12,7 @@ the committed copy is stale). It lists:
 - ``FIELD_ERROR_CODES``: the ``code`` of an item in ``errors``, which a
   partner operation's 422 (and the duplicate match 409) carries.
 - ``TOKEN_ERROR_CODES``: the OAuth ``error`` of ``/oauth/token/``, plus the
-  ``ErrorResponse`` codes of its body limit and throttle.
+  ``ErrorResponse`` codes of its body limit, its throttle, and an outage.
 
 The tests check codes found in the code against the entries, and the
 409 entries both ways against the partner operations' documented codes.
@@ -214,6 +214,16 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         Retry.AFTER_WAIT,
         "Wait the number of seconds in the `Retry-After` header, then send "
         "the request again. Slow down or batch your requests.",
+    ),
+    ErrorCode(
+        "unavailable",
+        503,
+        "OPEN cannot answer right now. It is a problem at OPEN, not in your request.",
+        Retry.AFTER_WAIT,
+        "Wait the number of seconds in the `Retry-After` header, then send "
+        "the request again. Wait longer each time it fails. Send a match "
+        "again with the same `external_id`: if OPEN did record it the first "
+        "time, you get `duplicate_match`, never a second match.",
     ),
 )
 
@@ -544,8 +554,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
 )
 
 # The OAuth errors of /oauth/token/ (RFC 6749, section 5.2, and RFC 8707,
-# section 2), and the ErrorResponse codes of the body limit and throttle on
-# that path.
+# section 2), and the ErrorResponse codes of the body limit, the throttle, and
+# an outage on that path.
 TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "invalid_request",
@@ -633,6 +643,16 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Wait the number of seconds in `Retry-After`. Reuse an access token "
         "until it expires instead of asking for one per request.",
     ),
+    ErrorCode(
+        "unavailable",
+        503,
+        "OPEN cannot answer right now. It is a problem at OPEN, not in your "
+        "request. This body is an `ErrorResponse`, not an OAuth error.",
+        Retry.AFTER_WAIT,
+        "Wait the number of seconds in `Retry-After`, then send the request "
+        "again. An access token you already have stays valid until "
+        "it expires.",
+    ),
 )
 
 # Codes first-party code sets in an ErrorResponse that no partner
@@ -648,7 +668,7 @@ NOT_PARTNER_CODES: Final[dict[str, str]] = {
         "their previews only"
     ),
     "method_not_allowed": "ninja answers a wrong method with plain text",
-    "error": "only a status with no code of its own, such as a 503",
+    "error": "only a status with no code of its own, such as a view's own 503",
 }
 
 # Field codes set in a module that FIELD_CODE_MODULES scans which no
@@ -699,6 +719,7 @@ _STATUS_NAMES: Final[dict[int, str]] = {
     413: "Content Too Large",
     422: "Unprocessable Content",
     429: "Too Many Requests",
+    503: "Service Unavailable",
 }
 
 _HEADER: Final = f"""<!--
@@ -742,8 +763,8 @@ the same request again can succeed, and what your platform should do.
   the single submission would send (`forbidden`, `duplicate_match`, or
   `validation_error`). There the status in the tables does not apply.
 - **The token endpoint answers in OAuth's format**: a JSON body whose
-  `error` holds the code, as RFC 6749 describes. Its 413 and 429 are
-  `ErrorResponse` bodies.
+  `error` holds the code, as RFC 6749 describes. Its 413, 429, and
+  503 are `ErrorResponse` bodies.
 - A path that matches no operation gets a plain 404 page, a wrong method a
   plain-text 405, and a request line over 8190 bytes a 414 before OPEN reads
   it. None of these has an error body.
@@ -812,7 +833,7 @@ def render_error_codes() -> str:
         "## Token endpoint errors",
         "",
         "The `error` of an answer from `/oauth/token/`, and the `code` of its "
-        "413 and 429.",
+        "413, 429, and 503.",
         "",
     ]
     lines += _table(TOKEN_ERROR_CODES, with_status=True)
