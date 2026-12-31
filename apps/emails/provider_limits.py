@@ -51,7 +51,8 @@ logger = logging.getLogger(__name__)
 type Limit = Literal["daily", "monthly"]
 
 MONTHLY_HEADER: Final = "x-resend-monthly-quota"
-# The fields of a hash. They are stored, so a renamed one starts again.
+# The fields of a hash. They are stored, so a renamed one starts again. The
+# month's two claims also have the limit in their name, such as "warned:3000".
 SENT: Final = "sent"
 WARNED: Final = "warned"
 REACHED: Final = "reached"
@@ -145,14 +146,17 @@ def _judge_month(used: int, source: str, today: date) -> None:
         return
     month = _month(today)
     numbers: dict[str, int | str] = {"used": used, "limit": limit, "source": source}
-    due = [WARNED, REACHED] if used >= limit else [WARNED]
+    # A claim is for one limit, so a budget that is raised in mid-month alerts
+    # again when the month nears the new one.
+    warned, reached = f"{WARNED}:{limit}", f"{REACHED}:{limit}"
+    due = [warned, reached] if used >= limit else [warned]
     for claim in _claimed(_month_key(today), due, _month_ends(today)):
-        _tell_month(claim, month, numbers)
+        _tell_month(claim == reached, month, numbers)
 
 
-def _tell_month(claim: str, month: str, numbers: dict[str, int | str]) -> None:
+def _tell_month(reached: bool, month: str, numbers: dict[str, int | str]) -> None:
     used, limit, source = numbers["used"], numbers["limit"], numbers["source"]
-    if claim == WARNED:
+    if not reached:
         logger.warning(
             "Email limit: %s of %s monthly sends used (%s).", used, limit, source
         )

@@ -8,7 +8,8 @@ An event holds counts, limits, the period, and the kind only. It is not a log
 record: that would bring the running request or task along. So it is sent from
 scopes of its own, without breadcrumbs, a request, a task, or a stack trace (ADR
 0009). Its tag ``limit_alert`` is what an alert rule in Sentry looks for, and its
-fingerprint makes a new issue for each new day or month.
+fingerprint makes a new issue for each new day or month, and for each new limit of
+a month.
 
 No name of a tag, a context, or a number may hold "email", "key", or another
 word that ``config/sentry.py`` filters.
@@ -41,6 +42,7 @@ class LimitAlert(StrEnum):
 
 
 _REFUSALS: Final = frozenset({LimitAlert.REFUSED_DAILY, LimitAlert.REFUSED_MONTHLY})
+_MONTHLY: Final = frozenset({LimitAlert.MONTHLY_WARNING, LimitAlert.MONTHLY_REACHED})
 
 
 def send(
@@ -53,6 +55,10 @@ def send(
     """
     # Both limits can refuse emails on one day, and that is one problem.
     group = "refused" if kind in _REFUSALS else kind.value
+    fingerprint = ["email-limit", group, period]
+    if kind in _MONTHLY:
+        # A budget that is raised in mid-month has alerts of its own.
+        fingerprint.append(str(numbers["limit"]))
     try:
         with (
             use_isolation_scope(Scope(ty=ScopeType.ISOLATION)),
@@ -64,7 +70,7 @@ def send(
                     "message": message,
                     "tags": {TAG: kind.value},
                     "contexts": {CONTEXT: {**numbers, "period": period}},
-                    "fingerprint": ["email-limit", group, period],
+                    "fingerprint": fingerprint,
                     # Without this, sentry-sdk adds the stack trace of the
                     # caller, which names the view or the task.
                     "threads": {"values": []},

@@ -183,7 +183,7 @@ def test_the_events_say_what_is_used(caplog: pytest.LogCaptureFixture) -> None:
         "source": "open",
         "period": "2026-12",
     }
-    assert warning["fingerprint"] == ["email-limit", "monthly-warning", "2026-12"]
+    assert warning["fingerprint"] == ["email-limit", "monthly-warning", "2026-12", "10"]
     assert reached["message"] == (
         "Email: the monthly limit is reached, with 10 of 10 sends used in 2026-12 "
         "(UTC). OPEN still tries to send every email, but the provider may refuse it."
@@ -324,7 +324,7 @@ def test_only_counts_and_claims_are_stored(counter_store: CounterStore) -> None:
     holder = provider_limits._holder.name
     assert re.fullmatch(r"[0-9a-f]{16}", holder)
     assert counter_store.hashes == {
-        MONTH_HASH: {"sent": "10", "warned": holder, "reached": holder},
+        MONTH_HASH: {"sent": "10", "warned:10": holder, "reached:10": holder},
         DAY_HASH: {"refused": holder},
     }
 
