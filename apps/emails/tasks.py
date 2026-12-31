@@ -11,7 +11,7 @@ import logging
 import random
 import smtplib
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import requests
 from anymail.exceptions import (
@@ -199,12 +199,14 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     result = None if began is None else _result(failure)
     group = group_of(row.template)
     # Each branch counts the call and the email after the row says what became
-    # of it, so nothing that goes wrong while counting can send it again.
+    # of it, so nothing that goes wrong while counting can send it again. An
+    # email that the sweep deleted meanwhile has counted there already.
     if failure is None:
-        row.delete()
+        removed, _ = row.delete()
         waited = (timezone.now() - row.created_at).total_seconds()
         service_calls.record_at_end(Service.EMAIL, result, took)
-        delivery_counts.count_email(EmailEnd.SENT, group, waited=waited)
+        if removed:
+            delivery_counts.count_email(EmailEnd.SENT, group, waited=waited)
         return
     error = type(failure).__name__
     status = _status(failure)
@@ -236,42 +238,14 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
         error,
         status,
     )
-    row.delete()
+    removed, _ = row.delete()
     service_calls.record_at_end(Service.EMAIL, result, took)
-    delivery_counts.count_email(EmailEnd.FAILED, group)
+    if removed:
+        delivery_counts.count_email(EmailEnd.FAILED, group)
 
 
-@shared_task(
-    name="apps.emails.tasks.sweep_queued_emails",
-    soft_time_limit=120,
-    time_limit=180,
-)
-def sweep_queued_emails() -> dict[str, int]:
-    """Delete expired rows and queue stuck ones again.
-
-    Beat runs it every 15 minutes. A row created more than three days ago
-    is deleted, sent or not. A row older than an hour with no send attempt
-    in the last hour is queued again by id, in batches. Each queued row's
-    attempt time is set to one lease ago, as the send task's retry does:
-    the queued task can claim it at once, and later sweeps skip it for
-    most of an hour, so a worker that is down or behind does not collect
-    one more task per row at every sweep. The deleted rows count as failed
-    emails (#811), after everything else is done. Returns only the two counts.
-    Safe to run twice: the send task skips a row another run holds, and
-    does nothing for a row that is gone.
-    """
-    now = timezone.now()
-    expired = QueuedEmail.objects.filter(created_at__lt=now - EXPIRY)
-    with transaction.atomic():
-        # The locks keep a send task from deleting one of them in between, so
-        # the groups are those of the rows that are deleted here.
-        groups = Counter(
-            group_of(template)
-            for template in expired.select_for_update()
-            .order_by("pk")
-            .values_list("template", flat=True)
-        )
-        deleted, _ = expired.delete()
+def _requeue_stuck(now: datetime) -> int:
+    """Queue again each row that waits with no recent attempt. Returns how many."""
     cutoff = now - STUCK_AFTER
     stuck = (
         QueuedEmail.objects.filter(created_at__lt=cutoff)
@@ -296,7 +270,47 @@ def sweep_queued_emails() -> dict[str, int]:
             send_queued_email.delay(queued_email_id)
         requeued += len(batch)
         last_id = batch[-1]
-    for group, number in groups.items():
-        delivery_counts.count_email(EmailEnd.FAILED, group, number=number)
-    delivery_counts.mark_day()
+    return requeued
+
+
+@shared_task(
+    name="apps.emails.tasks.sweep_queued_emails",
+    soft_time_limit=120,
+    time_limit=180,
+)
+def sweep_queued_emails() -> dict[str, int]:
+    """Delete expired rows and queue stuck ones again.
+
+    Beat runs it every 15 minutes. A row created more than three days ago
+    is deleted, sent or not. A row older than an hour with no send attempt
+    in the last hour is queued again by id, in batches. Each queued row's
+    attempt time is set to one lease ago, as the send task's retry does:
+    the queued task can claim it at once, and later sweeps skip it for
+    most of an hour, so a worker that is down or behind does not collect
+    one more task per row at every sweep. The deleted rows count as failed
+    emails (#811), after everything else is done or has failed. Returns only the
+    two counts.
+    Safe to run twice: the send task skips a row another run holds, and
+    does nothing for a row that is gone.
+    """
+    now = timezone.now()
+    expired = QueuedEmail.objects.filter(created_at__lt=now - EXPIRY)
+    with transaction.atomic():
+        # The locks make the groups those of the rows that are deleted here.
+        # They do not stop a send that is running. It still goes out, finds no
+        # row to delete, and so does not count the email again.
+        groups = Counter(
+            group_of(template)
+            for template in expired.select_for_update()
+            .order_by("pk")
+            .values_list("template", flat=True)
+        )
+        deleted, _ = expired.delete()
+    try:
+        requeued = _requeue_stuck(now)
+    finally:
+        # The rows are gone, so this is the only time that they can count.
+        for group, number in groups.items():
+            delivery_counts.count_email(EmailEnd.FAILED, group, number=number)
+        delivery_counts.mark()
     return {"deleted": deleted, "requeued": requeued}

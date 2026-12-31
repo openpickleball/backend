@@ -8,7 +8,7 @@ comes from the stored samples of ``config/delivery_counts.py`` and
 These are totals of OPEN. Nothing here names a recipient, a partner application,
 or an endpoint. The emails by group need ``accounts.view_user``, because the
 account emails follow the sign-ups. How many endpoints are on needs the
-permission of their total. A read of either is made only for who may see it.
+permission of their total, and so does how many OPEN turned off. A read of these is made only for who may see it.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -30,6 +30,7 @@ from apps.operations.collectors import (
     EMAILS_COUNTED_TODAY,
     EMAILS_ENDED,
     EMAILS_WAITING,
+    OLDEST_DUE_WEBHOOK_EVENT,
     OLDEST_EMAIL_AGE,
     OLDEST_WEBHOOK_WAIT,
     PUSHES_ENDED,
@@ -151,7 +152,7 @@ def _webhooks_now(view: View) -> dict[tuple[str, str], tuple[datetime, float]]:
         metric.name
         for metric in (
             WEBHOOK_EVENTS_WAITING,
-            OLDEST_WEBHOOK_WAIT,
+            OLDEST_DUE_WEBHOOK_EVENT,
             WEBHOOK_ENDPOINTS_IN_TROUBLE,
         )
     ]
@@ -166,14 +167,14 @@ def _events_waiting_text(view: View) -> str:
     try:
         # One run stores both.
         _, waiting = found[WEBHOOK_EVENTS_WAITING.name, ""]
-        _, seconds = found[OLDEST_WEBHOOK_WAIT.name, ""]
+        _, seconds = found[OLDEST_DUE_WEBHOOK_EVENT.name, ""]
     except KeyError:
         raise Unavailable from None
     if not waiting:
         return "None"
     if not seconds:
         return f"{waiting:,.0f}, each for a later try"
-    return f"{waiting:,.0f}, the longest for {_length(seconds, view)}"
+    return f"{waiting:,.0f}, the oldest due for {_length(seconds, view)}"
 
 
 def _in_trouble_text(view: View) -> str:
@@ -335,13 +336,14 @@ def _tries(view: View) -> dict[str, Any]:
     def count(metric: Metric, label: str = "") -> str:
         return f"{totals.get((metric.name, label), 0):,.0f}"
 
-    stored = any(name == WEBHOOK_TRIES.name for name, _ in totals)
+    # A collector can fail alone, so each part has only its own rows to judge by.
+    stored = {name for name, _ in totals}
     return {
         "results": [
             (title, count(WEBHOOK_TRIES, label))
             for label, title in _RESULT_TITLES.items()
         ]
-        if stored
+        if WEBHOOK_TRIES.name in stored
         else [],
         "retries": count(WEBHOOK_RETRIES),
         "lost": [
@@ -353,7 +355,9 @@ def _tries(view: View) -> dict[str, Any]:
                 f"Not sent within {settings.WEBHOOK_SEND_WINDOW_HOURS} hours",
                 count(WEBHOOK_EVENTS_LOST, "expired"),
             ),
-        ],
+        ]
+        if WEBHOOK_EVENTS_LOST.name in stored
+        else [],
         "whole_days": view.time_range is TimeRange.YEAR,
         "links": _links(view),
     }
@@ -525,11 +529,19 @@ CHARTS: Final = (
         series_label="Events",
     ),
     HistoryChart(
+        "oldest-due-webhook-event",
+        "Time since the oldest due webhook event was due",
+        OLDEST_DUE_WEBHOOK_EVENT.name,
+        "Time",
+        series_label="Oldest due event",
+    ),
+    HistoryChart(
         "oldest-webhook-wait",
-        "Longest wait of a webhook event that is due",
+        "Longest time a due webhook event went without a try at its endpoint or a "
+        "rest of it",
         OLDEST_WEBHOOK_WAIT.name,
         "Time",
-        series_label="Longest wait",
+        series_label="Longest time without a try",
         threshold=lambda: Threshold(webhook_delay().total_seconds(), "Late"),
     ),
     _bars(

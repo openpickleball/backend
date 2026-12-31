@@ -685,8 +685,14 @@ REVIEWED_METRICS: Final = {
             ),
             (
                 "oldest_webhook_wait",
-                "How long the longest waits on OPEN, by the rule of the public "
+                "The longest time without a try or a rest, by the rule of the public "
                 "status, never which event it is.",
+                ("",),
+            ),
+            (
+                "oldest_due_webhook_event",
+                "How long ago the oldest one was due, by the hour, never which event "
+                "it is or at whose endpoint.",
                 ("",),
             ),
             (
@@ -694,11 +700,6 @@ REVIEWED_METRICS: Final = {
                 "How many rest or fail now, never whose. Without the number of the "
                 "others it does not tell how many endpoints there are.",
                 ("resting", "failing"),
-            ),
-            (
-                "webhook_endpoints_turned_off",
-                "One daily total, never whose.",
-                ("",),
             ),
         )
     },
@@ -711,6 +712,11 @@ REVIEWED_METRICS: Final = {
             for group in ("account", "match", "organizer", "other")
             for end in ("sent", "retried", "failed")
         ),
+    ),
+    "webhook_endpoints_turned_off": ReviewedMetric(
+        seen_by="webhooks.view_webhookendpoint",
+        why="One daily total, never whose. It shows on which day OPEN turned one off, "
+        "which the Audit Events guard too.",
     ),
     "webhook_endpoints_on": ReviewedMetric(
         seen_by="webhooks.view_webhookendpoint",
@@ -767,12 +773,10 @@ REVIEWED_OPEN_PARTS: Final = {
     ("delivery", "Oldest email"): "A time, not what the email is or for whom.",
     ("delivery", "Emails"): "On time or late, as on the public status page.",
     ("delivery", "Webhook events"): "On time or late, as on the public status page.",
-    ("delivery", "Webhook events waiting"): "One total by the hour, and how long the "
-    "longest waits by the rule of the public status. It names no event.",
+    ("delivery", "Webhook events waiting"): "One total by the hour, and how long ago "
+    "the oldest one was due. It names no event.",
     ("delivery", "Webhook endpoints"): "How many fail or rest, never whose, and "
     "nothing on how many others there are.",
-    ("delivery", "Webhook endpoints turned off by OPEN"): "One daily total, never "
-    "whose.",
     ("delivery", "Email budget"): "One total of all emails of the day by the hour, "
     "against the settings of the budget. It says nothing of the groups (OD32).",
     ("delivery", "Webhook tries"): "Totals of all partners by fixed kinds of result. "

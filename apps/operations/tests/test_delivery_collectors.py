@@ -14,7 +14,7 @@ from apps.operations.models import DailySample, Sample
 from apps.operations.registry import ALL_STAFF, Cadence, Collector, Combine
 from apps.operations.tests import webhook_records as records
 from apps.webhooks.models import DeliveryError, WebhookEventStatus
-from config import counters, delivery_counts, response_times
+from config import delivery_counts, response_times
 from config.delivery_counts import EmailEnd, EmailGroup, PushEnd
 from config.task_counters import WAIT_LABELS
 from config.tests.counter_store import CounterStore
@@ -40,6 +40,7 @@ HOURLY = {
     "webhook_events_lost": 2,
     "webhook_events_waiting": 1,
     "oldest_webhook_wait": 1,
+    "oldest_due_webhook_event": 1,
     "webhook_endpoints_in_trouble": 2,
 }
 DAILY = {
@@ -50,6 +51,7 @@ DAILY = {
 GUARDED = {
     "emails_by_group": "accounts.view_user",
     "webhook_endpoints_on": "webhooks.view_webhookendpoint",
+    "webhook_endpoints_turned_off": "webhooks.view_webhookendpoint",
 }
 FINISHED = {
     *("emails_ended", "email_send_waits", "pushes_ended", "emails_by_group"),
@@ -78,9 +80,9 @@ def _count_at(monkeypatch: pytest.MonkeyPatch, at: datetime) -> None:
     monkeypatch.setattr(delivery_counts, "_time", at.timestamp)
 
 
-def _worker_counts_at(store: CounterStore, at: datetime) -> None:
-    key = counters.window_key("worker", at.timestamp())
-    store.hashes[key] = {"ticks": "1"}
+def _mark_at(monkeypatch: pytest.MonkeyPatch, at: datetime) -> None:
+    _count_at(monkeypatch, at)
+    delivery_counts.mark()
 
 
 # Who sees what, how often
@@ -89,10 +91,10 @@ def _worker_counts_at(store: CounterStore, at: datetime) -> None:
 def test_od14_the_number_of_series_is_the_one_in_the_estimate() -> None:
     for name, labels in {**HOURLY, **DAILY}.items():
         assert len(registry.get_metric(name).labels) == labels, name
-    assert (sum(HOURLY.values()), sum(DAILY.values())) == (48, 14)
+    assert (sum(HOURLY.values()), sum(DAILY.values())) == (49, 14)
 
 
-def test_od26_only_two_metrics_are_guarded() -> None:
+def test_od26_only_three_metrics_are_guarded() -> None:
     for name in (*HOURLY, *DAILY):
         assert registry.get_metric(name).seen_by == GUARDED.get(name, ALL_STAFF), name
 
@@ -130,12 +132,12 @@ def test_an_hour_of_emails_and_pushes(
 
 
 @pytest.mark.parametrize("name", ["emails_ended", "email_send_waits", "pushes_ended"])
-def test_od23_an_hour_is_zero_when_the_worker_counted_and_else_a_gap(
-    counter_store: CounterStore, name: str
+def test_od23_an_hour_is_zero_when_it_was_marked_and_else_a_gap(
+    monkeypatch: pytest.MonkeyPatch, counter_store: CounterStore, name: str
 ) -> None:
     assert _read(name, LAST_HOUR) is None
 
-    _worker_counts_at(counter_store, LAST_HOUR + HOUR / 2)
+    _mark_at(monkeypatch, LAST_HOUR + HOUR / 2)
     assert _read(name, LAST_HOUR) == {}
 
 
@@ -153,8 +155,7 @@ def test_od32_a_day_of_emails_by_group(
 ) -> None:
     assert _read("emails_by_group", YESTERDAY) is None
 
-    _count_at(monkeypatch, YESTERDAY + DAY / 2)
-    delivery_counts.mark_day()
+    _mark_at(monkeypatch, YESTERDAY + DAY / 2)
     assert _read("emails_by_group", YESTERDAY) == {}
 
     delivery_counts.count_email(EmailEnd.SENT, EmailGroup.ORGANIZER)
@@ -227,6 +228,7 @@ def test_an_hour_of_webhook_tries() -> None:
 def test_what_waits_and_who_is_in_trouble_now() -> None:
     assert _read("webhook_events_waiting", NOW) == {}
     assert _read("oldest_webhook_wait", NOW) == {}
+    assert _read("oldest_due_webhook_event", NOW) == {}
 
     records.event(next_attempt_at=NOW - HOUR)
     records.event(next_attempt_at=NOW + HOUR)
@@ -236,6 +238,7 @@ def test_what_waits_and_who_is_in_trouble_now() -> None:
 
     assert _read("webhook_events_waiting", NOW) == {"": 2}
     assert _read("oldest_webhook_wait", NOW) == {"": 3600}
+    assert _read("oldest_due_webhook_event", NOW) == {"": 3600}
     assert _read("webhook_endpoints_in_trouble", NOW) == {"resting": 1, "failing": 1}
     assert _read("webhook_endpoints_turned_off", NOW) == {"": 1}
     assert _read("webhook_endpoints_on", NOW) == {"": 4}
@@ -247,9 +250,8 @@ def test_what_waits_and_who_is_in_trouble_now() -> None:
 def test_the_task_stores_them_all(
     monkeypatch: pytest.MonkeyPatch, counter_store: CounterStore
 ) -> None:
-    _worker_counts_at(counter_store, LAST_HOUR)
-    _count_at(monkeypatch, YESTERDAY)
-    delivery_counts.mark_day()
+    _mark_at(monkeypatch, LAST_HOUR)
+    _mark_at(monkeypatch, YESTERDAY)
 
     services.take_samples(NOW)
 

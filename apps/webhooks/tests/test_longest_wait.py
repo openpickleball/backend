@@ -1,6 +1,7 @@
-"""How long the longest-waiting webhook event has waited on OPEN (#811).
+"""How long the webhook events that are due have waited (#811).
 
-It follows the rule of the public status, so the two always agree. Made-up data
+The time without a try follows the rule of the public status, so the two always
+agree. Made-up data
 only."""
 
 from datetime import datetime, timedelta
@@ -19,7 +20,7 @@ from apps.webhooks.models import (
     WebhookEvent,
     WebhookEventStatus,
 )
-from apps.webhooks.status import longest_wait, webhook_status
+from apps.webhooks.status import DueWaits, due_waits, webhook_status
 from apps.webhooks.tests.factories import (
     WebhookDeliveryFactory,
     WebhookEndpointFactory,
@@ -65,7 +66,7 @@ def _status() -> str:
 
 
 def test_no_event_waits_for_no_time() -> None:
-    assert longest_wait(NOW) == timedelta(0)
+    assert due_waits(NOW).untried == timedelta(0)
     assert _status() == "ok"
 
 
@@ -82,7 +83,7 @@ def test_the_wait_counts_from_the_latest_thing_that_was_not_open(
     _tried(event.endpoint, since["tried"])
     _rest_until(event.endpoint, since["rested"])
 
-    assert longest_wait(NOW) == LIMIT + over
+    assert due_waits(NOW).untried == LIMIT + over
     assert _status() == ("delayed" if over > timedelta(0) else "ok")
 
 
@@ -92,7 +93,7 @@ def test_an_event_that_does_not_wait_on_open_is_zero(case: str) -> None:
     if case == "resting":
         _rest_until(event.endpoint, -SECOND * 600)
 
-    assert longest_wait(NOW) == timedelta(0)
+    assert due_waits(NOW).untried == timedelta(0)
     assert _status() == "ok"
 
 
@@ -102,7 +103,7 @@ def test_a_try_at_one_endpoint_does_not_hide_the_wait_at_another() -> None:
     _due(LIMIT * 2)
     _due(LIMIT * 3)
 
-    assert longest_wait(NOW) == LIMIT * 3
+    assert due_waits(NOW).untried == LIMIT * 3
     assert _status() == "delayed"
 
 
@@ -110,20 +111,35 @@ def test_the_longest_waiting_event_of_an_endpoint_counts() -> None:
     first = _due(LIMIT * 2)
     _due(LIMIT / 2, first.endpoint)
 
-    assert longest_wait(NOW) == LIMIT * 2
+    assert due_waits(NOW).untried == LIMIT * 2
 
 
 def test_a_finished_event_does_not_wait() -> None:
     _tried(WebhookEndpointFactory.create(), LIMIT * 5)
 
-    assert longest_wait(NOW) == timedelta(0)
+    assert due_waits(NOW).untried == timedelta(0)
 
 
 def test_a_test_event_of_the_sandbox_never_counts() -> None:
     event = _due(LIMIT * 5)
     WebhookEvent.objects.filter(pk=event.pk).update(is_test=True, match=None)
 
-    assert longest_wait(NOW) == timedelta(0)
+    assert due_waits(NOW).untried == timedelta(0)
+
+
+def test_the_oldest_due_event_counts_from_when_it_was_due() -> None:
+    """A try at its endpoint and a rest of it change nothing."""
+    assert due_waits(NOW) == DueWaits(timedelta(0), timedelta(0))
+    busy = _due(LIMIT * 5)
+    _due(LIMIT * 2, busy.endpoint)
+    _due(LIMIT * 3)
+    _due(-LIMIT)
+    _tried(busy.endpoint, SECOND * 40)
+
+    assert due_waits(NOW) == DueWaits(LIMIT * 3, LIMIT * 5)
+
+    _rest_until(busy.endpoint, -LIMIT)
+    assert due_waits(NOW) == DueWaits(LIMIT * 3, LIMIT * 5)
 
 
 def test_it_is_one_query_that_reads_no_body_or_secret() -> None:
@@ -133,7 +149,7 @@ def test_it_is_one_query_that_reads_no_body_or_secret() -> None:
     with CaptureQueriesContext(
         connection,
     ) as queries:
-        longest_wait(NOW)
+        due_waits(NOW)
 
     [query] = queries.captured_queries
     for column in ("payload", '"url"', "secret", "event_type", "public_code"):

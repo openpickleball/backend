@@ -73,8 +73,8 @@ def test_one_sample_is_stored_for_each_registered_series() -> None:
     webhooks = {row for row in stored if "webhook_" in row[0]}
     assert {row[3] for row in webhooks} == {0}
     # What is so now, and the counts of the five whole hours of the last six.
-    assert len({row[:2] for row in webhooks}) == 4 + 25
-    assert len(webhooks) == 4 + 25 * 5
+    assert len({row[:2] for row in webhooks}) == 5 + 25
+    assert len(webhooks) == 5 + 25 * 5
     assert stored - data_stores - queues - matches - webhooks == {
         *(
             ("queue_length", queue.name, SLOT, 4)

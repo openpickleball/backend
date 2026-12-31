@@ -83,13 +83,17 @@ def test_od32_the_day_never_shows_when_the_last_email_went(
     assert expires == {MIDNIGHT + DAY + 3 * DAY}
 
 
-def test_od23_a_mark_makes_a_day_without_an_email_zero(
+def test_od23_a_mark_makes_a_time_without_an_email_zero(
     counter_store: CounterStore,
 ) -> None:
-    delivery_counts.mark_day()
+    delivery_counts.mark()
 
-    assert counter_store.hashes == {DAY_KEY: {"ticks": "1"}}
-    assert counter_store.expires == {DAY_KEY: MIDNIGHT + 4 * DAY}
+    assert counter_store.hashes == {WINDOW: {"ticks": "1"}, DAY_KEY: {"ticks": "1"}}
+    assert counter_store.expires == {
+        WINDOW: counters.KEEP_SECONDS,
+        DAY_KEY: MIDNIGHT + 4 * DAY,
+    }
+    assert counter_store.calls == 1
     assert delivery_counts.read_day(MIDNIGHT) == {"ticks": 1}
     assert delivery_counts.read_day(MIDNIGHT - DAY) == {}
 
@@ -99,12 +103,14 @@ def test_the_counts_of_five_minutes_are_read_with_whether_counting_worked(
 ) -> None:
     assert delivery_counts.read_counts([NOW]) == ([{}], False)
 
+    # The mark of the worker says nothing of emails and pushes.
     counter_store.hashes[counters.window_key("worker", NOW)] = {"ticks": "1"}
-    assert delivery_counts.read_counts([NOW]) == ([{}], True)
+    assert delivery_counts.read_counts([NOW]) == ([{}], False)
 
+    delivery_counts.mark()
     delivery_counts.count_push(PushEnd.SENT)
     assert delivery_counts.read_counts([NOW, NOW + 300]) == (
-        [{"push:sent": 1}, {}],
+        [{"ticks": 1, "push:sent": 1}, {}],
         True,
     )
 
@@ -121,11 +127,11 @@ def test_a_read_raises_when_valkey_fails(counter_store: CounterStore) -> None:
 COUNTS: list[Any] = [
     lambda: delivery_counts.count_email(EmailEnd.SENT, EmailGroup.OTHER, waited=1),
     lambda: delivery_counts.count_push(PushEnd.FAILED),
-    delivery_counts.mark_day,
+    delivery_counts.mark,
 ]
 
 
-@pytest.mark.parametrize("count", COUNTS, ids=["email", "push", "day"])
+@pytest.mark.parametrize("count", COUNTS, ids=["email", "push", "mark"])
 @pytest.mark.parametrize("error", [SoftTimeLimitExceeded, RuntimeError, OSError])
 def test_od18_nothing_that_goes_wrong_reaches_the_caller(
     monkeypatch: pytest.MonkeyPatch,

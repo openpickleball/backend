@@ -1825,8 +1825,15 @@ WEBHOOK_EVENTS_WAITING: Final = _delivery_metric(
 )
 OLDEST_WEBHOOK_WAIT: Final = _delivery_metric(
     "oldest_webhook_wait",
-    "Longest wait of a webhook event that is due",
+    "Longest time a due webhook event went without a try or a rest",
     typical=60,
+    combine=Combine.HIGHEST,
+    unit=Unit.SECONDS,
+)
+OLDEST_DUE_WEBHOOK_EVENT: Final = _delivery_metric(
+    "oldest_due_webhook_event",
+    "Time since the oldest due webhook event was due",
+    typical=120,
     combine=Combine.HIGHEST,
     unit=Unit.SECONDS,
 )
@@ -1837,15 +1844,17 @@ WEBHOOK_ENDPOINTS_IN_TROUBLE: Final = _delivery_metric(
     combine=Combine.HIGHEST,
     labels=("resting", "failing"),
 )
+# These two have the permission of ``WEBHOOK_ENDPOINTS_TOTAL``. How many are on
+# would tell that total with the numbers above. How many OPEN turned off, by day,
+# would tell what the Activity tab reads from the Audit Events.
 WEBHOOK_ENDPOINTS_TURNED_OFF: Final = _delivery_metric(
     "webhook_endpoints_turned_off",
     "Webhook endpoints turned off by OPEN",
     typical=1,
     cadence=Cadence.DAY,
     combine=Combine.LAST,
+    seen_by=WEBHOOK_ENDPOINTS_TOTAL.seen_by,
 )
-# With the numbers above it would tell how many endpoints there are, which
-# ``WEBHOOK_ENDPOINTS_TOTAL`` guards.
 WEBHOOK_ENDPOINTS_ON: Final = _delivery_metric(
     "webhook_endpoints_on",
     "Webhook endpoints that are on",
@@ -1859,8 +1868,8 @@ WEBHOOK_ENDPOINTS_ON: Final = _delivery_metric(
 @collector(EMAILS_ENDED, EMAIL_SEND_WAITS, PUSHES_ENDED, database=False)
 def read_deliveries(start: datetime) -> Iterable[Reading]:
     windows, counting = delivery_counts.read_counts(_windows(start))
-    # As the calls to outside services: an hour in which nothing was sent is
-    # zero when the worker counted, and else a gap (OD23).
+    # An hour in which nothing was sent is zero when the email sweep marked it,
+    # and else a gap (OD23).
     if not counting:
         return []
     counts: Counter[str] = Counter()
@@ -1911,13 +1920,15 @@ def read_webhook_events_lost(hour: datetime) -> Iterable[Reading]:
     return _all_labels(WEBHOOK_EVENTS_LOST, counts)
 
 
-@collector(WEBHOOK_EVENTS_WAITING, OLDEST_WEBHOOK_WAIT)
+@collector(WEBHOOK_EVENTS_WAITING, OLDEST_WEBHOOK_WAIT, OLDEST_DUE_WEBHOOK_EVENT)
 def read_waiting_webhook_events(now: datetime) -> Iterable[Reading]:
-    from apps.webhooks.status import longest_wait
+    from apps.webhooks.status import due_waits
 
+    waits = due_waits(now)
     return [
         Reading(WEBHOOK_EVENTS_WAITING.name, delivery_records.waiting_events()),
-        Reading(OLDEST_WEBHOOK_WAIT.name, longest_wait(now).total_seconds()),
+        Reading(OLDEST_WEBHOOK_WAIT.name, waits.untried.total_seconds()),
+        Reading(OLDEST_DUE_WEBHOOK_EVENT.name, waits.oldest_due.total_seconds()),
     ]
 
 

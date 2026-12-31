@@ -115,10 +115,19 @@ def count_push(end: PushEnd) -> None:
     _count(commands)
 
 
-def mark_day() -> None:
-    """Say that emails are being counted, so a day without one is zero and not a
-    gap (OD23)."""
-    _count(lambda now: _on_day(now, TICKS, 1))
+def mark() -> None:
+    """Say that emails and pushes are being counted, so an hour or a day without
+    one is zero and not a gap (OD23). The email sweep does, every 15 minutes."""
+
+    def commands(now: float) -> list[Command]:
+        window = counters.window_key("delivery", now)
+        return [
+            ("HINCRBY", window, TICKS, 1),
+            ("EXPIRE", window, counters.KEEP_SECONDS),
+            *_on_day(now, TICKS, 1),
+        ]
+
+    _count(commands)
 
 
 def _count(commands: Callable[[float], list[Command]]) -> None:
@@ -159,18 +168,14 @@ def read_counts(starts: Iterable[float]) -> tuple[list[dict[str, int]], bool]:
     """What each 5 minutes from ``starts`` counted, and whether anything was
     being counted in them.
 
-    The worker's main process marks every 5 minutes in its own key, so its key
-    says so too when nothing was sent.
+    Only the keys of this module tell that, with a count or a mark of the sweep.
+    The worker marks a key of its own, but it did so before it counted emails, so
+    the hours before that release would read as zero.
     """
-    starts = list(starts)
     found = counters.read(
-        [
-            ("HGETALL", counters.window_key(kind, at))
-            for kind in ("delivery", "worker")
-            for at in starts
-        ]
+        [("HGETALL", counters.window_key("delivery", at)) for at in starts]
     )
-    return [_numbers(window) for window in found[: len(starts)]], any(found)
+    return [_numbers(window) for window in found], any(found)
 
 
 def read_day(start: float) -> dict[str, int]:

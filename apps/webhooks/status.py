@@ -7,11 +7,13 @@ at its endpoint and the endpoint did not rest: OPEN's sending stopped
 slow or failing receiver does not count: its endpoint is being tried, it
 rests (after a failure, or up to an hour from a Retry-After), or its
 events wait for a retry time still to come. Delivered, failed, and
-expired events never count. One query, through the partial index
-``webhooks_event_due_idx`` and ``webhooks_delivery_endpoint_idx``;
-nothing about the rows leaves this module.
+expired events never count. The status is one query, through the partial
+index ``webhooks_event_due_idx`` and ``webhooks_delivery_endpoint_idx``.
+``due_waits()`` is another one, for the Operations dashboard (#811).
+Nothing about the rows but times leaves this module.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -51,14 +53,24 @@ def webhook_status() -> Literal["ok", "delayed"]:
     return "ok"
 
 
-def longest_wait(now: datetime) -> timedelta:
-    """How long the longest-waiting event has waited on OPEN (#811).
+@dataclass(frozen=True, slots=True)
+class DueWaits:
+    """How long the events that are due have waited. Zero when none is due."""
 
-    The rule is the one of ``webhook_status()``: an event waits since the latest
-    of the time it was due, the last try at its endpoint, and the end of the
-    endpoint's rest. So the status is ``delayed`` exactly when this is over the
-    threshold. Zero when no event waits. The one difference is a Webhook Test
-    Event of a sandbox, which never counts here (ADR 0165).
+    # The longest time without a try at the event's endpoint and without a rest
+    # of it. ``webhook_status()`` is ``delayed`` exactly when it is over the
+    # threshold. Any try at the endpoint starts it again.
+    untried: timedelta
+    # The time since the oldest one was due, tried or not. It shows a backlog at
+    # an endpoint that is busy or rests.
+    oldest_due: timedelta
+
+
+def due_waits(now: datetime) -> DueWaits:
+    """Both waits, by one query (#811).
+
+    A Webhook Test Event of a sandbox never counts here (ADR 0165), which is the
+    one difference from ``webhook_status()``.
 
     Events of one endpoint share its tries and its rest, so the one that was due
     first waits longest, and the database returns one row for each endpoint.
@@ -76,8 +88,10 @@ def longest_wait(now: datetime) -> timedelta:
         )
         .values_list("due", "rested", "tried")
     )
-    # An endpoint may rest until a time to come.
-    longest = timedelta(0)
-    for times in endpoints:
-        longest = max(longest, now - max(at for at in times if at is not None))
-    return longest
+    untried = oldest_due = timedelta(0)
+    for due, rested, tried in endpoints:
+        since = max(at for at in (due, rested, tried) if at is not None)
+        # An endpoint may rest until a time to come, so this can be below zero.
+        untried = max(untried, now - since)
+        oldest_due = max(oldest_due, now - due)
+    return DueWaits(untried, oldest_due)

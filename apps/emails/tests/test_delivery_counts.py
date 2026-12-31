@@ -148,15 +148,15 @@ def test_the_sweep_counts_the_emails_it_deletes_as_failed_by_group() -> None:
     assert sweep_queued_emails.delay().get() == {"deleted": 3, "requeued": 0}
 
     assert _counted() == (
-        {"email:failed": 3},
+        {"email:failed": 3, "ticks": 1},
         {"account:failed": 2, "match:failed": 1, "ticks": 1},
     )
 
 
-def test_od23_a_sweep_that_deletes_nothing_marks_the_day() -> None:
+def test_od23_a_sweep_that_deletes_nothing_marks_the_time() -> None:
     sweep_queued_emails.delay()
 
-    assert _counted() == ({}, {"ticks": 1})
+    assert _counted() == ({"ticks": 1}, {"ticks": 1})
 
 
 def test_the_sweep_counts_after_it_queued_the_stuck_emails(

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from apps.operations.collectors import (
+    OLDEST_DUE_WEBHOOK_EVENT,
     OLDEST_WEBHOOK_WAIT,
     WEBHOOK_ENDPOINTS_IN_TROUBLE,
     WEBHOOK_ENDPOINTS_ON,
@@ -27,6 +28,7 @@ def store_no_webhooks(at: datetime) -> None:
     for metric in (
         WEBHOOK_EVENTS_WAITING,
         OLDEST_WEBHOOK_WAIT,
+        OLDEST_DUE_WEBHOOK_EVENT,
         WEBHOOK_ENDPOINTS_IN_TROUBLE,
     ):
         for label in metric.labels:

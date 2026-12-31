@@ -127,7 +127,7 @@ def test_od8_an_account_deletion_moves_no_stored_number(
     # Or the test would prove nothing about a number.
     empty = {name for name, values in before.items() if not any(values.values())}
     assert empty <= {"emails_counted_today"}, empty
-    assert len(before) == 16
+    assert len(before) == 17
 
     delete_account(account, actor=account)
 

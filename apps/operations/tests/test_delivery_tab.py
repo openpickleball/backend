@@ -47,9 +47,9 @@ DELIVERIES = "webhooks.view_webhookdelivery"
 FACTS = {
     *("Emails waiting", "Oldest email", "Emails", "Webhook events"),
     *("Webhook events waiting", "Webhook endpoints"),
-    "Webhook endpoints turned off by OPEN",
 }
 ENDPOINTS_ON = "Webhook endpoints that are on"
+ENDPOINT_FACTS = {ENDPOINTS_ON, "Webhook endpoints turned off by OPEN"}
 SECTIONS = {"Email budget", "Webhook tries"}
 BY_GROUP = "Emails by group"
 CHARTS = {
@@ -57,10 +57,14 @@ CHARTS = {
     *("emails-counted-today", "pushes-ended", "webhook-tries-by-result"),
     *("webhook-errors", "webhook-response-times", "webhook-events-waiting"),
     *("oldest-webhook-wait", "webhook-events-lost", "webhook-endpoints-in-trouble"),
-    "webhook-endpoints-turned-off",
+    "oldest-due-webhook-event",
 }
+ENDPOINT_CHART = "webhook-endpoints-turned-off"
 GROUP_CHART = "emails-sent-by-group"
-GUARDED = ("emails_by_group", "webhook_endpoints_on")
+GUARDED = (
+    *("emails_by_group", "webhook_endpoints_on"),
+    "webhook_endpoints_turned_off",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -163,9 +167,9 @@ def test_od26_each_permission_adds_its_own_parts() -> None:
     assert _parts(_page()) == (FACTS, SECTIONS, CHARTS)
     assert _parts(_page(_staff(DELIVERIES))) == (FACTS, SECTIONS, CHARTS)
     assert _parts(_page(_staff(ENDPOINTS))) == (
-        FACTS | {ENDPOINTS_ON},
+        FACTS | ENDPOINT_FACTS,
         SECTIONS,
-        CHARTS,
+        CHARTS | {ENDPOINT_CHART},
     )
     assert _parts(_page(_staff(ACCOUNTS))) == (
         FACTS,
@@ -201,6 +205,7 @@ def test_od32_all_staff_cannot_work_out_a_guarded_number(
     for day in range(1, 3):
         _daily("emails_by_group", TODAY - day * DAY, {"account.sent": 4711})
     _daily("webhook_endpoints_on", TODAY, {"": 4712})
+    _daily("webhook_endpoints_turned_off", TODAY, {"": 4713})
     client.force_login(_staff())
 
     for slug in ("", "delivery"):
@@ -208,9 +213,11 @@ def test_od32_all_staff_cannot_work_out_a_guarded_number(
             response = client.get(page_url(slug, time_range), headers=headers)
             html = response.content.decode()
             assert "471" not in html.replace(",", "")
-            for word in ("by group", "endpoints that are on", "webhookdelivery"):
+            for word in (
+                *("by group", "endpoints that are on", "webhookdelivery"),
+                "turned off by OPEN",
+            ):
                 assert word not in html
-    assert "webhook_endpoints_turned_off" in daily_reads
     assert daily_reads.isdisjoint(GUARDED)
 
     # Or the test above would prove nothing.
@@ -225,9 +232,9 @@ def test_a_moderator_gets_the_list_and_a_superuser_everything(client: Client) ->
     superuser: User = UserFactory.create(is_staff=True, is_superuser=True)
 
     assert _parts(_page(superuser)) == (
-        FACTS | {ENDPOINTS_ON},
+        FACTS | ENDPOINT_FACTS,
         SECTIONS | {BY_GROUP},
-        CHARTS | {GROUP_CHART},
+        CHARTS | {GROUP_CHART, ENDPOINT_CHART},
     )
     for user in (moderator, superuser):
         client.force_login(user)
@@ -322,21 +329,18 @@ def test_the_endpoints_of_partners_are_never_a_problem() -> None:
 
 
 def test_od21_a_missing_sample_is_unavailable_and_never_zero() -> None:
-    for title in (
-        *("Webhook events waiting", "Webhook endpoints"),
-        "Webhook endpoints turned off by OPEN",
-    ):
-        assert _fact(title) == "unavailable"
-    assert _fact(ENDPOINTS_ON, _staff(ENDPOINTS)) == "unavailable"
+    for title in ("Webhook events waiting", "Webhook endpoints", *ENDPOINT_FACTS):
+        assert _fact(title, _staff(ENDPOINTS)) == "unavailable"
 
 
 def test_od21_an_old_sample_does_not_tell_of_now() -> None:
     _sample("webhook_events_waiting", 3, at=SLOT - 2 * HOUR)
-    _sample("oldest_webhook_wait", 3, at=SLOT - 2 * HOUR)
+    _sample("oldest_due_webhook_event", 3, at=SLOT - 2 * HOUR)
     _daily("webhook_endpoints_turned_off", TODAY - 2 * DAY, {"": 1})
 
     assert _fact("Webhook events waiting") == "unavailable"
-    assert _fact("Webhook endpoints turned off by OPEN") == "unavailable"
+    turned_off = _fact("Webhook endpoints turned off by OPEN", _staff(ENDPOINTS))
+    assert turned_off == "unavailable"
 
 
 @pytest.mark.parametrize(
@@ -344,15 +348,15 @@ def test_od21_an_old_sample_does_not_tell_of_now() -> None:
     [
         (0, 0, "None"),
         (1234, 0, "1,234, each for a later try"),
-        (5, 7200, "5, the longest for 2\xa0hours"),
-        (5, 3, "5, the longest for less than a minute"),
+        (5, 7200, "5, the oldest due for 2\xa0hours"),
+        (5, 3, "5, the oldest due for less than a minute"),
     ],
 )
 def test_how_many_webhook_events_wait_and_for_how_long(
     waiting: int, wait: int, text: str
 ) -> None:
     _sample("webhook_events_waiting", waiting)
-    _sample("oldest_webhook_wait", wait)
+    _sample("oldest_due_webhook_event", wait)
 
     assert _fact("Webhook events waiting") == text
 
@@ -364,8 +368,9 @@ def test_the_state_of_the_webhook_endpoints() -> None:
     _daily("webhook_endpoints_on", TODAY - DAY, {"": 7})
 
     assert _fact("Webhook endpoints") == "1,234 failing, 2 resting"
-    assert _fact("Webhook endpoints turned off by OPEN") == "3 on 2026-12-27"
-    assert _fact(ENDPOINTS_ON, _staff(ENDPOINTS)) == "7 on 2026-12-26"
+    user = _staff(ENDPOINTS)
+    assert _fact("Webhook endpoints turned off by OPEN", user) == "3 on 2026-12-27"
+    assert _fact(ENDPOINTS_ON, user) == "7 on 2026-12-26"
 
 
 # The budget
