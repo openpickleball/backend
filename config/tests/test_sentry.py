@@ -512,15 +512,18 @@ def test_before_send_log_scrubs_the_record() -> None:
 
 
 DEEP_LIST = "[" * 100_000
+# Over Python's integer digit limit: allauth's parser does not catch it.
+LONG_NUMBER = "1" * 5000
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("base", [APP, BROWSER])
+@pytest.mark.parametrize("body", [DEEP_LIST, LONG_NUMBER], ids=["deep", "long"])
 def test_malformed_allauth_json_sends_no_error_event(
-    sentry_on: None, base: str
+    sentry_on: None, base: str, body: str
 ) -> None:
     response = Client(raise_request_exception=False).post(
-        f"{base}/auth/login", DEEP_LIST, content_type="application/json"
+        f"{base}/auth/login", body, content_type="application/json"
     )
     sentry_sdk.flush()
 
@@ -542,7 +545,7 @@ def test_without_the_middleware_the_same_body_is_an_error_event(
     with override_settings(MIDDLEWARE=middleware):
         response = Client(raise_request_exception=False).post(
             f"{APP}/auth/login?email={EMAIL}",
-            DEEP_LIST,
+            LONG_NUMBER,
             content_type="application/json",
             headers={
                 "Authorization": f"Bearer {TOKEN}",
@@ -553,7 +556,7 @@ def test_without_the_middleware_the_same_body_is_an_error_event(
 
     assert response.status_code == 500
     events = items("event")
-    assert [e["exception"]["values"][-1]["type"] for e in events] == ["RecursionError"]
+    assert [e["exception"]["values"][-1]["type"] for e in events] == ["ValueError"]
     assert "data" not in events[0]["request"]
     _assert_clean(everything_sent())
 

@@ -87,19 +87,19 @@ def _raised_in_parse_json(exception: BaseException) -> bool:
 class HeadlessJsonErrorMiddleware:
     """Answers 400 for a body allauth's headless parser cannot decode (#337).
 
-    allauth's ``RESTView._parse_json`` catches only ``UnicodeDecodeError``
-    and ``JSONDecodeError``. ``json.loads`` raises ``RecursionError`` for
-    deep nesting and ``ValueError`` for a number over Python's integer
-    digit limit, and those escaped as 500s that anyone could cause. This
-    answers them with the bare 400 allauth gives every other malformed
-    body, so nothing is logged at error level and no exception reaches
-    error tracking.
+    allauth's ``RESTView._parse_json`` catches ``UnicodeDecodeError``,
+    ``JSONDecodeError``, and, since 65.23, ``RecursionError`` (deep
+    nesting). ``json.loads`` also raises a plain ``ValueError`` for a
+    number over Python's integer digit limit, which would be a 500. This
+    answers it with the bare 400 allauth gives every other malformed body,
+    so nothing is logged at error level and no exception reaches error
+    tracking.
 
     It acts only after the view raised, and only on an exception raised
     inside the parser, so the CSRF check, allauth's rate limits (which
     count the request before the parse), the body size limit, and auth run
     as before, and any other error stays a 500. Remove it once allauth's
-    parser catches both errors itself.
+    parser catches that error too.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]):
@@ -111,8 +111,6 @@ class HeadlessJsonErrorMiddleware:
     def process_exception(
         self, request: HttpRequest, exception: Exception
     ) -> HttpResponseBase | None:
-        if isinstance(exception, RecursionError | ValueError) and _raised_in_parse_json(
-            exception
-        ):
+        if isinstance(exception, ValueError) and _raised_in_parse_json(exception):
             return HttpResponseBadRequest()
         return None

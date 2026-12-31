@@ -1,10 +1,9 @@
 """Malformed JSON bodies on allauth's headless API get 400, not 500 (#337).
 
-allauth's body parser catches only ``UnicodeDecodeError`` and
-``JSONDecodeError``, so deep nesting (``RecursionError``) and a number
-over Python's integer digit limit (``ValueError``) escaped as server
-errors. ``HeadlessJsonErrorMiddleware`` answers them with allauth's own
-400. Made-up data only.
+allauth's body parser answers most of them itself, deep nesting
+(``RecursionError``) since 65.23. A number over Python's integer digit
+limit (``ValueError``) still escapes it, and ``HeadlessJsonErrorMiddleware``
+answers that with allauth's own 400. Made-up data only.
 """
 
 import logging
@@ -145,9 +144,8 @@ def _middleware() -> HeadlessJsonErrorMiddleware:
     return HeadlessJsonErrorMiddleware(lambda request: HttpResponseBadRequest())
 
 
-@pytest.mark.parametrize("exception", [RecursionError(), ValueError("too many digits")])
-def test_parser_errors_become_400(exception: Exception) -> None:
-    raised = _raise_from_parse_json(exception)
+def test_a_number_too_long_for_the_parser_becomes_400() -> None:
+    raised = _raise_from_parse_json(ValueError("too many digits"))
 
     response = _middleware().process_exception(HttpRequest(), raised)
 
