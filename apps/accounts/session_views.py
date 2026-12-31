@@ -17,13 +17,13 @@ clients, ahead of allauth's URLconf.
   change whose session ended, or whose Account got another password or
   was deactivated, while it waited for that lock is refused with 401
   (#859).
-- ``ResetPasswordView`` (``auth/password/reset``): allauth's reset from a
-  key, checked again once the Account is locked so that one key resets
-  one time (#768), then one ``password.change`` Audit Event, the removal
-  of every passkey (audited, ADR 0056; staff and superusers keep theirs,
-  #466, ADR 0158) and of every provider account
-  (audited, ADR 0151), and the end of every session of the Account, in
-  one transaction. One provider account stays when the Account had no
+- ``ResetPasswordView`` (``auth/password/reset``): the key checked again
+  once the Account is locked, so that one key resets one time (#768), the
+  removal of every provider account (audited, ADR 0151), allauth's reset,
+  which would delete some of them unaudited (#974), then one
+  ``password.change`` Audit Event, the removal of every passkey (audited,
+  ADR 0056; staff and superusers keep theirs, #466, ADR 0158), and the
+  end of every session of the Account, in one transaction. One provider account stays when the Account had no
   password and the reset came from a browser signed in through it
   (``provider_proven_by_session``, #768). It answers after the
   sessions ended, so a session signed in to the Account is told it is

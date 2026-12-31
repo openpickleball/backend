@@ -1,11 +1,11 @@
 """The failed login limit per Account ignores the request's host (#100).
 
-allauth keys its per-account failed login counter on the current site's
-domain and the address. With no sites app, the domain is the request's
-Host header as sent: an allowed host in another letter case, or with any
-port, passes Django's host check and starts a new counter, so a guesser
-could reset the limit at will. OPEN keys the counter on the address alone.
-Made-up data only.
+Before 65.23, allauth keyed its per-account failed login counter on the
+current site's domain and the address. With no sites app, the domain is
+the request's Host header as sent: an allowed host in another letter case,
+or with any port, passes Django's host check and started a new counter.
+Now allauth keys it on the address alone, as OPEN's own override did, and
+this test holds without the override. Made-up data only.
 """
 
 import pytest
