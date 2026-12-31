@@ -1,6 +1,6 @@
 """The results file's ``matchNumber`` column (#712, ADR 0148).
 
-Optional and last: a file without it still works. It tells two matches of
+Optional, after the 22: a file without it still works. It tells two matches of
 the same teams on one day apart when their scores are equal. Made-up data
 only.
 """
@@ -17,8 +17,8 @@ from apps.accounts.models import User
 from apps.events.models import Event
 from apps.matches import tasks
 from apps.matches.csv_format import (
-    ALL_COLUMNS,
     COLUMNS,
+    NUMBERED_COLUMNS,
     CsvFileError,
     CsvMatch,
     CsvRowError,
@@ -50,7 +50,7 @@ def players() -> list[Player]:
 
 
 def _content(
-    rows: Sequence[Sequence[str]], header: Sequence[str] = ALL_COLUMNS
+    rows: Sequence[Sequence[str]], header: Sequence[str] = NUMBERED_COLUMNS
 ) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
@@ -66,8 +66,8 @@ def _row(players: Sequence[Player], loser: int, number: str = "") -> list[str]:
 # Parsing
 
 
-def test_the_column_is_the_last_of_the_layout() -> None:
-    assert (*COLUMNS, "matchNumber") == ALL_COLUMNS
+def test_the_column_follows_the_22_of_the_layout() -> None:
+    assert (*COLUMNS, "matchNumber") == NUMBERED_COLUMNS
 
 
 @pytest.mark.parametrize(

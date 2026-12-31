@@ -18,6 +18,7 @@ from apps.clubs.tests.factories import (
 from apps.partners.approval import review_version
 from apps.partners.models import (
     APPROVAL_FIELDS,
+    ASSISTANT_FIELDS,
     LINKING_FIELDS,
     REQUEST_FIELDS,
     ClubApplicationGrant,
@@ -197,3 +198,40 @@ def linking_application(
     kwargs.setdefault("redirect_uris", LINKING_REDIRECT_URI)
     kwargs.setdefault("user", UserFactory.create(mfa=True))
     return approve_linking(approved_application(scope_set, **kwargs))
+
+
+def mark_assistant(application: PartnerApplication) -> PartnerApplication:
+    """Make a saved, unapproved application an AI assistant (#942), for
+    tests only.
+
+    A test-only shortcut that skips the approval service: no actor check
+    and no Audit Event. A public client with no Scope Set requested, as
+    ``apps.partners.approval.set_assistant`` leaves it.
+    """
+    application.is_assistant = True
+    application.client_type = PartnerApplication.CLIENT_PUBLIC
+    application.requested_scope_set = ScopeSet.NONE
+    application.save(
+        update_fields=[*ASSISTANT_FIELDS, "client_type", "requested_scope_set"]
+    )
+    return application
+
+
+def assistant_application(
+    *, approved: bool = True, linking: bool = True, **kwargs: Any
+) -> PartnerApplication:
+    """A new AI assistant (#942) that meets the approval rules, with one
+    https redirect URI (``LINKING_REDIRECT_URI``), approved for production
+    and for Log in with OPEN through the test shortcuts unless told not
+    to. Its stored secret is ``LINKING_SECRET``, which it can never use.
+    Made-up data only."""
+    kwargs.setdefault("client_secret", LINKING_SECRET)
+    kwargs.setdefault("redirect_uris", LINKING_REDIRECT_URI)
+    application = mark_assistant(reviewable_application(**kwargs))
+    if approved:
+        application.production_requested_at = None
+        application.save(update_fields=list(REQUEST_FIELDS))
+        approve(application, ScopeSet.NONE)
+        if linking:
+            approve_linking(application)
+    return application

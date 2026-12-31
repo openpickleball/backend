@@ -7,10 +7,12 @@
 # a key in a commit, a key added only by a merge commit (with a conflict or
 # without one), keys that try to hide behind an inline allow comment or a
 # repository config, a merge of three branches, a shallow clone, histories
-# gitleaks cannot fully scan, keys that git leaves out of its log unless told
-# otherwise (#800), and an accepted finding. Prints one line per case and
-# exits nonzero if any case did not behave as expected. The Secrets workflow runs it before the real scan, so a
-# gitleaks upgrade that changes its error output fails here first.
+# gitleaks cannot fully scan (including one where git log stops early without
+# an error message, #923), keys that git leaves out of its log unless told
+# otherwise (#800), and an accepted finding. Prints one line per case and exits
+# nonzero if any case did not behave as expected. The Secrets workflow runs it
+# before the real scan, so a gitleaks upgrade that changes its error output
+# fails here first.
 set -euo pipefail
 
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
@@ -238,6 +240,26 @@ else
     expect "key added in a merge with no conflict" "$repo" 1 "settings.txt" || true
   fi
 fi
+
+# r. A git log that stops early and prints no error, as when it is killed,
+# fails as an incomplete scan. The key is in the oldest commit, which this git
+# leaves out of the log before it exits 137. Every other command runs as usual.
+repo="$(new_repo killed)"
+key_line | commit_file "$repo" settings.txt "Add settings"
+for n in 1 2 3; do
+  echo "$n" | commit_file "$repo" notes.txt "Change notes $n"
+done
+mkdir "$work/killed-git"
+{
+  echo '#!/usr/bin/env bash'
+  printf 'real=%q\n' "$(type -P git)"
+  # gitleaks runs git -C <repository> log.
+  echo 'if [ "${3:-}" != log ]; then exec "$real" "$@"; fi'
+  echo '"$real" "$@" --max-count=2'
+  echo 'exit 137'
+} > "$work/killed-git/git"
+chmod +x "$work/killed-git/git"
+PATH="$work/killed-git:$PATH" expect "git log that stops early" "$repo" 3 "git log did not finish, so the history was not fully scanned." || true
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) did not behave as expected." >&2

@@ -1,7 +1,7 @@
 """The daily email budget settings (#37, ADR 0127).
 
-EMAIL_DAILY_BUDGET, EMAIL_DIGEST_RESERVE, and EMAIL_BUDGET_WARNING_PERCENT
-come from the environment. A bad value stops startup, naming the variable
+EMAIL_DAILY_BUDGET, EMAIL_DIGEST_RESERVE, EMAIL_BUDGET_WARNING_PERCENT, and
+EMAIL_MONTHLY_BUDGET (#955) come from the environment. A bad value stops startup, naming the variable
 and never echoing the value.
 """
 
@@ -20,6 +20,7 @@ print(json.dumps([
     settings.EMAIL_DAILY_BUDGET,
     settings.EMAIL_DIGEST_RESERVE,
     settings.EMAIL_BUDGET_WARNING_PERCENT,
+    settings.EMAIL_MONTHLY_BUDGET,
 ]))
 """
 
@@ -32,7 +33,7 @@ def _values(env: dict[str, str]) -> list[int]:
 
 
 def test_the_defaults() -> None:
-    assert _values({}) == [100, 20, 80]
+    assert _values({}) == [100, 20, 80, 3000]
 
 
 def test_values_from_the_environment() -> None:
@@ -40,8 +41,9 @@ def test_values_from_the_environment() -> None:
         "EMAIL_DAILY_BUDGET": "3000",
         "EMAIL_DIGEST_RESERVE": "0",
         "EMAIL_BUDGET_WARNING_PERCENT": "100",
+        "EMAIL_MONTHLY_BUDGET": "50000",
     }
-    assert _values(env) == [3000, 0, 100]
+    assert _values(env) == [3000, 0, 100, 50000]
 
 
 @pytest.mark.parametrize(
@@ -58,6 +60,8 @@ def test_values_from_the_environment() -> None:
         ("EMAIL_BUDGET_WARNING_PERCENT", "0", {}),
         ("EMAIL_BUDGET_WARNING_PERCENT", "101", {}),
         ("EMAIL_BUDGET_WARNING_PERCENT", "eighty", {}),
+        ("EMAIL_MONTHLY_BUDGET", "0", {}),
+        ("EMAIL_MONTHLY_BUDGET", "many", {}),
     ],
 )
 def test_a_bad_value_stops_startup(

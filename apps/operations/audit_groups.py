@@ -110,6 +110,7 @@ GROUPS: Final[Mapping[AuditAction, AuditGroup]] = {
     AuditAction.OAUTH_APP_SUSPEND: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_UNSUSPEND: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_SCOPE_SET: AuditGroup.PARTNER_APPS,
+    AuditAction.OAUTH_APP_ASSISTANT: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_LINKING_APPROVE: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_LINKING_WITHDRAW: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_DIRECT_APPROVE: AuditGroup.PARTNER_APPS,

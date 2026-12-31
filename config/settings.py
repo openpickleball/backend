@@ -133,7 +133,7 @@ def _version(name: str, default: int) -> int:
 
     Used for agreement versions, the unusual submission counts (#206),
     the Organizer and application trial and re-review counts, and the
-    daily email budget (#37). Only ASCII digits are accepted, at most 7 of
+    daily and monthly email budgets (#37, #955). Only ASCII digits are accepted, at most 7 of
     them, checked before the conversion. The error names the variable and the range and never
     echoes the value.
     """
@@ -1221,7 +1221,7 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # Scopes, lifetimes, and grant types (#28, ADR 0068): client credentials
 # tokens, each with scopes from its application's Scope Set, and, for Log
 # in with OPEN (#75), authorization code and refresh tokens for a player,
-# with the linking scopes only (apps.partners.oauth.ISSUED_GRANT_TYPES).
+# with the linking scopes only, or an AI assistant's own (apps.partners.oauth.ISSUED_GRANT_TYPES).
 # An access token lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600,
 # default 3600). A refresh token lives
 # OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
@@ -3030,6 +3030,10 @@ EMAIL_DIGEST_RESERVE = _whole_number(
     "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
 )
 EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
+# The emails that the provider's plan allows in a month (#955). It only sends
+# alerts, at the same percent and at the budget: no email waits for it. The
+# default is the provider's free monthly cap (apps/emails/provider_limits.py).
+EMAIL_MONTHLY_BUDGET = _version("EMAIL_MONTHLY_BUDGET", 3000)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

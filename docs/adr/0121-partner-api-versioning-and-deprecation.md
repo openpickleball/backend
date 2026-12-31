@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Extends: [ADR 0005](0005-api-versioning-and-error-format.md)
+- Amended: 2026-12-31 (#916, "Amendment" below: the promise starts at a named release and covers more)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a third Log in with OPEN operation, `GET /api/v1/me/eligibility`, is in the partner contract)
 - Updated: 2026-12-30 (#914: from v0.4.0, `info.version` is the release version)
 
@@ -37,6 +38,8 @@ So the partner contract has held so far without a written rule, and the first-pa
 - First-party operations used by the PWA are outside the promise and may change with the PWA. The OpenAPI document and the partner guide say so.
 
 ### When it binds
+
+Replaced by the [amendment](#amendment-the-promise-starts-at-a-named-release-issue-916) below.
 
 - From the first Partner Application approved for production (#430). Before that, a breaking change needs only a changelog entry. The policy states this.
 
@@ -91,3 +94,85 @@ Notes for whoever builds the check:
 - **Versioning by header or date** instead of the URL prefix: ADR 0005 already chose the URL prefix.
 - **A hand-written `CHANGELOG.md` only:** drifts from the schema, and every API pull request conflicts on it. A generated file alone reads like a diff, hence the maintainer's note.
 - **Email only the applications that used an operation:** needs per-operation usage tracking OPEN does not have, and the list of production partners is short.
+
+## Amendment: the promise starts at a named release (issue #916)
+
+This replaces "When it binds" and widens "Scope". The rest stands.
+
+### When it binds
+
+- **The promise starts at release `v0.5.0`.** Any older release may still break the contract with only a changelog entry. If a Partner Application is approved for production first (#430), the promise starts at that approval.
+- That release must have #933, which adds a 503 to every partner operation. By this record a new status is a breaking change.
+- A platform that wants a stable contract before it builds would not ask for approval, and the promise waited for one. A named release ends that wait.
+
+### What it covers
+
+Everything in "Scope", and:
+
+- **Webhook events.** The four event types, the fields of each payload with their types and meanings, and the headers and signature in `docs/partners/webhooks.md`. Partners build on them as on an answer. A change that breaks a payload raises its `version`, and OPEN keeps sending the old version for at least six months. A breaking change to an event name, a header, or the signature gets the same six months' notice. The retry times, how long OPEN waits for an answer, and how many endpoints an application may keep are not in the promise.
+- **The other OAuth endpoints a partner calls:** `/oauth/authorize/` and `/oauth/revoke_token/`. An app starts Log in with OPEN at the first, and ends a token at the second.
+- **The rating card's way in:** the `/embed/v2/` addresses, the `open-rating-card` element, and its attributes. What a card shows and how it looks can change.
+
+Asking for another scope on an operation is breaking too. Request limits and token lifetimes are not in the promise: partners follow `Retry-After` and `expires_in`.
+
+The operations at the time of this amendment (25). A new one joins when a release has it.
+
+| Operation | Operation ID |
+| --- | --- |
+| `GET /api/v1/me` | `get_linked_player` |
+| `GET /api/v1/me/eligibility` | `get_linked_player_eligibility` |
+| `PUT /api/v1/me/platform-link` | `set_platform_link` |
+| `GET /api/v1/partner/clubs` | `list_partner_clubs` |
+| `GET /api/v1/partner/matches` | `list_partner_matches` |
+| `POST /api/v1/partner/matches` | `submit_partner_match` |
+| `POST /api/v1/partner/matches/bulk` | `submit_partner_matches_bulk` |
+| `POST /api/v1/partner/matches/bulk/check` | `check_partner_matches_bulk` |
+| `DELETE /api/v1/partner/matches/{code}` | `void_partner_match` |
+| `GET /api/v1/partner/matches/{code}` | `get_partner_match` |
+| `PATCH /api/v1/partner/matches/{code}` | `update_partner_match` |
+| `POST /api/v1/partner/matches/{code}/vouch` | `vouch_for_partner_match` |
+| `GET /api/v1/partner/organizers` | `list_partner_organizers` |
+| `GET /api/v1/partner/players/{code}/rating-history` | `list_partner_player_rating_history` |
+| `GET /api/v1/partner/players/{code}/ratings` | `get_partner_player_ratings` |
+| `GET /api/v1/partner/ratings` | `lookup_partner_ratings` |
+| `POST /api/v1/partner/ratings/lookup` | `lookup_partner_ratings_by_body` |
+| `GET /api/v1/partner/webhooks` | `list_webhook_endpoints` |
+| `POST /api/v1/partner/webhooks` | `create_webhook_endpoint` |
+| `DELETE /api/v1/partner/webhooks/{code}` | `delete_webhook_endpoint` |
+| `GET /api/v1/partner/webhooks/{code}` | `get_webhook_endpoint` |
+| `PATCH /api/v1/partner/webhooks/{code}` | `update_webhook_endpoint` |
+| `POST /api/v1/partner/webhooks/{code}/rotate-secret` | `rotate_webhook_secret` |
+| `POST /api/v1/partner/webhooks/{code}/test` | `send_webhook_test_event` |
+| `POST /api/v1/rating-cards` | `create_rating_cards` |
+
+### A change to the ratings is not a change to the contract
+
+- The contract is the shape and the meaning of the fields. It is not the numbers. A new engine, new parameters, or a new rating scale moves the numbers and is not a breaking change, even when every rating moves. The contract is stable while the ratings are still pilot ratings.
+- What the documents say about a number's limits is contract: a rating is never below 2.0, and reliability is from 0 to 100.
+- Partners hear about it before the release is deployed: the release notes say in plain language what moves and what to do with stored ratings, and OPEN emails the owner and the security contact of every production Partner Application. A `rating.updated` event across two scales has a null `old_rating` (ADR 0178).
+- OPEN ratings going live (#548) is not a contract change either: `demonstration` becomes false, and no field is removed.
+
+### The contract review
+
+The contract was reviewed once, on 2026-12-31, for anything OPEN would want to break later: the 25 operations, their fields and enum values, the error codes, the submission format, and the webhook events.
+
+Fixed before the start:
+
+- `demonstration` could only be true, by its schema (`const: true`) and its description. Making ratings official would have broken the contract. It is now a boolean.
+- A 503 when OPEN is unavailable (#933), in its own change.
+
+Accepted as they are:
+
+- `list_partner_organizers` and `list_webhook_endpoints` answer a plain list with no pages. Paging can be added with optional parameters.
+- `GET /api/v1/partner/ratings` and its `POST` twin do the same lookup. Both stay.
+- `provisional`, `established`, and `official` stay as names, though apps should not show players the first one.
+- 400 and 413 are in the error code reference and not in each operation's list of answers. They are in the contract through the reference, so listing them on an operation later is not a new status.
+- Field codes that come from the schema validator, such as `string_type`, or from a database rule are not in the reference's tables and not in the promise.
+
+An optional start time in the submission format (#941) is a new optional input field, so it can come after the start.
+
+### What the check sees
+
+`partner-contract` compares only the operations in the OpenAPI document. A test pins the webhook payloads (`apps/webhooks/tests/test_payload_contract.py`). A reviewer checks the rest: the `/oauth/` endpoints, what an error code or a field means, and the rating card. A breaking change there needs the `breaking-change-approved` label and the notice all the same.
+
+The check compares with the newest release tag. Two changes made before the start show as breaking: the 503 (#933) and the boolean `demonstration` (#916). Until a release that has both is tagged, pull requests can show either one as a breaking change. The check becomes a required check on `main` after that tag.

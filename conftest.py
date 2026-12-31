@@ -20,6 +20,7 @@ The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
 `counter_store` stands in for the Valkey of the task counters (#807).
+`sentry_on` starts a real Sentry client that keeps what it sends in memory (#65).
 `_no_request_counter_thread` starts every test with no counted request, and
 without the thread that writes the counts (#808).
 `_no_valkey_info` stands in for the answer of Valkey to `INFO` (#809).
@@ -57,6 +58,7 @@ from apps.accounts.tests.factories import UserFactory, hold_totp_clock
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
 from apps.clubs import verification_checks
 from apps.clubs.tests.network import FakeNetwork
+from apps.emails import provider_limits
 from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
@@ -71,6 +73,7 @@ from config import counters, data_stores, request_counters
 from config.api import api
 from config.tests.counter_store import CounterStore
 from config.tests.planner_statistics import turn_off_autovacuum, turn_off_jit
+from config.tests.sentry_client import captured_sentry
 from config.tests.sharding import parse_shard, shard_of
 from config.tests.valkey_info import VALKEY_INFO
 from config.throttling import MINUTE, FixedWindowThrottle
@@ -217,8 +220,20 @@ def counter_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[CounterStore]:
     monkeypatch.setattr(counters, "SLOW_SECONDS", 5.0)
     monkeypatch.setattr(counters, "_connect", lambda seconds: store)
     counters.forget()
+    # What this process told in the last test is not told in this one (#955).
+    provider_limits.forget()
     yield store
     counters.forget()
+
+
+@pytest.fixture
+def sentry_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Sentry with OPEN's options, which sends nothing out of the process (#65).
+
+    ``config/tests/sentry_client.py`` reads what it would have sent.
+    """
+    with captured_sentry(monkeypatch):
+        yield
 
 
 @pytest.fixture(autouse=True)

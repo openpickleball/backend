@@ -307,6 +307,13 @@ The calls to outside services have a hash of their own, `open-counters:services:
 
 What became of emails and pushes has the hash `open-counters:delivery:<start>`, with fields such as `email:sent`, `email_wait:to_5000ms`, and `push:expired`. The emails by group have a hash for each UTC day, `open-counters:email-groups:<start>`, with fields such as `account:sent`. It expires at a time that the day alone decides, so it never shows when the last email went. The email sweep adds to `ticks` in both, every 15 minutes. An hour without an email or a push is zero when it has any key of its own, and a gap when it has none. The worker's own key does not tell it, because the worker had one before it counted emails.
 
+The alerts for the email provider's limits (#955, `apps/emails/provider_limits.py`) have two more hashes. No page shows them.
+
+- `open-counters:email-limits:<year>-<month>`, for each UTC month. `sent` counts the emails that the provider accepted. `warned:<limit>` and `reached:<limit>`, such as `warned:3000`, are the claims of the month's two alerts. It expires 45 days after the start of the month.
+- `open-counters:email-limits:<date>`, for each UTC day with a refused email. `refused` is the claim of that day's alert. It expires 3 days after the start of the day.
+
+A claim holds a random name of the process that made it, so only that process sends the alert. The name says nothing about the host or the task. Both expire at a time that no write moves.
+
 The requests have the hash `open-counters:web:<start>`, with fields such as `result:app:2xx`, `time:partner:to_50ms`, `errors:get_player`, and `partner:throttled`. The thread of each process adds `looks` once a second, `busy` and `on:<second>` while a request is handled, and `up:<second>` every 30 seconds. A window without `looks` is a gap for the numbers of 5 minutes. A process keeps at most 4 windows in memory, and writes them every 10 seconds and when it ends.
 
 What the counting of a request costs, measured in a loop: 2 to 6 microseconds. Under gunicorn with two workers, an address that is not found took 2.73 ms at p50 with it and 2.61 ms without it, and a health check 0.85 and 0.84 ms. With Valkey hanging or stopped the times did not change.

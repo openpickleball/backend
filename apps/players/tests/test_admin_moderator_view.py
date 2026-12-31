@@ -18,6 +18,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.players.models import Player
+from apps.players.tests.admin_pages import without_row_ids
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -30,7 +31,9 @@ REVEAL_BUTTON = "Reveal personal data"
 
 def _moderator() -> User:
     # Staff, so the factory enrolls TOTP; force_login records the MFA step.
-    account: User = UserFactory.create(is_staff=True)
+    # The pages show this address. The factory's holds a number that can equal
+    # the year by chance (#953).
+    account: User = UserFactory.create(is_staff=True, email="staff@example.org")
     account.groups.add(Group.objects.get(name=MODERATOR_GROUP))
     return account
 
@@ -50,7 +53,8 @@ def _player() -> Player:
 
 def _assert_no_values(text: str) -> None:
     assert LAST_NAME not in text
-    assert str(BIRTH_YEAR) not in text
+    # A row id in a link can equal the year by chance (#953).
+    assert str(BIRTH_YEAR) not in without_row_ids(text)
     assert "Women's" not in text
     assert escape("Women's") not in text
     assert "womens" not in text

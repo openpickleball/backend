@@ -101,7 +101,9 @@ def test_od26_turned_off_endpoints_need_the_permission_of_their_total(
     metric = registry.get_metric("webhook_endpoints_turned_off")
     assert metric.seen_by == f"webhooks.{ENDPOINTS}"
 
-    client.force_login(_staff())
+    # The page shows the address. The factory's holds a number that can match
+    # the one looked for by chance (#953).
+    client.force_login(UserFactory.create(is_staff=True, email="staff@example.org"))
     for slug in ("", "delivery"):
         for headers in ({}, FRAGMENT, REFRESH):
             page = client.get(page_url(slug, time_range), headers=headers)

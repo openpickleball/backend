@@ -267,6 +267,14 @@ def _without_the_ascii_rule(normalized: str) -> list[ValidationError]:
             id="echoed cell",
         ),
         pytest.param(
+            "csv",
+            csv_format,
+            "check_start_date",
+            lambda started, played_on: None,
+            TargetFailure,
+            id="start time cell on another date",
+        ),
+        pytest.param(
             "submission",
             api_errors,
             "_field_errors",
@@ -281,6 +289,14 @@ def _without_the_ascii_rule(normalized: str) -> list[ValidationError]:
             lambda value: False,
             (TargetFailure, UnicodeEncodeError),
             id="control characters",
+        ),
+        pytest.param(
+            "submission",
+            submission_format,
+            "check_start_date",
+            lambda started, played_on: None,
+            TargetFailure,
+            id="start time on another date",
         ),
         pytest.param(
             "url",

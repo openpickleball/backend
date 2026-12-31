@@ -9,11 +9,8 @@ import pytest
 import sentry_sdk
 
 from config import counters
+from config.tests.sentry_client import items
 from config.tests.test_counters import valkey  # noqa: F401 - a fixture
-from config.tests.test_sentry import (  # noqa: F401 - sentry_on is a fixture
-    _items,
-    sentry_on,
-)
 
 COUNT = [("HINCRBY", "made-up", "started", 1)]
 
@@ -27,7 +24,7 @@ def _answer(connection: socket.socket) -> None:
 
 
 def test_a_later_task_adds_nothing_to_the_trace_of_the_first(
-    sentry_on: None,  # noqa: F811
+    sentry_on: None,
     valkey: Callable[[Callable[[socket.socket], None]], None],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -41,7 +38,7 @@ def test_a_later_task_adds_nothing_to_the_trace_of_the_first(
             assert counters.write(COUNT) == [1]
     sentry_sdk.flush()
 
-    spans = [span for item in _items("span") for span in item["items"]]
+    spans = [span for item in items("span") for span in item["items"]]
     # Without this, a client that sends no span at all would pass.
     assert {f"made-up task {n}" for n in range(3)} <= {span["name"] for span in spans}
     assert len(set(traces)) == 3

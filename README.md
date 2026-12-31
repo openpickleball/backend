@@ -113,7 +113,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `DEFAULT_FROM_EMAIL` | The sender of every message. Empty with DEBUG on means `OPEN <noreply@localhost>`. | DEBUG off | no | `OPEN <noreply@mail.example.org>` | spec |
 | `EMAIL_DAILY_BUDGET` | Emails a day, counted per UTC day in Valkey (#37, ADR 0127). Match notice digests and rating change emails wait for the next day near it; other emails always send. 1 to 1000000. Empty means 100. | no | no | `100` | default |
 | `EMAIL_DIGEST_RESERVE` | Sends of the daily budget kept for emails that never wait: match notice digests and rating change emails stop at the budget less this. 0 to one less than the budget. Empty means 20, or one less than a budget under 21. | no | no | `20` | default |
-| `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged, once a day, and from which the Delivery tab of the Operations page shows a warning. 1 to 100. Empty means 80. | no | no | `80` | default |
+| `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged and a Sentry event is sent, once a day, and from which the Delivery tab of the Operations page shows a warning. The monthly budget uses the same percent. 1 to 100. Empty means 80. | no | no | `80` | default |
+| `EMAIL_MONTHLY_BUDGET` | Emails a month that the provider's plan allows (#955). It only sends alerts, at the percent above and at the budget, once a UTC month each for the same budget: no email waits for it. 1 to 1000000. Empty means 3000. | no | no | `3000` | default |
 | `CLIENT_IP_HEADER` | The header the proxy sets to the client IP, for throttling. Default `do-connecting-ip`. | no | no | `do-connecting-ip` | default |
 | `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030). Default 120. | no | no | `120` | default |
 | `API_ACCOUNT_THROTTLE_PER_DAY` | API requests per Account per day. Default 10000. | no | no | `10000` | default |
@@ -544,6 +545,8 @@ One Sentry cron monitor, `worker-heartbeat`, reports a stopped worker or beat. S
 OPEN reports the scheduled jobs that are late or keep failing itself. The `check-scheduled-jobs` entry looks at every entry in `CELERY_BEAT_SCHEDULE` every 15 minutes, and logs an error when no run of a job has succeeded for over an hour after one was due (`config/scheduled_jobs.py`). Sentry groups the errors by the job and its last success, so one stoppage opens one issue, with one new event a day while it lasts. It needs no setting. Without Sentry, the error is a line in the worker's log. See the runbook, [A scheduled job is late or failing](docs/runbook.md#a-scheduled-job-is-late-or-failing). `recompute_ratings`, which a person runs by hand, reports a failure only where it runs.
 
 With `STATUS_CHECKS_ALERT_ENABLED` on, the `check-status-page-runs` entry logs an error when no check of the public status page has succeeded for over an hour (#544, ADR 0112). Sentry groups the errors by the last successful check, so one stoppage opens one issue, or two when GitHub could not be read at first. The setting is off by default. A value in `.do/production.yaml` does not reach production by itself: a maintainer adds it to the live spec once a release has the entry (see [Releases and deploys](#releases-and-deploys)).
+
+OPEN also sends an event when the emails of a day or a month near the provider's limit, when they reach it, and when the provider refuses an email for it (#955). See the runbook, [Email limit alerts](docs/runbook.md#email-limit-alerts), for what to do and for the alert rule that Sentry needs.
 
 ## Test data
 

@@ -2,7 +2,7 @@
 
 How the maintainer exports the counted matches for the evaluation of the ratings ([ADR 0157](../adr/0157-evaluation-export.md), issue #789). `METHOD.md` of [openpickleball/evaluation](https://github.com/openpickleball/evaluation) says when an export is needed and what is done with it.
 
-The files are identifiable personal data. They hold no names, but they hold OPEN Codes, and any signed-in player can look up an active player's name by their code. This is not the volunteers' [Engine Dataset](engine-dataset.md), and it is never given to anyone.
+The files are identifiable personal data. They hold no names, but they hold OPEN Codes, and any signed-in player can look up an active player's name by their code. The files of a scoring export also hold the estimated ratings that players gave at signup (#862). This is not the volunteers' [Engine Dataset](engine-dataset.md), and it is never given to anyone.
 
 ## Rules
 
@@ -25,8 +25,10 @@ They come from the [privacy review](../privacy/evaluation-export-review.md):
    - Done on `main`: `MIN_PRIVACY_VERSION` in `apps/ratings/evaluation_export.py` is 29, and the default `PRIVACY_POLICY_VERSION` is a later one.
    - **Open:** a release that holds this number, and asks for version 29 or later, runs in production.
 
+   A scoring export needs version 32 or later (`MIN_SCORE_PRIVACY_VERSION`), the first that names the players' estimated ratings. It takes effect on February 6, 2027, and no scoring export may run before then. The command does not check that date. It refuses to score while OPEN asks for an older version.
+
    When a new field needs a later version, never set the number of one that is not published.
-4. **Open:** what to do about the matches of an Account that was deleted without accepting the policy version. OPEN is not reset before the pilot opens (#711, decided on 2026-12-28) and Accounts stay, so an Account can be older than that version. The command refuses to run while a player or a submitter who still has an Account has not accepted it (`MIN_PRIVACY_VERSION`). It cannot check a deleted Account, because its acceptance is gone. So the decision covers every deleted Account with a counted match, unless another way is found to tell which of them had accepted. The owner decides this before the first export.
+4. **Open:** what to do about the matches of an Account that was deleted without accepting the policy version. OPEN is not reset before the pilot opens (#711, decided on 2026-12-28) and Accounts stay, so an Account can be older than that version. The command refuses to run while a player or a submitter who still has an Account has not accepted it (`MIN_PRIVACY_VERSION`, and `MIN_SCORE_PRIVACY_VERSION` for scoring). For scoring that version is 32, so there the decision also covers an Account that accepted 29 to 31 and was then deleted. It cannot check a deleted Account, because its acceptance is gone. So the decision covers every deleted Account with a counted match, unless another way is found to tell which of them had accepted. The owner decides this before the first export.
 5. **Open:** the published Privacy Policy has to stop saying "No file has been made yet" (in `openpickleball/frontend`, with the version raised there and in this repository; the wording is collected on openpickleball/frontend#778). That line must be gone before the first export.
 6. Make the key for the `S-` codes, the private codes of submitters who have no Player:
 
@@ -59,12 +61,12 @@ They come from the [privacy review](../privacy/evaluation-export-review.md):
 5. **Close the database** to your address again.
 6. **Copy the directory** to the encrypted offline backup.
 
-It writes `matches.csv`, and for scoring also `window_counts.json`. It prints counts only. "Counted matches left out" are the matches of a player removed for being under 13.
+It writes `matches.csv`, and for scoring also `window_counts.json` and `estimates.csv`. `estimates.csv` has only its header row when no player in the matches has an estimate. It prints counts only. "Counted matches left out" are the matches of a player removed for being under 13.
 
 ## When it refuses or fails
 
-- **A player or a submitter who still has an Account has not accepted the policy version.** This can happen: Accounts are not erased before the pilot opens, so one can be older than that version. Do not work around it: find out whose acceptance is missing and why. An Account that was turned off, but not deleted, cannot sign in to accept a newer version. The command does not refuse for a deleted Account, because it cannot check one ([condition 4](#before-the-first-export-ever)).
-- **"OPEN does not ask players to accept the Privacy Policy version that describes this export".** `PRIVACY_POLICY_VERSION` in the environment of the command is lower than `MIN_PRIVACY_VERSION`. Use production's value. Never raise it only for the run: if production's own value is lower, the export may not run.
+- **A player or a submitter who still has an Account has not accepted the policy version.** That is version 29 or later for a count or a lock, and 32 or later for scoring. This can happen: Accounts are not erased before the pilot opens, so one can be older than that version. Do not work around it: find out whose acceptance is missing and why. An Account that was turned off, but not deleted, cannot sign in to accept a newer version. The command does not refuse for a deleted Account, because it cannot check one ([condition 4](#before-the-first-export-ever)).
+- **"OPEN does not ask players to accept the Privacy Policy version that describes this export".** `PRIVACY_POLICY_VERSION` in the environment of the command is lower than `MIN_PRIVACY_VERSION`, or for scoring than `MIN_SCORE_PRIVACY_VERSION`. Use production's value. Never raise it only for the run: if production's own value is lower, the export may not run.
 - **"The export failed".** Nothing was exported. If a directory is left at the output path, delete it, and run it again.
 - **"The export was recorded, but its files could not be written".** The Audit Event stays, for an export that does not exist. Free the disk, and run it again. If the message says that some files may be left, delete the directory first.
 - **The run was killed, or stopped with Ctrl-C.** Its Audit Event may stay. Delete the directory it started, whatever it holds. It may be empty, cut short, or whole.
@@ -77,7 +79,7 @@ It writes `matches.csv`, and for scoring also `window_counts.json`. It prints co
 | Any other, with everything made from it that holds codes | 90 days after the report of the last cycle that used it |
 | Every export | At the latest on `delete_by` in its Audit Event, 18 months after the export, even if a rule could still use it |
 
-Each export records one `evaluation.export` Audit Event with a random id (`export`), the purpose, the number of matches, the sha256 of each file, and `delete_by`. To find the event of a file, compare `sha256sum matches.csv` with `matches_sha256`. No event records the deletion.
+Each export records one `evaluation.export` Audit Event with a random id (`export`), the purpose, the number of matches, the sha256 of each file, and `delete_by`. To find the event of a file, compare `sha256sum matches.csv` with `matches_sha256`, or `sha256sum estimates.csv` with `estimates_sha256`. Two exports with the same estimates have the same `estimates_sha256`. No event records the deletion.
 
 ## If a file is lost or leaks
 
