@@ -108,7 +108,7 @@ This replaces "When it binds" and widens "Scope". The rest stands.
 
 Everything in "Scope", and:
 
-- **Webhook events.** The four event types, the fields of each payload with their types and meanings, and the headers and signature in `docs/partners/webhooks.md`. Partners build on them as on an answer. A change that breaks a payload raises its `version`, and OPEN keeps sending the old version for at least six months. Retry times are not in the promise.
+- **Webhook events.** The four event types, the fields of each payload with their types and meanings, and the headers and signature in `docs/partners/webhooks.md`. Partners build on them as on an answer. A change that breaks a payload raises its `version`, and OPEN keeps sending the old version for at least six months. A breaking change to an event name, a header, or the signature gets the same six months' notice. The retry times, how long OPEN waits for an answer, and how many endpoints an application may keep are not in the promise.
 - **The other OAuth endpoints a partner calls:** `/oauth/authorize/` and `/oauth/revoke_token/`. An app starts Log in with OPEN at the first, and ends a token at the second.
 - **The rating card's way in:** the `/embed/v2/` addresses, the `open-rating-card` element, and its attributes. What a card shows and how it looks can change.
 
@@ -174,4 +174,4 @@ An optional start time in the submission format (#941) is a new optional input f
 
 `partner-contract` compares only the operations in the OpenAPI document. A test pins the webhook payloads (`apps/webhooks/tests/test_payload_contract.py`). A reviewer checks the rest: the `/oauth/` endpoints, what an error code or a field means, and the rating card. A breaking change there needs the `breaking-change-approved` label and the notice all the same.
 
-The check becomes a required check on `main` after the release that has #933 is tagged. Before that, every pull request shows the 503 as a breaking change.
+The check compares with the newest release tag. Two changes made before the start show as breaking: the 503 (#933) and the boolean `demonstration` (#916). Until a release that has both is tagged, pull requests can show either one as a breaking change. The check becomes a required check on `main` after that tag.

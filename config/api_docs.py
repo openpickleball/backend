@@ -65,8 +65,10 @@ Every error code a partner can get is in the \
 requires any app that shows an OPEN rating to show its reliability next to it.
 
 **The partner contract** is the operations that accept PartnerAuth, with \
-/oauth/token/, the error codes, the match submission format, and the webhook \
-events. From the release the policy names, a breaking change to it is \
+the /oauth/ endpoints (/oauth/token/, /oauth/authorize/, and \
+/oauth/revoke_token/), the error codes, the match submission format, the \
+webhook events, and the rating card's /embed/v2/ addresses and \
+`open-rating-card` tag with its attributes. From the release the policy names, a breaking change to it is \
 announced at least six months ahead, except a security or privacy fix \
 ([versioning and deprecation policy]({_VERSIONING})). The contract can be \
 stable while the ratings are not final: a change to the numbers is not a \

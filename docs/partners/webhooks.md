@@ -204,8 +204,10 @@ A correction sends only `match.updated`, with no `match.deleted` and no `match.c
 Webhook events are in the partner contract. The [versioning and deprecation policy](../adr/0121-partner-api-versioning-and-deprecation.md) says when the promise starts and what counts as a breaking change.
 
 - **In the promise:** the names of the events, the fields of each payload with their types and meanings, and the headers and the signature.
-- **A change that breaks one** raises `version`. OPEN keeps sending the old version for at least six months. A security or privacy fix can come sooner.
-- **Not in the promise:** the retry times and the limits on this page. They can change.
+- **A change that breaks a payload** raises `version`, and OPEN keeps sending the old version for at least six months.
+- **A breaking change to an event name, a header, or the signature** gets the same six months' notice.
+- **A security or privacy fix** can come sooner.
+- **Not in the promise:** the retry times, how long OPEN waits for an answer, the request limits, and how many endpoints an application may keep. They can change.
 - **A new scale for the ratings** changes the numbers, not the contract.
 
 ## Check the signature

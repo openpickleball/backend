@@ -14,6 +14,8 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
+from apps.matches.models import MatchStatus
+from apps.ratings.stats import SHARED_KEYS
 from apps.webhooks.models import WebhookEventType
 from apps.webhooks.payloads import (
     PAYLOAD_VERSION,
@@ -70,6 +72,10 @@ PROMISED: dict[type[BaseModel], dict[str, Shape]] = {
         "correction_status": _or_null(STRING),
     },
 }
+# The values of the plain string fields, which the models do not name:
+# ``status`` and ``correction_status``, then ``rating_format``.
+MATCH_STATUSES = {"pending", "confirmed", "disputed", "voided"}
+RATING_FORMATS = {"singles", "doubles"}
 SENT_WITH: dict[str, type[BaseModel]] = {
     "rating.updated": RatingUpdatedData,
     "match.confirmed": MatchData,
@@ -139,6 +145,12 @@ def test_the_payload_version_is_the_promised_one() -> None:
 
 def test_every_promised_event_type_still_exists() -> None:
     assert set(SENT_WITH) <= set(WebhookEventType.values)
+
+
+def test_every_promised_value_of_a_string_field_still_exists() -> None:
+    assert set(MatchStatus.values) >= MATCH_STATUSES
+    # The formats a rating event is sent for (``apps.webhooks.outbox``).
+    assert set(SHARED_KEYS) >= RATING_FORMATS
 
 
 @pytest.mark.parametrize("event_type", SENT_WITH)
