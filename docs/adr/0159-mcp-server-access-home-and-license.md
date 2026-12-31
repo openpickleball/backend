@@ -6,7 +6,7 @@
 - Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below was built yet)
 - Updated: 2026-12-31 (#942 built the kind of application in section 2 and the scope in section 3, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
 
-This answers issue #250. The project owner has accepted it, and **only the kind of application (section 2) and its scope (section 3) are built** (#942, ADR 0180). No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
+This answers issue #250. The project owner has accepted it, and **only three parts are built** (#942, ADR 0180): the kind of application (section 2), its scope (section 3), and signing in with no client secret (section 1, without its other new rules). No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
 ## What the owner decided
 

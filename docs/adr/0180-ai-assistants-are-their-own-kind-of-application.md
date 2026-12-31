@@ -18,7 +18,7 @@ An AI assistant connects to OPEN as an OAuth client with no client secret. OPEN 
 
 **It is fixed before the first approval.** The service refuses to change it on an application that is approved, revoked, or waiting for its second approval. So no approval, consent, or token ever carries over from one kind to the other. A moderator's page that shows the other kind cannot approve, because the review version covers the field.
 
-**An assistant is always a public client with no Scope Set.** Marking one makes it public and clears the Scope Set it asked for. A database constraint keeps both. An open production access request stays open. Taking the mark off makes it confidential again, and the owner has to name a Scope Set before it can be approved. Its owner registers it like any other application, so it was given a client secret. That secret, or a new one from a rotation, works nowhere while it is an assistant.
+**An assistant is always a public client with no Scope Set.** Marking one makes it public and clears the Scope Set it asked for. A database constraint keeps both. An open production access request stays open. Taking the mark off makes it confidential again, and the owner or staff have to name a Scope Set before it can be approved. Its owner registers it like any other application, so it was given a client secret. That secret, or a new one from a rotation, works nowhere while it is an assistant.
 
 **The two approvals stay.** Production first, then Log in with OPEN, with the same rules and the same number of moderators as any other application. The first is approved with no Scope Set, which is refused for anything but an assistant.
 
@@ -28,7 +28,7 @@ An AI assistant connects to OPEN as an OAuth client with no client secret. OPEN 
 
 - at the authorize page;
 - at the token endpoint, for the authorization code grant (PKCE, `S256`) and the refresh grant;
-- at the revoke endpoint, for its own tokens. It has to send the token, so this gives nobody new power. Without it, an assistant could not end its own access.
+- at the revoke endpoint, for its own tokens. It has to send the token, so this gives nobody new power. ADR 0159 names only the first two. Without it, an assistant could not end its own access.
 
 An assistant that sends a client secret is refused, its own included. Client credentials are refused too. The save of a token reads the application again under a lock, as it does for platforms, so a suspension that commits first leaves no token behind.
 
