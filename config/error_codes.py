@@ -494,8 +494,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "invalid_played_at",
         422,
         "The start time in `played_at` is not in the form "
-        "`YYYY-MM-DDTHH:MM` and a UTC offset, or it does not exist. Seconds "
-        "are optional.",
+        "`YYYY-MM-DDTHH:MM` and a UTC offset, it does not exist, or its "
+        "offset is not from `-12:00` to `+14:00`. Seconds are optional.",
         Retry.AFTER_FIX,
         "Send a time such as `2026-06-01T18:30-05:00`, or leave `played_at` out.",
     ),

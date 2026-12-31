@@ -196,9 +196,10 @@ class CsvMatch:
     """A row that passed every check, ready for #71 to look up and record.
 
     ``row`` is the CSV record number (see the module docstring).
-    ``sequence`` is the row's position among the data rows, the order of
-    play stored on the Match. ``played_at`` is the start time at the UTC
-    offset of the place, or None.
+    ``sequence`` is the row's position among the data rows, stored on the
+    Match. It orders the matches of a day that have no start time, or the
+    same one. ``played_at`` is the start time at the UTC offset of the
+    place, or None.
     """
 
     row: int

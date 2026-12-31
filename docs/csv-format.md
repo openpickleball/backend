@@ -8,7 +8,7 @@ A template with made-up players is in [`csv-results-template.csv`](csv-results-t
 
 ## One submission schema, one set of rules
 
-The CSV is an input layout for OPEN's one match submission schema (#80). It is not a second format. Each row becomes one match submission, and each row goes through the same validation as an API submission (`validate_match`). The column-to-field table below gives the field each column fills. The field names are `validate_match`'s and `record_match`'s argument names. `format`, `scoring_type`, `played_on`, `team_a`, `team_b`, and `games` are also the field names of the first-party `POST /api/v1/matches/` body (`MatchSubmitIn`). `event_label` is a `record_match` argument only, like the upload's `event`, `location`, and the row's `sequence`.
+The CSV is an input layout for OPEN's one match submission schema (#80). It is not a second format. Each row becomes one match submission, and each row goes through the same validation as an API submission (`validate_match`). The column-to-field table below gives the field each column fills. The field names are `validate_match`'s and `record_match`'s argument names. `format`, `scoring_type`, `played_on`, `team_a`, `team_b`, and `games` are also the field names of the first-party `POST /api/v1/matches/` body (`MatchSubmitIn`). `event_label` and `played_at` are `record_match` arguments only, like the upload's `event`, `location`, and the row's `sequence`.
 
 A CSV file always belongs to an Event. A match with no Event goes through the partner API only.
 
@@ -136,7 +136,7 @@ The file does not carry these. The upload (#71) sets them for the whole file.
 ## Values OPEN works out
 
 - **Best of.** OPEN infers best of 1, 3, or 5 from the games, with the same rule as an API submission: the smallest best of whose winning number of games the last game reaches, with no game after it. For example 11-5 is best of 1, 11-5, 9-11, 11-6 is best of 3, and 11-5, 11-5, 11-5 is best of 5. A row whose games decide no best of 1, 3, or 5 fails with `cannot_infer`.
-- **Order of play.** Row order is the order of play. Each row's position among the match rows is stored as the match's `sequence`, so matches on the same day replay in that order. Blank rows are skipped and take no number. A row that fails still takes its number, so the numbers do not depend on which rows pass.
+- **Order of play.** Each row's position among the match rows is stored as the match's `sequence`. It sets the order of a day's matches that have no start time, or the same one. A start time comes before it (see "Start times"). Blank rows are skipped and take no number. A row that fails still takes its number, so the numbers do not depend on which rows pass.
 
 ## Players 13 or older
 
