@@ -438,8 +438,10 @@ def _release_run(job: str, step_id_or_text: str) -> dict[str, Any]:
     raise AssertionError(step_id_or_text)
 
 
-def _bash(script: str, cwd: Path, env: dict[str, str]) -> str:
-    result = subprocess.run(
+def _bash_result(
+    script: str, cwd: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
         cwd=cwd,
         env={"PATH": os.environ["PATH"], **env},
@@ -447,6 +449,10 @@ def _bash(script: str, cwd: Path, env: dict[str, str]) -> str:
         text=True,
         check=False,
     )
+
+
+def _bash(script: str, cwd: Path, env: dict[str, str]) -> str:
+    result = _bash_result(script, cwd, env)
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -513,6 +519,71 @@ def test_release_changelog_names_the_release_tag_through_env() -> None:
     ]
     # The earlier release tags, for the comparison.
     assert checkout["with"]["fetch-depth"] == 0
+
+
+CHECK_TAG = "Check the document's version against the tag"
+
+
+def _check_tag(
+    tmp_path: Path, tag: str, info: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the build's version check on a document with this `info`."""
+    (tmp_path / "openapi").mkdir()
+    (tmp_path / "openapi" / "openapi.json").write_text(
+        json.dumps({"info": info}), encoding="utf-8"
+    )
+    run = _step(_load(RELEASE), "build", CHECK_TAG)["run"]
+    return _bash_result(run, tmp_path, {"TAG": tag})
+
+
+def test_release_checks_the_version_before_the_changelog_and_the_hash() -> None:
+    steps = _release_jobs()["build"]["steps"]
+    step = _step(_load(RELEASE), "build", CHECK_TAG)
+    export = _release_run("build", "export_openapi_schema --check")
+    changelog = _release_run("build", "partner_contract.py changelog")
+    order = [
+        steps.index(s) for s in (export, step, changelog, _release_run("build", "hash"))
+    ]
+    assert order == sorted(order)
+    # A failure stops the job, so nothing is signed or attached.
+    assert "continue-on-error" not in step
+    assert "if" not in step
+    # A run by hand on a tag signs with that tag's identity, so its tag is
+    # checked too. A dry run from a branch has no tag.
+    assert step["env"] == {
+        "TAG": "${{ github.event.release.tag_name || "
+        "(github.ref_type == 'tag' && github.ref_name) || '' }}"
+    }
+
+
+def test_release_accepts_a_document_that_names_the_tag(tmp_path: Path) -> None:
+    result = _check_tag(tmp_path, "v9.8.7", {"version": "9.8.7"})
+    assert result.returncode == 0, result.stderr
+
+
+def test_release_dry_run_without_a_tag_passes(tmp_path: Path) -> None:
+    result = _check_tag(tmp_path, "", {"version": "9.8.7"})
+    assert result.returncode == 0, result.stderr
+    assert "9.8.7" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("tag", ["v9.8.8", "9.8.7", "v9.8.7-rc1", "v9.8.70"])
+def test_release_refuses_a_tag_the_document_does_not_name(
+    tmp_path: Path, tag: str
+) -> None:
+    result = _check_tag(tmp_path, tag, {"version": "9.8.7"})
+    assert result.returncode == 1
+    (error,) = [
+        line for line in result.stdout.splitlines() if line.startswith("::error::")
+    ]
+    assert f"tag is {tag}," in error
+    assert "says 9.8.7." in error
+
+
+def test_release_refuses_a_document_without_a_version(tmp_path: Path) -> None:
+    result = _check_tag(tmp_path, "v9.8.7", {"title": "OPEN API"})
+    assert result.returncode != 0
+    assert "::error::" in result.stdout
 
 
 # Review fixes ------------------------------------------------------------
