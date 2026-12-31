@@ -7,7 +7,8 @@ a fact, a section, or a chart.
 
 A part names who may see it, as ``registry.Metric.seen_by`` does (OD26).
 A judge takes its limits from ``apps.operations.thresholds``, or from the
-function behind the public status page.
+function behind the public status page. The one of the email budget comes from
+``apps.emails.budget``.
 """
 
 from datetime import datetime, timedelta

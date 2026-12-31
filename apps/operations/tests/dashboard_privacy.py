@@ -12,8 +12,9 @@ What the checks do not cover:
 - The rest of OPEN while it answers a request. ``run_marked_requests`` fills
   the counters of the web (#808) through their own middleware only.
   ``run_marked_tasks`` fills those of the worker (#807), ``run_marked_calls``
-  those of the outside services (#820), ``run_marked_refusals`` those of what
-  OPEN refused (#816), and ``recorded_cache`` sees them all.
+  those of the outside services (#820), ``run_marked_deliveries`` those of the
+  emails and pushes (#811), ``run_marked_refusals`` those of what OPEN refused
+  (#816), and ``recorded_cache`` sees them all.
 """
 
 import hashlib

@@ -8,7 +8,8 @@ comes from the stored samples of ``config/delivery_counts.py`` and
 These are totals of OPEN. Nothing here names a recipient, a partner application,
 or an endpoint. The emails by group need ``accounts.view_user``, because the
 account emails follow the sign-ups. How many endpoints are on needs the
-permission of their total, and so does how many OPEN turned off. A read of these is made only for who may see it.
+permission of their total, and so does how many OPEN turned off. A
+read of these is made only for who may see it.
 """
 
 from collections.abc import Callable, Mapping, Sequence
