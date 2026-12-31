@@ -9,6 +9,7 @@ revoked token, runs through the real services and endpoints. Made-up data
 only.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -23,7 +24,10 @@ from apps.partners.approval import (
     ApprovalOutcome,
     approve_application,
     approve_linking,
+    revoke_application,
     set_assistant,
+    suspend_application,
+    withdraw_linking,
 )
 from apps.partners.auth import InsufficientScope, PartnerAuth, challenge_for
 from apps.partners.models import LinkRequest, PartnerApplication
@@ -99,6 +103,14 @@ def _error(response: Any) -> str:
     return values["error"][0]
 
 
+def _ended(review: Callable[..., object]) -> PartnerApplication:
+    """An approved assistant that a moderator then suspended, revoked, or
+    withdrew from Log in with OPEN."""
+    application = assistant_application()
+    review(application, actor=reviewer(), reason="Made-up review reason.")
+    return application
+
+
 # Authorize.
 
 
@@ -151,6 +163,9 @@ def test_authorize_needs_s256_from_an_assistant() -> None:
         ),
         lambda: assistant_application(approved=False),
         lambda: assistant_application(linking=False),
+        lambda: _ended(suspend_application),
+        lambda: _ended(revoke_application),
+        lambda: _ended(withdraw_linking),
     ],
 )
 @pytest.mark.parametrize("scope", [PLAYERS, "ratings:read"])
