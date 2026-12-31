@@ -13,7 +13,9 @@ operation's or router's ``auth``. It accepts a request only when:
   ``is_sandbox`` outside a sandbox deployment
   (``PartnerApplication.is_approved``, #29, #74),
 - the token's Account, when it has one, is active, and its application is
-  still a confidential client (#75), and
+  still a confidential client (#75) and not an AI assistant (#942): a
+  player's token of an assistant reaches no partner operation, whatever
+  its scopes (ADR 0159), and
 - the token holds every scope the operation declares, and its application
   still holds each of them, so a token issued before the application lost
   a scope reaches nothing it lost. For a token without an Account (client
@@ -272,6 +274,8 @@ class PartnerAuth(HttpOAuth2):
         if account is not None and (
             not account.is_active
             or application.client_type != application.CLIENT_CONFIDENTIAL
+            # Public too, but the rule is its own (#942, ADR 0159).
+            or application.is_assistant
         ):
             return self._refuse(request, "account_or_client")
         # The token's scopes, capped by what the application holds now: the

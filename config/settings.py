@@ -1221,7 +1221,7 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # Scopes, lifetimes, and grant types (#28, ADR 0068): client credentials
 # tokens, each with scopes from its application's Scope Set, and, for Log
 # in with OPEN (#75), authorization code and refresh tokens for a player,
-# with the linking scopes only (apps.partners.oauth.ISSUED_GRANT_TYPES).
+# with the linking scopes only, or an AI assistant's own (apps.partners.oauth.ISSUED_GRANT_TYPES).
 # An access token lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600,
 # default 3600). A refresh token lives
 # OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token

@@ -17,7 +17,7 @@ consent request (``apps.partners.linking``):
   ``is_sandbox`` outside a sandbox deployment (#74, ADR 0114), gets 400
   ``unauthorized_client``. The authorization code and refresh token
   grants also need the Log in with OPEN approval and a confidential
-  client (``apps.partners.scopes.linking_scopes_for``); that approval,
+  client, or an approved AI assistant (``apps.partners.scopes.linking_scopes_for``); that approval,
   not the grant type the application was registered for, is their gate.
   ``code`` is the only response type, through the same gate. Which
   rules apply is told by the endpoint the request came to, never by a
@@ -26,10 +26,17 @@ consent request (``apps.partners.linking``):
   linking rules always (the authorize view refuses a ``grant_type``).
 - A redirect URI matches only as the exact string of a registered one:
   no case folding of the scheme or host, and no other normalizing.
-- Public clients are refused everywhere (#75, owner decision 5): unknown
+- A public client is refused everywhere (#75, owner decision 5): unknown
   at authorize, and never authenticated at the token or revoke endpoint,
-  with or without a secret. Every token request authenticates the client
-  with its secret.
+  with or without a secret. The one exception is an approved AI assistant
+  (``_assistant_client``, #942, ADR 0159): marked as one by the approval
+  service, approved for production and for Log in with OPEN, and still a
+  public client. With its client id and no secret it may ask for a
+  player's authorization, exchange its code, refresh its token, and
+  revoke its own tokens (RFC 7009), and nothing else. Every other token
+  request authenticates the client with its secret, and an assistant that
+  sends any secret, blank or its own stored one included, in the body or
+  a Basic header, is refused.
 - A client credentials request must name its scopes, none of them twice,
   and every one must be in the application's Scope Set
   (``apps.partners.scopes.scopes_for``), or it gets 400 ``invalid_scope``.
@@ -82,7 +89,9 @@ consent request (``apps.partners.linking``):
   revocation that comes later waits for the save and then ends the
   token. A token save for a request that matched no secret at all, or
   whose client is not a Partner Application, is refused the same way
-  (#75): every issued grant authenticates the client with its secret.
+  (#75), unless ``authenticate_client_id`` let in an AI assistant for one
+  of the two player grants (#942). Then the locked read must still find an
+  approved assistant.
   The same locked read also rereads the approval: a token for a player
   is stored only while the application may still link
   (``linking_scopes_for``), and a client credentials token only while it
@@ -126,6 +135,8 @@ _PLAYER_GRANTS = frozenset({"authorization_code", "refresh_token"})
 _PKCE_METHOD = "S256"
 # django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL.
 _CONFIDENTIAL = "confidential"
+# django-oauth-toolkit's AbstractApplication.CLIENT_PUBLIC.
+_PUBLIC = "public"
 
 # The oauthlib request being authenticated, for ``_check_secret``, which
 # django-oauth-toolkit calls with only the two secrets. Set only around
@@ -135,11 +146,15 @@ _authenticating: ContextVar[Any] = ContextVar("partner_authenticating", default=
 # previous, that let the request in, checked again when its token is
 # saved.
 _MATCHED_HASH = "open_matched_secret_hash"
+# The oauthlib request attribute holding the row id of the approved AI
+# assistant that ``authenticate_client_id`` let in with no secret (#942),
+# checked again when its token is saved.
+_ASSISTANT_CLIENT = "open_assistant_client"
 
 
 class ClientNotAuthenticated(InvalidClientError):  # type: ignore[misc]
     """401 ``invalid_client`` raised from a token save for a request whose
-    client is no longer authenticated by a secret. Raised from the save,
+    client is not, or is no longer, authenticated. Raised from the save,
     where django-oauth-toolkit answers with only the error's own headers,
     so it carries the headers oauthlib gives every token error response.
     """
@@ -176,18 +191,65 @@ def _application(client: Any) -> "PartnerApplication | None":
 
 def _player_client(application: "PartnerApplication | None") -> bool:
     """Whether ``application`` may hold tokens for players now: approved,
-    approved for Log in with OPEN, and a confidential client."""
+    approved for Log in with OPEN, and a confidential client, or a public
+    one for an AI assistant (#942)."""
     return bool(linking_scopes_for(application))
 
 
-def _at_token_endpoint(request: Any) -> bool:
-    """Whether ``request`` came to ``/oauth/token/``, told by the path it
+def _assistant_client(application: "PartnerApplication | None") -> bool:
+    """Whether ``application`` is an approved AI assistant (#942), OPEN's
+    only client that needs no secret: marked as one, a public client, and
+    allowed to hold tokens for players now."""
+    return (
+        application is not None
+        and application.is_assistant
+        and application.client_type == _PUBLIC
+        and _player_client(application)
+    )
+
+
+def _at(request: Any, view: str) -> bool:
+    """Whether ``request`` came to the OAuth ``view``, told by the path it
     was sent to, never by a parameter."""
     try:
         path = urlsplit(str(getattr(request, "uri", "") or "")).path
     except ValueError:
         return False
-    return path == reverse("oauth2_provider:token")
+    return path == reverse(f"oauth2_provider:{view}")
+
+
+def _at_token_endpoint(request: Any) -> bool:
+    """Whether ``request`` came to ``/oauth/token/``."""
+    return _at(request, "token")
+
+
+def _sends_a_secret(request: Any) -> bool:
+    """Whether ``request`` tries to authenticate its client with a secret:
+    a ``client_secret`` parameter, blank or repeated ones included, or a
+    Basic ``Authorization`` header, however it is written."""
+    parameters = [*(request.decoded_body or []), *request.uri_query_params]
+    if any(name == "client_secret" for name, _value in parameters):
+        return True
+    header = str(request.headers.get("HTTP_AUTHORIZATION") or "")
+    return header.strip().lower().startswith("basic")
+
+
+def _may_send_no_secret(request: Any) -> bool:
+    """Whether ``request`` is of the only kind that needs no client secret,
+    and only from an AI assistant (#942): one that sends none, for a player
+    grant at the token endpoint or to the revoke endpoint."""
+    if _sends_a_secret(request):
+        return False
+    if _at_token_endpoint(request):
+        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+    return _at(request, "revoke-token")
+
+
+def _noted(request: Any, name: str) -> Any:
+    """What the validator noted on ``request`` under ``name``, or None.
+    Never ``getattr``, which answers with a request parameter of the same
+    name when nothing was noted."""
+    return vars(request).get(name)
 
 
 def _for_player(request: Any) -> bool:
@@ -227,6 +289,7 @@ _REREAD_COLUMNS = (
     "is_sandbox",
     "client_type",
     "linking_approved_at",
+    "is_assistant",
 )
 
 
@@ -293,30 +356,47 @@ class PartnerOAuth2Validator(OAuth2Validator):
             authenticated: bool = super().authenticate_client(request, *args, **kwargs)
         finally:
             _authenticating.reset(token)
-        # Public clients are refused, with or without a secret (#75).
+        # A public client is refused, with or without a secret (#75), an AI
+        # assistant that sends one included (#942).
         return authenticated and _is_confidential(request.client)
 
     def client_authentication_required(
         self, request: Any, *args: Any, **kwargs: Any
     ) -> bool:
-        """Always: every issued grant authenticates the client with its
-        secret, so a public client never gets a token by its client id
-        alone (#75, owner decision 5)."""
-        return True
+        """False only for a request that ``authenticate_client_id`` lets
+        in: an approved AI assistant's, with no secret (#942). True for any
+        other, so no other client gets a token by its client id alone (#75,
+        owner decision 5)."""
+        client_id = getattr(request, "client_id", None)
+        return not self.authenticate_client_id(client_id, request)
 
     def authenticate_client_id(
-        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+        self, client_id: Any, request: Any, *args: Any, **kwargs: Any
     ) -> bool:
-        """Never: no client is authenticated by its client id alone."""
-        return False
+        """Only an approved AI assistant (``_assistant_client``, #942), and
+        only for a request that sends no secret to exchange a code, refresh
+        a token, or revoke one (``_may_send_no_secret``). Notes the
+        assistant on the request, for the token's save. No other client is
+        authenticated by its client id alone."""
+        if not client_id or not _may_send_no_secret(request):
+            return False
+        application = _application(self._load_application(client_id, request))
+        if application is None or not _assistant_client(application):
+            return False
+        setattr(request, _ASSISTANT_CLIENT, application.pk)
+        return True
 
     def validate_client_id(
         self, client_id: str, request: Any, *args: Any, **kwargs: Any
     ) -> bool:
-        """At authorize, a confidential Partner Application only: a public
-        client is as unknown as a client id that does not exist (#75)."""
+        """At authorize, a confidential Partner Application, or an approved
+        AI assistant (#942): any other public client is as unknown as a
+        client id that does not exist (#75)."""
         loaded: bool = super().validate_client_id(client_id, request, *args, **kwargs)
-        return loaded and _is_confidential(request.client)
+        return loaded and (
+            _is_confidential(request.client)
+            or _assistant_client(_application(request.client))
+        )
 
     def _check_secret(self, provided_secret: Any, stored_secret: Any) -> bool:
         """True for the current secret, or, while its overlap lasts, the
@@ -342,15 +422,18 @@ class PartnerOAuth2Validator(OAuth2Validator):
     def _save_bearer_token(
         self, token: Any, request: Any, *args: Any, **kwargs: Any
     ) -> Any:
-        """Save the token, after checking the matched secret again (#118).
+        """Save the token, after checking the client again (#118, #942).
 
         Runs in ``save_bearer_token``'s transaction. A request whose client
         is not a Partner Application, or that matched no client secret
-        (every issued grant authenticates with one, #75), gets
+        (#75) and is not a player grant of an AI assistant that
+        ``authenticate_client_id`` let in (#942), gets
         ``ClientNotAuthenticated`` (401 ``invalid_client``) and nothing is
         stored. Otherwise the application row is read again ``FOR KEY
         SHARE`` (it waits for a rotation or revocation holding it ``FOR
-        UPDATE``, not for other token saves), and the hash the request
+        UPDATE``, not for other token saves). It must still be an approved
+        AI assistant when the request had no secret
+        (``ApplicationNoLongerAllowed``). The hash any other request
         matched must still be the stored client secret, or the stored
         previous secret with its overlap not ended; otherwise
         ``PreviousSecretEnded`` (401 ``invalid_client``) and nothing is
@@ -361,12 +444,20 @@ class PartnerOAuth2Validator(OAuth2Validator):
         and nothing is stored. A revocation, suspension, or withdrawal
         that comes later waits for this commit and then ends the token.
         """
-        matched = getattr(request, _MATCHED_HASH, None)
+        matched = _noted(request, _MATCHED_HASH)
         application = _application(request.client)
-        if application is None or matched is None:
+        if application is None:
+            raise ClientNotAuthenticated(request=request)
+        if matched is None and (
+            _noted(request, _ASSISTANT_CLIENT) != application.pk
+            or request.grant_type not in _PLAYER_GRANTS
+        ):
             raise ClientNotAuthenticated(request=request)
         stored = _stored(application)
-        if stored is None or not _still_matches(stored, matched):
+        if matched is None:
+            if stored is None or not _assistant_client(stored):
+                raise ApplicationNoLongerAllowed(request=request)
+        elif stored is None or not _still_matches(stored, matched):
             raise PreviousSecretEnded(request=request)
         if _saves_player_token(request):
             if not linking_scopes_for(stored):
