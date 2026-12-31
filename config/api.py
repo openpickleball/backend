@@ -178,7 +178,10 @@ budget per Partner Application, never `account_throttle`, which would key
 on the token (#119). The health
 checks are never throttled. Every operation with a throttle documents a
 429 response with `ErrorResponse` and a `Retry-After` header, and may not
-declare a different 429 schema. A test walks every operation to pin this.
+declare a different 429 schema. It documents a 503 the same way, code
+`unavailable`, for a throttle that cannot count because the cache does not
+answer (`config/unavailable.py`, #933). It may declare a 503 of its own only
+with `ErrorResponse`. A test walks every operation to pin this.
 Two kinds of error never reach these handlers: a known path called with the
 wrong method gets ninja's plain-text 405, and a path under /api/v1/ that
 matches no operation gets Django's own 404 page.

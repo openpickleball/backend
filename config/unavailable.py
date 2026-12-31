@@ -6,8 +6,10 @@ connection or does not answer in time, they answer 503 with ``Retry-After``.
 The request is refused, never let through without its limit.
 
 Only redis-py's connection and timeout errors count (``CACHE_UNAVAILABLE``).
-Any other error, such as a full Valkey's ``ResponseError``, stays a 500,
-because waiting does not fix it.
+Its ``AuthenticationError`` is a connection error, so a wrong password in
+``REDIS_URL`` answers 503 too: nobody can use the service, and the client did
+nothing wrong. Any other error, such as a full Valkey's ``ResponseError``,
+stays a 500.
 
 ``CacheUnavailableMiddleware`` answers for ``/api/v1/``, ``/oauth/``, and
 ``/_allauth/``, each in its own error format, and leaves every other path

@@ -120,7 +120,9 @@ def _unavailable(view: Callable[..., Any]) -> Callable[..., Any]:
     """``view``, answering ``error=unknown`` when the cache does not answer
     (#933).
 
-    The limit asks the cache first, so the provider is then asked nothing.
+    The limit asks the cache before anything else, so a failure there means
+    the provider is asked nothing. One later in the callback can come after
+    the provider answered.
     A callback is a page load: ``CacheUnavailableMiddleware`` would show the
     player JSON.
     """
