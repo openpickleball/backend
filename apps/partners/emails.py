@@ -12,7 +12,9 @@ through ``apps.emails.services.queue_email`` to the owner's login
 address. It sends nothing to a missing or inactive owner, or to a
 deletion's placeholder address, nor when the application may no longer
 act (``is_approved``: a suspension or revocation committed first). The
-email names the application's ``client_id``, the Scope Set granted, and
+email names the application's ``client_id``, the Scope Set granted (or,
+for an AI assistant, that it has none and still needs the Log in with
+OPEN approval, #942), and
 the time in UTC to the minute: never the application's name, purpose, secret, or a link. A failure is
 logged with the application's row id and the error class only, and never
 fails the approval, which has already committed.
@@ -35,15 +37,21 @@ APPLICATION_APPROVED: Final = "partners/email/application_approved"
 
 
 def render_approval_email(
-    to: str, *, client_id: str, scope_set: str, at: datetime
+    to: str,
+    *,
+    client_id: str,
+    scope_set: str,
+    at: datetime,
+    is_assistant: bool = False,
 ) -> EmailMultiAlternatives:
     """The approval email to ``to``. ``scope_set`` is a granted
-    ``ScopeSet`` value."""
+    ``ScopeSet`` value, or none for an AI assistant (#942)."""
     return render_email(
         APPLICATION_APPROVED,
         to,
         {
             "client_id": client_id,
+            "is_assistant": is_assistant,
             "scope_set_label": str(ScopeSet(scope_set).label).lower(),
             # Submitter is the widest set: there is nothing wider to ask for.
             "can_widen": ScopeSet(scope_set) != ScopeSet.SUBMITTER,
@@ -82,6 +90,7 @@ def send_approval_email(application_pk: int) -> None:
             client_id=application.client_id,
             scope_set=application.scope_set,
             at=application.approved_at,
+            is_assistant=application.is_assistant,
         )
         queue_email(message, template=APPLICATION_APPROVED)
     except Exception as error:

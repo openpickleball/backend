@@ -4,8 +4,9 @@ The authorization code and refresh token grants are issued only to a
 confidential, approved application that is approved for Log in with OPEN,
 with the linking scopes only. PKCE S256 is required, a code works once and
 for 60 seconds, refresh tokens rotate, and a replayed refresh token ends
-its family. Public clients are refused everywhere, and a token is saved
-only for a request that matched a client secret.
+its family. A public client is refused everywhere, and a token is saved
+only for a request that matched a client secret. An AI assistant (#942)
+is the exception to these rules: ``test_assistant_token`` has its own.
 
 The authorize step comes with the browser flow; these tests create the
 grant rows directly, as django-oauth-toolkit stores them. Secrets, codes,

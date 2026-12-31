@@ -205,7 +205,7 @@ Add each record here when it merges.
 - [0156. The rating change on a player's match list](0156-rating-change-on-a-players-match-list.md) (issue #787)
 - [0157. The evaluation reads a private export with OPEN Codes and real dates](0157-evaluation-export.md) (issue #789; built, and the policy describes it since version 29; no export may run yet, see its runbook)
 - [0158. Passkeys in the admin](0158-passkeys-in-the-admin.md) (issue #466; built)
-- [0159. The MCP server: how it signs in, where it lives, and its license](0159-mcp-server-access-home-and-license.md) (issue #250; accepted, nothing built)
+- [0159. The MCP server: how it signs in, where it lives, and its license](0159-mcp-server-access-home-and-license.md) (issue #250; accepted; assistants as their own kind of application, #942, are built, ADR 0180)
 - [0160. Simulating how a score would move a rating](0160-simulating-how-a-score-moves-a-rating.md) (issue #736; built)
 - [0161. Adopt engine 1.1.0 and end the launch choice on reliability](0161-adopt-engine-1-1-0.md) (issue #418; built, and the recompute runs after the deploy)
 - [0162. Store what the engine reports for each match](0162-store-what-the-engine-reports-for-each-match.md) (issue #55; built, and needs one replay after the deploy)
@@ -226,3 +226,4 @@ Add each record here when it merges.
 - [0177. A Club's match list has the matches of its Events](0177-a-clubs-match-list-has-its-events-matches.md) (issue #905; built)
 - [0178. Load parameter set v2, and never compare a v1 rating with a v2 one](0178-load-parameter-set-v2.md) (issue #881; built)
 - [0179. Partners and results files may give a start time](0179-optional-start-time.md) (issue #941; built)
+- [0180. AI assistants are their own kind of application](0180-ai-assistants-are-their-own-kind-of-application.md) (issue #942; built)

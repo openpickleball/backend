@@ -7,6 +7,7 @@
 - Amended: 2026-11-29, by the maintainer's decisions on #394 (see Stale requests and re-review)
 - Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
 - Amended: 2026-12-01, by the owner's decisions on #430 (see Partner Application approval)
+- Amended by: [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) (#942: an AI assistant is approved with no Scope Set, and only a moderator, before the first approval, says that an application is one)
 - Amended: 2026-12-18, by the owner's decision on #674 (the form asks for two attestations, no longer for one about players under 13; see Organizer verification)
 - Amended: 2026-12-19, by issue #687 (an Organizer admin can withdraw an open request, and a verify after that names the request the moderator read; see Withdrawing a request)
 - Amended: 2026-12-27, by issue #889 (an admin can close an Organizer, so requests and evidence checks are also limited per Account; see Withdrawing a request)

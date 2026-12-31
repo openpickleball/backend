@@ -205,16 +205,17 @@ class AuthorizeView(_Throttled, View):
 
     GET only. In order:
 
-    1. oauthlib checks the request with OPEN's validator: a confidential,
-       linking-approved client (``apps.partners.oauth``), a redirect URI
-       given and registered as that exact string, response type
-       ``code``, a PKCE challenge, and linking scopes only. A request
+    1. oauthlib checks the request with OPEN's validator: a
+       linking-approved client that is confidential or an AI assistant
+       (``apps.partners.oauth``, #942), a redirect URI given and
+       registered as that exact string, response type ``code``, a PKCE
+       challenge, and only scopes it may hold for a player. A request
        that cannot be sent back gets a fixed 400 page and is never
-       redirected: no, an unknown, or a public client; a missing,
-       repeated, or unregistered redirect URI; and any error for a
-       client that may not link now (``linking_scopes_for`` is empty),
-       whose redirect URIs no linking review has vetted. Any other
-       error goes to the redirect URI with ``error``, the ``state``, and
+       redirected: no or an unknown client; a public one that is not an
+       approved assistant; a missing, repeated, or unregistered redirect
+       URI; and any error for a client that may not link now
+       (``linking_scopes_for`` is empty), whose redirect URIs no linking
+       review has vetted. Any other error goes to the redirect URI with ``error``, the ``state``, and
        ``iss``.
     2. No ``grant_type`` parameter (it belongs to the token endpoint),
        the challenge method must be ``S256`` and the challenge its shape,
@@ -315,7 +316,7 @@ class AuthorizeView(_Throttled, View):
     def _error(self, error: Any, iss: str) -> HttpResponse:
         """oauthlib's error at the redirect URI, only for a client that may
         link now (``linking_scopes_for``: approved, linking-approved, and
-        confidential) and a redirect URI registered as that exact string.
+        confidential, or public for an AI assistant) and a redirect URI registered as that exact string.
         Anything else gets the 400 page: any Account registers an
         application with any https redirect URI, so redirecting for one
         no linking review vetted would be an open redirect."""
