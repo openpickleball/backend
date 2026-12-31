@@ -242,7 +242,8 @@ def test_changelog_compares_with_the_release_before(
     assert text.startswith("# Partner API changes in v0.1.1\n")
     assert "Compared with v0.1.0." in text
     assert "endpoint added" in text
-    # oasdiff's own title names info.version, not the release.
+    # oasdiff's own title names info.version, 0.1.0 in every release
+    # before v0.4.0.
     assert "API Changelog" not in text
     args = _args(stub)
     assert args[0] == "changelog"

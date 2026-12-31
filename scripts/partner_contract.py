@@ -234,7 +234,8 @@ def changelog(base_tag: str | None, tag: str | None, oasdiff: str) -> str:
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
         raise ContractError(f"oasdiff failed with exit code {result.returncode}.")
-    # oasdiff's own title names `info.version`, which is not the release.
+    # oasdiff's own title names `info.version`. Every release before v0.4.0
+    # says 0.1.0 there, so the title above names the tags instead.
     lines = [
         line
         for line in result.stdout.splitlines()
