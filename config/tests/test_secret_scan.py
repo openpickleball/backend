@@ -135,10 +135,17 @@ def test_the_scan_covers_only_the_checked_out_history() -> None:
     assert f'--log-opts="{LOG_OPTS} $revision"' in run
     assert "--all" not in run
     assert "--branches" not in run
-    assert (
-        _step_run("Scan the history").strip()
-        == 'bash scripts/scan_secrets.sh "$RUNNER_TEMP/gitleaks" HEAD'
-    )
+    # Every line is pinned, so nothing else can be scanned or run here.
+    # test_secret_scan_workflow_commands.py shows what the other lines do.
+    assert _step_run("Scan the history").splitlines() == [
+        "set -euo pipefail",
+        'token="$(openssl rand -hex 16)"',
+        'echo "::stop-commands::$token"',
+        "status=0",
+        'bash scripts/scan_secrets.sh "$RUNNER_TEMP/gitleaks" HEAD 2>&1 || status=$?',
+        "printf '\\n::%s::\\n' \"$token\"",
+        'exit "$status"',
+    ]
 
 
 # The scan fails when it cannot scan everything (#709).
@@ -250,6 +257,7 @@ def test_the_scan_catches_what_it_must_and_fails_when_incomplete() -> None:
         "replaced commit",
         "finding listed in .gitleaksignore",
         "key added in a merge with no conflict",
+        "git log that stops early",
     ):
         assert f"ok: {case}" in output, output
 

@@ -206,7 +206,9 @@ def test_od32_all_staff_cannot_work_out_a_guarded_number(
         _daily("emails_by_group", TODAY - day * DAY, {"account.sent": 4711})
     _daily("webhook_endpoints_on", TODAY, {"": 4712})
     _daily("webhook_endpoints_turned_off", TODAY, {"": 4713})
-    client.force_login(_staff())
+    # The page shows the address. The factory's holds a number that can match
+    # the one looked for by chance (#953).
+    client.force_login(UserFactory.create(is_staff=True, email="staff@example.org"))
 
     for slug in ("", "delivery"):
         for headers in ({}, FRAGMENT, REFRESH):

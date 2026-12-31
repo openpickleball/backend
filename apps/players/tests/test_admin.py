@@ -26,6 +26,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.matches.permissions import MODERATOR_GROUP, MODERATOR_PERMISSIONS
 from apps.players.models import Player
+from apps.players.tests.admin_pages import without_row_ids
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -43,7 +44,9 @@ REVEAL_BUTTON = "Reveal personal data"
 
 
 def _staff(*codenames: str) -> User:
-    account: User = UserFactory.create(is_staff=True)
+    # The pages show both addresses. The factory's hold a number that can equal
+    # the year by chance (#953).
+    account: User = UserFactory.create(is_staff=True, email="staff@example.org")
     account.user_permissions.add(
         *Permission.objects.filter(
             content_type__app_label="players", codename__in=codenames
@@ -54,6 +57,7 @@ def _staff(*codenames: str) -> User:
 
 def _player() -> Player:
     player: Player = PlayerFactory.create(
+        account__email="thessaly@example.org",
         first_name=FIRST_NAME,
         last_name=LAST_NAME,
         # Shown on the pages, so not the last name.
@@ -82,7 +86,8 @@ def _assert_no_values(text: str) -> None:
     # The display name holds the first name, so only the last name is
     # looked for.
     assert LAST_NAME not in text
-    assert str(BIRTH_YEAR) not in text
+    # A row id in a link can equal the year by chance (#953).
+    assert str(BIRTH_YEAR) not in without_row_ids(text)
     assert "Women's" not in text
     assert escape("Women's") not in text
     assert "womens" not in text
