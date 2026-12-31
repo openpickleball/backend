@@ -25,10 +25,10 @@ They come from the [privacy review](../privacy/evaluation-export-review.md):
    - Done on `main`: `MIN_PRIVACY_VERSION` in `apps/ratings/evaluation_export.py` is 29, and the default `PRIVACY_POLICY_VERSION` is a later one.
    - **Open:** a release that holds this number, and asks for version 29 or later, runs in production.
 
-   A scoring export needs version 32 or later (`MIN_SCORE_PRIVACY_VERSION`), the first that names the players' estimated ratings. It takes effect on February 6, 2027, so no scoring export runs before then. The command refuses to score while OPEN asks for an older one.
+   A scoring export needs version 32 or later (`MIN_SCORE_PRIVACY_VERSION`), the first that names the players' estimated ratings. It takes effect on February 6, 2027, and no scoring export may run before then. The command does not check that date. It refuses to score while OPEN asks for an older version.
 
    When a new field needs a later version, never set the number of one that is not published.
-4. **Open:** what to do about the matches of an Account that was deleted without accepting the policy version. OPEN is not reset before the pilot opens (#711, decided on 2026-12-28) and Accounts stay, so an Account can be older than that version. The command refuses to run while a player or a submitter who still has an Account has not accepted it (`MIN_PRIVACY_VERSION`). It cannot check a deleted Account, because its acceptance is gone. So the decision covers every deleted Account with a counted match, unless another way is found to tell which of them had accepted. The owner decides this before the first export.
+4. **Open:** what to do about the matches of an Account that was deleted without accepting the policy version. OPEN is not reset before the pilot opens (#711, decided on 2026-12-28) and Accounts stay, so an Account can be older than that version. The command refuses to run while a player or a submitter who still has an Account has not accepted it (`MIN_PRIVACY_VERSION`, and `MIN_SCORE_PRIVACY_VERSION` for scoring). For scoring that version is 32, so there the decision also covers an Account that accepted 29 to 31 and was then deleted. It cannot check a deleted Account, because its acceptance is gone. So the decision covers every deleted Account with a counted match, unless another way is found to tell which of them had accepted. The owner decides this before the first export.
 5. **Open:** the published Privacy Policy has to stop saying "No file has been made yet" (in `openpickleball/frontend`, with the version raised there and in this repository; the wording is collected on openpickleball/frontend#778). That line must be gone before the first export.
 6. Make the key for the `S-` codes, the private codes of submitters who have no Player:
 
@@ -79,7 +79,7 @@ It writes `matches.csv`, and for scoring also `window_counts.json` and `estimate
 | Any other, with everything made from it that holds codes | 90 days after the report of the last cycle that used it |
 | Every export | At the latest on `delete_by` in its Audit Event, 18 months after the export, even if a rule could still use it |
 
-Each export records one `evaluation.export` Audit Event with a random id (`export`), the purpose, the number of matches, the sha256 of each file, and `delete_by`. To find the event of a file, compare `sha256sum matches.csv` with `matches_sha256`. No event records the deletion.
+Each export records one `evaluation.export` Audit Event with a random id (`export`), the purpose, the number of matches, the sha256 of each file, and `delete_by`. To find the event of a file, compare `sha256sum matches.csv` with `matches_sha256`, or `sha256sum estimates.csv` with `estimates_sha256`. Two exports with the same estimates have the same `estimates_sha256`. No event records the deletion.
 
 ## If a file is lost or leaks
 

@@ -220,7 +220,7 @@ If the key is lost, new exports get new `S-` codes, and only the check by submit
 
 **Decided: A** (2026-12-24).
 
-**Note, 2026-12-29:** the reset that option A names is withdrawn (#711), and Accounts stay. So the order of the steps no longer rules this out. The refusal still holds for Accounts that are not deleted: the export does not run while such a player or submitter in it has not accepted the version (`MIN_PRIVACY_VERSION`). It cannot check a deleted Account, whose acceptance is gone. What to do about those matches is open, in condition 4 of the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever).
+**Note, 2026-12-29:** the reset that option A names is withdrawn (#711), and Accounts stay. So the order of the steps no longer rules this out. The refusal still holds for Accounts that are not deleted: the export does not run while such a player or submitter in it has not accepted the version (`MIN_PRIVACY_VERSION`, and since question 21 `MIN_SCORE_PRIVACY_VERSION` for scoring). It cannot check a deleted Account, whose acceptance is gone. What to do about those matches is open, in condition 4 of the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever).
 
 METHOD.md wants every counted match. ADR 0144 leaves these players' matches out of the volunteers' copies.
 
@@ -399,13 +399,13 @@ What A includes:
 - Players aged 13 to 17 are in it, as their matches are (question 12).
 - The time when the estimate was given is not in it.
 - A player who removes the estimate, or deletes their Account, is in no later file. A file made before keeps it until its own day of deletion (question 16).
-- The Audit Event also holds the sha256 of the file. While very few players in an export gave an estimate, someone who can read the audit log and knows who they are could test guesses against that hash. The Audit Event never holds the estimates or how many there are.
+- The Audit Event also holds the sha256 of the file. The hash of a file with no estimate is always the same, so it tells that there was none. While very few players in an export gave an estimate, someone who can read the audit log and knows who they are could test guesses against that hash. The Audit Event never holds the estimates or their number.
 
 METHOD.md change: none. It defines the file already.
 
 ## Suggested Privacy Policy text
 
-This fits the answers. It is a draft for openpickleball/frontend, and is not published anywhere.
+This fits the first 20 answers. The words for question 21 are in version 32 of the policy (openpickleball/frontend#986). The text below is a draft for openpickleball/frontend, and is not published anywhere.
 
 A new part at the end of "Improving the rating engine":
 
@@ -491,6 +491,6 @@ In this order, except that the pilot notice can be corrected now. The questions 
 1. Done on 2026-12-24: the owner answered the questions, and [ADR 0157](../adr/0157-evaluation-export.md) records the answers. It amends ADR 0009 with this purpose.
 2. Done on 2026-12-26: METHOD.md and `open-eval` changed where an answer needs it, and to allow the real game rules (openpickleball/evaluation#31).
 3. The Privacy Policy and the pilot notice are published, and the backend asks for that policy version. Version 29 of the policy, published on 2026-12-24, is the first with the new section.
-4. Done ahead of steps 2 and 3: the export is built, with tests on made-up data ([runbook](../runbooks/evaluation-export.md)). `MIN_PRIVACY_VERSION` (`apps/ratings/evaluation_export.py`) is 29, so it refuses to run when a player or a submitter in the export who still has an Account has not accepted version 29 or a later one. It does not check every step.
+4. Done ahead of steps 2 and 3: the export is built, with tests on made-up data ([runbook](../runbooks/evaluation-export.md)). `MIN_PRIVACY_VERSION` (`apps/ratings/evaluation_export.py`) is 29, so it refuses to run when a player or a submitter in the export who still has an Account has not accepted version 29 or a later one. For scoring, `MIN_SCORE_PRIVACY_VERSION` asks for version 32 or a later one (question 21). It does not check every step.
 5. The pilot opens. (Changed on 2026-12-29: this step also had a reset of OPEN, which is withdrawn, #711.)
 6. The first Monday export runs, and cycle 1 can lock.
