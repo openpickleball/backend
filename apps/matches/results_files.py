@@ -161,6 +161,7 @@ from apps.matches.services import (
 from apps.matches.services import (
     record_match as record_match,  # Patched by tests.
 )
+from apps.matches.start_time import offset_minutes
 from apps.matches.workflow import held_condition, settle_restated
 from apps.players.models import Player
 from config.unicode_text import nfkc
@@ -623,6 +624,10 @@ def _row_result(
             team_b=team(row.team_b),
             games=row.games,
             played_on=row.played_on,
+            played_at=row.played_at,
+            played_at_utc_offset=(
+                offset_minutes(row.played_at) if row.played_at is not None else None
+            ),
             best_of=row.best_of,
             game_target=row.game_target,
             scoring_type=row.scoring_type,

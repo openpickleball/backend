@@ -123,6 +123,8 @@ def _facts(match: Match) -> tuple[object, ...]:
         str(match.rating_format),
         match.event_label,
         match.location,
+        match.played_at,
+        match.played_at_utc_offset,
     )
 
 
