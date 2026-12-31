@@ -156,33 +156,38 @@ def _judge_month(used: int, source: str, today: date) -> None:
 
 def _tell_month(reached: bool, month: str, numbers: dict[str, int | str]) -> None:
     used, limit, source = numbers["used"], numbers["limit"], numbers["source"]
-    if not reached:
-        logger.warning(
-            "Email limit: %s of %s monthly sends used (%s).", used, limit, source
+    logger.warning(
+        "Email limit%s: %s of %s monthly sends used (%s).",
+        " reached" if reached else "",
+        used,
+        limit,
+        source,
+    )
+    if source == "provider":
+        # Its month may start on another day, so the emails may be older.
+        seen = (
+            f"provider counts {used} of {limit} monthly sends (seen in {month}, UTC)."
         )
-        limit_alerts.send(
-            LimitAlert.MONTHLY_WARNING,
-            period=month,
-            message=f"Email: {used} of {limit} monthly sends used in {month} (UTC).",
-            numbers=numbers,
+        message = f"Email: the {seen}"
+        if reached:
+            message = f"Email: the monthly limit is reached. The {seen}"
+    elif reached:
+        message = (
+            f"Email: the monthly limit is reached, with {used} of {limit} sends "
+            f"used in {month} (UTC)."
         )
     else:
-        logger.warning(
-            "Email limit reached: %s of %s monthly sends used (%s).",
-            used,
-            limit,
-            source,
+        message = f"Email: {used} of {limit} monthly sends used in {month} (UTC)."
+    if reached:
+        message += (
+            " OPEN still tries to send every email, but the provider may refuse it."
         )
-        limit_alerts.send(
-            LimitAlert.MONTHLY_REACHED,
-            period=month,
-            message=(
-                f"Email: the monthly limit is reached, with {used} of {limit} sends "
-                f"used in {month} (UTC). OPEN still tries to send every email, but "
-                "the provider may refuse it."
-            ),
-            numbers=numbers,
-        )
+    limit_alerts.send(
+        LimitAlert.MONTHLY_REACHED if reached else LimitAlert.MONTHLY_WARNING,
+        period=month,
+        message=message,
+        numbers=numbers,
+    )
 
 
 def _judge_refusal(limit: Limit, today: date) -> None:
