@@ -1545,9 +1545,13 @@ CACHES = {
         "KEY_PREFIX": "open",
         "TIMEOUT": 300,
         "OPTIONS": {
-            # Fail fast instead of hanging a request when Valkey is unreachable.
-            "socket_connect_timeout": 5,
-            "socket_timeout": 5,
+            # How long a request may wait for a Valkey that does not answer,
+            # before its 503 (config/unavailable.py). Production has two web
+            # workers, so two such requests hold the whole API that long. Two
+            # seconds still survive one lost connection packet, which TCP
+            # sends again after one second (#933, ADR 0030).
+            "socket_connect_timeout": 2,
+            "socket_timeout": 2,
             # See VALKEY_HEALTH_CHECK_INTERVAL. A failed PING raises unless
             # the connection has a retry, so the check alone does not help.
             # The retry is once, at once, on a connection error only, the
