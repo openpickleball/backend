@@ -135,10 +135,16 @@ def test_the_scan_covers_only_the_checked_out_history() -> None:
     assert f'--log-opts="{LOG_OPTS} $revision"' in run
     assert "--all" not in run
     assert "--branches" not in run
-    assert (
-        _step_run("Scan the history").strip()
-        == 'bash scripts/scan_secrets.sh "$RUNNER_TEMP/gitleaks" HEAD'
-    )
+    # The step's other lines handle workflow commands and the exit status
+    # (test_secret_scan_workflow_commands.py).
+    commands = [
+        line
+        for line in _step_run("Scan the history").splitlines()
+        if "gitleaks" in line or "scan" in line
+    ]
+    assert commands == [
+        'bash scripts/scan_secrets.sh "$RUNNER_TEMP/gitleaks" HEAD 2>&1 || status=$?'
+    ]
 
 
 # The scan fails when it cannot scan everything (#709).
