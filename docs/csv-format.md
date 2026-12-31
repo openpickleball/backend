@@ -2,7 +2,7 @@
 
 This page describes the CSV file an organizer uploads to send match results to OPEN. It is for organizers and for the people who maintain the upload (#71).
 
-OPEN reads the 22 column layout that a standard external rating system's export uses. An organizer can upload the same file to both systems, with no edits, as long as the player ID columns hold OPEN player IDs. OPEN adds one optional column at the end, `matchNumber`. Leave it out of a file for another system.
+OPEN reads the 22 column layout that a standard external rating system's export uses. An organizer can upload the same file to both systems, with no edits, as long as the player ID columns hold OPEN player IDs. OPEN adds two optional columns at the end, `matchNumber` and `playedAt`. Leave them out of a file for another system.
 
 A template with made-up players is in [`csv-results-template.csv`](csv-results-template.csv).
 
@@ -40,6 +40,7 @@ Every file has a header row and then one row per match. The columns come in this
 | 19, 20 | `teamAGame4`, `teamBGame4` | `games[3]` | No | Game 4. |
 | 21, 22 | `teamAGame5`, `teamBGame5` | `games[4]` | No | Game 5. |
 | 23 | `matchNumber` | `match_number` | No | Your own number for the match, from 1 to 999999. The whole column may be left out (see "Two matches on one day"). |
+| 24 | `playedAt` | `played_at` | No | The time the match started, with the UTC offset of the place, such as `2026-04-11T18:30-05:00`. The whole column may be left out (see "Start times"). |
 
 `matchType` and `scoreType` are compared without regard to case or spaces around them, and must use only ASCII characters.
 
@@ -47,7 +48,8 @@ Every file has a header row and then one row per match. The columns come in this
 
 ## The header
 
-- The header must be the first row that is not blank, with the 22 columns in the order above, and `matchNumber` after them if you use it. Blank rows before it are skipped.
+- The header must be the first row that is not blank, with the 22 columns in the order above, and `matchNumber` and `playedAt` after them if you use them. Blank rows before it are skipped.
+- A file has 22 columns, 23 with `matchNumber`, or 24 with `matchNumber` and `playedAt`. To use only `playedAt`, keep the `matchNumber` column and leave its cells empty.
 - Header names are compared without regard to case or spaces around them. They must use only ASCII characters.
 - Each player ID column header may have any letters, digits, or underscores between the slot and `Id`. For example `playerA1Id`, `playerA1ExternalId`, and `playerA1RatingId` are all accepted in column 6. So the header from another system's export works unchanged.
 - Empty cells after the last header column are ignored.
@@ -68,6 +70,16 @@ Every file has a header row and then one row per match. The columns come in this
 - A date in the future fails with `future_date`.
 - The upload also fails a row played more than 30 days before the day the file was uploaded, by the UTC date, with `too_old` (#594, ADR 0133). It is the day of the upload that counts, not the day the file is processed. The Event's dates do not change this limit, so upload a long Event's results as it goes. The dates on this page and in the template are examples: use the dates your matches were played.
 - The upload (#71) also fails a row dated before its Event's start date or after its end date with `outside_event_dates`.
+
+## Start times
+
+The `playedAt` column is optional, and so is each cell in it. An empty cell means no start time.
+
+- Enter the local time where the match was played, then the UTC offset of that place on that day, such as `2026-04-11T18:30-05:00`. You may add seconds.
+- Never enter a time in UTC. A time with no offset, or one that ends in `Z` or `-00:00`, fails with `utc_offset_required`. OPEN reads `+00:00` as the offset of the place, so use it only where that is true.
+- The date in `playedAt` must be the row's `date`. Another date fails with `played_at_not_on_played_on`. Any other form fails with `invalid_played_at`. A spreadsheet may change how a time looks, so check the file before you upload it.
+- **Fill it in for all of a day's matches, or for none.** Within one day, OPEN plays the matches with no start time first, in the order of the rows, then the matches with a start time, from the earliest to the latest. So a day with only some times can be in the wrong order, and the order can change ratings. If you do not know the times, put the rows of a day in the order the matches were played.
+- A start time does not tell two matches apart. Use `matchNumber` for that. A row that is a `duplicate` does not add its time to the match OPEN already has.
 
 ## Scores
 
@@ -220,6 +232,9 @@ Each example starts from a valid doubles row and changes one thing.
 | Wrong team size for `matchType` | `D` with one player a side, or `S` with two | `team_size` | the ID columns of that team that hold a player (both of the team's ID columns when it has none) |
 | Event label too long | More than 200 characters | `too_long` | `event` |
 | Bad match number | `matchNumber` is `1.0`, `0`, or `A` | `invalid_match_number` | `matchNumber` |
+| Start time in the wrong form | `playedAt` is `6:30 pm` or `2026-04-11 18:30` | `invalid_played_at` | `playedAt` |
+| Start time with no offset | `playedAt` is `2026-04-11T18:30` or `2026-04-11T23:30Z` | `utc_offset_required` | `playedAt` |
+| Start time on another date | `date` is `2026-04-11`, `playedAt` is `2026-04-12T18:30-05:00` | `played_at_not_on_played_on` | `playedAt` |
 | Match number used twice | The same `matchNumber` for two matches of the same teams and date, with different scores | `match_number_used` (the row is a `duplicate`) | `matchNumber` |
 | Cells past the last column | A note in a column with no header | `extra_columns` | none (the whole row) |
 
@@ -228,8 +243,8 @@ Each example starts from a valid doubles row and changes one thing.
 The upload is `apps/matches/results_files.py` (ADR 0036). It does what this section asks, records each row as one match of the upload's Submission Batch, and reports an exact duplicate of an existing match as `duplicate`, except beside a player's unconfirmed report: an upload never confirms a pending match. `apps/matches/repeats.py` decides it (ADR 0148).
 
 - Read files only through `apps.matches.csv_format.parse_results_csv(data, game_target=...)`. It raises `CsvFileError` (with `code` and `message`) for a file it cannot read or, with `max_rows`, one with more match rows than that, and `ValueError` for a game target outside 11, 15, and 21.
-- Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, game target, and match number. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
-- Record each row with `record_match()` in its own transaction, passing `sequence`, `event_label`, and the upload's Event and location.
+- Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, game target, match number, and start time. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
+- Record each row with `record_match()` in its own transaction, passing `sequence`, `event_label`, the start time and its UTC offset, and the upload's Event and location.
 - A parsed `CsvMatch` can still be refused by `record_match()`: the model's limits (such as the largest score a Game stores), the submitter's permission, or a duplicate. Handle `MatchValidationError`, `DuplicateMatchError`, and `MatchPermissionDenied` (and `record_match()`'s batch refusal, a `ValueError`, as `forbidden`) for each row and report them on that row.
 - The parser does not check players' ages or file size. The upload checks the size, and passes the row limit as `max_rows`. It asks for no age confirmation: a player ID it finds names a player 13 or older (#565).
 - Change this page, the template, and the parser together.

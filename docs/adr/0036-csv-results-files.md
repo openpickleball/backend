@@ -6,6 +6,7 @@
 - Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a row too old by the day of the upload fails with `too_old`, so uploading a file again later does not list it as a duplicate)
 - Amended by: [ADR 0154](0154-organizers-void-a-results-upload.md) (issue #761: the organizer's void of a file also fails it as `voided` while it is pending)
 - Amended by: [ADR 0155](0155-previewing-a-results-file.md) (issue #760: an organizer can preview a file's report before the upload)
+- Amended by: [ADR 0179](0179-optional-start-time.md) (issue #941: the optional last column `playedAt`, after `matchNumber`)
 
 ## Context
 
