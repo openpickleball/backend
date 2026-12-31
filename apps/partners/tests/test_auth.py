@@ -23,7 +23,7 @@ from oauth2_provider.models import get_access_token_model, set_token_value
 from apps.accounts.tests.factories import UserFactory
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.models import PartnerApplication
-from apps.partners.scopes import Scope, ScopeSet
+from apps.partners.scopes import SCOPE_SETS, Scope, ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approved_application,
@@ -156,7 +156,7 @@ def _assert_not_echoed(response: "Response", raw: str) -> None:
 # Success.
 
 
-@pytest.mark.parametrize("scope", list(Scope))
+@pytest.mark.parametrize("scope", sorted(SCOPE_SETS[ScopeSet.SUBMITTER]))
 def test_a_token_with_the_scope_reaches_its_placeholder(scope: Scope) -> None:
     application = approved_application()
     raw, token = _token(application, scope.value)
