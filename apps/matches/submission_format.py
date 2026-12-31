@@ -70,6 +70,11 @@ match, with or without an Event (#558).
 year and month were removed or whose Account is inactive. A player aged
 13 to 17 is shown like an adult (ADR 0123).
 
+``played_at`` is the optional start time (#941, ADR 0179), read by
+``apps.matches.start_time``. No partner response shows it:
+``SubmittedMatchOut`` does not have it. Each player of the match finds it in
+their own data export.
+
 No field carries a row id, a player's name, a birthdate, payment status,
 or an entitlement. Unknown keys are ignored, so a platform can send the
 extra keys of its existing payload.
@@ -89,8 +94,11 @@ from pydantic import (
     BeforeValidator,
     Field,
     GetJsonSchemaHandler,
+    PlainValidator,
     TypeAdapter,
+    ValidationInfo,
     WithJsonSchema,
+    field_validator,
     model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
@@ -129,6 +137,12 @@ from apps.matches.services import (
     RecordedMatch,
     check_match_submission,
     record_match,
+)
+from apps.matches.start_time import (
+    StartTimeError,
+    check_start_date,
+    offset_minutes,
+    parse_start_time,
 )
 from apps.players.models import Player
 from apps.public_ids.codes import CodeType, normalize
@@ -301,6 +315,48 @@ EVENT_DESCRIPTION = (
 )
 
 
+def _start_time(value: object) -> datetime:
+    try:
+        return parse_start_time(value)
+    except StartTimeError as error:
+        raise PydanticCustomError(error.code, error.message) from None
+
+
+# The document shows plain text, not ``format: date-time``: a client made
+# from that format would write its own date object, often with a Z, and lose
+# the offset of the place. A plain validator, so pydantic never reads a
+# number as a Unix time.
+StartTime = Annotated[
+    datetime, PlainValidator(_start_time), WithJsonSchema({"type": "string"})
+]
+_START_TIME_FORM = (
+    "The time the match started, in local time, with the UTC offset of the "
+    "place, such as `2026-06-01T18:30-05:00`. Its date must be `played_on`. "
+    "Seconds are optional. A time with no offset, or with `Z`, is refused. "
+    "No partner response shows it. Each player of the match finds it in their "
+    "own data export."
+)
+START_TIME_DESCRIPTION = f"{_START_TIME_FORM} Left out or null, no start time."
+CORRECTED_START_TIME_DESCRIPTION = (
+    f"{_START_TIME_FORM} Left out or null, the stored one is kept while "
+    "`played_on` stays the same, and cleared when it changes."
+)
+
+
+def _on_date_played(
+    played_at: datetime | None, info: ValidationInfo
+) -> datetime | None:
+    """Refuse a start time on another date than ``played_on``, which is
+    read first. When ``played_on`` itself failed, only its error shows."""
+    played_on = info.data.get("played_on")
+    if played_at is not None and played_on is not None:
+        try:
+            check_start_date(played_at, played_on)
+        except StartTimeError as error:
+            raise PydanticCustomError(error.code, error.message) from None
+    return played_at
+
+
 class MatchSubmissionIn(Schema):
     """A partner's match, in the open submission format, version 1.
 
@@ -314,6 +370,8 @@ class MatchSubmissionIn(Schema):
     (#556). A Club that is not available now, because an OPEN moderator took
     its page down, is refused: with an Event as unknown (422
     ``unknown_club``), with no Event with 403 ``forbidden`` (#888).
+    ``played_at`` is the optional start time, with the UTC offset of the
+    place, on ``played_on``. A missing one means no start time.
     A missing scoring type means side-out, a missing game target 11, a
     missing win-by 2, a missing score cap none (#564), and a missing
     best-of is inferred from the games. Each team is a list of
@@ -326,6 +384,9 @@ class MatchSubmissionIn(Schema):
     event: str | None = Field(default=None, description=EVENT_DESCRIPTION)
     club: str | None = None
     played_on: date = Field(description=PLAYED_ON_DESCRIPTION)
+    played_at: StartTime | None = Field(
+        default=None, description=START_TIME_DESCRIPTION
+    )
     location: LocationText = ""
     format: MatchFormat
     scoring_type: ScoringType | None = None
@@ -351,6 +412,8 @@ class MatchSubmissionIn(Schema):
         default=None, description=MATCH_TYPE_DESCRIPTION
     )
 
+    _played_at_on_played_on = field_validator("played_at")(_on_date_played)
+
 
 class PartnerMatchCorrectionIn(Schema):
     """A partner's correction of a match it submitted.
@@ -365,12 +428,17 @@ class PartnerMatchCorrectionIn(Schema):
     ``bracket_label`` left out (or null) keeps the stored match's value. A
     ``score_cap`` left out keeps the stored match's cap (which must still
     be above the game target), and a null one removes it, unlike the
-    other settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for
+    other settings, where null keeps the stored value. A ``played_at`` left
+    out (or null) keeps the stored start time while ``played_on`` stays the
+    same, and clears it when ``played_on`` changes. A missing ``best_of`` is inferred from the games. ``reason`` is only for
     a disputed match, where it is required. It is kept in the match's
     audit log, which cannot be erased, so it should not name a player.
     """
 
     played_on: date = Field(description=CORRECTED_PLAYED_ON_DESCRIPTION)
+    played_at: StartTime | None = Field(
+        default=None, description=CORRECTED_START_TIME_DESCRIPTION
+    )
     location: LocationText | None = None
     format: MatchFormat
     scoring_type: ScoringType | None = None
@@ -394,6 +462,8 @@ class PartnerMatchCorrectionIn(Schema):
     event_label: EventLabelText | None = None
     bracket_label: BracketLabelText | None = None
     reason: ReasonText | None = None
+
+    _played_at_on_played_on = field_validator("played_at")(_on_date_played)
 
 
 class PartnerMatchVoidIn(Schema):
@@ -675,12 +745,17 @@ def _match_kwargs(
     the submitter and the batch. ``record_submission`` and
     ``check_submission`` both build them here, so the dry run (#296) and
     a real submission cannot pass different values."""
+    played_at = submission.played_at
     return {
         "format": submission.format,
         "team_a": resolved.team_a,
         "team_b": resolved.team_b,
         "games": [(game.team_a, game.team_b) for game in submission.games],
         "played_on": submission.played_on,
+        "played_at": played_at,
+        "played_at_utc_offset": (
+            offset_minutes(played_at) if played_at is not None else None
+        ),
         "best_of": submission.best_of,
         "game_target": submission.game_target,
         "scoring_type": submission.scoring_type,
