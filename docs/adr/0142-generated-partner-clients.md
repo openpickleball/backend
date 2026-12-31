@@ -4,6 +4,7 @@
 - Date: 2026-12-19
 - Updated: 2026-12-19 (accepted by the owner; nothing below is built yet)
 - Updated: 2026-12-29 (openpickleball/clients#13: a maintainer starts the client release by hand with each backend release, and the daily run is the backup. The client run is approved once the deploy is live. The steps are in the README, "Releases and deploys")
+- Updated: 2026-12-30 (#914: from v0.4.0, the document's `info.version` is the same number as the tag)
 
 This answers the decision part of issue #523. It builds on [ADR 0005](0005-api-versioning-and-error-format.md) (one error shape, stable operation IDs), [ADR 0121](0121-partner-api-versioning-and-deprecation.md) (the partner contract), [ADR 0120](0120-github-attestations-for-release-assets.md) (the signed release document), and [ADR 0095](0095-install-the-engine-from-pypi.md) (how the engine is published).
 
@@ -99,7 +100,7 @@ Approving is the only manual step in a normal release. Nothing in this repositor
 
 ### Versions
 
-- **A client has the same version as the backend release it was built from.** Backend `v0.2.0` gives `0.2.0` on PyPI and npm. The number comes from the tag, because the document's own `info.version` does not move (ADR 0121).
+- **A client has the same version as the backend release it was built from.** Backend `v0.2.0` gives `0.2.0` on PyPI and npm. The number comes from the tag. From `v0.4.0`, the document's own `info.version` is the same number (#914, ADR 0121). Every earlier document says `0.1.0`.
 - A backend release gets a client release even when the partner contract did not change. The numbers may skip a release that was passed over. That is narrower than the issue's "each backend release publishes matching client versions".
 - **A fix to the client alone goes out with the next backend release.** An urgent one needs a backend patch release, which also starts a production deploy. A bad version is yanked on PyPI and deprecated on npm. A published version is never replaced.
 - The version says which API release a client matches. What may break is ADR 0121's promise, not the number. The thin layer's own public names follow the same rule: six months' notice once the promise has started (ADR 0121).

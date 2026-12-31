@@ -99,6 +99,12 @@ text, and no items. ninja sets the `Retry-After` header; for a `Throttled`
 an operation raises itself (a per-Organizer limit, #373), the handler sets
 it from the exception's wait.
 
+A cache that does not answer (`CACHE_UNAVAILABLE`, #933) gives 503 with
+code "unavailable", fixed text, no items, and a `Retry-After`. The answer
+comes from `config.unavailable.CacheUnavailableMiddleware`, because a
+throttle asks the cache outside these handlers. The handler here only
+raises the error again: with DEBUG on, ninja's own would answer 500.
+
 These handlers do not see a wrong method on a known path (ninja answers with
 a plain-text 405) or a path that matches no operation (Django's 404 page).
 The bodies for the errors a match submission raises are built by
@@ -143,6 +149,7 @@ from config.auth import (
     ReauthenticationRequired,
 )
 from config.conflicts import CONFLICT_STATUS, Conflict, ConflictCode
+from config.unavailable import CACHE_UNAVAILABLE
 
 VALIDATION_ERROR_STATUS = 422
 UNAUTHORIZED_STATUS = 401
@@ -441,3 +448,10 @@ def install_error_handlers(api: NinjaAPI) -> None:
         # One code for every state: it never says which (ADR 0015).
         body = ErrorResponse(code=exc.code, message=exc.message, errors=[])
         return _respond(api, request, CONFLICT_STATUS, body)
+
+    def on_cache_unavailable(request: HttpRequest, exc: Any) -> HttpResponse:
+        # CacheUnavailableMiddleware answers it.
+        raise exc
+
+    for error_type in CACHE_UNAVAILABLE:
+        api.add_exception_handler(error_type, on_cache_unavailable)
