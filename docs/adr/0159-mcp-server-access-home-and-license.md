@@ -4,7 +4,7 @@
 - Date: 2026-12-24
 - Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. A security review of this design the same day changed sections 1 to 3 and 6 to 8 and added section 12)
 - Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below was built yet)
-- Updated: 2026-12-31 (#942 built the kind of application in section 2 and the scope in section 3, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
+- Updated: 2026-12-31 (#942 built the kind of application in section 2, the scope in section 3, and section 1's sign-in with no client secret, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
 
 This answers issue #250. The project owner has accepted it, and **only three parts are built** (#942, ADR 0180): the kind of application (section 2), its scope (section 3), and signing in with no client secret (section 1, without its other new rules). No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 

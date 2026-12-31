@@ -112,7 +112,7 @@ changes only before any approval: never on an approved, suspended, or
 revoked application, nor while a first approval is pending, so a review
 never relied on the other kind and no token outlives a change. Marking
 one makes it a public client and clears the requested Scope Set; unmarking
-makes it confidential, and the owner names a Scope Set again. An open
+makes it confidential, and the owner or staff name a Scope Set again. An open
 production access request stays open. It records one
 ``oauth_app.assistant`` event with ``is_assistant``, ``client_type``, and
 ``requested_scope_set``. An assistant is then approved by every rule above
