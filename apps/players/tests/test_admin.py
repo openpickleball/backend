@@ -44,7 +44,9 @@ REVEAL_BUTTON = "Reveal personal data"
 
 
 def _staff(*codenames: str) -> User:
-    account: User = UserFactory.create(is_staff=True)
+    # The pages show both addresses. The factory's hold a number that can equal
+    # the year by chance (#953).
+    account: User = UserFactory.create(is_staff=True, email="staff@example.org")
     account.user_permissions.add(
         *Permission.objects.filter(
             content_type__app_label="players", codename__in=codenames
@@ -55,6 +57,7 @@ def _staff(*codenames: str) -> User:
 
 def _player() -> Player:
     player: Player = PlayerFactory.create(
+        account__email="thessaly@example.org",
         first_name=FIRST_NAME,
         last_name=LAST_NAME,
         # Shown on the pages, so not the last name.

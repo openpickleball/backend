@@ -77,8 +77,8 @@ def _clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     cache.clear()
 
 
-def _staff(*permissions: str) -> User:
-    account: User = UserFactory.create(is_staff=True)
+def _staff(*permissions: str, **fields: str) -> User:
+    account: User = UserFactory.create(is_staff=True, **fields)
     for permission in permissions:
         app_label, codename = permission.split(".")
         account.user_permissions.add(
@@ -189,7 +189,9 @@ def test_od26_the_audit_permission_alone_tells_no_number_of_matches(
     client: Client,
 ) -> None:
     _hourly({("open_disputes", ""): 4711, ("bulk_voids_open", "late"): 4712})
-    user = _staff(AUDIT)
+    # The page shows the address. The factory's holds a number that can match
+    # the one looked for by chance (#953).
+    user = _staff(AUDIT, email="staff@example.org")
     client.force_login(user)
 
     assert _judge(user) == Finding(Status.OK, "Nothing is checked here.")

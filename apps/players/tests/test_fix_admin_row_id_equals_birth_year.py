@@ -27,7 +27,7 @@ REVEAL = "admin:players_player_personal_data"
 
 @pytest.fixture
 def staff_client(client: Client) -> Client:
-    account = UserFactory.create(is_staff=True)
+    account = UserFactory.create(is_staff=True, email="staff@example.org")
     account.user_permissions.add(
         *Permission.objects.filter(
             content_type__app_label="players",
@@ -45,7 +45,11 @@ def _player(display_name: str) -> Player:
         cursor.execute(
             f"ALTER TABLE {Player._meta.db_table} ALTER COLUMN id RESTART WITH {YEAR}"
         )
-    player: Player = PlayerFactory.create(birth_year=YEAR, display_name=display_name)
+    player: Player = PlayerFactory.create(
+        account__email="thessaly@example.org",
+        birth_year=YEAR,
+        display_name=display_name,
+    )
     assert player.pk == YEAR
     return player
 

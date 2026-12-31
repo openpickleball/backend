@@ -31,13 +31,16 @@ REVEAL_BUTTON = "Reveal personal data"
 
 def _moderator() -> User:
     # Staff, so the factory enrolls TOTP; force_login records the MFA step.
-    account: User = UserFactory.create(is_staff=True)
+    # The pages show both addresses. The factory's hold a number that can equal
+    # the year by chance (#953).
+    account: User = UserFactory.create(is_staff=True, email="staff@example.org")
     account.groups.add(Group.objects.get(name=MODERATOR_GROUP))
     return account
 
 
 def _player() -> Player:
     player: Player = PlayerFactory.create(
+        account__email="odalys@example.org",
         first_name=FIRST_NAME,
         last_name=LAST_NAME,
         # Shown on the pages, so not the last name.
