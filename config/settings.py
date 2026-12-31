@@ -133,7 +133,7 @@ def _version(name: str, default: int) -> int:
 
     Used for agreement versions, the unusual submission counts (#206),
     the Organizer and application trial and re-review counts, and the
-    daily email budget (#37). Only ASCII digits are accepted, at most 7 of
+    daily and monthly email budgets (#37, #955). Only ASCII digits are accepted, at most 7 of
     them, checked before the conversion. The error names the variable and the range and never
     echoes the value.
     """
@@ -3023,6 +3023,10 @@ EMAIL_DIGEST_RESERVE = _whole_number(
     "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
 )
 EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
+# The emails that the provider's plan allows in a month (#955). It only sends
+# alerts, at the same percent and at the budget: no email waits for it. The
+# default is the provider's free monthly cap (apps/emails/provider_limits.py).
+EMAIL_MONTHLY_BUDGET = _version("EMAIL_MONTHLY_BUDGET", 3000)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
