@@ -49,7 +49,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from allauth.account.internal.stagekit import LOGIN_SESSION_KEY
+from allauth.account.internal.stagekit import LOGIN_SESSION_KEY, clear_login
 from allauth.account.internal.userkit import (
     get_user_auth_hash,
     matches_user_auth_hash,
@@ -161,6 +161,10 @@ def settle_waiting_login(session: SessionBase) -> None:
     so this one becomes the same: it names no Account, and can sign in
     nobody.
 
+    At any other step, a login whose Account is gone ends here. allauth
+    would keep one that has no hash, because an Account that is gone has
+    none either, and then fail on listing its methods.
+
     It reads the database only while a login that names an Account waits,
     and takes no lock. Never log the hash.
     """
@@ -185,6 +189,12 @@ def settle_waiting_login(session: SessionBase) -> None:
             "user_auth_hash": None,
             "signal_kwargs": None,
         }
+    elif account is None:
+        # allauth reads only the request's session, and an app token's
+        # session is looked up before any request holds it.
+        request = HttpRequest()
+        request.session = session
+        clear_login(request)
 
 
 def check_lifetime(session: SessionBase, *, touch: bool = True) -> bool:
