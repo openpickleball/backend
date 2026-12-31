@@ -9,7 +9,7 @@ from typing import Any, Self
 
 from config import counters
 
-_WRITES = ("HINCRBY", "HSET", "HDEL", "EXPIRE", "EXPIREAT")
+_WRITES = ("HINCRBY", "HSET", "HSETNX", "HDEL", "EXPIRE", "EXPIREAT")
 
 
 def wait_for_the_helper() -> None:
@@ -34,6 +34,8 @@ class CounterStore:
         self.calls = 0
         # Raised by the next calls, when set.
         self.error: Exception | None = None
+        # How many of the next calls are done, but lose their reply.
+        self.lost_replies = 0
 
     def pipeline(self, transaction: bool = True) -> "_Pipeline":
         return _Pipeline(self)
@@ -64,6 +66,11 @@ class CounterStore:
                 new = rest[0] not in found
                 self.hashes.setdefault(key, {})[rest[0]] = str(rest[1])
                 return int(new)
+            case "HSETNX":
+                if rest[0] in found:
+                    return 0
+                self.hashes.setdefault(key, {})[rest[0]] = str(rest[1])
+                return 1
             case "HINCRBY":
                 value = int(found.get(rest[0], 0)) + int(rest[1])
                 self.hashes.setdefault(key, {})[rest[0]] = str(value)
@@ -94,4 +101,8 @@ class _Pipeline:
         self._store.calls += 1
         if self._store.error is not None:
             raise self._store.error
-        return [self._store.run(command) for command in self._commands]
+        replies = [self._store.run(command) for command in self._commands]
+        if self._store.lost_replies:
+            self._store.lost_replies -= 1
+            raise TimeoutError
+        return replies

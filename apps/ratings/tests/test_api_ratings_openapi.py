@@ -3,7 +3,10 @@
 The rating lookup, the peak ratings, the rating history, the stats, the
 partner records, and the head-to-head record have explicit
 operation ids, need sign-in, and document their 200, 401, 403, 404, 422, 429,
-and 503 answers. Every rating schema requires a non-null reliability next to the rating and a ``demonstration`` that is always true, and the descriptions say why. Made-up data only.
+and 503 answers. Every rating schema requires a non-null reliability next to
+the rating and a ``demonstration``, and the descriptions say why. It is always
+true in the first-party answers and a plain boolean in the partner contract's
+(#916). Made-up data only.
 """
 
 import json
@@ -155,9 +158,35 @@ def test_reliability_is_required_and_never_null(
     "name",
     [
         "RatingOut",
+        # Extends ``RatingOut``, so it has the same field.
         "LookupRatingOut",
-        "RatingHistoryItemOut",
         "PlayerRatingsOut",
+        "PartnerPeakRatingOut",
+        "PartnerPeakRatingsOut",
+        "PartnerRatingsOut",
+        "PartnerRatingHistoryItemOut",
+    ],
+)
+def test_demonstration_can_turn_false_without_breaking_the_contract(
+    document: dict[str, Any], name: str
+) -> None:
+    # ADR 0121: OPEN ratings going live must not break the partner contract.
+    schema = _schema(document, name)
+    demonstration = schema["properties"]["demonstration"]
+
+    assert "demonstration" in schema["required"]
+    assert demonstration["type"] == "boolean"
+    assert "const" not in demonstration
+    assert "enum" not in demonstration
+    assert "true today" in demonstration["description"]
+    assert "becomes false once OPEN ratings are live" in demonstration["description"]
+    assert NOT_LIVE in _flat(schema["description"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "RatingHistoryItemOut",
         "PlayerRatingLookupOut",
         "PeakRatingOut",
         "PlayerPeakRatingsOut",

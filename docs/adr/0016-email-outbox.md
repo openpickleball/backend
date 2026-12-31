@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-17
-- Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (every email is counted against a daily budget)
+- Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (every email is counted against a daily budget; #955: the final failure of an email that the provider refused for a used up daily or monthly limit logs a WARNING line, not an ERROR line)
 
 ## Context
 

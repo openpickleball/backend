@@ -16,7 +16,7 @@ import sys
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 
 import pytest
 import sentry_sdk
@@ -28,8 +28,6 @@ from django.core.cache import cache
 from django.core.handlers.wsgi import WSGIHandler
 from django.core.management import CommandError, call_command
 from django.test import Client, override_settings
-from sentry_sdk.envelope import Envelope
-from sentry_sdk.transport import Transport
 from sentry_sdk.types import Event, Log, SpanJSON
 
 from apps.accounts.tests.headless import APP, BROWSER
@@ -40,6 +38,7 @@ from config import scheduled_jobs, status_page_alert
 from config import sentry as open_sentry
 from config.celery import app as celery_app
 from config.celery import check_scheduled_jobs
+from config.tests.sentry_client import DSN, Captured, everything_sent, items
 from config.tests.test_settings import BASE_DIR, LOCAL_DEBUG, PRODUCTION_LIKE, _env
 
 # Made-up values that must never reach Sentry.
@@ -49,7 +48,6 @@ AGENT = "MadeUpAgent/9.9 (zq-device)"
 FILTERED = "[Filtered]"
 TOKEN = "tok-q7z3x9-made-up"
 IP = "203.0.113.77"
-DSN = "https://publickey7q@sentry.example.invalid/42"
 # A made-up host that must never appear in a settings error.
 MARKER = "sentry-q7z.example.invalid"
 
@@ -509,54 +507,8 @@ def test_before_send_log_scrubs_the_record() -> None:
     assert "sentry.message.parameter.0" not in scrubbed["attributes"]
 
 
-# A real client, with a transport that keeps envelopes in memory.
-
-
-class _Captured(Transport):
-    envelopes: ClassVar[list[Envelope]] = []
-
-    def capture_envelope(self, envelope: Envelope) -> None:
-        self.envelopes.append(envelope)
-
-
-def _items(kind: str) -> list[dict[str, Any]]:
-    items = []
-    for envelope in _Captured.envelopes:
-        for item in envelope.items:
-            if item.type == kind and item.payload.json is not None:
-                items.append(item.payload.json)
-    return items
-
-
-def _everything_sent() -> str:
-    return "\n".join(
-        envelope.serialize().decode("utf-8", "replace")
-        for envelope in _Captured.envelopes
-    )
-
-
-@pytest.fixture
-def sentry_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Start Sentry with OPEN's init_sentry() and an in-memory transport."""
-    real_init = sentry_sdk.init
-    _Captured.envelopes = []
-
-    def init(**options: Any) -> None:
-        real_init(**options, transport=_Captured)
-
-    monkeypatch.setattr(sentry_sdk, "init", init)
-    open_sentry.init_sentry(
-        dsn=DSN,
-        environment="test",
-        release=None,
-        traces_sample_rate=1.0,
-        enable_logs=True,
-    )
-    yield
-    client = sentry_sdk.get_client()
-    client.flush()
-    client.close()
-    sentry_sdk.get_global_scope().set_client(None)
+# A real client, with a transport that keeps envelopes in memory
+# (config/tests/sentry_client.py).
 
 
 DEEP_LIST = "[" * 100_000
@@ -573,7 +525,7 @@ def test_malformed_allauth_json_sends_no_error_event(
     sentry_sdk.flush()
 
     assert response.status_code == 400
-    assert _items("event") == []
+    assert items("event") == []
 
 
 @pytest.mark.django_db
@@ -600,10 +552,10 @@ def test_without_the_middleware_the_same_body_is_an_error_event(
     sentry_sdk.flush()
 
     assert response.status_code == 500
-    events = _items("event")
+    events = items("event")
     assert [e["exception"]["values"][-1]["type"] for e in events] == ["RecursionError"]
     assert "data" not in events[0]["request"]
-    _assert_clean(_everything_sent())
+    _assert_clean(everything_sent())
 
 
 def test_the_trace_header_keeps_the_public_key(sentry_on: None) -> None:
@@ -611,7 +563,7 @@ def test_the_trace_header_keeps_the_public_key(sentry_on: None) -> None:
         sentry_sdk.capture_message("made-up message")
     sentry_sdk.flush()
 
-    headers = [envelope.headers.get("trace", {}) for envelope in _Captured.envelopes]
+    headers = [envelope.headers.get("trace", {}) for envelope in Captured.envelopes]
     assert headers
     assert all(header.get("public_key") == "publickey7q" for header in headers)
 
@@ -623,7 +575,7 @@ def test_sql_spans_and_breadcrumbs_carry_no_parameters(sentry_on: None) -> None:
         sentry_sdk.capture_message("after the query")
     sentry_sdk.flush()
 
-    sent = _everything_sent()
+    sent = everything_sent()
     assert "accounts_user" in sent
     _assert_clean(sent)
 
@@ -634,8 +586,8 @@ def test_log_records_and_error_logs_are_scrubbed(sentry_on: None) -> None:
     log.error("Could not send to %s with token=%s", EMAIL, TOKEN)
     sentry_sdk.get_client().flush()
 
-    assert _items("event"), "the error log is an event"
-    sent = _everything_sent()
+    assert items("event"), "the error log is an event"
+    sent = everything_sent()
     assert "Sign-in for" in sent
     _assert_clean(sent)
 
@@ -647,8 +599,8 @@ def test_disallowed_host_errors_are_not_sent(sentry_on: None) -> None:
     sentry_sdk.flush()
 
     assert response.status_code == 400
-    assert _items("event") == []
-    assert _items("log") == []
+    assert items("event") == []
+    assert items("log") == []
 
 
 @pytest.mark.django_db
@@ -673,8 +625,8 @@ def test_requests_send_no_query_user_agent_or_headers(
     sentry_sdk.get_client().flush()
 
     assert response.status_code >= 400
-    assert _items("log"), "Django's request log reaches Sentry as a log"
-    sent = _everything_sent()
+    assert items("log"), "Django's request log reaches Sentry as a log"
+    sent = everything_sent()
     _assert_clean(sent)
     for secret in (NAME, "Quillfeather", AGENT, "zq-device"):
         assert secret not in sent
@@ -708,8 +660,8 @@ def test_request_spans_send_no_query_user_agent_or_headers(sentry_on: None) -> N
     b"".join(WSGIHandler()(environ, start_response))
     sentry_sdk.get_client().flush()
 
-    assert _items("span"), "the request's spans reach Sentry"
-    sent = _everything_sent()
+    assert items("span"), "the request's spans reach Sentry"
+    sent = everything_sent()
     assert "/api/v1/players/search" in sent
     _assert_clean(sent)
     for secret in (NAME, "Quillfeather", AGENT, "zq-device"):
@@ -776,8 +728,8 @@ def test_a_refused_token_request_sends_no_secret(sentry_on: None) -> None:
     sentry_sdk.get_client().flush()
 
     assert response.status_code == 401
-    assert _items("log"), "Django's request log reaches Sentry as a log"
-    sent = _everything_sent()
+    assert items("log"), "Django's request log reaches Sentry as a log"
+    sent = everything_sent()
     for secret in (CLIENT_SECRET, BASIC, TOKEN):
         assert secret not in sent
 
@@ -789,7 +741,7 @@ BEAT_HEADERS = {"periodic_task_name": "replay-ratings"}
 
 
 def _check_ins() -> list[dict[str, Any]]:
-    return _items("check_in")
+    return items("check_in")
 
 
 def _apply_beat_entry(name: str) -> dict[str, Any]:
@@ -877,7 +829,7 @@ def test_a_late_status_page_check_sends_one_error_event_per_run(
     cache.delete(status_page_alert.LAST_CHECK_CACHE_KEY)
     sentry_sdk.flush()
 
-    events = _items("event")
+    events = items("event")
     assert [e["level"] for e in events] == ["error", "error"]
     assert [e["fingerprint"] for e in events] == [
         ["status-page-checks-late", "2026-12-21T12:34:56+00:00"]
@@ -905,7 +857,7 @@ def empty_cache() -> Iterator[None]:
 
 
 def _job_alerts() -> list[dict[str, Any]]:
-    return [e for e in _items("event") if e.get("logger") == "config.scheduled_jobs"]
+    return [e for e in items("event") if e.get("logger") == "config.scheduled_jobs"]
 
 
 @pytest.mark.usefixtures("sentry_on", "empty_cache")
@@ -968,7 +920,7 @@ def test_a_failing_jobs_alert_holds_no_argument_or_exception_text() -> None:
     sent = _dumped(alert)
     for private in (EMAIL, NAME, "made-up failure", str(result.id)):
         assert private not in sent
-    _assert_clean(_everything_sent())
+    _assert_clean(everything_sent())
 
 
 @pytest.mark.django_db
@@ -988,7 +940,7 @@ def test_a_replay_sends_no_check_in(
     sentry_sdk.flush()
 
     assert _check_ins() == []
-    _assert_clean(_everything_sent())
+    _assert_clean(everything_sent())
 
 
 @pytest.mark.django_db
@@ -1023,7 +975,7 @@ def test_a_failed_recompute_sends_no_check_in_and_no_error_text(
     sentry_sdk.flush()
 
     assert _check_ins() == []
-    _assert_clean(_everything_sent())
+    _assert_clean(everything_sent())
 
 
 # The outbound HTTP client (#120): urllib3's records name hosts, addresses,
@@ -1050,9 +1002,9 @@ def test_urllib3_records_are_not_sent(sentry_on: None, name: str) -> None:
     logging.getLogger(name).warning("Certificate did not match %s", MARKER)
     sentry_sdk.get_client().flush()
 
-    assert _items("event") == []
-    assert _items("log") == []
-    assert MARKER not in _everything_sent()
+    assert items("event") == []
+    assert items("log") == []
+    assert MARKER not in everything_sent()
 
 
 def test_trace_headers_go_to_no_outbound_host(sentry_on: None) -> None:
@@ -1080,9 +1032,9 @@ def test_boto_records_are_not_sent(sentry_on: None, name: str) -> None:
     logging.getLogger(name).warning("Retrying pictures/%s/512.webp", MARKER)
     sentry_sdk.get_client().flush()
 
-    assert _items("event") == []
-    assert _items("log") == []
-    assert MARKER not in _everything_sent()
+    assert items("event") == []
+    assert items("log") == []
+    assert MARKER not in everything_sent()
 
 
 def test_the_boto3_integration_is_off(sentry_on: None) -> None:

@@ -1,8 +1,9 @@
 """The player's own estimated rating in the API (issue #862).
 
 ``POST /api/v1/me/player`` takes it from the stored sign-up details, the
-session's, or the body. PATCH only removes it. Only the player reads it.
-Made-up data only.
+session's, or the body. PATCH only removes it. Only the player reads it, with
+one exception: the maintainer's private evaluation export for scoring (ADR
+0157). Made-up data only.
 """
 
 import json

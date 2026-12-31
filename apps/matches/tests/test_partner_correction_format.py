@@ -41,6 +41,7 @@ def test_the_correction_field_set_is_pinned() -> None:
 
     assert fields == {
         "played_on",
+        "played_at",
         "location",
         "format",
         "scoring_type",

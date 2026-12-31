@@ -86,6 +86,7 @@ def _application(*, approved: bool, scope_set: str) -> SimpleNamespace:
         approved_at=timezone.now() if approved else None,
         is_approved=approved,
         scope_set=scope_set,
+        is_assistant=False,
     )
 
 

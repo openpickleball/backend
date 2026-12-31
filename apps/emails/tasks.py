@@ -22,10 +22,12 @@ from anymail.exceptions import (
 )
 from celery import Task, shared_task
 from celery.exceptions import SoftTimeLimitExceeded
+from django.core.mail import EmailMessage
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.emails import provider_limits
 from apps.emails.groups import group_of
 from apps.emails.models import QueuedEmail
 from apps.emails.services import build_message
@@ -175,10 +177,11 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     A missing row (already sent, or deleted by the sweep) and a row another
     run holds are skipped. A network error, a timeout, a rate limit, or a
     server error is retried up to five times with backoff. After the last
-    retry, or on any other provider error, one ERROR line records the id,
-    the template, the error's class, and the status code, and the row is
-    deleted. Any other error keeps the row for the sweep and fails the task
-    with ``EmailSendFailed``.
+    retry, or on any other provider error, one ERROR line (a WARNING when the
+    provider's daily or monthly limit refused it) records the id, the template,
+    the error's class, and the status code, and the row is deleted. Any other
+    error keeps the row for the sweep and fails the task with
+    ``EmailSendFailed``.
     """
     row = _claim(queued_email_id)
     if row is None:
@@ -187,6 +190,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     # exception raised here carries the provider's error as its context
     # (Celery would log its text with the traceback).
     failure: Exception | None = None
+    message: EmailMessage | None = None
     began: float | None = None
     try:
         message = build_message(row)
@@ -200,13 +204,15 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     group = group_of(row.template)
     # Each branch counts the call and the email after the row says what became
     # of it, so nothing that goes wrong while counting can send it again. An
-    # email that the sweep deleted meanwhile has counted there already.
+    # email that the sweep deleted meanwhile has counted there already. The look
+    # at the provider's limits (#955) comes last for the same reason.
     if failure is None:
         removed, _ = row.delete()
         waited = (timezone.now() - row.created_at).total_seconds()
         service_calls.record_at_end(Service.EMAIL, result, took)
         if removed:
             delivery_counts.count_email(EmailEnd.SENT, group, waited=waited)
+        provider_limits.note_send(message, failure)
         return
     error = type(failure).__name__
     status = _status(failure)
@@ -215,6 +221,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
         _release(row, countdown)
         service_calls.record_at_end(Service.EMAIL, result, took)
         delivery_counts.count_email(EmailEnd.RETRIED, group)
+        provider_limits.note_send(message, failure)
         raise self.retry(
             exc=EmailSendRetry(
                 f"queued email {row.pk} ({row.template}): {error}, status {status}"
@@ -230,8 +237,13 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
         )
         service_calls.record_at_end(Service.EMAIL, result, took)
         delivery_counts.count_email(EmailEnd.RETRIED, group)
+        provider_limits.note_send(message, failure)
         raise EmailSendFailed(f"queued email {row.pk}: {error}") from None
-    logger.error(
+    # An ERROR line is a Sentry event. A used up limit has one of its own, so the
+    # line of each email that it costs is a warning.
+    refused = provider_limits.refused_limit(failure)
+    logger.log(
+        logging.ERROR if refused is None else logging.WARNING,
         "Queued email %s (%s) not sent: %s, status %s. Deleted.",
         row.pk,
         row.template,
@@ -242,6 +254,7 @@ def send_queued_email(self: "Task[[int], None]", queued_email_id: int) -> None:
     service_calls.record_at_end(Service.EMAIL, result, took)
     if removed:
         delivery_counts.count_email(EmailEnd.FAILED, group)
+    provider_limits.note_send(message, failure)
 
 
 def _requeue_stuck(now: datetime) -> int:

@@ -69,6 +69,10 @@ class AuditAction(models.TextChoices):
     OAUTH_APP_SUSPEND = "oauth_app.suspend", "OAuth application suspension"
     OAUTH_APP_UNSUSPEND = "oauth_app.unsuspend", "OAuth application unsuspension"
     OAUTH_APP_SCOPE_SET = "oauth_app.scope_set", "OAuth application Scope Set change"
+    OAUTH_APP_ASSISTANT = (
+        "oauth_app.assistant",
+        "OAuth application marked as an AI assistant or not",
+    )
     OAUTH_APP_LINKING_APPROVE = (
         "oauth_app.linking_approve",
         "OAuth application Log in with OPEN approval",
