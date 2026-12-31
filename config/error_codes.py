@@ -597,10 +597,13 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "The client could not be authenticated: an unknown `client_id`, a "
         "wrong or rotated-out client secret, or an application that lost "
         "its approval while the request ran. Every request must "
-        "authenticate with the client secret.",
+        "authenticate with the client secret, except an AI assistant's: it "
+        "sends only its `client_id`, and gets this error when it sends a "
+        "secret, or when it may not connect players now.",
         Retry.AFTER_FIX,
         "Check the `client_id` and secret. After a secret rotation, use the "
-        "new secret.",
+        "new secret. For an AI assistant, send no secret, and check that OPEN "
+        "has approved it to connect players.",
     ),
     ErrorCode(
         "invalid_grant",
@@ -621,7 +624,7 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Your application may not get a token now: it is not approved, or "
         "it is suspended or revoked, it lacks the Log in with OPEN approval "
         "for this grant, or OPEN does not issue the grant (such as the "
-        "device code grant).",
+        "device code grant). An AI assistant gets `invalid_client` instead.",
         Retry.AFTER_CHANGE,
         "Wait for OPEN to approve the application. Do not retry in a loop.",
     ),
@@ -639,10 +642,12 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         400,
         "No scope was named, a scope was named twice, or a scope is outside "
         "your application's Scope Set (or outside the linking scopes for a "
-        "player's grant). A refresh whose scopes the application no longer "
+        "player's grant). An AI assistant has no Scope Set: only "
+        "`players:read` is valid. A refresh whose scopes the application no longer "
         "holds gets it too.",
         Retry.AFTER_FIX,
-        "Name each scope you need once, from your Scope Set.",
+        "Name each scope you need once, from your Scope Set. An AI assistant "
+        "names `players:read`.",
     ),
     ErrorCode(
         "invalid_target",

@@ -38,7 +38,9 @@ Neither gives production access: only the approval service
   suspended application, one whose owner is no longer an admin member of
   its owning Organizer (checked again under the Organizer's lock, #430),
   and an approved one that already holds the requested set, get
-  ``Conflict``. A request already open with no change
+  ``Conflict``. An AI assistant (#942) asks with no Scope Set: naming one
+  is ``InvalidScopeSet``, and an approved one has nothing more to ask for
+  (``Conflict``). A request already open with no change
   returns False and records nothing. Another Account's application and an unknown ``client_id``
   get ``NotFound``. The owner cannot edit registration data after
   registration: there is no operation for it, but for the card origins
@@ -151,6 +153,12 @@ SUSPENDED_MESSAGE: Final = (
     "This application is suspended. It cannot ask for production access."
 )
 ALREADY_HELD: Final = "This application already holds the Scope Set it asks for."
+ASSISTANT_NAMES_NO_SCOPE_SET: Final = (
+    "This application is an AI assistant, which has no Scope Set. Ask without one."
+)
+ASSISTANT_ALREADY_APPROVED: Final = (
+    "This application is already approved as an AI assistant."
+)
 NARROWER_REQUEST: Final = (
     "A request may only keep or widen the requested Scope Set: the new one "
     "must hold every scope of the one already requested."
@@ -374,7 +382,10 @@ def request_production_access(
             raise Conflict(ConflictCode.NOT_ORGANIZER_ADMIN, NOT_ORGANIZER_ADMIN)
         wanted = _wanted_scope_set(locked, requested_scope_set)
         if locked.approved_at is not None and locked.scope_set == wanted:
-            raise Conflict(ConflictCode.SCOPE_SET_HELD, ALREADY_HELD)
+            raise Conflict(
+                ConflictCode.SCOPE_SET_HELD,
+                ASSISTANT_ALREADY_APPROVED if locked.is_assistant else ALREADY_HELD,
+            )
         if (
             locked.production_requested_at is not None
             and locked.requested_scope_set == wanted
@@ -450,7 +461,12 @@ def _wanted_scope_set(
     locked: PartnerApplication, requested: ScopeSet | None
 ) -> ScopeSet:
     """The Scope Set the request asks for: the given one, which keeps or
-    widens the stored request, or the stored one."""
+    widens the stored request, or the stored one. None for an AI assistant
+    (#942), which may name none."""
+    if locked.is_assistant:
+        if requested is not None:
+            raise InvalidScopeSet(ASSISTANT_NAMES_NO_SCOPE_SET)
+        return ScopeSet.NONE
     current = locked.requested_scope_set
     if requested is None:
         if current not in GRANTED_SCOPE_SETS:

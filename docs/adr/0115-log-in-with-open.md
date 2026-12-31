@@ -6,6 +6,7 @@
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: a player aged 13 to 17 links like an adult; `link_not_allowed` now names no age)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a third linking scope, `eligibility:read`, and `GET /api/v1/me/eligibility`, which returns the linked player's age and gender division)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the consent text for `ratings:read` says the app can also show the player's rating card on the websites it registered with OPEN)
+- Amended by: [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) (#942: an approved AI assistant is a public client, may ask for `players:read` alone, and sends no client secret. Every other public client is still refused)
 - Updated: 2026-12-17 (#676: two refreshes of one refresh token that overlap no longer get a 500)
 
 This answers issue #75. It records the project owner's decisions of 2026-12-07 on that issue (the comment that answers five open questions), the points the issue itself settled, and the details this change derived from them.
@@ -37,7 +38,7 @@ Before this change only client credentials tokens were issued (ADR 0068), the au
 2. **The platform's player ID** arrives after the token exchange, server to server, with the new token (for example `PUT /api/v1/me/platform-link`). It is never an authorize parameter: that passes through the player's browser and could link someone else's platform account.
 3. **Precedence.** A player-proven `oauth_linked` link beats an `organizer_confirmed` one. Same Player: no change. Different Players: the OAuth link resolves, and the Organizer's link is "marked superseded and flagged for review, never silently deleted".
 4. **Separate approval.** A new moderator-set review field on the application, with its own Audit Event, at the same bar as production approval ("two moderators if production approval needs two").
-5. **Confidential clients only.** Public clients are refused for now; they wait for #250. `_save_bearer_token` refuses a confidential client with no matched secret hash.
+5. **Confidential clients only.** Public clients are refused for now; they wait for #250. (ADR 0180: an approved AI assistant is the one exception.) `_save_bearer_token` refuses a confidential client with no matched secret hash.
 
 ### Derived in this change
 
@@ -65,7 +66,7 @@ Before this change only client credentials tokens were issued (ADR 0068), the au
 - django-oauth-toolkit deletes a code when it is used and keeps no link from a token to its code, so tokens issued from a code cannot be revoked when the code is replayed. The second use still fails.
 - A superseded Organizer link no longer resolves even after the player's own link is gone (for example, after Account deletion), until the Organizer removes it and links again.
 - The PWA must serve `/account/login` (honoring `next`) and `/link/consent` (reading `request`).
-- Public clients, the MCP server's loopback redirect, and the device grant need #250's decision and a new ADR.
+- Public clients, the MCP server's loopback redirect, and the device grant need #250's decision and a new ADR. (ADR 0159 is that decision, and ADR 0180 lets in approved AI assistants. The other two are still refused.)
 
 ## Alternatives considered
 

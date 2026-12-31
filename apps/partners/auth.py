@@ -13,13 +13,15 @@ operation's or router's ``auth``. It accepts a request only when:
   ``is_sandbox`` outside a sandbox deployment
   (``PartnerApplication.is_approved``, #29, #74),
 - the token's Account, when it has one, is active, and its application is
-  still a confidential client (#75), and
+  still a confidential client (#75) and not an AI assistant (#942): a
+  player's token of an assistant reaches no partner operation, whatever
+  its scopes (ADR 0159), and
 - the token holds every scope the operation declares, and its application
   still holds each of them, so a token issued before the application lost
   a scope reaches nothing it lost. For a token without an Account (client
   credentials, #28) that is the Scope Set
   (``apps.partners.scopes.scopes_for``); for a token issued for a player
-  (Log in with OPEN, #75) it is the linking scopes
+  (Log in with OPEN, #75) it is what the application may hold for one
   (``apps.partners.scopes.linking_scopes_for``), so a player token never
   reaches a write or webhook scope, and stops at once when the linking
   approval is withdrawn.
@@ -272,10 +274,12 @@ class PartnerAuth(HttpOAuth2):
         if account is not None and (
             not account.is_active
             or application.client_type != application.CLIENT_CONFIDENTIAL
+            # Public too, but the rule is its own (#942, ADR 0159).
+            or application.is_assistant
         ):
             return self._refuse(request, "account_or_client")
         # The token's scopes, capped by what the application holds now: the
-        # linking scopes for a player's token, the Scope Set otherwise.
+        # ``linking_scopes_for`` for a player's token, the Scope Set otherwise.
         held = (
             scopes_for(application)
             if account is None

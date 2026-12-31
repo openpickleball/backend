@@ -83,6 +83,7 @@ def card_application(client_id: str) -> PartnerApplication | None:
         .only(
             "client_id",
             "client_type",
+            "is_assistant",
             "card_origins",
             "scope_set",
             "is_sandbox",
