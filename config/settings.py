@@ -1413,6 +1413,9 @@ MIDDLEWARE = [
     # Writes the device marker a completed login leaves (#100).
     "apps.accounts.middleware.DeviceMarkerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Answers 503, not 500, when Valkey does not answer the cache (#933). It
+    # acts only on that error, raised by a view.
+    "config.unavailable.CacheUnavailableMiddleware",
     # Counts a 429 of allauth's own limits by the limit's name, for the
     # Security tab (#816, ADR 0165). It changes no answer. Last, so it sees
     # the answer of allauth's views.
