@@ -62,7 +62,9 @@ consent request (``apps.partners.linking``):
   oauthlib's refresh grant never calls ``validate_scopes``. A refresh
   token of an Account that is no longer active gets ``invalid_grant``.
   Refresh tokens rotate, and a replayed one revokes its family
-  (``REFRESH_TOKEN_REUSE_PROTECTION``). The refresh token row is read
+  (``REFRESH_TOKEN_REUSE_PROTECTION``), only when the application it was
+  issued to sends it: from any other it gets ``invalid_grant`` and ends
+  nothing (#942). The refresh token row is read
   again ``FOR UPDATE`` after the Account and application holds, so one
   revoked meanwhile (a player who removed the app, #77) gets
   ``invalid_grant`` and no token. Of two refreshes of one token that both
@@ -104,6 +106,7 @@ before the application lost a scope reaches nothing it lost.
 """
 
 import copy
+import hashlib
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -651,7 +654,18 @@ class PartnerOAuth2Validator(OAuth2Validator):
         the library check (#676) wait for each other here: the second
         finds the token rotated by the first and gets ``invalid_grant``,
         without ending the family, rather than failing in the save.
+
+        Before all of that, a token issued to another application is
+        refused (#942): the library finds a token by its value alone, and
+        ends the family of a used one before it checks whose it is.
         """
+        checksum = hashlib.sha256(refresh_token.encode("utf-8")).hexdigest()
+        if (
+            not get_refresh_token_model()
+            .objects.filter(token_checksum=checksum, application=client)
+            .exists()
+        ):
+            return False
         valid: bool = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
         )
