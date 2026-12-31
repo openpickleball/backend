@@ -627,6 +627,102 @@ REVIEWED_METRICS: Final = {
             ),
         )
     },
+    # Emails, pushes, and webhooks (#811). Totals of OPEN by the hour or the day
+    # (OD8), never of a recipient (OD4). No partner app and no endpoint is named or
+    # split out (OD3), and test events of a sandbox are in none.
+    **{
+        name: ReviewedMetric(seen_by=ALL_STAFF, why=why, labels=labels)
+        for name, why, labels in (
+            (
+                "emails_ended",
+                "One total of all emails by how they ended, never by group, which "
+                "would follow the sign-ups (OD32).",
+                ("sent", "retried", "failed"),
+            ),
+            (
+                "email_send_waits",
+                "How many sent emails waited how long, in fixed ranges (OD30), all "
+                "groups together.",
+                _WAITS,
+            ),
+            (
+                "emails_counted_today",
+                "One total of all emails of the day so far, never by group.",
+                ("",),
+            ),
+            (
+                "pushes_ended",
+                "Totals of all pushes, never by device, player, or push service.",
+                ("sent", "retried", "failed", "expired"),
+            ),
+            (
+                "webhook_tries",
+                "Totals of all partners by fixed kinds of result. It holds no "
+                "status code and no type of event, which would tell of matches.",
+                (
+                    *("delivered", "refused", "rate_limited", "server_error"),
+                    *("timeout", "tls", "connection", "protocol", "dns"),
+                    *("blocked", "interrupted"),
+                ),
+            ),
+            (
+                "webhook_try_times",
+                "How many answers took how long, in fixed ranges (OD30), all "
+                "partners together.",
+                _SERVICE_TIMES,
+            ),
+            ("webhook_retries", "One total of all partners.", ("",)),
+            (
+                "webhook_events_lost",
+                "Totals of all partners by why, never which event.",
+                ("failed", "expired"),
+            ),
+            (
+                "webhook_events_waiting",
+                "One total by the hour of all types of event. A deletion may lower "
+                "it, but so does each delivery, so it tells of no person (OD8).",
+                ("",),
+            ),
+            (
+                "oldest_webhook_wait",
+                "The longest time without a try or a rest, by the rule of the public "
+                "status, never which event it is.",
+                ("",),
+            ),
+            (
+                "oldest_due_webhook_event",
+                "How long ago the oldest one was due, by the hour, never which event "
+                "it is or at whose endpoint.",
+                ("",),
+            ),
+            (
+                "webhook_endpoints_in_trouble",
+                "How many rest or fail now, never whose. Without the number of the "
+                "others it does not tell how many endpoints there are.",
+                ("resting", "failing"),
+            ),
+        )
+    },
+    "emails_by_group": ReviewedMetric(
+        seen_by="accounts.view_user",
+        why="Four wide groups by the day. The account emails follow the sign-ups, so "
+        "OD32 asks for this permission and no finer time.",
+        labels=tuple(
+            f"{group}.{end}"
+            for group in ("account", "match", "organizer", "other")
+            for end in ("sent", "retried", "failed")
+        ),
+    ),
+    "webhook_endpoints_turned_off": ReviewedMetric(
+        seen_by="webhooks.view_webhookendpoint",
+        why="One daily total, never whose. It shows on which day OPEN turned one off, "
+        "which the Audit Events guard too.",
+    ),
+    "webhook_endpoints_on": ReviewedMetric(
+        seen_by="webhooks.view_webhookendpoint",
+        why="One daily total. With the open numbers it tells how many endpoints "
+        "there are, so it has the permission of that total.",
+    ),
 }
 
 # Each fact and section that all staff see, by its tab and its title. One
@@ -677,6 +773,15 @@ REVIEWED_OPEN_PARTS: Final = {
     ("delivery", "Oldest email"): "A time, not what the email is or for whom.",
     ("delivery", "Emails"): "On time or late, as on the public status page.",
     ("delivery", "Webhook events"): "On time or late, as on the public status page.",
+    ("delivery", "Webhook events waiting"): "One total by the hour, and how long ago "
+    "the oldest one was due. It names no event.",
+    ("delivery", "Webhook endpoints"): "How many fail or rest, never whose, and "
+    "nothing on how many others there are.",
+    ("delivery", "Email budget"): "One total of all emails of the day by the hour, "
+    "against the settings of the budget. It says nothing of the groups (OD32).",
+    ("delivery", "Webhook tries"): "Totals of all partners by fixed kinds of result. "
+    "The links to the list show only to who may open it, and none of them names an "
+    "app or an endpoint.",
     ("services", "Services now"): "Fixed names and texts, whether each service "
     "works, and the time of its last success. The breached password check shows "
     "only whether it works (OD32), and push names no service.",

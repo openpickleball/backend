@@ -70,13 +70,19 @@ def test_one_sample_is_stored_for_each_registered_series() -> None:
     matches = {row for row in stored if row[0].startswith(MATCH_NAMES)}
     assert {row[3] for row in matches} == {0}
     assert len({row[:2] for row in matches}) == 12
-    assert stored - data_stores - queues - matches == {
+    webhooks = {row for row in stored if "webhook_" in row[0]}
+    assert {row[3] for row in webhooks} == {0}
+    # What is so now, and the counts of the five whole hours of the last six.
+    assert len({row[:2] for row in webhooks}) == 5 + 25
+    assert len(webhooks) == 5 + 25 * 5
+    assert stored - data_stores - queues - matches - webhooks == {
         *(
             ("queue_length", queue.name, SLOT, 4)
             for queue in settings.CELERY_TASK_QUEUES
         ),
         ("emails_waiting", "", SLOT, 0),
         ("oldest_email_age", "", SLOT, 0),
+        ("emails_counted_today", "", SLOT, 0),
         ("worker_heartbeat_age", "", SLOT, 120),
         ("rating_delay", "", SLOT, 0),
         ("replay_requests_waiting", "", SLOT, 0),

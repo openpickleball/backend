@@ -12,8 +12,9 @@ What the checks do not cover:
 - The rest of OPEN while it answers a request. ``run_marked_requests`` fills
   the counters of the web (#808) through their own middleware only.
   ``run_marked_tasks`` fills those of the worker (#807), ``run_marked_calls``
-  those of the outside services (#820), ``run_marked_refusals`` those of what
-  OPEN refused (#816), and ``recorded_cache`` sees them all.
+  those of the outside services (#820), ``run_marked_deliveries`` those of the
+  emails and pushes (#811), ``run_marked_refusals`` those of what OPEN refused
+  (#816), and ``recorded_cache`` sees them all.
 """
 
 import hashlib
@@ -41,8 +42,9 @@ from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
+from anymail.exceptions import AnymailRecipientsRefused
 from botocore.exceptions import ClientError
-from celery.exceptions import WorkerLostError
+from celery.exceptions import Retry, WorkerLostError
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from django.apps import apps
@@ -90,7 +92,8 @@ from apps.clubs.tests.factories import (
     verification_request,
 )
 from apps.emails.models import QueuedEmail
-from apps.emails.tasks import send_queued_email
+from apps.emails.tasks import send_queued_email, sweep_queued_emails
+from apps.emails.tests import backends
 from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.exports.models import DataExport
@@ -116,6 +119,7 @@ from apps.matches.models import (
     VoidDispute,
 )
 from apps.notifications import push
+from apps.notifications import tasks as notification_tasks
 from apps.notifications.models import Notification, NotificationKind, PushSubscription
 from apps.notifications.vapid import b64url
 from apps.operations import registry, services
@@ -167,7 +171,7 @@ from apps.ratings.services import replay_ratings
 from apps.ratings.tasks import update_ratings_for_match
 from apps.ratings.tests.builders import PLAYED_ON, saved_match
 from apps.ratings.tests.factories import make_state
-from apps.webhooks.models import WebhookEventType
+from apps.webhooks.models import WebhookEventStatus, WebhookEventType
 from apps.webhooks.tests.factories import (
     WebhookDeliveryFactory,
     WebhookEndpointFactory,
@@ -175,6 +179,7 @@ from apps.webhooks.tests.factories import (
 )
 from config import (
     data_stores,
+    delivery_counts,
     operations,
     request_counters,
     security_counts,
@@ -380,6 +385,7 @@ def make_marked_records() -> None:
             payload={"match": str(disputed.public_code), "name": MARK},
         )
     )
+    _make_webhook_trouble(application, disputed)
     QueuedEmail.objects.create(
         template="account/email/made_up",
         from_email="noreply@example.com",
@@ -395,6 +401,35 @@ def make_marked_records() -> None:
     _make_closed_items()
     _make_old_events(player, account)
     _make_joined_and_deleted(player)
+
+
+def _make_webhook_trouble(application: PartnerApplication, match: Match) -> None:
+    """In the last whole hour, a try with an answer and an event that was lost, at
+    an endpoint of each state (#811)."""
+    now = timezone.now()
+    before = registry.floor(now, timedelta(hours=1)) - timedelta(minutes=30)
+    for state in (
+        {"failing_since": before},
+        {"failing_since": before, "resting_until": now + timedelta(hours=1)},
+        {"disabled_at": before, "disabled_by_open": True},
+    ):
+        endpoint = WebhookEndpointFactory.create(
+            application=application, url=f"https://{MARK}.example.com/hook", **state
+        )
+        WebhookDeliveryFactory.create(
+            webhook_event=WebhookEventFactory.create(
+                endpoint=endpoint,
+                match=match,
+                payload={"name": MARK},
+                status=WebhookEventStatus.FAILED,
+                next_attempt_at=None,
+                finished_at=before,
+            ),
+            attempt=2,
+            started_at=before,
+            duration_ms=700,
+            status_code=503,
+        )
 
 
 def _make_closed_items() -> None:
@@ -1054,6 +1089,12 @@ def _replace_the_network(patch: pytest.MonkeyPatch, *, fails: bool) -> None:
     patch.setattr(status_page_alert, "_get", lambda url: answer)
 
 
+def _device_keys() -> dict[str, str]:
+    key = ec.generate_private_key(ec.SECP256R1()).public_key()
+    device = key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    return {"p256dh": b64url(device), "auth": b64url(MARK.zfill(16).encode())}
+
+
 def _call_each_service(at: datetime) -> None:
     row = QueuedEmail.objects.create(
         template="account/email/password_reset_key",
@@ -1066,15 +1107,75 @@ def _call_each_service(at: datetime) -> None:
     with suppress(pictures.PictureStorageError):
         pictures.read_object(PICTURE_KEY, 128)
     breached.is_breached(MARK)
-    key = ec.generate_private_key(ec.SECP256R1()).public_key()
-    device = key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-    subscription = PushSubscription(
-        endpoint=PUSH_ENDPOINT,
-        p256dh=b64url(device),
-        auth=b64url(MARK.zfill(16).encode()),
-    )
+    subscription = PushSubscription(endpoint=PUSH_ENDPOINT, **_device_keys())
     push.deliver(subscription, {"kind": MARK, "url": f"/{MARK}"}, now=at)
     status_page_alert._read(at)
+
+
+def run_marked_deliveries(at: datetime) -> None:
+    """An email and a push with each end, through the real tasks (#811).
+
+    The emails, their templates, the devices, and the errors are marked. A day
+    and an hour then hold every count that ``config.delivery_counts`` makes.
+    """
+    # Their own log lines name a row, which is not a part of the dashboard.
+    with (
+        _quiet("celery.app.trace"),
+        _quiet("apps.emails.tasks"),
+        _quiet("apps.notifications.tasks"),
+        pytest.MonkeyPatch.context() as patch,
+        override_settings(EMAIL_BACKEND=backends.PATH),
+    ):
+        patch.setattr(delivery_counts, "_time", at.timestamp)
+        patch.setattr(notification_tasks, "push_enabled", lambda: True)
+        # A retry is asked for, and nothing runs it.
+        for task in (send_queued_email, notification_tasks.deliver_push):
+            patch.setattr(task, "retry", lambda **options: Retry(MARK))
+        for error in (
+            None,
+            AnymailRecipientsRefused(f"{MARK}@example.com"),
+            OSError(MARK),
+        ):
+            backends.reset(error)
+            row = _marked_email()
+            with suppress(Retry):
+                send_queued_email.run(row.pk)
+        backends.reset()
+        old = _marked_email()
+        QueuedEmail.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=4)
+        )
+        sweep_queued_emails()
+        for status in (201, 400, 503, 410):
+            _push_to_a_marked_device(patch, status)
+
+
+def _marked_email() -> QueuedEmail:
+    return QueuedEmail.objects.create(
+        template=f"account/email/{MARK}",
+        from_email=f"OPEN <{MARK}@example.com>",
+        to=f"{MARK}@example.com",
+        subject=MARK,
+        body=MARK,
+    )
+
+
+def _push_to_a_marked_device(patch: pytest.MonkeyPatch, status: int) -> None:
+    answer = client.OutboundResponse(
+        status=status, headers=client.ResponseHeaders({}), body=MARK.encode()
+    )
+    patch.setattr(push, "_post", lambda *args: answer)
+    device = PushSubscription.objects.create(
+        account=UserFactory.create(),
+        endpoint=f"{PUSH_ENDPOINT}-{status}",
+        endpoint_hash=hashlib.sha256(f"{MARK}{status}".encode()).hexdigest(),
+        **_device_keys(),
+    )
+    with suppress(Retry):
+        notification_tasks.deliver_push.run(
+            device.pk, device.account_id, MARK, f"/{MARK}"
+        )
+    device.delete()
 
 
 def run_marked_requests(at: datetime) -> None:
@@ -1226,6 +1327,7 @@ def run_collectors() -> None:
     run_marked_tasks(now)
     for at in (now - timedelta(days=1, hours=1), now - timedelta(hours=1), now):
         run_marked_calls(at)
+        run_marked_deliveries(at)
         run_marked_refusals(at)
         run_marked_requests(at)
         # The last whole 5 minutes, which the last run stores.

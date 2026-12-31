@@ -21,6 +21,8 @@ The staff Operations page in the admin (`<ADMIN_URL>operations/`) is an overview
 | The Services tab | `apps/operations/service_health.py` |
 | The Ratings tab | `apps/operations/rating_health.py` |
 | The Matches tab, and what its samples count | `apps/operations/match_health.py`, `apps/operations/match_records.py` |
+| The Delivery tab, and what its samples count | `apps/operations/delivery_health.py`, `apps/operations/delivery_records.py` |
+| What became of emails and pushes | `config/delivery_counts.py`, over `config/counters.py` |
 | How calls to outside services went | `config/service_calls.py`, over `config/counters.py` |
 | The Security tab | `apps/operations/security_tab.py` |
 | What OPEN refused | `config/security_counts.py`, over `config/counters.py` |
@@ -50,10 +52,10 @@ Everything is in the `TABS` list. The overview is built from it, so a new tab ge
 Tab(
     slug="delivery",
     title="Delivery",
-    judge=_judge_delivery,
-    facts=(
-        Fact("Emails waiting", ALL_STAFF, lambda view: f"{_outbox(view).waiting:,}"),
-    ),
+    judge=delivery_health.judge,
+    facts=delivery_health.FACTS,
+    sections=delivery_health.SECTIONS,
+    charts=delivery_health.CHARTS,
 )
 ```
 
@@ -62,7 +64,7 @@ Rules:
 - **Read through the view.** `view.need(name, function)` runs a check once for each page, however many parts use it. When the check fails, only the parts that need it say "unavailable". Use one name for one check. Pass `database=False` for a check that does not use Postgres.
 - **A failed read must not hide a problem.** A judge that uses two reads first looks at what it knows. It is "unavailable" only when nothing it could read is wrong.
 - **Use `kept_check()` for a slow check.** A page load runs it and keeps the result for up to an hour. A refresh shows the kept result with its time, and never runs the check.
-- **Take a limit from `thresholds.py`**, or from the function behind the public status page, so the dashboard and the status page agree. When a scheduled task is late comes from `config/scheduled_jobs.py`, so the dashboard and the alert agree. Never write a limit in a judge.
+- **Take a limit from `thresholds.py`**, or from the function behind the public status page, so the dashboard and the status page agree. The warning of the email budget comes from `apps/emails/budget.py`, so the dashboard and the log line agree. When a scheduled task is late comes from `config/scheduled_jobs.py`, so the dashboard and the alert agree. Never write a limit in a judge.
 - **No personal data.** Show counts, times, and codes. A count that only some staff may see goes in its own part.
 
 ## The Requests tab
@@ -123,6 +125,36 @@ The tab (#820) shows whether the services OPEN does not run answer it. Nothing c
 - **When a call must not be repeated, record it after its outcome is stored,** such as an email's row. Always record outside the `except` that caught the error. In a task with a soft time limit use `record_at_end()`: it does not let the limit undo work that is done.
 
 To add a service: add it to `Service` and `is_on()`, record its calls, add its texts to `_ABOUT` in `service_health.py`, and add it to `CHARTED_SERVICES` in `collectors.py`. Review its metrics in `reviewed_dashboard.py`. Then add a call to `run_marked_calls()` in `dashboard_privacy.py`, and a section to the runbook.
+
+## The Delivery tab
+
+The tab (#811) shows how emails, pushes, and webhook events went, for all of OPEN together. It names no recipient, template, partner application, or endpoint (OD3), and nothing on it counts opens or clicks (OD4). How the calls to the email and push services went is on the Services tab.
+
+| Part | Comes from | Seen by |
+| --- | --- | --- |
+| Whether emails and webhook events are on time, and the emails waiting | A live check, by the rule of the public status page | All staff |
+| Emails and pushes by what became of them, and the time from queued to sent | Counts of the send tasks, by the hour (`config/delivery_counts.py`) | All staff |
+| The email budget of today | The count of the budget (`apps/emails/budget.py`), once an hour | All staff |
+| Emails by group | Counts of the send tasks, by the UTC day | `accounts.view_user` |
+| Webhook tries, response times, retries, and lost events | The rows of the tries and the events, once for each hour that ended | All staff |
+| Webhook events waiting, how long the due ones have waited, and the endpoints that rest or fail | Hourly samples | All staff |
+| Webhook endpoints that are on, and those turned off by OPEN | One count a day | `webhooks.view_webhookendpoint` |
+
+- **No try and no event is counted while the page is open** (OD8). Only the public status looks whether an event is late.
+- **Counting comes last.** A send task counts after the database says what became of the message. So a Valkey that fails can never send an email twice.
+- **"Tried again"** counts each run after which OPEN tries again, by a retry or by the sweep. One email can count there several times. "Given up" also counts the emails that the sweep deletes after three days. "Sent" and "Given up" count an email once: only the run that deleted its row counts it. So an email that the sweep deleted while its send ran is "Given up", also when it went out. An email or a push subscription that is deleted for another reason, such as an Account deletion, counts nowhere.
+- **The emails by group** need a permission, because the account emails follow the sign-ups (OD32). They are of whole UTC days. No key in Valkey holds a group by a shorter time, and the key of a day expires at a fixed time. `apps/emails/groups.py` gives each template its group. Nothing that all staff see says that the part exists.
+- **The status warns** when the emails of today reach `EMAIL_BUDGET_WARNING_PERCENT` of the budget, the same number as the log line. It uses the newest hourly count of this UTC day. With none yet, it says nothing. Late emails and late webhook events come first.
+- **An endpoint that rests or fails never sets the status.** The receiver is the partner's, and OPEN turns the endpoint off and tells the partner by itself.
+- **"Failing"** is an endpoint that is on, whose last tries failed, and that does not rest now. So each endpoint counts once.
+- **Two times tell how long the due events have waited** (`due_waits()` in `apps/webhooks/status.py`). "The oldest due" counts from when the event was due, whatever happened since. The chart with the "Late" line shows the longest time without a try at the event's endpoint and without a rest of it, which the public status judges. Any try at the endpoint, of any event, and the end of its rest start that one again. So for a backlog look at the events waiting and the oldest due one. An event that waits for a later try is not due, so both can be zero while events wait.
+- **The tries and the lost events are read apart.** When only one of them is stored, the page says so of the other. It never shows zero for it.
+- **The endpoints that OPEN turned off** need a permission, because their number by day tells what the Activity tab reads from the Audit Events.
+- **Test events** of a sandbox are not counted.
+- **The links to the list of tries** show only to who may open it (`webhooks.view_webhookdelivery`). They set a filter for the result or the status, never for an application or an endpoint. The list has 30 days, not the time range of the page.
+- **An Account deletion moves no stored number.** It deletes the player's rating events with their tries, so the events that wait, and how long, can fall at the next hour. An email that waits goes too. An hour that ended is read once, and stays. `test_delivery_and_deletions.py` names what moves.
+
+To add an email template: a new first part of its name needs a group in `apps/emails/groups.py`. To add a `DeliveryError`: add it to `TRY_RESULTS` in `delivery_records.py`, give it a title in `_RESULT_TITLES` and a place in `_TRY_PARTS` and `_ERROR_PARTS` in `delivery_health.py`, and add the label to `reviewed_dashboard.py`. Tests compare the lists. The labels are stored, so never rename one.
 
 ## The Security tab
 
@@ -273,6 +305,8 @@ A live rating update that rated its match also adds one to `rating_wait:<range>`
 
 The calls to outside services have a hash of their own, `open-counters:services:<start>`, with fields such as `email:success` and `email:to_200ms`. The tiles read two more hashes. `open-counters:service-state` is kept for 30 days after the last call. The password check has its own, `open-counters:password-check-state`, which expires 30 days after the day of the last check. In a shared hash, or with a time to live that starts again at each check, Valkey would show when somebody set a password. No call is normal for a service, so an hour without one is zero when the worker's hash shows that OPEN was counting, and a gap when it does not. An hour in which only the web failed to count therefore reads as zero, not as a gap.
 
+What became of emails and pushes has the hash `open-counters:delivery:<start>`, with fields such as `email:sent`, `email_wait:to_5000ms`, and `push:expired`. The emails by group have a hash for each UTC day, `open-counters:email-groups:<start>`, with fields such as `account:sent`. It expires at a time that the day alone decides, so it never shows when the last email went. The email sweep adds to `ticks` in both, every 15 minutes. An hour without an email or a push is zero when it has any key of its own, and a gap when it has none. The worker's own key does not tell it, because the worker had one before it counted emails.
+
 The requests have the hash `open-counters:web:<start>`, with fields such as `result:app:2xx`, `time:partner:to_50ms`, `errors:get_player`, and `partner:throttled`. The thread of each process adds `looks` once a second, `busy` and `on:<second>` while a request is handled, and `up:<second>` every 30 seconds. A window without `looks` is a gap for the numbers of 5 minutes. A process keeps at most 4 windows in memory, and writes them every 10 seconds and when it ends.
 
 What the counting of a request costs, measured in a loop: 2 to 6 microseconds. Under gunicorn with two workers, an address that is not found took 2.73 ms at p50 with it and 2.61 ms without it, and a health check 0.85 and 0.84 ms. With Valkey hanging or stopped the times did not change.
@@ -290,7 +324,7 @@ Between the failures a process counts nothing, and a write takes a few microseco
 
 What OPEN refused has one hash for each hour, see "The Security tab". Its mark is its own (OD23): `ticks` from the readiness check there, `looks` from the thread here. So one of the two can have a gap where the other has none.
 
-A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one may have partly expired, so it stays a gap.
+A metric that comes from counters has `finished=True`. Its numbers are complete only when the 5 minutes or the hour is over, so the sampler asks for each finished step without a row, and gives the collector the start of that step (OD22). It asks only for steps that began in the last 6 hours. The counters of an older one may have partly expired, so it stays a gap. The emails by group are the exception. They are daily, so every kept day without a row is asked for, and their key lives until 3 days after the day.
 
 ## The Release tab
 
@@ -317,7 +351,7 @@ TimeChart(..., markers=page_markers(view))  # on a page: read once, never fails
 TimeChart(..., markers=release_markers(since))  # anywhere else
 ```
 
-They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is" and most charts of the Requests tab, up to a little over an hour for "Task runs by how they ended", the charts of the Services tab, the hourly ones of the Requests tab (sign-in, server errors, 429 answers, and restarts), and the wait for a live rating update on the Ratings tab, and up to about 25 hours for "Audit Events by group", "Matches the engine refused in a live update", and most charts of the Matches tab, which get a day after it ended.
+They are the releases of the web only. One deploy moves the worker too, and two lines for it would lie on each other. The chart leaves out what is outside its times. The 13 month range ends yesterday, so a release of today shows there from tomorrow. A chart of a metric with `finished=True` ends with its last finished step, so a release shows there after the next one is stored: some minutes for "How busy the worker is" and most charts of the Requests tab, up to a little over an hour for "Task runs by how they ended", the charts of the Services tab, the hourly ones of the Requests tab (sign-in, server errors, 429 answers, and restarts), the wait for a live rating update on the Ratings tab, and the charts of the Delivery tab that count emails, pushes, webhook tries, and lost events, and up to about 25 hours for "Audit Events by group", "Emails sent each day by group", "Matches the engine refused in a live update", and most charts of the Matches tab, which get a day after it ended.
 
 ## The Data stores tab
 
@@ -363,7 +397,7 @@ When the test fails, it names the place and what it found:
 | "loads" or "the policy" | Serve the file from OPEN's own static files, and leave the Content Security Policy as it is. Remove a meta refresh: `dashboard.js` refreshes the page |
 | "not tested" | A collector or check failed, or stored nothing, so the test proved nothing about it. Fix it, or add the made-up record it needs to `make_marked_records()` in `dashboard_privacy.py` |
 
-The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too. `run_marked_calls()` does the same for the calls to outside services, through the code that makes them, and `run_marked_refusals()` for one refusal of each kind, through the real views. `run_marked_requests()` sends marked requests through the middleware that counts them.
+The test also runs made-up tasks through the real signals, with marked arguments, errors, results, task ids, and host names (`run_marked_tasks()`). It looks at every write of the counters, those of the main process too. `run_marked_calls()` does the same for the calls to outside services, through the code that makes them, `run_marked_deliveries()` for each end of an email and a push, through the real tasks, and `run_marked_refusals()` for one refusal of each kind, through the real views. `run_marked_requests()` sends marked requests through the middleware that counts them.
 
 A new kind of record that a panel counts needs a marked one in `make_marked_records()`. The test cannot see that a judge used a guarded count without `view.may_see()`: write a test for that in `test_tabs.py`.
 

@@ -1,0 +1,8 @@
+{% if section.rows %}<table>
+<thead><tr><th scope="col">About</th><th scope="col">Sent</th><th scope="col">Tried again</th><th scope="col">Given up</th></tr></thead>
+<tbody>
+{% for name, sent, retried, failed in section.rows %}<tr><th scope="row">{{ name }}</th><td>{{ sent }}</td><td>{{ retried }}</td><td>{{ failed }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>No day of this time range is counted yet.</p>
+{% endif %}<p>Whole days in UTC: {{ section.period }}. Today is not in it.{% if section.rows and section.missing %} {{ section.missing }} of these days {{ section.missing|pluralize:"is,are" }} not counted, so the numbers may be too low.{% endif %} An email that is tried again counts each time. One that waited for three days counts as given up.</p>

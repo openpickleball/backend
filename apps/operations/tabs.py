@@ -7,10 +7,10 @@ a fact, a section, or a chart.
 
 A part names who may see it, as ``registry.Metric.seen_by`` does (OD26).
 A judge takes its limits from ``apps.operations.thresholds``, or from the
-function behind the public status page.
+function behind the public status page. The one of the email budget comes from
+``apps.emails.budget``.
 """
 
-from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -18,10 +18,10 @@ from django.conf import settings
 from django.utils.timesince import timesince
 
 from apps.charts.components import ChartKind, Status, Threshold
-from apps.emails.status import email_status
 from apps.operations import (
     activity,
     data_stores,
+    delivery_health,
     match_health,
     rating_health,
     release_tab,
@@ -32,7 +32,6 @@ from apps.operations import (
     totals_tab,
 )
 from apps.operations.collectors import (
-    EMAILS_WAITING,
     OLDEST_EMAIL_AGE,
     POSTGRES_CONNECTIONS,
     POSTGRES_DEADLOCKS,
@@ -64,6 +63,7 @@ from apps.operations.dashboard import (
     Unavailable,
     View,
     ago,
+    known,
     time_text,
 )
 from apps.operations.registry import ALL_STAFF, SUPERUSERS
@@ -77,26 +77,10 @@ from apps.operations.thresholds import (
     status_check_delay,
 )
 from apps.ratings.freshness import RatingFreshness, rating_freshness
-from apps.webhooks.status import webhook_status
 from config import operations
 from config.data_stores import PostgresSessions, ValkeyInfo
 from config.operations import WorkerHeartbeat
 from config.scheduled_jobs import JobState
-
-# Text
-
-
-def _known[T](read: Callable[[], T]) -> T | Unavailable:
-    """What ``read`` returns, or that it failed, for a judge to go on.
-
-    A judge that uses two reads must not let one that failed hide what
-    the other one proves.
-    """
-    try:
-        return read()
-    except Unavailable as failed:
-        return failed
-
 
 # Tasks
 
@@ -146,9 +130,9 @@ def _waiting_now(view: View) -> dict[str, float]:
 
 def _judge_tasks(view: View) -> Finding:
     """The most serious thing that is known, even when a read failed."""
-    beat = _known(lambda: view.heartbeat)
-    waiting = _known(lambda: _waiting_now(view))
-    jobs = _known(lambda: task_health.job_statuses(view))
+    beat = known(lambda: view.heartbeat)
+    waiting = known(lambda: _waiting_now(view))
+    jobs = known(lambda: task_health.job_statuses(view))
     known_jobs = [] if isinstance(jobs, Unavailable) else jobs
     sizes = {} if isinstance(waiting, Unavailable) else waiting
     if isinstance(beat, WorkerHeartbeat) and beat.late:
@@ -206,10 +190,10 @@ def _valkey_text(view: View) -> str:
 
 def _judge_data_stores(view: View) -> Finding:
     """The most serious thing that is known, even when a read failed."""
-    size = _known(lambda: data_stores.size(view))
-    sessions = _known(lambda: data_stores.sessions(view))
+    size = known(lambda: data_stores.size(view))
+    sessions = known(lambda: data_stores.sessions(view))
     # It fails without asking when the cache does not answer.
-    valkey = _known(lambda: data_stores.valkey(view))
+    valkey = known(lambda: data_stores.valkey(view))
     disk = data_stores.judge_size(size) if isinstance(size, int) else []
     judged = list(disk)
     if isinstance(sessions, PostgresSessions):
@@ -237,9 +221,9 @@ def _judge_data_stores(view: View) -> Finding:
 
 def _judge_release(view: View) -> Finding:
     """The most serious thing that is known, even when a read failed."""
-    pending = _known(lambda: release_tab.unapplied(view))
-    reported = _known(lambda: release_tab.reported(view))
-    checked = _known(lambda: release_tab.last_status_check(view))
+    pending = known(lambda: release_tab.unapplied(view))
+    reported = known(lambda: release_tab.reported(view))
+    checked = known(lambda: release_tab.last_status_check(view))
     running = running_release()
     if isinstance(pending, int) and pending:
         return Finding(
@@ -283,47 +267,6 @@ def _judge_release(view: View) -> Finding:
             Status.OK, "The release that is set is neither a commit nor a version."
         )
     return Finding(Status.OK, "No release is set.")
-
-
-# Delivery
-
-
-def _outbox(view: View) -> operations.EmailOutbox:
-    return view.need("email_outbox", operations.email_outbox)
-
-
-def _emails_on_time(view: View) -> bool:
-    return view.need("email_status", email_status) == "ok"
-
-
-def _webhooks_on_time(view: View) -> bool:
-    return view.need("webhook_status", webhook_status) == "ok"
-
-
-def _on_time_text(on_time: bool) -> str:
-    return "On time" if on_time else "Delayed"
-
-
-def _judge_delivery(view: View) -> Finding:
-    """One that is late shows even when the other cannot be read."""
-    emails = _known(lambda: _emails_on_time(view))
-    webhooks = _known(lambda: _webhooks_on_time(view))
-    if emails is False and webhooks is False:
-        # Both at once: most likely the worker.
-        return Finding(
-            Status.PROBLEM,
-            "Emails and webhook events are late.",
-            Runbook.COMMON_CAUSES,
-        )
-    if emails is False:
-        return Finding(Status.PROBLEM, "Emails are late.", Runbook.EMAILS_LATE)
-    if webhooks is False:
-        return Finding(
-            Status.PROBLEM, "Webhook events are late.", Runbook.WEBHOOKS_LATE
-        )
-    if isinstance(emails, Unavailable) or isinstance(webhooks, Unavailable):
-        raise Unavailable
-    return Finding(Status.OK, "Emails and webhook events are on time.")
 
 
 # Ratings
@@ -620,42 +563,11 @@ TABS: Final = (
     Tab(
         slug="delivery",
         title="Delivery",
-        judge=_judge_delivery,
-        facts=(
-            Fact(
-                "Emails waiting", ALL_STAFF, lambda view: f"{_outbox(view).waiting:,}"
-            ),
-            Fact(
-                "Oldest email",
-                ALL_STAFF,
-                lambda view: time_text(_outbox(view).oldest, view, none="none"),
-            ),
-            Fact(
-                "Emails", ALL_STAFF, lambda view: _on_time_text(_emails_on_time(view))
-            ),
-            Fact(
-                "Webhook events",
-                ALL_STAFF,
-                lambda view: _on_time_text(_webhooks_on_time(view)),
-            ),
-        ),
-        charts=(
-            HistoryChart(
-                "emails-waiting",
-                "Emails waiting",
-                EMAILS_WAITING.name,
-                "Emails",
-                series_label="Emails",
-            ),
-            HistoryChart(
-                "oldest-email-age",
-                "Age of the oldest waiting email",
-                OLDEST_EMAIL_AGE.name,
-                "Age",
-                series_label="Oldest email",
-                threshold=lambda: Threshold(email_delay().total_seconds(), "Late"),
-            ),
-        ),
+        judge=delivery_health.judge,
+        note=delivery_health.NOTE,
+        facts=delivery_health.FACTS,
+        sections=delivery_health.SECTIONS,
+        charts=delivery_health.CHARTS,
     ),
     Tab(
         slug="services",

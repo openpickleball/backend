@@ -692,14 +692,18 @@ def test_od31_opening_the_tab_asks_no_other_host(
 def test_od12_each_chart_of_a_page_holds_the_release(client: Client, tab: str) -> None:
     client.force_login(UserFactory.create(is_staff=True, is_superuser=True))
     at = timezone.now() - timedelta(hours=3)
-    for metric in registry.metrics():
-        if not metric.cadence.daily:
-            Sample.objects.create(
-                metric=metric.name,
-                label=metric.labels[0],
-                at=registry.floor(at, metric.cadence.value),
-                value=1,
-            )
+    # Every label, because a chart can leave some of them out.
+    Sample.objects.bulk_create(
+        Sample(
+            metric=metric.name,
+            label=label,
+            at=registry.floor(at, metric.cadence.value),
+            value=1,
+        )
+        for metric in registry.metrics()
+        if not metric.cadence.daily
+        for label in metric.labels
+    )
     _marker(WEB, ago=timedelta(hours=2))
 
     html = _html(client, tab)

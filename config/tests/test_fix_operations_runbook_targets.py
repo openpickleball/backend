@@ -64,9 +64,15 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         value = 1000 if state == "very long queue" else 100
         Sample.objects.create(metric="queue_length", label="email", at=now, value=value)
     if state in ("emails late", "both late"):
-        monkeypatch.setattr("apps.operations.tabs.email_status", lambda: "delayed")
+        monkeypatch.setattr(
+            "apps.operations.delivery_health.email_status", lambda: "delayed"
+        )
     if state in ("webhooks late", "both late"):
-        monkeypatch.setattr("apps.operations.tabs.webhook_status", lambda: "delayed")
+        monkeypatch.setattr(
+            "apps.operations.delivery_health.webhook_status", lambda: "delayed"
+        )
+    if state == "email budget almost used":
+        Sample.objects.create(metric="emails_counted_today", at=now, value=80)
     if state == "ratings late":
         request = RatingReplayRequest.objects.create(
             earliest_date=now.date(), reason=ReplayReason.VOID
@@ -115,7 +121,7 @@ def _set_up(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(operations, "_read_heartbeat", _down)
         monkeypatch.setattr(operations, "unapplied_migrations", _down)
         monkeypatch.setattr("apps.operations.services.read_samples", _down)
-        monkeypatch.setattr("apps.operations.tabs.email_status", _down)
+        monkeypatch.setattr("apps.operations.delivery_health.email_status", _down)
         monkeypatch.setattr("apps.operations.tabs.rating_freshness", _down)
         monkeypatch.setattr("apps.operations.services.read_latest", _down)
 
@@ -144,6 +150,12 @@ STATES = [
     ("delivery", "emails late", Status.PROBLEM, "emails-are-late"),
     ("delivery", "webhooks late", Status.PROBLEM, "webhook-events-arrive-late"),
     ("delivery", "both late", Status.PROBLEM, CAUSES),
+    (
+        "delivery",
+        "email budget almost used",
+        Status.WARNING,
+        "email-budget-warnings",
+    ),
     ("delivery", "failed", Status.UNAVAILABLE, PAGE),
     ("services", "failing service", Status.PROBLEM, SERVICES),
     ("services", "one failed call", Status.WARNING, SERVICES),

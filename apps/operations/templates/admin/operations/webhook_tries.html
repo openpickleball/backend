@@ -1,0 +1,22 @@
+{% if section.results %}<table>
+<thead><tr><th scope="col">Result of the try</th><th scope="col">Tries</th></tr></thead>
+<tbody>
+{% for name, count in section.results %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<p>Tries that were not the first of their event: {{ section.retries }}.</p>
+{% elif section.lost %}<p>No hour of tries in this time range is stored yet.</p>
+{% endif %}{% if section.lost %}<table>
+<thead><tr><th scope="col">Why an event was lost</th><th scope="col">Events</th></tr></thead>
+<tbody>
+{% for name, count in section.lost %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% elif section.results %}<p>No hour of lost events in this time range is stored yet.</p>
+{% else %}<p>No hour of this time range is stored yet.</p>
+{% endif %}<p>In the time range of the charts.{% if section.whole_days %} Today is not in it.{% endif %} All partners together.</p>
+{% if section.links %}<ul>
+{% for link in section.links %}<li><a href="{{ link.href }}">{{ link.title }}</a></li>
+{% endfor %}</ul>
+<p>The list has the tries of the past 30 days, not only of the time range here.</p>
+{% endif %}
