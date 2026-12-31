@@ -93,13 +93,6 @@ def test_a_quota_error_names_its_limit(limit: str) -> None:
     assert provider_limits.refused_limit(_refusal(limit)) == limit
 
 
-class _BadResponse(requests.Response):
-    status_code = 429
-
-    def json(self, **kwargs: Any) -> Any:
-        raise RecursionError
-
-
 @pytest.mark.parametrize(
     "failure",
     [
@@ -121,7 +114,6 @@ class _BadResponse(requests.Response):
         _error(body=b"[" * 100_000),
         _error(status=403, body={"name": "daily_quota_exceeded"}),
         _error(status=500, body={"name": "monthly_quota_exceeded"}),
-        AnymailRequestsAPIError("made up", response=_BadResponse()),
         requests.HTTPError("made up", response=_refusal().response),
     ],
 )
@@ -129,11 +121,12 @@ def test_any_other_failure_is_no_refusal_for_a_limit(failure: Exception | None) 
     assert provider_limits.refused_limit(failure) is None
 
 
-def test_a_soft_time_limit_while_reading_the_error_does_not_reach_the_task() -> None:
-    """The task has not released or deleted the row yet."""
-    with mock.patch.object(
-        requests.Response, "json", side_effect=SoftTimeLimitExceeded
-    ):
+@pytest.mark.parametrize("error", [SoftTimeLimitExceeded, RecursionError])
+def test_nothing_that_goes_wrong_while_reading_the_error_reaches_the_task(
+    error: type[Exception],
+) -> None:
+    """The task has not deleted the row yet."""
+    with mock.patch.object(requests.Response, "json", side_effect=error):
         assert provider_limits.refused_limit(_refusal()) is None
 
 
