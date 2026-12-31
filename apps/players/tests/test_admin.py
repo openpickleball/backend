@@ -26,6 +26,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.matches.permissions import MODERATOR_GROUP, MODERATOR_PERMISSIONS
 from apps.players.models import Player
+from apps.players.tests.admin_pages import without_row_ids
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -82,7 +83,8 @@ def _assert_no_values(text: str) -> None:
     # The display name holds the first name, so only the last name is
     # looked for.
     assert LAST_NAME not in text
-    assert str(BIRTH_YEAR) not in text
+    # A row id in a link can equal the year by chance (#953).
+    assert str(BIRTH_YEAR) not in without_row_ids(text)
     assert "Women's" not in text
     assert escape("Women's") not in text
     assert "womens" not in text
