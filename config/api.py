@@ -184,6 +184,7 @@ wrong method gets ninja's plain-text 405, and a path under /api/v1/ that
 matches no operation gets Django's own 404 page.
 """
 
+import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -812,9 +813,17 @@ def _document_errors(
                 )
 
 
+# The release version, the tag without its "v" (#914). It is written once, in
+# pyproject.toml, and raised only for a release (README, "Releases and
+# deploys"). The project is never installed as a package, so there is no
+# package metadata to read. A missing version stops the app from starting.
+RELEASE_VERSION: str = tomllib.loads(
+    (settings.BASE_DIR / "pyproject.toml").read_text(encoding="utf-8")
+)["project"]["version"]
+
 api = OpenNinjaAPI(
     title="OPEN API",
-    version="0.1.0",
+    version=RELEASE_VERSION,
     description=API_DESCRIPTION,
     openapi_extra={
         "info": {"contact": API_CONTACT, "license": API_LICENSE},
