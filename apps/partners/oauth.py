@@ -160,10 +160,11 @@ _ASSISTANT_CLIENT = "open_assistant_client"
 
 
 class InvalidResource(InvalidRequestError):  # type: ignore[misc]
-    """400 ``invalid_target`` (RFC 8707) for a ``resource`` with a NUL."""
+    """400 ``invalid_target`` (RFC 8707) for a ``resource`` with a NUL, or
+    one that cannot be parsed as a URI."""
 
     error = "invalid_target"
-    description = "A resource may not contain a NUL character."
+    description = "A resource must be a valid absolute URI."
 
 
 class ClientNotAuthenticated(InvalidClientError):  # type: ignore[misc]
@@ -380,20 +381,39 @@ class PartnerOAuth2Validator(OAuth2Validator):
         # assistant that sends one included (#942).
         return authenticated and _is_confidential(request.client)
 
+    def _authenticate_basic_auth(self, request: Any) -> bool:
+        """django-oauth-toolkit's check of a Basic header, always read as
+        ``DEFAULT_CHARSET`` (#942). The library asks the request for its
+        ``encoding``, and oauthlib answers with a body parameter of that
+        name, so the client chose, and an unknown one failed. A value
+        outside ASCII is no base64, and authenticates nobody."""
+        request.encoding = None
+        if not (self._extract_basic_auth(request) or "").isascii():
+            return False
+        authenticated: bool = super()._authenticate_basic_auth(request)
+        return authenticated
+
     def _load_application(self, client_id: Any, request: Any) -> Any | None:
         """django-oauth-toolkit's lookup, where a client id with a NUL is
         unknown (#942). Postgres takes no NUL in text, so the query would
-        fail. Every client lookup of the three endpoints comes here."""
+        fail. Every lookup the validator makes comes here;
+        ``AuthorizeView._error`` makes its own, for a client found here."""
         if _has_nul(client_id):
             request.client = None
             return None
         return super()._load_application(client_id, request)
 
     def _validate_resource_uris(self, request: Any, resources: Any) -> None:
-        """django-oauth-toolkit's check, where a resource with a NUL is not
-        valid either (#942): the token's row could not store it."""
-        if any(_has_nul(resource) for resource in resources):
-            raise InvalidResource(request=request)
+        """django-oauth-toolkit's check, where two more resources are not
+        valid (#942): one with a NUL, which the token's row could not
+        store, and one ``urlsplit`` cannot parse, on which it fails."""
+        for resource in resources:
+            if _has_nul(resource):
+                raise InvalidResource(request=request)
+            try:
+                urlsplit(str(resource))
+            except ValueError:
+                raise InvalidResource(request=request) from None
         super()._validate_resource_uris(request, resources)
 
     def client_authentication_required(
