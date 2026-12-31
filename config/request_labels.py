@@ -199,6 +199,7 @@ PARTNER_CODES: Final = (
     "player_token_required",
     "throttled",
     "too_large",
+    "unavailable",
     "validation_error",
     "webhook_endpoint_limit",
     "webhook_endpoint_off",
