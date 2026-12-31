@@ -250,6 +250,7 @@ def test_the_scan_catches_what_it_must_and_fails_when_incomplete() -> None:
         "replaced commit",
         "finding listed in .gitleaksignore",
         "key added in a merge with no conflict",
+        "git log that stops early",
     ):
         assert f"ok: {case}" in output, output
 
