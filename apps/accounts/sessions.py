@@ -17,10 +17,10 @@ every path that reads a signed-in session: the browser middleware
 the OPEN API use. A signed-in session that has no times yet (made before
 #100) gets them, as if it had just signed in.
 
-A login waiting at the MFA step is not a signed-in session, but it names
-an Account. When that Account is gone, ``check_lifetime`` ends the wait
-(``end_login_without_account``, #882), because allauth cannot answer for
-a waiting login with no Account.
+A login that waits (for a second factor, or for its email) is not a
+signed-in session, but it names an Account. When that Account is gone or
+its password changed, allauth ends the wait. ``check_lifetime`` first
+keeps the waits that must go on (``settle_waiting_login``, #974).
 
 An Account with any Organizer membership or Club Role uses the shorter
 ``ORGANIZER_SESSION_MAX_AGE_DAYS`` and ``ORGANIZER_SESSION_IDLE_DAYS``
@@ -49,9 +49,13 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from allauth.account.internal.stagekit import LOGIN_SESSION_KEY, clear_login
+from allauth.account.internal.stagekit import LOGIN_SESSION_KEY
+from allauth.account.internal.userkit import (
+    get_user_auth_hash,
+    matches_user_auth_hash,
+)
+from allauth.account.stages import EmailVerificationStage
 from allauth.account.utils import url_str_to_user_pk
-from allauth.mfa.stages import AuthenticateStage
 from allauth.usersessions.internal.flows import sessions as allauth_sessions
 from allauth.usersessions.models import UserSession
 from django.conf import settings
@@ -141,40 +145,53 @@ def start_lifetime(session: SessionBase) -> None:
     _set_times(session, now, now)
 
 
-def end_login_without_account(session: SessionBase) -> None:
-    """End a login waiting at the MFA step whose Account is gone (#882).
+def settle_waiting_login(session: SessionBase) -> None:
+    """Bring a waiting login up to date before allauth reads it (#882, #974).
 
-    allauth lists the waiting step's methods in every signed-out answer,
-    which raises when the Account was deleted. The client then reads as
-    signed out, like one that never logged in. It reads the database only
-    while a login waits at that step, and takes no lock.
+    allauth ends a waiting login whose ``user_auth_hash`` is not its
+    Account's current one, and does not know the fallback secret keys. So
+    a login that holds a fallback key's hash gets the current one and goes
+    on.
 
-    A login waiting for its email verification is left alone: allauth also
-    makes one with no Account, for a sign-up with a taken address, and the
-    two must look alike.
+    Any other difference means that the Account is gone, that its password
+    changed, or that the login has no hash (made before allauth 65.23).
+    allauth ends such a login, except here, at the ``verify_email`` step:
+    allauth also makes a login with no Account there, for a sign-up with a
+    taken address, and that one goes on waiting. The two must look alike,
+    so this one becomes the same: it names no Account, and can sign in
+    nobody.
+
+    It reads the database only while a login that names an Account waits,
+    and takes no lock. Never log the hash.
     """
     login = session.get(LOGIN_SESSION_KEY)
-    if not isinstance(login, dict):
+    if not isinstance(login, dict) or login.get("user_pk") is None:
+        return
+    pk = url_str_to_user_pk(login["user_pk"])
+    account = get_user_model()._default_manager.filter(pk=pk).first()
+    held = login.get("user_auth_hash")
+    current = get_user_auth_hash(account)
+    if current is not None and held == current:
+        return
+    # A new dict each time, so the session is marked modified.
+    if matches_user_auth_hash(account, held):
+        session[LOGIN_SESSION_KEY] = {**login, "user_auth_hash": current}
         return
     stages = login.get("state", {}).get("stages", {})
-    account_key = login.get("user_pk")
-    if stages.get("current") != AuthenticateStage.key or account_key is None:
-        return
-    pk = url_str_to_user_pk(account_key)
-    if get_user_model()._default_manager.filter(pk=pk).exists():
-        return
-    # allauth reads only the request's session, and an app token's session
-    # is looked up before any request holds it.
-    request = HttpRequest()
-    request.session = session
-    clear_login(request)
+    if stages.get("current") == EmailVerificationStage.key:
+        session[LOGIN_SESSION_KEY] = {
+            **login,
+            "user_pk": None,
+            "user_auth_hash": None,
+            "signal_kwargs": None,
+        }
 
 
 def check_lifetime(session: SessionBase, *, touch: bool = True) -> bool:
     """Whether ``session`` may still be used: False once it has ended.
 
-    It first ends a waiting login whose Account is gone
-    (``end_login_without_account``), which marks the session modified.
+    It first settles a waiting login (``settle_waiting_login``), which
+    marks the session modified when it changes the login.
     Beyond that, a session that is not signed in is not checked. One with
     no times, or times that are not whole numbers, gets fresh ones. Last
     seen moves when it is ``SESSION_SEEN_REFRESH_SECONDS`` old or more,
@@ -187,7 +204,7 @@ def check_lifetime(session: SessionBase, *, touch: bool = True) -> bool:
     an Operations page (#806, ADR 0165, OD27): last seen stays where it is.
     The session ends at the same time as it would without that request.
     """
-    end_login_without_account(session)
+    settle_waiting_login(session)
     if SESSION_KEY not in session:
         return True
     started = session.get(SESSION_STARTED_KEY)
