@@ -74,7 +74,7 @@ Ratings first change as matches arrive, and the order within a day takes effect 
 
 ### What it does not do
 
-- It does not tell two matches apart. Your `external_id` does (see "Two matches on one day"). A submission that is refused as a duplicate does not add its time to the match OPEN already has. Correct that match instead.
+- It does not tell two matches apart. Your `external_id` does (see "Two matches on one day"). A submission that is refused as a duplicate does not add its time to the match OPEN already has. If your application sent that match, correct it instead.
 - No partner response shows it. Keep your own copy. The players of the match find it in their own data export.
 
 ## Player references
@@ -302,7 +302,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `match_type`: the kind of play OPEN stored. It is your own label for a match with no Event, and the Event's kind when the match was recorded for a match with one. It is `self_reported` only in a 200 answer (see below).
 - `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when the player linked it through Log in with OPEN or the Event's Organizer has a confirmed link for it, else null. On a match with no Event, only the player's own link counts. It is always null for a player whose birth year and month were removed and a player who deleted their OPEN account. A player aged 13 to 17 is shown like an adult.
 - `games`: each game's `number`, `team_a`, and `team_b`.
-- `created_at`: when OPEN recorded the match. It is not the start time, which no response shows.
+- `created_at`: when OPEN recorded the match. It is not the start time, which no partner response shows.
 - `correction`: the OPEN Code of the match that corrected this one, when your application submitted that correction too, else null. It is always null in the submission response.
 
 A new match answers 201. The single endpoint answers 200 in one case only. Before OPEN recorded your match beside a player's report, a submission could confirm the report instead. When you send such a match again, the answer is 200 with the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. That match is not your application's submission, so the reads do not show it.

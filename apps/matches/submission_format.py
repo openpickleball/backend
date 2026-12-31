@@ -71,8 +71,9 @@ year and month were removed or whose Account is inactive. A player aged
 13 to 17 is shown like an adult (ADR 0123).
 
 ``played_at`` is the optional start time (#941, ADR 0179), read by
-``apps.matches.start_time``. No response shows it: ``SubmittedMatchOut``
-does not have it.
+``apps.matches.start_time``. No partner response shows it:
+``SubmittedMatchOut`` does not have it. Each player of the match finds it in
+their own data export.
 
 No field carries a row id, a player's name, a birthdate, payment status,
 or an entitlement. Unknown keys are ignored, so a platform can send the
@@ -332,7 +333,8 @@ _START_TIME_FORM = (
     "The time the match started, in local time, with the UTC offset of the "
     "place, such as `2026-06-01T18:30-05:00`. Its date must be `played_on`. "
     "Seconds are optional. A time with no offset, or with `Z`, is refused. "
-    "No response shows it."
+    "No partner response shows it. Each player of the match finds it in their "
+    "own data export."
 )
 START_TIME_DESCRIPTION = f"{_START_TIME_FORM} Left out or null, no start time."
 CORRECTED_START_TIME_DESCRIPTION = (

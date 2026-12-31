@@ -6631,7 +6631,7 @@
                 "type": "null"
               }
             ],
-            "description": "The time the match started, in local time, with the UTC offset of the place, such as `2026-06-01T18:30-05:00`. Its date must be `played_on`. Seconds are optional. A time with no offset, or with `Z`, is refused. No response shows it. Left out or null, no start time.",
+            "description": "The time the match started, in local time, with the UTC offset of the place, such as `2026-06-01T18:30-05:00`. Its date must be `played_on`. Seconds are optional. A time with no offset, or with `Z`, is refused. No partner response shows it. Each player of the match finds it in their own data export. Left out or null, no start time.",
             "title": "Played At"
           },
           "played_on": {
@@ -9637,7 +9637,7 @@
                 "type": "null"
               }
             ],
-            "description": "The time the match started, in local time, with the UTC offset of the place, such as `2026-06-01T18:30-05:00`. Its date must be `played_on`. Seconds are optional. A time with no offset, or with `Z`, is refused. No response shows it. Left out or null, the stored one is kept while `played_on` stays the same, and cleared when it changes.",
+            "description": "The time the match started, in local time, with the UTC offset of the place, such as `2026-06-01T18:30-05:00`. Its date must be `played_on`. Seconds are optional. A time with no offset, or with `Z`, is refused. No partner response shows it. Each player of the match finds it in their own data export. Left out or null, the stored one is kept while `played_on` stays the same, and cleared when it changes.",
             "title": "Played At"
           },
           "played_on": {

@@ -2,7 +2,7 @@
 
 ``played_at`` is optional on the single submission, each bulk item, the
 bulk check, and the correction. OPEN stores the instant and the UTC offset
-of the place, and no response shows either. Made-up data only.
+of the place, and no partner response shows either. Made-up data only.
 """
 
 import json
