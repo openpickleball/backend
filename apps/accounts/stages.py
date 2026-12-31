@@ -2,11 +2,14 @@
 
 allauth keeps a login that waits at the MFA step in the session with the
 Account's id (a provider login also has a copy of its fields, without the
-password hash), and reads the Account again when the code arrives. So
-this stage notes the Account's session auth hash, the one Django keeps
-in every signed-in session, when the login starts to wait. The MFA login
-views (``apps/accounts/mfa_views.py``) end the login when it no longer
-matches. The hash stays in the session: never log it or send it.
+password hash), and reads the Account again when the code arrives. Since
+65.23 it also ends the login when the password changed, but it checks
+without the Account's lock, so a reset can still commit after its check.
+This stage notes the Account's session auth hash, the one Django keeps in
+every signed-in session, when the login starts to wait. The MFA login
+views (``apps/accounts/mfa_views.py``) compare it under the lock, and end
+the login when it no longer matches. The hash stays in the session: never
+log it or send it.
 """
 
 from typing import Any

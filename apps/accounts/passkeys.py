@@ -499,9 +499,10 @@ def _attestation_shape_ok(text: str) -> bool:
 def _parse_registration(credential: object) -> RegistrationResponse:
     """The registration response, or allauth's ``incorrect_code``.
 
-    allauth catches only TypeError, so a mismatched ``id`` or an
-    attestation object that does not decode was a 500, and fido2 asserts
-    that the authenticator data holds the attested credential data.
+    Checks the sizes and the shape before fido2 decodes anything. allauth
+    does neither, and it does not catch the RecursionError of deeply
+    nested data. fido2 asserts that the authenticator data holds the
+    attested credential data, so that is checked here too.
     """
     if (
         not isinstance(credential, dict)
@@ -636,9 +637,10 @@ class CredentialField(forms.JSONField):
 
 class _ChecksOrigin:
     """Check the credential's origin, shape, and, for staff, its user
-    verification before allauth verifies it. allauth's parser lets a KeyError or AttributeError through (a
-    500), so OPEN's parser reads it first. The views hold the Account's
-    lock by now, so its staff status cannot change under the checks."""
+    verification before allauth verifies it. allauth's parser does not
+    bound sizes or catch a RecursionError, so OPEN's parser reads it
+    first. The views hold the Account's lock by now, so its staff status
+    cannot change under the checks."""
 
     cleaned_data: dict[str, Any]
     user: "_User"

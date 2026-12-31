@@ -101,13 +101,15 @@ def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
 
     A ``pre_save`` receiver on ``SocialAccount``. allauth's
     ``SocialLogin._lookup_by_socialaccount`` reads the row without a lock
-    and saves it on every login. Without this, a row a reset, a
-    disconnect, or Account deletion deleted in between would be inserted
-    again (Django inserts when its UPDATE matches nothing), and the save
-    would lock the row before the Account, the reverse of those three. So
-    the save needs a transaction (``apps.accounts.social_callback`` gives
-    the login one), locks the Account row first, as they do, then the row, and
-    raises ``PermissionDenied`` (allauth's headless callback answers
+    and updates it on every login. It never inserts a row deleted in
+    between (``safe_save``, since 65.23), but another save of the row
+    could (Django inserts when its UPDATE matches nothing), and it does
+    not see a row that moved to another Account. Without this, the save
+    would also lock the row before the Account, the reverse of a reset, a
+    disconnect, and Account deletion. So the save needs a transaction
+    (``apps.accounts.social_callback`` gives the login one), locks the
+    Account row first, as they do, then the row, and raises
+    ``PermissionDenied`` (allauth's headless callback answers
     ``error=permission_denied``) when the row is gone or another
     Account's. A new row (a signup or a connect) is not checked here.
     """
