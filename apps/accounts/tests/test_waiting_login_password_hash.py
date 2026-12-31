@@ -179,7 +179,8 @@ def test_a_password_changed_while_the_login_starts_is_refused(
     base: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The change commits after the old password was checked and before the
-    login waits, so the login must keep the old password's hash."""
+    login waits, so the login never waits, and the right code is refused
+    too."""
     account = _account()
     secret = enroll_totp(account).secret
     original = AccountAdapter.authenticate
@@ -191,7 +192,8 @@ def test_a_password_changed_while_the_login_starts_is_refused(
         return user
 
     monkeypatch.setattr(AccountAdapter, "authenticate", checked_then_changed)
-    session = _waiting(base)
+    session = HeadlessSession(base)
+    _assert_no_waiting_login(session, session.login(EMAIL))
 
     response = session.post(CODE_PATH, {"code": totp_code(secret)})
 
