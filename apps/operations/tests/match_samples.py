@@ -1,10 +1,10 @@
 """Made-up samples of what is open in the matches (#813)."""
 
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Final
 
-from apps.operations import match_records
+from apps.operations import match_records, services
 from apps.operations.models import DailySample, Sample
 
 _NONE_OPEN: Final[Mapping[tuple[str, str], float]] = dict.fromkeys(
@@ -31,12 +31,13 @@ def store_no_matches(
 
 
 def store_no_confirmed_match(at: datetime) -> None:
-    """The row of the day before, on which no match was confirmed."""
+    """The row of the newest day that the dashboard shows, on which no match was
+    confirmed. That day is not yesterday until 01:10 UTC."""
     zeros = dict.fromkeys(("minimum", "average", "maximum", "last", "total"), 0)
     DailySample.objects.create(
         metric="match_confirm_times",
         label=match_records.CONFIRM_LABELS[0],
-        day=(at.astimezone(UTC) - timedelta(days=1)).date(),
+        day=services.last_shown_day(at),
         samples=1,
         **zeros,
     )
