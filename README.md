@@ -546,6 +546,8 @@ OPEN reports the scheduled jobs that are late or keep failing itself. The `check
 
 With `STATUS_CHECKS_ALERT_ENABLED` on, the `check-status-page-runs` entry logs an error when no check of the public status page has succeeded for over an hour (#544, ADR 0112). Sentry groups the errors by the last successful check, so one stoppage opens one issue, or two when GitHub could not be read at first. The setting is off by default. A value in `.do/production.yaml` does not reach production by itself: a maintainer adds it to the live spec once a release has the entry (see [Releases and deploys](#releases-and-deploys)).
 
+OPEN also sends an event when the emails of a day or a month near the provider's limit, when they reach it, and when the provider refuses an email for it (#955). See the runbook, [Email limit alerts](docs/runbook.md#email-limit-alerts), for what to do and for the alert rule that Sentry needs.
+
 ## Test data
 
 Use only made-up data. Do not put real player names, contact details, or match histories in this repository, including in test fixtures and screenshots. To build test records, prefer the factory_boy factories, such as `UserFactory` in `apps/accounts/tests/factories.py`, which fill in made-up Faker data on example domains.

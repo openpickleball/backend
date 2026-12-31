@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-10
-- Amends: [ADR 0016](0016-email-outbox.md) (every email is counted against a daily budget), [ADR 0041](0041-recorded-match-notices.md) (recorded match notices wait for the digest), [ADR 0075](0075-in-app-notifications-and-web-push.md) (a notification is made when the notice is stored, not when its email is queued), [ADR 0126](0126-organizer-match-management.md) (the void notice waits for the digest)
+- Amends: [ADR 0016](0016-email-outbox.md) (every email is counted against a daily budget; #955: an email given up for a used up limit logs a WARNING line, not an ERROR line), [ADR 0041](0041-recorded-match-notices.md) (recorded match notices wait for the digest), [ADR 0075](0075-in-app-notifications-and-web-push.md) (a notification is made when the notice is stored, not when its email is queued), [ADR 0126](0126-organizer-match-management.md) (the void notice waits for the digest)
 - Amended by: issue #303, 2026-12-19 (a player who turned off recorded match emails gets no recorded match entry; see "Amendment: recorded match emails turned off")
 - Amended by: [ADR 0145](0145-rating-change-emails.md) (#58: the daily rating change email also reserves its sends from the digest share, and waits when the share is used)
 - Amended by: issue #955, 2026-12-30 (each budget warning also sends a Sentry event, and so do the month's limit and an email refused for a limit; see "Amendment: alerts for the email limits")
@@ -48,9 +48,9 @@ Amended 2026-12-19 (#303). A player may turn off the recorded match email (ADR 0
 
 Amended 2026-12-30 (#955). The two warnings of a day were log lines only, and nobody reads the log each day. The provider also limits the month, which OPEN did not watch. Which emails wait and which always send does not change.
 
-- **An event for each limit.** OPEN sends one Sentry event when the UTC day reaches the warning percent of `EMAIL_DAILY_BUDGET`, and one when it reaches the budget. The UTC month does the same with `EMAIL_MONTHLY_BUDGET` (default 3000). When the provider refuses an email because a daily or monthly limit is used up, OPEN sends one event that day. Each day or month is a new Sentry issue, so one alert rule notifies each time.
+- **An event for each limit.** OPEN sends one Sentry event when the UTC day reaches the warning percent of `EMAIL_DAILY_BUDGET`, and one when it reaches the budget. The UTC month does the same with `EMAIL_MONTHLY_BUDGET` (default 3000). When the provider refuses an email because a daily or monthly limit is used up, OPEN sends one event that day. Each day or month is a new Sentry issue, and so is each new monthly budget, so one alert rule notifies each time.
 - **The month's number** is the provider's own, from its answer, when that is a plain number. Otherwise it is OPEN's count of the emails that the provider accepted. The day's count is still of the emails queued.
-- **At most once, not at least once.** A claim in Valkey decides who sends an event. When Valkey does not answer, nobody sends it. A missing alert after an outage is better than one for each try of each email, which would also use up Sentry's free plan.
+- **At most once, not at least once.** A claim in Valkey names the process that sends an event, and that process remembers what it sent. When Valkey does not answer, nobody sends it. When only the answer was lost, the same process sends it at a later email. A missing alert after an outage is better than one for each try of each email, which would also use up Sentry's free plan.
 - **After the email.** The send task looks at the limits last. A failure of Valkey or of Sentry never stops, delays, or repeats an email.
 - **Numbers only.** An event holds counts, limits, the period, and the kind of alert. It has no request, task, stack trace, or breadcrumbs.
 - **A lost email is a warning in the log** when a limit refused it, not an error. Each error is a Sentry event of its own, and a day over the limit would send one for each email.
