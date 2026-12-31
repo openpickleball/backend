@@ -247,6 +247,13 @@ _DEMONSTRATION = (
     "Always true: no OPEN rating is live yet. Where you show these numbers, "
     "say that they are not final and can change."
 )
+# In the partner contract the field is a plain boolean, so OPEN ratings can
+# go live without breaking it (#916, ADR 0121).
+_PARTNER_DEMONSTRATION = (
+    "True while no OPEN rating is live, so always true today. It becomes "
+    "false once OPEN ratings are live. While it is true, say where you show "
+    "these numbers that they are not final and can change."
+)
 # Singles and doubles are the only official OPEN ratings; mixed, men's,
 # and women's doubles are category stats (ADR 0103).
 _OFFICIAL = (
@@ -377,7 +384,7 @@ class RatingOut(Schema):
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
-    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    demonstration: bool = Field(description=_PARTNER_DEMONSTRATION)
     official: bool = Field(description=_OFFICIAL)
     updated_at: datetime = Field(description="When the rating last changed.")
     matches_played: int | None = Field(description=_MATCHES_PLAYED)
@@ -423,7 +430,7 @@ class PlayerRatingsOut(Schema):
 
     code: str = Field(description="The player's OPEN Code.")
     profile_url: str = Field(description="The player's public profile page.")
-    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    demonstration: bool = Field(description=_PARTNER_DEMONSTRATION)
     ratings: dict[RatingFormat, RatingOut] = Field(
         description=(
             "The player's ratings keyed by rating format. Only the formats "
@@ -869,7 +876,7 @@ class PartnerPeakRatingOut(Schema):
     rating: float = Field(description=_RATING)
     reliability: float = Field(description=_PEAK_RELIABILITY)
     spec_version: str = Field(description=_SPEC_VERSION)
-    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    demonstration: bool = Field(description=_PARTNER_DEMONSTRATION)
     official: bool = Field(description=_PARTNER_OFFICIAL)
 
 
@@ -891,7 +898,7 @@ class PartnerPeakRatingsOut(Schema):
     and can change.
     """
 
-    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    demonstration: bool = Field(description=_PARTNER_DEMONSTRATION)
     window_days: int = Field(description=_WINDOW_DAYS)
     window_start: date = Field(description=_WINDOW_START)
     minimum_reliability: float = Field(description=_MINIMUM_RELIABILITY)
@@ -996,7 +1003,7 @@ class PartnerRatingsOut(Schema):
     rating carries ``demonstration: true`` and can change.
     """
 
-    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    demonstration: bool = Field(description=_PARTNER_DEMONSTRATION)
     results: list[PartnerRatingResultOut]
 
 
@@ -1019,7 +1026,7 @@ class PartnerRatingHistoryItemOut(Schema):
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
-    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    demonstration: bool = Field(description=_PARTNER_DEMONSTRATION)
     official: bool = Field(description=_PARTNER_OFFICIAL)
     recorded_at: datetime = Field(description="When the change was recorded.")
     delta: float | None = Field(description=_DELTA)

@@ -65,10 +65,13 @@ Every error code a partner can get is in the \
 requires any app that shows an OPEN rating to show its reliability next to it.
 
 **The partner contract** is the operations that accept PartnerAuth, with \
-/oauth/token/. Once a partner is in production, a breaking change to it is \
+/oauth/token/, the error codes, the match submission format, and the webhook \
+events. From the release the policy names, a breaking change to it is \
 announced at least six months ahead, except a security or privacy fix \
-([versioning and deprecation policy]({_VERSIONING})). The other operations \
-serve the OPEN app and may change without notice; their tags say so.
+([versioning and deprecation policy]({_VERSIONING})). The contract can be \
+stable while the ratings are not final: a change to the numbers is not a \
+change to the contract. The other operations serve the OPEN app and may \
+change without notice; their tags say so.
 
 **Try it out** sends only GET requests on api.openpb.org, since every \
 request reaches real records, so the POST rating lookup and every write \
