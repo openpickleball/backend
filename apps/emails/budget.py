@@ -19,7 +19,8 @@ late in the UTC day, so it uses what the digests left.
 
 A warning is logged once a day when the count first reaches
 ``EMAIL_BUDGET_WARNING_PERCENT`` of the budget, and once when it reaches
-the budget. Log lines hold counts and error classes only.
+the budget. Log lines hold counts and error classes only. Each of the two also
+sends one Sentry event (``apps.emails.limit_alerts``, #955).
 
 A cache error never stops an email: ``count_send`` logs it by class and
 returns None. ``reserve_digest_send`` raises ``BudgetUnavailable`` on a
@@ -36,6 +37,9 @@ from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 from redis.exceptions import RedisError
+
+from apps.emails import limit_alerts
+from apps.emails.limit_alerts import LimitAlert
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +82,12 @@ def _incr(day: date) -> int:
 def warning_from() -> int:
     """The day's count from which the budget has a warning, in the log and on
     the Operations dashboard (#811)."""
-    percent = settings.EMAIL_BUDGET_WARNING_PERCENT
-    return math.ceil(settings.EMAIL_DAILY_BUDGET * percent / 100)
+    return warning_share(settings.EMAIL_DAILY_BUDGET)
+
+
+def warning_share(limit: int) -> int:
+    """The count from which any ``limit`` of emails has a warning."""
+    return math.ceil(limit * settings.EMAIL_BUDGET_WARNING_PERCENT / 100)
 
 
 def digest_share() -> int:
@@ -198,8 +206,9 @@ def note_deferred(
 
 
 def _warn(value: int, day: date) -> None:
-    """Log each warning the count ``value`` passed, once a UTC day. Never
-    raises: a cache error is logged by class."""
+    """Log each warning the count ``value`` passed, and send its alert, once a
+    UTC day. A cache error or a failed alert is logged by class. Only a soft
+    time limit passes through."""
     try:
         _warn_once(value, day)
     except _CACHE_ERRORS as exc:
@@ -214,10 +223,27 @@ def _warn_once(value: int, day: date) -> None:
         _flag_key("warned", day), 1, COUNTER_TTL_SECONDS
     ):
         logger.warning("Email budget: %s of %s daily sends used.", value, total)
+        limit_alerts.send(
+            LimitAlert.DAILY_WARNING,
+            period=day.isoformat(),
+            message=f"Email: {value} of {total} daily sends used on {day} (UTC).",
+            numbers={"used": value, "limit": total, "source": "open"},
+        )
     if value >= total and cache.add(_flag_key("reached", day), 1, COUNTER_TTL_SECONDS):
         logger.warning(
             "Email budget reached: %s of %s daily sends used; digests wait for "
             "the next day.",
             value,
             total,
+        )
+        limit_alerts.send(
+            LimitAlert.DAILY_REACHED,
+            period=day.isoformat(),
+            message=(
+                f"Email: the daily limit is reached, with {value} of {total} sends "
+                f"used on {day} (UTC). Match notice digests and rating change "
+                "emails wait for the next day. OPEN still tries to send every "
+                "other email."
+            ),
+            numbers={"used": value, "limit": total, "source": "open"},
         )

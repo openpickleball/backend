@@ -1,9 +1,10 @@
-"""Write the private export for the evaluation of the ratings (#789).
+"""Write the private export for the evaluation of the ratings (#789, #862).
 
 It writes ``matches.csv``, every match that counts, to a new directory, and
 with ``--purpose score`` also ``window_counts.json``, the chain counts of one
-window. ``apps.ratings.evaluation_export`` says what they hold, what they
-leave out, and what refuses a run. Only the maintainer runs it, by
+window, and ``estimates.csv``, the players' own estimated ratings.
+``apps.ratings.evaluation_export`` says what they hold, what they leave out,
+and what refuses a run. Only the maintainer runs it, by
 ``docs/runbooks/evaluation-export.md``: the files are identifiable personal
 data. Each run records one ``evaluation.export`` Audit Event.
 
@@ -54,7 +55,9 @@ def _read_key() -> str:
 class Command(BaseCommand):
     help = (
         "Write the counted matches for the evaluation of the ratings to a new "
-        "directory, and record the export. The files are personal data."
+        "directory, and record the export. An export for scoring also has the "
+        "window's chain counts and the players' own estimated ratings. The "
+        "files are personal data."
     )
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -129,6 +132,8 @@ class Command(BaseCommand):
         self.stdout.write(f"Matches exported: {counts.matches}")
         self.stdout.write(f"Different players in them: {counts.players}")
         self.stdout.write(f"Counted matches left out: {counts.left_out}")
+        if counts.estimates is not None:
+            self.stdout.write(f"Estimated ratings exported: {counts.estimates}")
         if counts.chains is None:
             return
         chains = counts.chains
