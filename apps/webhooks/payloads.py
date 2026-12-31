@@ -9,6 +9,11 @@ removed ``imported_reliability`` (#746, ADR 0150). A Webhook
 Test Event (#88, ADR 0138) also has ``test``, always true. No other event
 has it.
 
+The payloads are in the partner contract (ADR 0121, "Amendment"): when a
+new version comes, OPEN keeps sending the old one for at least six months.
+``apps/webhooks/tests/test_payload_contract.py`` pins every promised field
+and its type.
+
 A body holds OPEN Codes, rating values, and the partner's own
 ``external_id``, never a name, a platform player ID, a score, a reason, or
 who acted. A rating is never without its reliability, the old one
@@ -21,7 +26,7 @@ parameter set than the new one's is in other units, so it is not sent
 
 import json
 from datetime import datetime
-from typing import Any, Final, Literal
+from typing import Any, Final
 from uuid import UUID
 
 from django.core.serializers.json import DjangoJSONEncoder
@@ -67,7 +72,7 @@ class RatingUpdatedData(BaseModel):
     provisional: bool | None
     established: bool | None
     official: bool
-    demonstration: Literal[True]
+    demonstration: bool
     spec_version: str
     updated_at: datetime
     match: str | None
