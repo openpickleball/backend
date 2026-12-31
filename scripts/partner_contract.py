@@ -154,6 +154,11 @@ def _documents(base_tag: str, folder: Path) -> tuple[Path, Path]:
     except OSError as error:
         raise ContractError(f"{DOCUMENT} could not be read.") from error
     revision = _load(text, DOCUMENT)
+    # The release's own number moves with every release (#914). It is not a
+    # change to the contract, so oasdiff never sees it.
+    for document in (base, revision):
+        if isinstance(document.get("info"), dict):
+            document["info"]["version"] = "release"
     base_path = folder / "base.json"
     revision_path = folder / "revision.json"
     base_path.write_text(json.dumps(partner_document(base)), encoding="utf-8")
@@ -234,8 +239,8 @@ def changelog(base_tag: str | None, tag: str | None, oasdiff: str) -> str:
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
         raise ContractError(f"oasdiff failed with exit code {result.returncode}.")
-    # oasdiff's own title names `info.version`. Every release before v0.4.0
-    # says 0.1.0 there, so the title above names the tags instead.
+    # oasdiff's own title names `info.version`, which it is not given. The
+    # title above names the tag instead.
     lines = [
         line
         for line in result.stdout.splitlines()
