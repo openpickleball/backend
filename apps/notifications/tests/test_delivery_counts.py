@@ -1,7 +1,6 @@
 """Each run of the push task counts what became of its push (#811, ADR 0165).
 Counting never repeats, stops, or holds up a push. Made-up data only."""
 
-import time
 from typing import Any
 from unittest import mock
 
@@ -18,7 +17,7 @@ from apps.notifications.tests.push_service import FakePushService
 from apps.notifications.vapid import b64url
 from config import counters, delivery_counts, service_calls
 from config.delivery_counts import PushEnd
-from config.tests.broken_valkey import AT_MOST, FAULTS, Fault, broken_valkey
+from config.tests.broken_valkey import FAULTS, Fault, broken_valkey
 from config.tests.counter_store import CounterStore
 
 pytestmark = pytest.mark.django_db
@@ -143,15 +142,15 @@ def test_od18_a_broken_valkey_never_repeats_stops_or_holds_up_a_push(
 ) -> None:
     push_service.answers = [answer]
 
-    with broken_valkey(fault, settings, monkeypatch):
-        began = time.monotonic()
+    with broken_valkey(fault, settings, monkeypatch) as gave_up:
         result = tasks.deliver_push.delay(*_args(subscription))
-        took = time.monotonic() - began
 
     assert result.get() is None
     assert len(push_service.sent) == len(ends)
     assert PushSubscription.objects.exists() is stays
-    assert took < AT_MOST
+    # One write waited, for at most ``counters.WAIT_SECONDS``, and each later one
+    # of the run was paused.
+    assert len(gave_up) == 1
 
 
 @pytest.mark.parametrize("wrong", [SoftTimeLimitExceeded, RuntimeError])

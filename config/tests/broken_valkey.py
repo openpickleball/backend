@@ -1,8 +1,12 @@
 """A Valkey that refuses connections, and one that never answers (#811).
 
 Both are real sockets on this machine, and the counters get their real
-connection and their real limits back. So a test sees what a send task really
-waits.
+connection and their real limits back. So a test sees how often a send task
+really waits.
+
+It counts the waits and does not time the task, because a busy machine can stop
+a task for longer than a wait. ``test_counters.py`` proves how long one write may
+wait (``test_od18_a_write_waits_at_most_a_quarter_second_and_then_not_at_all``).
 """
 
 import socket
@@ -21,14 +25,21 @@ _SLOW_SECONDS = counters.SLOW_SECONDS
 
 type Fault = Literal["refuses", "hangs"]
 FAULTS: tuple[Fault, ...] = ("refuses", "hangs")
-# The one wait in 30 seconds, and what a busy machine may add to it.
-AT_MOST = _WAIT_SECONDS + 0.35
 
 
 @contextmanager
 def broken_valkey(
     fault: Fault, settings: Any, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[None]:
+) -> Iterator[list[str]]:
+    """Gives the error of each write that gave up. Only such a write waited: one
+    that comes during the pause returns at once, and none can work here."""
+    gave_up: list[str] = []
+    give_up = counters._Writer.give_up
+
+    def record(writer: counters._Writer, error: str) -> None:
+        gave_up.append(error)
+        give_up(writer, error)
+
     # Nothing accepts, so a client connects and then waits.
     with socket.create_server(("127.0.0.1", 0)) as server:
         settings.REDIS_URL = f"redis://127.0.0.1:{server.getsockname()[1]}/0"
@@ -38,6 +49,7 @@ def broken_valkey(
             patch.setattr(counters, "_connect", _CONNECT)
             patch.setattr(counters, "WAIT_SECONDS", _WAIT_SECONDS)
             patch.setattr(counters, "SLOW_SECONDS", _SLOW_SECONDS)
+            patch.setattr(counters._Writer, "give_up", record)
             counters.forget()
-            yield
+            yield gave_up
             counters.forget()

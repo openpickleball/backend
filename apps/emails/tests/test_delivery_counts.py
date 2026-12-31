@@ -1,7 +1,6 @@
 """The send task and the sweep count what became of each email (#811, ADR
 0165). Counting never repeats, stops, or holds up a send. Made-up data only."""
 
-import time
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
@@ -25,7 +24,7 @@ from apps.emails.tasks import (
 from apps.emails.tests import backends
 from config import counters, delivery_counts, service_calls
 from config.delivery_counts import EmailEnd, EmailGroup
-from config.tests.broken_valkey import AT_MOST, FAULTS, Fault, broken_valkey
+from config.tests.broken_valkey import FAULTS, Fault, broken_valkey
 from config.tests.counter_store import CounterStore
 
 pytestmark = pytest.mark.django_db
@@ -215,10 +214,8 @@ def test_od18_a_broken_valkey_never_repeats_stops_or_holds_up_a_send(
     row = _row()
     _script(error)
 
-    with broken_valkey(fault, settings, monkeypatch):
-        began = time.monotonic()
+    with broken_valkey(fault, settings, monkeypatch) as gave_up:
         _run(row, stays)
-        took = time.monotonic() - began
         assert backends.ScriptedBackend.calls == calls
         assert QueuedEmail.objects.exists() is stays
         # A second message for the row sends nothing.
@@ -226,8 +223,9 @@ def test_od18_a_broken_valkey_never_repeats_stops_or_holds_up_a_send(
 
     assert backends.ScriptedBackend.calls == calls
     assert len(mail.outbox) == (error in (None, _server_error))
-    # Both writes of a run, and those of its retry, wait once together.
-    assert took < AT_MOST
+    # The two writes of a run, and those of its retry, wait once together, for at
+    # most ``counters.WAIT_SECONDS``. Each later one was paused.
+    assert len(gave_up) == 1
 
 
 @pytest.mark.parametrize("wrong", [SoftTimeLimitExceeded, RuntimeError])
@@ -283,13 +281,13 @@ def test_a_broken_valkey_does_not_stop_the_sweep(
     for template in ("account/email/a", "matches/email/b", "clubs/email/c"):
         _row(template, age=timedelta(days=4))
 
-    with broken_valkey(fault, settings, monkeypatch):
-        began = time.monotonic()
+    with broken_valkey(fault, settings, monkeypatch) as gave_up:
         assert sweep_queued_emails() == {"deleted": 3, "requeued": 0}
-        took = time.monotonic() - began
 
     assert not QueuedEmail.objects.exists()
-    assert took < AT_MOST
+    # One write waited, for at most ``counters.WAIT_SECONDS``, and each later one
+    # of the run was paused.
+    assert len(gave_up) == 1
 
 
 @pytest.mark.django_db(transaction=True)
