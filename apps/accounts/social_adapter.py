@@ -243,9 +243,10 @@ def provider_proven_by_session(
 def disconnect_providers_after_reset(
     account: Any, *, keep: tuple[str, str] | None
 ) -> None:
-    """Disconnect the provider accounts of ``account`` after a password
-    reset from a key (decision 3, ADR 0151), recording one
-    ``social.disconnect`` event per provider account before its delete.
+    """Disconnect the provider accounts of ``account`` in a password reset
+    from a key (decision 3, ADR 0151), recording one ``social.disconnect``
+    event per provider account before its delete. Call it before allauth's
+    own reset, which deletes some of them with no event (#974).
 
     Someone who knew the password could have connected their own provider
     account, which signs in alone; the mailbox owner's reset locks them
