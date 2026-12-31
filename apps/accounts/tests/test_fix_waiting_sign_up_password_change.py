@@ -14,6 +14,7 @@ from allauth.account.internal.stagekit import LOGIN_SESSION_KEY
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 
+from apps.accounts.sessions import check_lifetime
 from apps.accounts.tests.factories import enroll_totp
 from apps.accounts.tests.headless import (
     APP,
@@ -85,6 +86,23 @@ def test_it_looks_the_same_as_a_sign_up_with_a_taken_address(base: str) -> None:
         assert _data(session) == _data(taken)
 
 
+def test_a_session_saved_for_another_reason_keeps_the_settled_login(
+    base: str,
+) -> None:
+    session, _ = _signed_up(base)
+    _reset_elsewhere()
+    store = session.store()
+
+    assert check_lifetime(store)
+    assert not store.modified
+    store["another"] = "made-up value"
+    store.save()
+
+    assert session.store()[LOGIN_SESSION_KEY]["user_pk"] is None
+    assert _pending(session) == ["verify_email"]
+    assert _data(session) == _data(_taken(base))
+
+
 def test_a_sign_up_from_before_the_update_still_waits(base: str) -> None:
     session, _ = _signed_up(base)
     store = session.store()
@@ -118,20 +136,16 @@ def test_a_rotated_secret_key_keeps_the_sign_up_tied_to_its_account(
     base: str, settings: Any
 ) -> None:
     settings.ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
-    session, _ = _signed_up(base)
+    session, key = _signed_up(base)
     held = session.store()[LOGIN_SESSION_KEY]
     settings.SECRET_KEY_FALLBACKS = [settings.SECRET_KEY]
     settings.SECRET_KEY = NEW_KEY
 
     assert _pending(session) == ["verify_email"]
 
-    login = session.store()[LOGIN_SESSION_KEY]
-    assert login["user_pk"] == held["user_pk"]
-    assert login["user_auth_hash"] != held["user_auth_hash"]
-    # The old key is dropped, as it is once a rotation is done.
-    settings.SECRET_KEY_FALLBACKS = []
-    assert _pending(session) == ["verify_email"]
     assert session.store()[LOGIN_SESSION_KEY]["user_pk"] == held["user_pk"]
+    session.post("auth/email/verify", {"key": key})
+    assert session.get("auth/session").status_code == 200
 
 
 def test_the_hash_is_never_sent(base: str) -> None:

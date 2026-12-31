@@ -19,8 +19,8 @@ the OPEN API use. A signed-in session that has no times yet (made before
 
 A login that waits (for a second factor, or for its email) is not a
 signed-in session, but it names an Account. When that Account is gone or
-its password changed, allauth ends the wait. ``check_lifetime`` first
-keeps the waits that must go on (``settle_waiting_login``, #974).
+its password changed, the wait ends, but for the ones that must go on:
+``check_lifetime`` settles that first (``settle_waiting_login``, #974).
 
 An Account with any Organizer membership or Club Role uses the shorter
 ``ORGANIZER_SESSION_MAX_AGE_DAYS`` and ``ORGANIZER_SESSION_IDLE_DAYS``
@@ -161,9 +161,15 @@ def settle_waiting_login(session: SessionBase) -> None:
     so this one becomes the same: it names no Account, and can sign in
     nobody.
 
+    Both changes are made in the stored dict itself, which does not mark
+    the session modified, and are worked out again on each read. A
+    modified session would set the session cookie, which the answer to a
+    taken address does not. A session saved for another reason keeps them.
+
     At any other step, a login whose Account is gone ends here. allauth
     would keep one that has no hash, because an Account that is gone has
-    none either, and then fail on listing its methods.
+    none either, and then fail on listing its methods. That marks the
+    session modified, so it is saved.
 
     It reads the database only while a login that names an Account waits,
     and takes no lock. Never log the hash.
@@ -177,18 +183,12 @@ def settle_waiting_login(session: SessionBase) -> None:
     current = get_user_auth_hash(account)
     if current is not None and held == current:
         return
-    # A new dict each time, so the session is marked modified.
     if matches_user_auth_hash(account, held):
-        session[LOGIN_SESSION_KEY] = {**login, "user_auth_hash": current}
+        login["user_auth_hash"] = current
         return
     stages = login.get("state", {}).get("stages", {})
     if stages.get("current") == EmailVerificationStage.key:
-        session[LOGIN_SESSION_KEY] = {
-            **login,
-            "user_pk": None,
-            "user_auth_hash": None,
-            "signal_kwargs": None,
-        }
+        login.update(user_pk=None, user_auth_hash=None, signal_kwargs=None)
     elif account is None:
         # allauth reads only the request's session, and an app token's
         # session is looked up before any request holds it.
@@ -201,7 +201,7 @@ def check_lifetime(session: SessionBase, *, touch: bool = True) -> bool:
     """Whether ``session`` may still be used: False once it has ended.
 
     It first settles a waiting login (``settle_waiting_login``), which
-    marks the session modified when it changes the login.
+    marks the session modified only when it ends the login.
     Beyond that, a session that is not signed in is not checked. One with
     no times, or times that are not whole numbers, gets fresh ones. Last
     seen moves when it is ``SESSION_SEEN_REFRESH_SECONDS`` old or more,
