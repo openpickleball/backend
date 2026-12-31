@@ -26,6 +26,7 @@ from allauth.core.internal.httpkit import add_query_params
 from allauth.urls import build_provider_urlpatterns
 from django.conf import settings
 from django.contrib.sessions.backends.base import UpdateError
+from django.contrib.sessions.exceptions import SessionInterrupted
 from django.http import HttpResponseRedirect
 from django.urls import URLPattern, URLResolver, include, path, re_path
 from django.urls.resolvers import RoutePattern
@@ -65,7 +66,8 @@ def _overtaken(view: Callable[..., Any]) -> Callable[..., Any]:
     A reload during the token exchange sends the callback twice, and a
     sign-out in another tab or a password change can end the session while
     the provider is asked. ``apps.accounts.social_callback`` then raises
-    ``UpdateError`` and has written nothing.
+    ``UpdateError`` and has written nothing. allauth's own save of the
+    login's state raises ``SessionInterrupted`` for the same thing (#974).
 
     The session cookie is neither set nor deleted, even when the session
     was gone before the callback arrived: the browser may already hold the
@@ -83,7 +85,7 @@ def _overtaken(view: Callable[..., Any]) -> Callable[..., Any]:
             if sent and session_key is None:
                 raise UpdateError
             return view(request, *args, **kwargs)
-        except UpdateError:
+        except (UpdateError, SessionInterrupted):
             # Do not read the session after this.
             unread_session(request, session_key or sent)
             return _back_to_the_web_app("unknown")
