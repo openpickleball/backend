@@ -11,7 +11,8 @@ purpose and security contact are read-only once given (#430), and
 the open production access request is shown read-only and filtered.
 Approval, the Scope Set, the Log in with OPEN approval (#75), the
 direct submission approval (#554), and the rest of the review state are
-read-only: ten actions change them through
+read-only, and so is whether it is an AI assistant (#942): twelve actions
+change them through
 the approval service (``apps.partners.approval``, #29), each with a typed
 reason, shown only to an Account with
 ``partners.review_partnerapplication``. The trial of an application
@@ -35,8 +36,13 @@ never opened that page, or whose entry was pushed out or lost to two
 tabs writing the session at once, is held to the list's version only. The service refuses a row whose version changed
 since, and a row posted without one (such as one selected with "select
 all" across pages) is refused here. Both warn by ``client_id`` with fixed
-text; the rest of the selection goes through. The other six actions take
+text; the rest of the selection goes through. The other eight actions take
 no version.
+
+An AI assistant (#942, ADR 0159) is approved with the Scope Set left
+blank: approve then goes through for the assistants in the selection and
+warns for each other row. Its client type and requested Scope Set are
+read-only.
 
 App reviews (#560) are read-only here too. A moderator clears open ones
 with a typed reason
@@ -50,6 +56,7 @@ that it is not shown.
 
 from collections.abc import Callable
 from datetime import UTC
+from functools import partial
 from typing import Any
 
 from django import forms
@@ -98,6 +105,7 @@ from apps.partners.approval import (
     reject_application,
     review_version,
     revoke_application,
+    set_assistant,
     set_scope_set,
     suspend_application,
     unsuspend_application,
@@ -105,6 +113,7 @@ from apps.partners.approval import (
     withdraw_linking,
 )
 from apps.partners.models import (
+    ASSISTANT_FIELDS,
     DIRECT_FIELDS,
     LINKING_FIELDS,
     NOT_IN_FULL_SAVE,
@@ -175,6 +184,9 @@ _REVIEWED_LINKS = ("user", "organizer")
 # pending first one (#75): the linking review vetted where codes go and
 # that the client keeps a secret.
 _LINKING_REVIEWED = ("redirect_uris", "client_type")
+# Read-only on an AI assistant (#942): the approval service set them with
+# the mark, and a check constraint holds them.
+_ASSISTANT_SHAPE = ("client_type", "requested_scope_set")
 # Registration data, read-only once given (#430, the owner's decision 3);
 # staff may fill an empty one on an application made before #430 while
 # its owner is active, never after Account deletion cleared it. The requested Scope Set stays editable (see
@@ -354,6 +366,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "client_id",
         "name",
         "organizer",
+        "is_assistant",
         "client_type",
         "authorization_grant_type",
         "is_sandbox",
@@ -371,6 +384,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "production_requested_at",
         "requested_scope_set",
         "scope_set",
+        *ASSISTANT_FIELDS,
         "client_type",
         "authorization_grant_type",
         "registration_source",
@@ -383,6 +397,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "registration_source",
         "cimd_expires_at",
         "is_sandbox",
+        *ASSISTANT_FIELDS,
         "sharing_rules_accepted_at",
         "approval_check",
         "approved_at",
@@ -410,6 +425,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "unsuspend_selected",
         "revoke_selected",
         "set_scope_set_selected",
+        "mark_assistant_selected",
+        "unmark_assistant_selected",
         "approve_linking_selected",
         "withdraw_linking_selected",
         "approve_direct_selected",
@@ -502,6 +519,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         ever approved, players may see it, and staff must be able to
         correct it once its direct approval is withdrawn.
 
+        The client type and the requested Scope Set of an AI assistant
+        (#942): it is a public client with no Scope Set.
+
         ``save_model`` reads these again on the stored row, so a field
         listed here is also safe from a save that overlaps the change that
         made it read-only.
@@ -526,6 +546,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         ):
             # The Log in with OPEN review relied on them (#75).
             fields = (*fields, *_LINKING_REVIEWED)
+        if obj is not None and obj.is_assistant:
+            fields = (*fields, *_ASSISTANT_SHAPE)
         if obj is not None and obj.first_approved_at is not None:
             # A platform's pending first approval approved these (#631):
             # the second moderator completes what the first saw.
@@ -803,21 +825,31 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     def approve_selected(
         self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
     ) -> None:
+        """Approve with the chosen Scope Set, or, with none chosen, the AI
+        assistants in the selection (#942): any other row then gets the
+        warning, once for the whole action when there is no assistant."""
         scope_set = _scope_set(request)
-        if scope_set is None:
+        blank = not request.POST.get("scope_set")
+        if scope_set is None and not (
+            blank and queryset.filter(is_assistant=True).exists()
+        ):
             self.message_user(request, SCOPE_SET_PROBLEM, level=messages.WARNING)
             return
-        outcomes = self._apply(
-            request,
-            queryset,
-            lambda app, actor, reason: approve_application(
-                app,
+
+        def approve(
+            application: PartnerApplication, actor: Any, reason: str
+        ) -> ApprovalOutcome:
+            if scope_set is None and not application.is_assistant:
+                raise ApprovalRefused(SCOPE_SET_PROBLEM)
+            return approve_application(
+                application,
                 actor=actor,
-                scope_set=scope_set,
+                scope_set=scope_set or ScopeSet.NONE,
                 reason=reason,
-                reviewed=_reviewed(request, app),
-            ),
-        )
+                reviewed=_reviewed(request, application),
+            )
+
+        outcomes = self._apply(request, queryset, approve)
         approved = outcomes.count(ApprovalOutcome.APPROVED)
         first = outcomes.count(ApprovalOutcome.FIRST_RECORDED)
         if first:
@@ -889,6 +921,30 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         count = changed.count(True)
         if count:
             self.message_user(request, f"Scope Set changed on {count} application(s).")
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Mark as an AI assistant")
+    def mark_assistant_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(
+            request,
+            queryset,
+            partial(set_assistant, assistant=True),
+            "marked as an AI assistant",
+        )
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Mark as not an AI assistant")
+    def unmark_assistant_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(
+            request,
+            queryset,
+            partial(set_assistant, assistant=False),
+            "marked as not an AI assistant",
+        )
 
     @audited_by_service
     @admin.action(
