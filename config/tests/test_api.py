@@ -1,7 +1,10 @@
 """Tests for the django-ninja API mounted at /api/v1/ (issue #5)."""
 
 import json
+import re
+import tomllib
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +24,7 @@ from config.api import OpenNinjaAPI, api
 from config.api_errors import ErrorResponse
 
 OPENAPI_URL = "/api/v1/openapi.json"
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 def _openapi_document(client: Client) -> dict[str, Any]:
@@ -37,12 +41,31 @@ def test_openapi_json_is_valid_openapi_3(client: Client) -> None:
     validate(document)
 
 
+def _project_version() -> str:
+    text = (BASE_DIR / "pyproject.toml").read_text(encoding="utf-8")
+    version: str = tomllib.loads(text)["project"]["version"]
+    return version
+
+
 def test_openapi_info(client: Client) -> None:
     info = _openapi_document(client)["info"]
 
     assert info["title"] == "OPEN API"
-    assert info["version"] == "0.1.0"
+    # The release version, written once, in pyproject.toml (#914).
+    assert info["version"] == _project_version()
     assert info["description"].strip()
+
+
+def test_the_committed_document_has_the_release_version() -> None:
+    text = (BASE_DIR / "openapi" / "openapi.json").read_text(encoding="utf-8")
+
+    assert json.loads(text)["info"]["version"] == _project_version()
+
+
+def test_the_release_version_makes_a_release_tag() -> None:
+    # release.yml compares "v" and this with the tag, vX.Y.Z.
+    number = r"(0|[1-9][0-9]*)"
+    assert re.fullmatch(rf"{number}\.{number}\.{number}", _project_version())
 
 
 def test_docs_page_renders(client: Client) -> None:
