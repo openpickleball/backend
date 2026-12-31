@@ -50,11 +50,14 @@ from apps.accounts.tests.social import error_of
 from apps.accounts.tests.social_overlap import (
     EMAIL,
     OtherRequest,
+    assert_admin_set_password_recorded,
     assert_overtaken,
+    either_session_order,
     is_signed_in,
     other_session_id,
     remove_audit_rows,
     same_browser,
+    save_session_after,
     signed_in,
     verified_player,
     while_google_answers,
@@ -245,8 +248,12 @@ def test_a_callback_waits_for_the_end_of_its_session_and_is_refused(
     assert not is_signed_in(session)
 
 
+@either_session_order
 def test_setting_a_password_and_ending_that_admin_session_deadlock_with_nothing(
-    monkeypatch: pytest.MonkeyPatch, settings: Any
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+    ended_first: bool,
+    answers: tuple[int, ...],
 ) -> None:
     """The admin's set-password page holds the staff Account and the acting
     session's row, so the session's end waits for the Account (#833)."""
@@ -270,6 +277,8 @@ def test_setting_a_password_and_ending_that_admin_session_deadlock_with_nothing(
         "end_sessions_after_password_change",
         end_sessions_then_let_the_other_wait,
     )
+    if ended_first:
+        save_session_after(monkeypatch, end)
     url = reverse("admin:auth_user_password_change", args=[target.pk])
     passwords = {"password1": NEW_PASSWORD, "password2": NEW_PASSWORD}
 
@@ -277,8 +286,11 @@ def test_setting_a_password_and_ending_that_admin_session_deadlock_with_nothing(
         url, {"usable_password": "true", **passwords}, headers=acting._headers()
     )
 
-    assert response.status_code == 302
     assert end.result() == 200
     assert end.waited
+    assert response.status_code in answers
     target.refresh_from_db()
     assert target.check_password(NEW_PASSWORD)
+    assert not is_signed_in(acting)
+    assert_admin_set_password_recorded(target)
+    assert AuditEvent.objects.filter(action=AuditAction.SESSION_END).count() == 1
