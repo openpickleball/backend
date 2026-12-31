@@ -224,6 +224,7 @@ PARTNER_FIELD_CODES: Final = (
     "game_after_decided",
     "invalid",
     "invalid_choice",
+    "invalid_played_at",
     "invalid_score",
     "match_count",
     "match_type_required",
@@ -234,6 +235,7 @@ PARTNER_FIELD_CODES: Final = (
     "not_decided",
     "not_won_by_two",
     "outside_event_dates",
+    "played_at_not_on_played_on",
     "played_past_target",
     "player_on_both_teams",
     "player_reference",
@@ -250,6 +252,7 @@ PARTNER_FIELD_CODES: Final = (
     "unknown_event",
     "unknown_player",
     "unmapped_player",
+    "utc_offset_required",
     "webhook_url",
     "whitespace",
 )

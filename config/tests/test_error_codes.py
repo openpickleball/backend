@@ -178,11 +178,16 @@ def _constants(tree: ast.Module) -> dict[str, str]:
 
 def _field_codes(tree: ast.Module) -> set[str]:
     """Field codes: ``MatchIssue``'s second argument,
-    ``PydanticCustomError``'s first, ``_refused``'s second (each a literal
-    or a module-level constant), the ``type`` of a dict error item with a
+    ``PydanticCustomError``'s and ``StartTimeError``'s first,
+    ``_refused``'s second (each a literal or a module-level constant), the ``type`` of a dict error item with a
     ``loc``, a str assigned to ``code``, and the first item of a returned
     tuple that starts with a str (a ``(code, message)`` pair)."""
-    positions = {"MatchIssue": 1, "PydanticCustomError": 0, "_refused": 1}
+    positions = {
+        "MatchIssue": 1,
+        "PydanticCustomError": 0,
+        "StartTimeError": 0,
+        "_refused": 1,
+    }
     constants = _constants(tree)
 
     def text(node: ast.AST) -> str | None:
@@ -296,6 +301,7 @@ def test_field_code_scan_is_not_vacuous() -> None:
         "reason_required",
         "missing",
         "too_short",
+        "utc_offset_required",
     } <= found
 
 
