@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-26
 - Amended by: [ADR 0057](0057-organizer-and-club-admin-security.md) (an Account with an Organizer membership or Club Role uses shorter session lifetimes, and a removal of TOTP or passkeys, which ends the other sessions, is refused when it would leave the Account with no method while it is the last Organizer admin with MFA)
-- Amended by: issue #974, 2026-12-31 (allauth 65.23 itself ends a login that waits, at any step, when the password changed or the Account is gone; OPEN keeps its own check under the Account lock, keeps a waiting login through a secret key rotation, and turns a sign-up that waits for its email into one that names no Account, so it looks like a sign-up with a taken address)
+- Amended by: issue #974, 2026-12-31 (allauth 65.23 itself ends a login that waits, at any step, when the password changed or the Account is gone, unless it was stored without a hash; OPEN ends that one when the Account is gone, keeps its own check under the Account lock, keeps a waiting login through a secret key rotation, and turns a sign-up that waits for its email into one that names no Account, so it looks like a sign-up with a taken address)
 
 ## Context
 

@@ -23,11 +23,11 @@ clients, ahead of allauth's URLconf.
   which would delete some of them unaudited (#974), then one
   ``password.change`` Audit Event, the removal of every passkey (audited,
   ADR 0056; staff and superusers keep theirs, #466, ADR 0158), and the
-  end of every session of the Account, in one transaction. One provider account stays when the Account had no
-  password and the reset came from a browser signed in through it
-  (``provider_proven_by_session``, #768). It answers after the
-  sessions ended, so a session signed in to the Account is told it is
-  signed out.
+  end of every session of the Account, in one transaction. One provider
+  account stays when the Account had no password and the reset came from
+  a browser signed in through it (``provider_proven_by_session``, #768).
+  It answers after the sessions ended, so a session signed in to the
+  Account is told it is signed out.
 
 A refused input changes nothing and records nothing: allauth answers it
 before ``post`` runs, and ``ResetPasswordView`` answers a key that no

@@ -1,10 +1,9 @@
 """Which waiting logins go on when an Account is deleted (#882).
 
 Before 65.23, allauth never ended a login whose Account was gone, and
-OPEN's check ended the ones at the MFA step. Now allauth ends them at any
-step, and OPEN keeps the ones that wait for their email
-(``settle_waiting_login``, #974). The same logins go on. Made-up data
-only.
+OPEN's check ended the ones at the MFA step. Now ``settle_waiting_login``
+(#974) keeps the ones that wait for their email and ends the others. The
+same logins go on. Made-up data only.
 """
 
 from typing import Any

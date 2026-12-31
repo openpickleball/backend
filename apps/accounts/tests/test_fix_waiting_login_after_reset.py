@@ -4,9 +4,9 @@ changes (#801, ADR 0047).
 Before 65.23, allauth kept a waiting login in the session with the
 Account's id only, so a valid code finished it even when the password it
 began with was reset meanwhile. Now allauth ends it too, and OPEN still
-checks under the Account's lock. It must answer like a login that never began: no code
-is used up, nothing is recorded, and the player can start again. Made-up
-data only.
+checks under the Account's lock. It must answer like a login that never
+began: no code is used up, nothing is recorded, and the player can start
+again. Made-up data only.
 """
 
 from typing import Any
