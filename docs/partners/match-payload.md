@@ -8,7 +8,7 @@ The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads,
 
 ## Version
 
-This is version 1 of the format. The API path version, `/api/v1/`, carries it. A breaking change gets a new version. OPEN never changes what an existing field means. A new optional field is not a breaking change.
+This is version 1 of the format. The API path version, `/api/v1/`, carries it. A breaking change gets a new version. OPEN never changes what an existing field means. A new optional field is not a breaking change. The format is in the partner contract, and the [versioning and deprecation policy](../adr/0121-partner-api-versioning-and-deprecation.md) says when that promise starts.
 
 ## One schema, three paths
 
