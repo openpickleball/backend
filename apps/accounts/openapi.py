@@ -275,7 +275,9 @@ _MFA_CHANGE_401 = (
     "recovery code, or `auth/webauthn/reauthenticate` with a passkey (the "
     "`mfa_reauthenticate` flow, the only flow this 401 lists). A password "
     "reauthentication is not enough. An Account setting up its first "
-    "method needs a recent reauthentication of any kind.\n"
+    "method needs a recent reauthentication of any kind. A staff Account that "
+    "has a passkey may need the passkey itself to add or remove one: the "
+    "flow's `types` is then `webauthn` alone, and a code is not enough.\n"
 )
 
 

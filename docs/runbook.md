@@ -351,7 +351,9 @@ A password reset never removes the TOTP or the passkeys of a staff member or a s
 - With a recovery code and the password: they sign in with both and set up a new method in the app.
 - With a security key that has no PIN: they set a PIN on the key, or use a code.
 
-Someone who lost the method and the recovery codes is locked out. A person with console access then removes the lost method. This leaves the Account protected by its password alone until a new method is set up, so an attacker would ask for the same thing.
+While `ADMIN_REQUIRE_PASSKEY` is on, this changes. A code from an authenticator app or a recovery code still signs in to the app, but it does not open the admin, and it can neither add a passkey nor remove the lost one. Another passkey does all of that. Someone with no passkey left to use needs the steps below.
+
+Someone who lost the method and the recovery codes is locked out. So is someone whose only passkey is lost while `ADMIN_REQUIRE_PASSKEY` is on. A person with console access then removes the lost method. This leaves the Account protected by its password alone until a new method is set up, so an attacker would ask for the same thing.
 
 1. Check who is asking, on a call where you see and know the person, or face to face. Never act on an email or a message alone. If you are not sure, or the device was stolen rather than lost, first have a superuser turn off `is_active` on the Account.
 2. Stay on the call, so they can set up the new method at once.
@@ -369,7 +371,33 @@ It removes every passkey (or the authenticator app), and the recovery codes when
 4. Have the person sign in to the app with their password, set up a new method, and save the new recovery codes. If they lost the password too, they reset it by email first. If you turned off `is_active`, turn it on just before this step.
 5. Check in the audit log that the Account has the `mfa.change` events you expect: `removed` with no actor and your reason, then `added` by the Account a moment later. If someone else added a method first, turn off `is_active` at once and follow [incident response](security/incident-response.md).
 
-Two passkeys on different devices, or a passkey and an authenticator app, avoid all of this. Before `ADMIN_WEBAUTHN_ORIGIN` is cleared, make sure that a superuser has an authenticator app: the admin then takes only codes.
+Two passkeys on different devices avoid all of this. So does a passkey and an authenticator app, but only while `ADMIN_REQUIRE_PASSKEY` is off. Before `ADMIN_WEBAUTHN_ORIGIN` is cleared, turn `ADMIN_REQUIRE_PASSKEY` off, or the deploy fails, and make sure that a superuser has an authenticator app: the admin then takes only codes.
+
+Anyone with access to the hosting account can use the console, so they can reset any staff Account. Protect that access at least as well as the admin: a passkey or a security key, and recovery codes that are not only on the device that holds the passkey.
+
+### Require a passkey for staff in the admin
+
+With `ADMIN_REQUIRE_PASSKEY` on, the admin takes only a passkey (ADR 0158, #979). A code can be typed into a fake page, and a passkey cannot. It is off until somebody turns it on. Turning it on locks out every staff member who has no passkey, so check first.
+
+Before you turn it on:
+
+1. The release with this setting is deployed, and `ADMIN_WEBAUTHN_ORIGIN` is set in production.
+2. Each staff member has added a passkey in the OPEN app, and has opened the production admin with it. Two passkeys on different devices are best, so a lost one locks nobody out.
+3. In a console on the `web` component, run `python manage.py check_staff_passkeys`. It changes nothing. It lists the active staff and superusers who have no passkey, or have one that was never used, and ends with an error when there are any. Do not go on until it ends without one. It cannot tell whether a passkey was used in the admin or in the app, so still ask each person about step 2.
+
+The command names an Account only by a number. It is the number in the address of the Account's page in the admin: `<ADMIN_URL>accounts/user/<number>/change/`.
+
+To turn it on:
+
+1. Open the admin with a passkey, and keep that page open until the end.
+2. Set `ADMIN_REQUIRE_PASSKEY=true` in the live app's variables, as in the README's "A spec change" ([Releases and deploys](../README.md#releases-and-deploys)). This starts a deploy.
+3. In a private window, open the admin's login page and enter your email and password. The page must then ask for the passkey, and never for a code. Use the passkey. The admin must open.
+4. Run the command again. It must say `ADMIN_REQUIRE_PASSKEY: on`.
+5. Open a pull request that adds the variable to `.do/production.yaml`. The Deploy workflow does not read that file, but the two should agree, so the next person who compares them is not misled.
+
+To turn it off, for example when nobody can open the admin: set `ADMIN_REQUIRE_PASSKEY` to `false` in the live app's variables, or remove it, the same way. This needs only access to the hosting account. After the deploy, a code opens the admin again for staff with an authenticator app. Then change `.do/production.yaml` too. Staff whose only method is a lost passkey still need [the steps above](#a-staff-member-lost-their-two-factor-method).
+
+Do not clear `ADMIN_WEBAUTHN_ORIGIN` while it is on. The app refuses to start without it, so the deploy fails in the `migrate` job and the release before it keeps serving.
 
 ### A scheduled job is late or failing
 
@@ -462,7 +490,7 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
    - "The host name was not found": OPEN's name lookup is failing, or the receiver of a webhook is gone. See step 3.
    - "The address is not public": somebody tries to make OPEN call an internal address. OPEN refused it.
    - "Staff without two-factor": a staff member has no method that opens the admin. The admin gives nobody staff access without one, so the method was removed later, or the access came from a console.
-     - They sign in to the OPEN app and set up an authenticator app or a passkey. While `ADMIN_WEBAUTHN_ORIGIN` is empty, only an authenticator app opens the admin.
+     - They sign in to the OPEN app and set up an authenticator app or a passkey. While `ADMIN_WEBAUTHN_ORIGIN` is empty, only an authenticator app opens the admin. While `ADMIN_REQUIRE_PASSKEY` is on, only a passkey does, and staff with only an authenticator app are counted here too.
      - If nobody knows why the method is gone, look at the Audit Events with the action `mfa.change`.
 3. If most refused outbound requests say "The host name was not found", a failing name lookup is likelier than an attack. Each retry of a webhook event counts again, so a few events can make many. Look at the tries in the admin under "Webhook deliveries" (see [A partner says webhook events do not arrive](#a-partner-says-webhook-events-do-not-arrive)). When only some endpoints fail with `dns`, their receivers are gone or their DNS is wrong, and the partner fixes that. When the Services tab shows that OPEN cannot connect to other services either, the name lookup of App Platform is failing: check [DigitalOcean's status](https://status.digitalocean.com).
 4. Many failed two-factor codes are the most serious sign: whoever sends them is past the first step. They have a password that works or a Google or Facebook sign-in, or they use a session that is already signed in.
