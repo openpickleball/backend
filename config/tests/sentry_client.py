@@ -22,6 +22,8 @@ class Captured(Transport):
     envelopes: ClassVar[list[Envelope]] = []
 
     def capture_envelope(self, envelope: Envelope) -> None:
+        # As the real transport does.
+        open_sentry.scrub_envelope_headers(envelope)
         self.envelopes.append(envelope)
 
 
@@ -51,7 +53,7 @@ def captured_sentry(
     Captured.envelopes = []
 
     def init(**options: Any) -> None:
-        real_init(**options, transport=Captured)
+        real_init(**{**options, "transport": Captured})
 
     monkeypatch.setattr(sentry_sdk, "init", init)
     open_sentry.init_sentry(

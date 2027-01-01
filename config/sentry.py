@@ -24,6 +24,10 @@ turned off by name):
   ``[Filtered]``;
 - in every remaining string, email addresses, bearer tokens,
   ``name=value`` secrets, and IPv4 addresses are replaced;
+- the admin's path (``ADMIN_URL``, ADR 0045) is written ``/[admin]``, as in
+  the logs, except in the place of an error in the code (a file, module, or
+  function name). No hook sees an envelope's headers, so ``OpenTransport``
+  does the same for the transaction name in them;
 - a log is the message of the record's runtime line, with its request or
   task, its status code, and its exception's class
   (``config.logging.SafeRecordFilter``, ADR 0183), never an extra, a
@@ -38,12 +42,17 @@ SQL spans and breadcrumbs carry the query text with placeholders only:
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import suppress
+from functools import lru_cache
 from typing import Any, Final, cast
 from urllib.parse import urlsplit
 
 import sentry_sdk
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest
+from sentry_sdk.envelope import Envelope
 from sentry_sdk.integrations.boto3 import Boto3Integration
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.django import DjangoIntegration
@@ -52,6 +61,7 @@ from sentry_sdk.integrations.logging import (
     ignore_logger,
     ignore_logger_for_events,
 )
+from sentry_sdk.transport import HttpTransport
 from sentry_sdk.types import Event, Hint, Log, SpanJSON
 
 FILTERED: Final = "[Filtered]"
@@ -188,13 +198,24 @@ _MAX_TEXT: Final = 16384
 
 def scrub_text(text: str) -> str:
     """Replace emails, tokens, named secrets, IP addresses, Log in with OPEN
-    consent handles, and rating card tokens in text."""
+    consent handles, rating card tokens, and the admin's path in text."""
+    # Paths go before every other rule, and before the cut: one that changed
+    # or cut off part of a path or a token would hide the rest of it.
+    return _scrub_rest(_without_private_paths(text))
+
+
+def _scrub_code_location(text: str) -> str:
+    """``scrub_text`` for a file, module, or function name, which keeps the
+    admin's path: that can be an ordinary word, such as ``operations/``, and
+    Sentry groups events by these names."""
+    return _scrub_rest(without_path_tokens(text))
+
+
+def _scrub_rest(text: str) -> str:
+    """The rules of ``scrub_text`` after the ones for paths."""
     if len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + " [truncated]"
-    # Before every other rule: one that changed part of a path or a token
-    # would hide the rest of it from this one.
-    text = without_path_tokens(text)
-    # Then emails: an address on an IP host goes whole. IPv4 before
+    # Emails first: an address on an IP host goes whole. IPv4 before
     # IPv6, so a mapped address loses every octet.
     text = _EMAIL.sub(FILTERED, text)
     text = _IPV4.sub(FILTERED, text)
@@ -229,7 +250,7 @@ def _scrub(value: Any) -> Any:
         return scrub_text(value)
     if isinstance(value, Mapping):
         return {
-            key: (
+            without_admin_path(key) if isinstance(key, str) else key: (
                 FILTERED
                 if isinstance(key, str) and _is_sensitive_key(key)
                 else _scrub(item)
@@ -273,14 +294,80 @@ def without_path_tokens(text: str) -> str:
     return _SECRET_PATH.sub(lambda match: f"{match.group(1)}/{FILTERED}", text)
 
 
+# A slash as text can hold it: plain, or URL-encoded once or more.
+_SLASH: Final = r"(?:/|%(?:25){0,8}2F)"
+# Where a path can start without its first slash: not inside a word, but
+# after an encoded character or an escape such as "\n".
+_PATH_START: Final = r"(?:(?<![\w-])|(?<=%[0-9A-F]{2})|(?<=\\[nrt]))"
+
+
+@lru_cache(maxsize=8)
+def _admin_path_pattern(stem: str) -> re.Pattern[str]:
+    """Matches the admin's path in text, and captures what to keep after it.
+    ``stem`` has no slash at its ends.
+
+    With its first slash it always counts. Without it, as in Django's
+    ``NoReverseMatch``, an ordinary word such as ``admin`` counts only before
+    a slash. A stem with a hyphen or a digit is no ordinary word, so it
+    counts alone too.
+    """
+    # NoReverseMatch quotes a route as a regular expression, and a repr of it
+    # doubles each backslash. The number of them is bounded, so long text
+    # costs little.
+    path = _SLASH.join(
+        r"\\{0,8}-".join(re.escape(part) for part in segment.split("-"))
+        for segment in stem.split("/")
+    )
+    end = r"(?![\w-])"
+    if re.search("[A-Za-z]", stem) and re.search("[0-9-]", stem):
+        pattern = rf"(?:{_SLASH}|{_PATH_START}){path}{end}()"
+    else:
+        # A page can have the same ordinary name: with the admin at
+        # operations/, its Operations page is /operations/operations/. That
+        # name is kept, also in text that went through here before.
+        pattern = (
+            rf"(?:{_SLASH}{path}{end}|{_PATH_START}{path}(?={_SLASH})|/\[admin\])"
+            rf"((?:{_SLASH}{path}{end})?)"
+        )
+    # Django routes paths case-sensitively, but a 404 can still spell the
+    # admin's path in another case.
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def without_admin_path(text: str) -> str:
+    """``text`` with the admin's path (``ADMIN_URL``, ADR 0045) replaced by
+    ``/[admin]``.
+
+    Settings are read only once Django has loaded them: gunicorn's master
+    formats its own lines before any settings exist, and Sentry starts while
+    they load. Reading them here must never load them.
+    """
+    try:
+        if not settings.configured:
+            return text
+        admin_url = str(getattr(settings, "ADMIN_URL", "") or "")
+    except (ImproperlyConfigured, AttributeError):
+        return text
+    stem = admin_url.strip("/")
+    if not stem:
+        return text
+    return _admin_path_pattern(stem).sub(r"/[admin]\1", text)
+
+
+def _without_private_paths(text: str) -> str:
+    # The admin's path last: written over part of a consent path or a rating
+    # card address, it would hide the secret in it.
+    return without_admin_path(without_path_tokens(text))
+
+
 def _without_query(url: str) -> str:
     try:
         parts = urlsplit(url)
     except ValueError:
         return FILTERED
     if not parts.scheme:
-        return without_path_tokens(url)
-    return without_path_tokens(f"{parts.scheme}://{parts.netloc}{parts.path}")
+        return _without_private_paths(url)
+    return _without_private_paths(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
 def _origin(url: object) -> str:
@@ -334,6 +421,13 @@ def _span_name(name: str, attributes: Mapping[str, Any]) -> str:
     return scrub_text(name)
 
 
+def _scrub_attribute(key: str, value: Any) -> Any:
+    """Scrub the value of a span's or a log's attribute."""
+    if key.startswith("code.") and isinstance(value, str):
+        return _scrub_code_location(value)
+    return _scrub(value)
+
+
 def _span_attribute(
     key: str, value: Any, attributes: Mapping[str, Any]
 ) -> tuple[bool, Any]:
@@ -353,8 +447,8 @@ def _span_attribute(
             return True, _origin(value)
         return True, _without_query(value)
     if key == "url.path" and isinstance(value, str):
-        return True, without_path_tokens(value)
-    return True, _scrub(value)
+        return True, _without_private_paths(value)
+    return True, _scrub_attribute(key, value)
 
 
 # What the SDK's HTTP integrations call the URL and its parts in a
@@ -380,6 +474,26 @@ def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
     return cast(dict[str, Any], _scrub(crumb))
 
 
+# What a stack frame says about its place in the code.
+_CODE_KEYS: Final = ("filename", "abs_path", "module", "function")
+
+
+def _stack_frames(event: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
+    """Every stack frame of an event: of its exceptions, its threads, and
+    its own."""
+    holders: list[Any] = [event]
+    for name in ("exception", "threads"):
+        group = event.get(name)
+        values = group.get("values") if isinstance(group, Mapping) else group
+        if isinstance(values, list | tuple):
+            holders.extend(values)
+    for holder in holders:
+        stack = holder.get("stacktrace") if isinstance(holder, Mapping) else None
+        frames = stack.get("frames") if isinstance(stack, Mapping) else None
+        if isinstance(frames, list | tuple):
+            yield from (frame for frame in frames if isinstance(frame, Mapping))
+
+
 def scrub_event(event: Event) -> Event:
     """Remove personal data and secrets from an error event or check-in."""
     raw = cast(dict[str, Any], event)
@@ -395,6 +509,12 @@ def scrub_event(event: Event) -> Event:
     # django-oauth-toolkit keeps its version.
     modules = raw.pop("modules", None)
     scrubbed = cast(dict[str, Any], _scrub(raw))
+    # _scrub keeps the shape of the event, so the frames are in step.
+    for given, frame in zip(_stack_frames(raw), _stack_frames(scrubbed), strict=True):
+        for key in _CODE_KEYS:
+            if isinstance(given.get(key), str):
+                # _scrub made this frame, so it is a dict.
+                cast(dict[str, Any], frame)[key] = _scrub_code_location(given[key])
     if isinstance(request, dict):
         scrubbed["request"] = _scrub_request(request)
     if isinstance(breadcrumbs, dict) and isinstance(breadcrumbs.get("values"), list):
@@ -452,9 +572,9 @@ def before_send_log(log: Log, hint: Hint) -> Log | None:
     """Sentry's ``before_send_log``: scrub every log record's text and attributes.
 
     ``config.logging.SafeRecordFilter`` has already taken out an exception's
-    text and the admin path, which this hook cannot tell apart from other
-    text. It leaves ``scrub_text`` to this hook, so a log is safe only after
-    both. The SDK drops a log when this hook raises.
+    text, which this hook cannot tell apart from other text. It leaves
+    ``scrub_text`` to this hook, so a log is safe only after both. The SDK
+    drops a log when this hook raises.
     """
     raw = cast(dict[str, Any], log)
     if isinstance(raw.get("body"), str):
@@ -468,7 +588,7 @@ def before_send_log(log: Log, hint: Hint) -> Log | None:
         # separate parameters go too: a parameter alone cannot be told apart
         # from a secret.
         raw["attributes"] = {
-            key: _scrub(value)
+            key: _scrub_attribute(str(key), value)
             for key, value in attributes.items()
             if key in _KEPT_LOG_ATTRIBUTES
             or (
@@ -477,6 +597,33 @@ def before_send_log(log: Log, hint: Hint) -> Log | None:
             )
         }
     return cast(Log, raw)
+
+
+def scrub_envelope_headers(envelope: Envelope) -> None:
+    """Scrub the transaction name in an envelope's ``trace`` header.
+
+    The SDK puts it there for events and spans, and no ``before_send`` hook
+    sees it. The rest of the header (the public key, the trace's id, the
+    sample rate) stays as it is, since Sentry needs it. A name that cannot be
+    scrubbed is left out, and the envelope is still sent.
+    """
+    trace = envelope.headers.get("trace")
+    if not isinstance(trace, Mapping) or "transaction" not in trace:
+        return
+    # A copy: the SDK can still use the one it gave.
+    kept = {key: value for key, value in trace.items() if key != "transaction"}
+    # No log line on an error: it could become another envelope.
+    with suppress(Exception):
+        kept["transaction"] = scrub_text(trace["transaction"])
+    envelope.headers["trace"] = kept
+
+
+class OpenTransport(HttpTransport):
+    """The SDK's default transport, with the envelope headers scrubbed."""
+
+    def capture_envelope(self, envelope: Envelope) -> None:
+        scrub_envelope_headers(envelope)
+        super().capture_envelope(envelope)
 
 
 def init_sentry(
@@ -538,6 +685,7 @@ def init_sentry(
         before_send_span=before_send_span,
         before_send_log=before_send_log,
         before_send_check_in=before_send_check_in,
+        transport=OpenTransport,
         # boto3's spans name the profile picture bucket's URL and object
         # keys (#169), so its integration, which sentry-sdk turns on by
         # itself when boto3 is installed, stays off.

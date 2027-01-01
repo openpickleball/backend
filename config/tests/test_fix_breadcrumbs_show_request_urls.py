@@ -56,7 +56,9 @@ def sentry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     real_init = sentry_sdk.init
     _Kept.envelopes = []
     monkeypatch.setattr(
-        sentry_sdk, "init", lambda **options: real_init(**options, transport=_Kept)
+        sentry_sdk,
+        "init",
+        lambda **options: real_init(**{**options, "transport": _Kept}),
     )
     open_sentry.init_sentry(
         dsn="https://publickey7q@sentry.example.org/1",

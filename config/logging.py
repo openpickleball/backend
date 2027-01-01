@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, TextIO
 
-from config.sentry import FILTERED, scrub_text, without_path_tokens
+from config.sentry import FILTERED, scrub_text
 
 
 @dataclass(frozen=True)
@@ -92,14 +92,7 @@ def safe_message(record: logging.LogRecord) -> str:
     path tokens, emails, tokens, secrets, and IP addresses. The runtime line
     of a record has it, and so does its Sentry log: ``SafeRecordFilter`` and
     ``config.sentry.before_send_log`` each do one half of it."""
-    return scrub_text(_unscrubbed_message(record))
-
-
-def _unscrubbed_message(record: logging.LogRecord) -> str:
-    """Everything ``safe_message`` does before the last step,
-    ``scrub_text``. That step must run once: on its own output it can remove
-    more."""
-    return without_path_tokens(_without_admin_path(_message(record)))
+    return scrub_text(_message(record))
 
 
 def context_fields(record: logging.LogRecord) -> dict[str, str | int]:
@@ -130,9 +123,10 @@ class SafeRecordFilter(logging.Filter):
     (#956, ADR 0183): the message, the context fields, and where and when the
     record was made.
 
-    The message is not finished here. Emails, tokens, secrets, and IP
-    addresses are still in it, and ``config.sentry.before_send_log`` removes
-    them with ``scrub_text``. So never use this filter without that hook.
+    The message is not finished here. Emails, tokens, secrets, IP addresses,
+    and the admin path are still in it, and ``config.sentry.before_send_log``
+    removes them with ``scrub_text``, which must run once: on its own output
+    it can remove more. So never use this filter without that hook.
 
     It is for Sentry's logs handler (``config.sentry.init_sentry``), which
     reads a record's arguments, extras, and exception. A handler's filter may
@@ -163,7 +157,7 @@ class SafeRecordFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> logging.LogRecord:
         fields: dict[str, str | int]
         try:
-            message, fields = _unscrubbed_message(record), context_fields(record)
+            message, fields = _message(record), context_fields(record)
         except Exception:
             # Sentry calls its handler outside its own error capture, so an
             # error here would reach the code that logged. Nothing of such a
@@ -254,33 +248,6 @@ def _exception_name(value: object, record: logging.LogRecord) -> str:
     if isinstance(value, BaseException):
         return type(value).__name__
     return FILTERED
-
-
-def _without_admin_path(message: str) -> str:
-    """The message with the private admin path (``ADMIN_URL``, ADR 0045)
-    replaced by ``/[admin]``.
-
-    Settings are read only once Django has loaded them: gunicorn's master
-    imports this module and formats its own lines before any settings
-    exist, and reading them here must never load them.
-    """
-    from django.conf import settings
-    from django.core.exceptions import ImproperlyConfigured
-
-    try:
-        if not settings.configured:
-            return message
-        admin_url = str(getattr(settings, "ADMIN_URL", "") or "")
-    except (ImproperlyConfigured, AttributeError):
-        return message
-    stem = admin_url.strip("/")
-    if not stem:
-        return message
-    # Django routes paths case-sensitively, but a 404 can still spell the
-    # admin path in another case.
-    return re.sub(
-        rf"/{re.escape(stem)}(?![\w-])", "/[admin]", message, flags=re.IGNORECASE
-    )
 
 
 class StdoutHandler(logging.StreamHandler[TextIO]):
