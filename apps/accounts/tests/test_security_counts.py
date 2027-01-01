@@ -208,12 +208,16 @@ _NEW = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
 SIGNED_IN = {
     "reauthenticate",
     "change_password",
+    "password_changed",
     "manage_email",
     "add_sign_in_method",
     "change_sign_in_method",
 }
 # A limit counted under the name of another one on the same path.
-COUNTED_AS = {"add_sign_in_method": "change_sign_in_method"}
+COUNTED_AS = {
+    "add_sign_in_method": "change_sign_in_method",
+    "password_changed": "change_password",
+}
 LIMITED: list[tuple[str, _Send]] = [
     ("login", lambda s: s.login(EMAIL)),
     ("login_failed", lambda s: s.login(EMAIL)),
@@ -227,6 +231,7 @@ LIMITED: list[tuple[str, _Send]] = [
     ),
     ("reauthenticate", lambda s: s.reauthenticate()),
     ("change_password", lambda s: s.post("account/password/change", _NEW)),
+    ("password_changed", lambda s: s.post("account/password/change", _NEW)),
     ("manage_email", lambda s: s.post("account/email", {"email": "n@example.org"})),
     # Its other paths: test_fix_sign_in_change_limit.py.
     ("add_sign_in_method", _add_totp),

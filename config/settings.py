@@ -2446,14 +2446,18 @@ ACCOUNT_RATE_LIMITS = {
     # Resending the verification email, once per 3 minutes per address.
     "confirm_email": "1/3m/key",
     "reauthenticate": "10/m/user",
-    # Each password change sends an email (#976), so there is an hourly limit
-    # too.
-    "change_password": "5/m/user,20/h/user",
+    # Every password change request, wrong ones too: allauth counts it before
+    # it reads the input. So the hourly limit is password_changed, below.
+    "change_password": "5/m/user",
     "manage_email": "10/m/user",
     # OPEN's own action, not allauth's: every provider login callback, per
     # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
     # ask the provider for a token.
     "provider_callback": "30/m/ip",
+    # Also OPEN's own: each accepted password change or first password, since
+    # it sends an email (#976, ChangePasswordView in
+    # apps/accounts/session_views.py). Wrong requests never count here.
+    "password_changed": "20/h/user",
     # Also OPEN's own (#976, over_change_limit in
     # apps/accounts/sign_in_methods.py). Each of these changes sends an email.
     # What adds, for the Account: an authenticator app, a passkey, or new

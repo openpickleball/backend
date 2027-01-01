@@ -16,7 +16,9 @@ clients, ahead of allauth's URLconf.
   Account first. The session that made the change stays signed in. A
   change whose session ended, or whose Account got another password or
   was deactivated, while it waited for that lock is refused with 401
-  (#859).
+  (#859). Each accepted change counts against an hourly limit for the
+  Account (``password_changed``, #976), since it sends an email. Wrong
+  requests count only against allauth's limit per minute.
 - ``ResetPasswordView`` (``auth/password/reset``): the key checked again
   once the Account is locked, so that one key resets one time (#768), the
   removal of every provider account (audited, ADR 0151), allauth's reset,
@@ -43,6 +45,7 @@ request whose session ended while it waited gets
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from allauth.account.internal.flows.logout import logout
+from allauth.core import ratelimit
 from allauth.headless.account.inputs import ResetPasswordKeyInput
 from allauth.headless.account.views import (
     ChangePasswordView as BaseChangePasswordView,
@@ -190,7 +193,9 @@ class ChangePasswordView(BaseChangePasswordView):
         Account, so both are read again under the lock (#859). A session
         that ended, a password that changed, or an Account no longer active
         writes nothing and answers signed out. allauth saves every field of
-        the Account, so it gets the one read under the lock.
+        the Account, so it gets the one read under the lock. Over the hourly
+        limit (``password_changed``, #976) it answers allauth's 429 and writes
+        nothing.
         """
         loaded = _account(request.user)
         with transaction.atomic():
@@ -205,6 +210,11 @@ class ChangePasswordView(BaseChangePasswordView):
             if account is None:
                 return ended_session_answer(request)
             request.user = account
+            # Only an accepted change counts: wrong requests from a stolen
+            # session must not stop the player's own (#976).
+            limited = ratelimit.consume_or_429(request, action="password_changed")
+            if limited is not None:
+                return cast("HttpResponse", limited)
             # No current password is allauth's set path (a first password).
             method = (
                 "change" if self.input.cleaned_data.get("current_password") else "set"

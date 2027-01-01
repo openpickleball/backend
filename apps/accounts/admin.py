@@ -410,12 +410,12 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         ends the Account's sessions and their user session rows, or, for
         the staff member's own Account, the other sessions (#100). Only when
         the stored password hash, read under the lock, really changed: Django
-        also answers 302 for conflicting form data, which saves nothing. A POST first locks the
-        staff member's Account and the stored one: Django gives the staff
-        member's session a new key, which deletes its row, and the Audit
-        Events need their Account at commit (#833). A session that ended
-        before the lock is refused, so it gets no new key. It then checks
-        that the stored Account may still be changed (#344). Its
+        also answers 302 for conflicting form data, which saves nothing. A
+        POST first locks the staff member's Account and the stored one:
+        Django gives the staff member's session a new key, which deletes its
+        row, and the Audit Events need their Account at commit (#833). A
+        session that ended before the lock is refused, so it gets no new key.
+        It then checks that the stored Account may still be changed (#344). Its
         ``admin.change`` compares with the Account as the save writes it,
         under the row lock (#630). The same change sends
         ``sign_in_method_changed`` (#976)."""

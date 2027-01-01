@@ -2,6 +2,7 @@
 
 ``add_sign_in_method`` counts what adds for the whole Account.
 ``change_sign_in_method`` counts every change in the session that makes it.
+``password_changed`` counts accepted password changes for the Account.
 Made-up data only.
 """
 
@@ -9,14 +10,22 @@ from typing import Any
 
 import pytest
 from allauth.mfa.models import Authenticator
+from django.core import mail
 from django.core.cache import cache
 
 from apps.accounts.tests.factories import enroll_totp, totp_code
-from apps.accounts.tests.headless import APP, BROWSER, HeadlessSession
+from apps.accounts.tests.headless import (
+    APP,
+    BROWSER,
+    NEW_PASSWORD,
+    PASSWORD,
+    HeadlessSession,
+)
 from apps.accounts.tests.passkey_flows import (
     LOGIN_PATH,
     REAUTHENTICATE_PATH,
     send_passkey,
+    signed_in,
     stored_passkey,
     use_passkey_settings,
     verified_account,
@@ -26,6 +35,7 @@ from apps.accounts.tests.sign_in_changes import (
     TOTP_PATH,
     remove_every_passkey,
 )
+from apps.audit.models import AuditEvent
 
 pytestmark = pytest.mark.django_db
 
@@ -99,3 +109,26 @@ def test_the_cache_never_holds_the_session_key(
 
     assert any("change_sign_in_method" in name for name in stored)
     assert not any(key in name for name in stored)
+
+
+@both_clients
+def test_a_password_change_over_the_limit_does_nothing(
+    base: str, settings: Any
+) -> None:
+    account = verified_account()
+    session, other = signed_in(base, account), signed_in(base, account)
+    _limits(settings, password_changed="0/h/user")
+    mail.outbox.clear()
+    events = AuditEvent.objects.count()
+
+    sent = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
+    response = session.post("account/password/change", sent)
+
+    assert response.status_code == 429
+    assert response.json() == {"status": 429}
+    account.refresh_from_db()
+    assert account.check_password(PASSWORD)
+    assert AuditEvent.objects.count() == events
+    assert mail.outbox == []
+    for still in (session, other):
+        assert still.get("auth/session").status_code == 200
