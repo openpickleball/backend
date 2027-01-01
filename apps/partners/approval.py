@@ -6,7 +6,15 @@ to write the review fields (``REVIEW_FIELDS``): approve, reject, suspend,
 unsuspend, revoke, and set the Scope Set. The same service is the only way
 to say that an application is an AI assistant (``set_assistant``).
 
-Every call takes a reason (1 to ``REASON_MAX_LENGTH`` characters) and an
+One suspension has no moderator (ADR 0185): ``suspend_for_former_admin``
+suspends the approved applications that an Organizer owns when the
+Account that owns them stops being its admin, in the transaction that
+ends the admin role (``OrganizerMember.access_changed``). It checks no
+actor and takes no reason from a caller. That is safe because it only
+takes authority away, and a moderator's ``unsuspend_application`` is the
+only way back, which needs the owner to be an admin again.
+
+Every other call takes a reason (1 to ``REASON_MAX_LENGTH`` characters) and an
 actor that is an active Account with ``partners.review_partnerapplication``
 and MFA (``apps.accounts.mfa.has_mfa``), read again from the database.
 Under the application's row lock, the actor must not be the application's
@@ -167,6 +175,13 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerMember
+from apps.clubs.notices import (
+    ORGANIZER,
+    NoticeKind,
+    SecurityNotice,
+    schedule_notice,
+    subject_told,
+)
 from apps.clubs.self_service import _is_admin
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
@@ -186,6 +201,8 @@ from apps.partners.scopes import GRANTED_SCOPE_SETS, SCOPE_SETS, Scope, ScopeSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
+
+    from apps.audit.access import Actor
 
 __all__ = [
     "CHANGED_SINCE_REVIEW",
@@ -217,6 +234,7 @@ __all__ = [
     "set_assistant",
     "set_scope_set",
     "suspend_application",
+    "suspend_for_former_admin",
     "unsuspend_application",
     "withdraw_direct",
     "withdraw_linking",
@@ -304,6 +322,10 @@ NO_SECURITY_CONTACT = "The application has no security contact address."
 NO_SHARING_RULES = "The partner has not accepted the sharing rules."
 OWNER_NOT_ORGANIZER_ADMIN = (
     "The owner account is no longer an admin of the owning organizer."
+)
+# The reason of a suspension with no moderator (ADR 0185).
+FORMER_ADMIN_REASON = (
+    "The application's owner is no longer an admin of the organizer that owns it."
 )
 ORGANIZER_CHANGED = (
     "The application's owning organizer changed during the review. Try again."
@@ -684,28 +706,84 @@ def suspend_application(
             raise ApprovalRefused(NOT_APPROVED)
         if locked.suspended_at is not None:
             return False
-        before = snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS)
-        locked.suspended_at = timezone.now()
-        _clear_first(locked)
-        _clear_direct_first(locked)
-        locked.save(
-            update_fields=["suspended_at", *_FIRST_FIELDS, *_DIRECT_FIRST_FIELDS]
-        )
-        ended = revoke_tokens(locked)
-        delete_link_consents(locked)
-        record_event(
-            action=AuditAction.OAUTH_APP_SUSPEND,
-            target=locked,
-            actor=account,
-            before=before,
-            after={
-                **snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS),
-                "credentials_ended": ended,
-            },
-            reason=reason,
-        )
+        _suspend(locked, actor=account, reason=reason)
     _copy(locked, application)
     return True
+
+
+def _suspend(locked: PartnerApplication, *, actor: "Actor", reason: str) -> None:
+    """Suspend an approved application and record it. Call inside the
+    caller's transaction, under the application's row lock."""
+    before = snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS)
+    locked.suspended_at = timezone.now()
+    _clear_first(locked)
+    _clear_direct_first(locked)
+    locked.save(update_fields=["suspended_at", *_FIRST_FIELDS, *_DIRECT_FIRST_FIELDS])
+    ended = revoke_tokens(locked)
+    delete_link_consents(locked)
+    record_event(
+        action=AuditAction.OAUTH_APP_SUSPEND,
+        target=locked,
+        actor=actor,
+        before=before,
+        after={
+            **snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS),
+            "credentials_ended": ended,
+        },
+        reason=reason,
+    )
+
+
+def suspend_for_former_admin(
+    organizer_id: int, account_id: int, *, actor: "Actor"
+) -> int:
+    """Suspend each approved application that the Organizer owns and the
+    Account registered, now that the Account is no longer its admin (ADR
+    0185). Returns how many.
+
+    Only ``OrganizerMember.access_changed`` calls it, in the transaction
+    that ends the admin role, with the actor of that change. It checks no
+    moderator (see the module docstring). Each suspension is recorded like
+    a moderator's, with ``FORMER_ADMIN_REASON``, and tells the
+    Organizer's admins, the actor included, and the former one unless they
+    are the actor or their Account is not active.
+
+    Every application of the pair is locked, in id order, whatever its
+    state: a moderator's call that holds one is waited for, and the state
+    it leaves is the one read here. The Organizer comes before them, as in
+    ``_lock``: each caller holds it (``AUDIT_LOCK_FIRST``).
+    """
+    suspended = 0
+    with transaction.atomic():
+        applications = list(
+            PartnerApplication.objects.select_for_update()
+            .filter(organizer_id=organizer_id, user_id=account_id)
+            .order_by("pk")
+        )
+        for locked in applications:
+            if (
+                locked.approved_at is None
+                or locked.suspended_at is not None
+                or locked.revoked_at is not None
+            ):
+                continue
+            _suspend(locked, actor=actor, reason=FORMER_ADMIN_REASON)
+            suspended += 1
+        if suspended:
+            code = Organizer.objects.values_list("public_code", flat=True).get(
+                pk=organizer_id
+            )
+            for _ in range(suspended):
+                schedule_notice(
+                    SecurityNotice(
+                        kind=NoticeKind.APPLICATION_SUSPENDED,
+                        scope=ORGANIZER,
+                        scope_id=organizer_id,
+                        code=code,
+                        told=subject_told(actor, account_id),
+                    )
+                )
+    return suspended
 
 
 def unsuspend_application(

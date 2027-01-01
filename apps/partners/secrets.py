@@ -20,8 +20,9 @@ Client authentication is security-sensitive (CLAUDE.md, hard rule 8).
   new secret. With no previous secret still in its overlap it is
   ``Conflict`` (``no_previous_secret``) and nothing changes.
 
-Both refuse a revoked application (``Conflict``, ``application_revoked``)
-and allow an unapproved or suspended one (a suspended one may be
+Both refuse a revoked application (``Conflict``, ``application_revoked``),
+and one whose owning Organizer the owner is not an admin of now
+(``not_organizer_admin``, ADR 0185), and allow an unapproved or suspended one (a suspended one may be
 suspended because its secret leaked). Another Account's application, an
 unknown ``client_id``, one that is empty, over 255 characters, or holds
 a control or non-printable character (before any query), and an
@@ -34,7 +35,8 @@ secret stops, or null) and, for a revocation's ``after``,
 
 Lock order: the Account ``FOR KEY SHARE`` (``hold_active_account``), then
 the application ``FOR UPDATE``, as the production access request takes
-them. No Organizer is locked: rotation does not change who acts for one.
+them. No Organizer is locked: rotation does not change who acts for one,
+and the end of an admin role takes the same application lock.
 """
 
 from dataclasses import dataclass

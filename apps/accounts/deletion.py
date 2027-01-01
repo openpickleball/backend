@@ -27,7 +27,9 @@
   check results, and the notes of their Moderator Questions) is
   blanked. An Organizer it leaves with no admin member (the only-member
   case included) leaves the public Organizer listing (``listed``
-  cleared, with an ``organizer.change`` event, #539);
+  cleared, with an ``organizer.change`` event, #539). The approved
+  Partner Applications it registered for an Organizer it was an admin of
+  are suspended with the membership (ADR 0185);
 - its Player's Club memberships (#884, ADR 0173), with no event of their
   own;
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
@@ -86,7 +88,11 @@ application's trial match, which takes the acting Account the same way,
 #559), then every Organizer of its memberships and of its reports by id
 (``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
 take an Organizer before its report or membership rows), then the
-membership and report rows (Club Reports and then Club Picture Reports
+Account's Club Roles and every Organizer Invite and then Club Invite the
+deletion writes, each by id (ADR 0186; never their Club), then the
+membership rows, each followed by the Account's Partner Applications that
+its Organizer owns when it was an admin there (by id, ADR 0185), then the
+report rows (Club Reports and then Club Picture Reports
 last, never their Club, #888, #885),
 then the Account's Partner Applications by
 id (``FOR UPDATE``). The Player's rating percentiles are deleted under
@@ -141,7 +147,7 @@ from apps.accounts.deleted import DELETED_EMAIL_DOMAIN as DELETED_EMAIL_DOMAIN
 from apps.accounts.deleted import DELETED_EMAIL_PREFIX as DELETED_EMAIL_PREFIX
 from apps.accounts.deleted import DELETED_PLAYER_NAME as DELETED_PLAYER_NAME
 from apps.accounts.deleted import is_deleted_email as is_deleted_email
-from apps.accounts.models import AgreementAcceptance
+from apps.accounts.models import AgreementAcceptance, NewDeviceNotice
 from apps.audit.access import (
     delete_access_row,
     record_cascaded_removals,
@@ -150,6 +156,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.club_picture_reports import delete_reporter_club_picture_reports
 from apps.clubs.club_reports import delete_reporter_club_reports
+from apps.clubs.invites import lock_invites
 from apps.clubs.models import (
     REMOVED_ORGANIZER_NAME,
     ClubInvite,
@@ -295,6 +302,7 @@ def delete_account(
         _lock_organizers(locked)
         log_targets = _log_targets(locked, player)
         addresses = _addresses(locked)
+        _lock_invites(locked, addresses)
 
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
@@ -314,6 +322,9 @@ def delete_account(
         # too, so a kept Account never signs in through a provider again.
         SocialAccount.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
+        # Its new sign-in emails' state (ADR 0047). What tells a sign-in
+        # holds the Account before this row too.
+        NewDeviceNotice.objects.filter(account_id=locked.pk).delete()
         # The details kept from signup until the Player exists (#476,
         # ADR 0094), on the kept-Account path too.
         SignupHold.objects.filter(account_id=locked.pk).delete()
@@ -411,6 +422,23 @@ def _lock_organizers(account: "_User") -> None:
         .order_by("pk")
         .values_list("pk", flat=True)
     )
+
+
+def _lock_invites(account: "_User", addresses: set[str]) -> None:
+    """Lock the Account's Club Roles and then every invite the deletion
+    writes, each kind by id: those it sent, those to one of ``addresses``,
+    and those to an Organizer or a Club it is removed from (ADR 0186)."""
+    roles = ClubRole.objects.filter(account_id=account.pk)
+    list(roles.select_for_update(of=("self",)).order_by("pk").values_list("pk"))
+    owned = Q(email__in=sorted(addresses)) | Q(invited_by_id=account.pk)
+    organizers = OrganizerMember.objects.filter(account_id=account.pk)
+    for invites in (
+        OrganizerInvite.objects.filter(
+            owned | Q(organizer_id__in=organizers.values("organizer_id"))
+        ),
+        ClubInvite.objects.filter(owned | Q(club_id__in=roles.values("club_id"))),
+    ):
+        lock_invites(invites)
 
 
 def _deletable(obj: models.Model) -> bool:

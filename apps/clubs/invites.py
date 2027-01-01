@@ -18,6 +18,12 @@ gives the admin role, the only Club Role):
 - ``invite_matches_account`` holds only when the invite's address is the
   Account's login address (``User.email``) and that address is verified.
   A verified secondary address does not count.
+- ``refuse_account`` notes on each open invite of an Organizer or a Club
+  an Account that was just removed from it, and ``refuses_account`` reads
+  that note: the Account cannot accept it, whatever login address it has
+  later (ADR 0186). Another Account can, and a new invite has no note.
+- ``invite_handle`` names an invite to the admins who list and cancel it,
+  and ``invite_by_handle`` finds the open one a handle names.
 - ``sweep_expired`` deletes the expired invites of one model.
 
 Nothing here logs an address or a key.
@@ -26,11 +32,14 @@ Nothing here logs an address or a key.
 import hashlib
 import secrets
 from datetime import datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from django.conf import settings
-from django.db import models
+from django.contrib.postgres.fields import ArrayField
+from django.db import models, transaction
+from django.db.models import Value
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from apps.accounts.addresses import has_verified_login_address
 from apps.accounts.validators import (
@@ -46,6 +55,9 @@ if TYPE_CHECKING:
 KEY_MAX_LENGTH: Final = 128
 # Fixed text, never the submitted value.
 INVALID_EMAIL_MESSAGE: Final = "Enter a valid email address."
+# An invite's handle: its keyed hash's salt and how much of it is shown.
+_HANDLE_SALT: Final = "apps.clubs.invites.handle"
+_HANDLE_LENGTH: Final = 32
 
 
 class InvalidInviteEmail(ValueError):
@@ -75,6 +87,16 @@ class InviteModel(models.Model):
         on_delete=models.CASCADE,
         related_name="+",
         error_messages={"invalid": "Choose an existing account."},
+    )
+    # The row ids of the Accounts removed from the Organizer or the Club
+    # while this invite was open (ADR 0186): none of them may accept it. Not
+    # a foreign key, so writing it takes no lock on an Account.
+    refused_account_ids = ArrayField(
+        models.BigIntegerField(),
+        default=list,
+        db_default=Value([], output_field=ArrayField(models.BigIntegerField())),
+        blank=True,
+        editable=False,
     )
 
     class Meta:
@@ -130,9 +152,73 @@ def invite_matches_account(invite: InviteModel, account: "_User") -> bool:
     return has_verified_login_address(account)
 
 
+def lock_invites(invites: models.QuerySet[Any]) -> None:
+    """Lock ``invites`` in id order, as every change of more than one invite
+    does, so two of them never stop each other. Call it before the first
+    write of a transaction that changes several, with all of them."""
+    list(invites.select_for_update(of=("self",)).order_by("pk").values_list("pk"))
+
+
+def refuse_account(open_to: models.QuerySet[Any], account_id: int) -> None:
+    """Note on each open invite in ``open_to`` that ``account_id`` may not
+    accept it (ADR 0186).
+
+    ``open_to`` holds the invites to one Organizer or Club. Call it in the
+    transaction that removes the Account from there. Locks the invites in
+    id order.
+    """
+    for invite in (
+        open_to.select_for_update(of=("self",))
+        .filter(expires_at__gt=timezone.now())
+        .order_by("pk")
+    ):
+        if account_id not in invite.refused_account_ids:
+            invite.refused_account_ids.append(account_id)
+            invite.save(update_fields=["refused_account_ids"])
+
+
+def refuses_account(invite: InviteModel, account: "_User") -> bool:
+    """Whether ``account`` was removed from what ``invite`` is to while the
+    invite was open. Read it on the locked row."""
+    return account.pk in invite.refused_account_ids
+
+
+def invite_handle(invite: InviteModel) -> str:
+    """The name the API gives ``invite``: a keyed hash of its key's hash.
+    It is not stored, and it says nothing of the row, the address, or the
+    key."""
+    digest: str = salted_hmac(
+        _HANDLE_SALT, invite.key_hash, algorithm="sha256"
+    ).hexdigest()
+    return digest[:_HANDLE_LENGTH]
+
+
+def invite_by_handle[M: InviteModel](
+    open_to: models.QuerySet[M], handle: str
+) -> M | None:
+    """The open invite in ``open_to`` that ``handle`` names, locked, or
+    None. ``open_to`` holds the invites to one Organizer or Club, so a
+    handle of another one's invite finds nothing."""
+    found: M | None = None
+    for invite in (
+        open_to.select_for_update(of=("self",))
+        .filter(expires_at__gt=timezone.now())
+        .order_by("pk")
+    ):
+        if constant_time_compare(invite_handle(invite), handle):
+            found = invite
+    return found
+
+
 def sweep_expired(model: type[InviteModel], *, now: datetime | None = None) -> int:
-    """Delete ``model``'s expired invites and return how many."""
-    deleted, _ = model._default_manager.filter(
-        expires_at__lte=now or timezone.now()
-    ).delete()
+    """Delete ``model``'s expired invites and return how many. One that
+    another transaction holds is left for the next run."""
+    with transaction.atomic():
+        expired = list(
+            model._default_manager.select_for_update(of=("self",), skip_locked=True)
+            .filter(expires_at__lte=now or timezone.now())
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        deleted, _ = model._default_manager.filter(pk__in=expired).delete()
     return int(deleted)

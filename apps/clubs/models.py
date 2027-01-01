@@ -8,7 +8,7 @@ are in ``apps.matches.permissions``.
 
 import unicodedata
 from collections.abc import Collection
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -19,7 +19,7 @@ from django.db.models.functions import Lower, Now
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
-from apps.clubs.invites import InviteModel
+from apps.clubs.invites import InviteModel, refuse_account
 from apps.public_ids.codes import CodeType
 from apps.public_ids.models import PublicCodeModel
 
@@ -693,6 +693,7 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
     AUDIT_RELATED = ("organizer",)
     # save() locks the Organizer first, and so does the Organizer's delete.
     AUDIT_LOCK_FIRST = ("organizer",)
+    AUDIT_LOCK_STORED = True
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -750,6 +751,35 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
         if self.hold_ends_at is not None:
             values["hold_ends_at"] = self.hold_ends_at.isoformat()
         return values
+
+    @classmethod
+    def access_changed(
+        cls, before: Self | None, after: Self | None, *, actor: Actor
+    ) -> None:
+        """Suspend the applications the Organizer owns that an admin who
+        stopped being one registered (ADR 0185), and keep a removed
+        Account from its open invites (ADR 0186)."""
+        # Imported here: apps.partners imports this module.
+        from apps.partners.approval import suspend_for_former_admin
+
+        if before is None:
+            return
+        left = (
+            after is None
+            or after.account_id != before.account_id
+            or after.organizer_id != before.organizer_id
+        )
+        if before.role == MemberRole.ADMIN and (
+            left or (after is not None and after.role != MemberRole.ADMIN)
+        ):
+            suspend_for_former_admin(
+                before.organizer_id, before.account_id, actor=actor
+            )
+        if left:
+            refuse_account(
+                OrganizerInvite.objects.filter(organizer_id=before.organizer_id),
+                before.account_id,
+            )
 
     def access_notice(
         self,
@@ -915,6 +945,21 @@ class ClubRole(_LinkMessagesModel, AuditedAccessModel):
             "account": self.account_id,
             "role": self.role,
         }
+
+    @classmethod
+    def access_changed(
+        cls, before: Self | None, after: Self | None, *, actor: Actor
+    ) -> None:
+        """Keep a removed Account from the Club's open invites (ADR
+        0186)."""
+        if before is not None and (
+            after is None
+            or after.account_id != before.account_id
+            or after.club_id != before.club_id
+        ):
+            refuse_account(
+                ClubInvite.objects.filter(club_id=before.club_id), before.account_id
+            )
 
     def access_notice(
         self,
@@ -1342,8 +1387,8 @@ class OrganizerInvite(_LinkMessagesModel, InviteModel):
     One invite per Organizer and address: inviting the address again
     replaces it. The address is an identifying field, so no admin, API
     response, Audit Event, or log line shows it; the row is deleted when
-    accepted, when it expires (``sweep_organizer_invites``), when its
-    sender is demoted or removed through self-service, when its Organizer
+    accepted or canceled by an admin (ADR 0186), when it expires
+    (``sweep_organizer_invites``), when its sender is demoted or removed through self-service, when its Organizer
     is closed (#889), and at Account deletion.
     """
 
@@ -1625,8 +1670,8 @@ class ClubInvite(_LinkMessagesModel, InviteModel):
     Club Role. One invite per Club and address: inviting the address
     again replaces it. The address is an identifying field, so no admin,
     API response, Audit Event, or log line shows it; the row is deleted
-    when accepted, when it expires (``sweep_club_invites``), when its
-    sender is removed through self-service, and at Account deletion.
+    when accepted or canceled by an admin (ADR 0186), when it expires
+    (``sweep_club_invites``), when its sender is removed through self-service, and at Account deletion.
     """
 
     club = models.ForeignKey(

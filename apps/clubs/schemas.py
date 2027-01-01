@@ -273,6 +273,25 @@ class OrganizerInviteSentOut(Schema):
     message: str
 
 
+class OrganizerInviteOut(Schema):
+    """One open invite to an Organizer, as its admins see it.
+
+    ``invite`` names it for ``cancel_organizer_invite``. ``invited_by`` is
+    the sender's Player's OPEN Code and ``invited_by_name`` that Player's
+    display name; each is null when there is none, and the name also when
+    the Account is inactive. ``you`` marks an invite you sent. Never the
+    invited address.
+    """
+
+    invite: str
+    role: MemberRole
+    invited_by: str | None
+    invited_by_name: str | None
+    you: bool
+    created_at: datetime
+    expires_at: datetime
+
+
 class OrganizerInviteAcceptIn(Schema):
     """The key from the invite email's link."""
 
@@ -742,6 +761,24 @@ class ClubInviteSentOut(Schema):
 
 class ClubInviteAcceptIn(OrganizerInviteAcceptIn):
     """The key from the Club invite email's link."""
+
+
+class ClubInviteOut(Schema):
+    """One open invite to be an admin of a Club, as its admins see it.
+
+    ``invite`` names it for ``cancel_club_invite``. ``invited_by`` is the
+    sender's Player's OPEN Code and ``invited_by_name`` that Player's
+    display name; each is null when there is none, and the name also when
+    the Account is inactive. ``you`` marks an invite you sent. Never the
+    invited address.
+    """
+
+    invite: str
+    invited_by: str | None
+    invited_by_name: str | None
+    you: bool
+    created_at: datetime
+    expires_at: datetime
 
 
 class ClubAdminOut(Schema):

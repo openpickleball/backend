@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: the matched-hash recheck runs for every grant, and a request that matched no hash gets no token)
+- Amended by: [ADR 0185](0185-suspend-an-application-when-its-owner-stops-being-an-admin.md) (the owner of an Organizer's application rotates and revokes only while it is an admin there)
 - Date: 2026-12-06
 
 This answers issue #118, split from #29.

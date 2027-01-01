@@ -147,6 +147,7 @@ class AuditAction(models.TextChoices):
     ORGANIZER_CHANGE = "organizer.change", "Organizer changed"
     ORGANIZER_CLOSE = "organizer.close", "Organizer closed"
     ORGANIZER_INVITE_CREATE = "organizer_invite.create", "Organizer member invited"
+    ORGANIZER_INVITE_CANCEL = "organizer_invite.cancel", "Organizer invite canceled"
     ORGANIZER_VERIFICATION_REQUEST_CREATE = (
         "organizer_verification_request.create",
         "Organizer verification requested",
@@ -202,6 +203,7 @@ class AuditAction(models.TextChoices):
         "Club picture report closed",
     )
     CLUB_INVITE_CREATE = "club_invite.create", "Club admin invited"
+    CLUB_INVITE_CANCEL = "club_invite.cancel", "Club invite canceled"
     CLUB_ROLE_ADD = "club_role.add", "Club role added"
     CLUB_ROLE_CHANGE = "club_role.change", "Club role changed"
     CLUB_ROLE_REMOVE = "club_role.remove", "Club role removed"

@@ -8,7 +8,7 @@ an Account). It routes those changes through ``apps.audit.access`` with
 
 A delete of access rows themselves (a grant admin's delete page and its
 ``delete_selected``) goes through ``delete_access_row``, one row at a
-time in pk order, so the Organizer's or Club's other admins get the
+time in pk order, once ``lock_access_rows`` has locked them all, so the Organizer's or Club's other admins get the
 security notice, as the self-service removal sends it (#653). A delete of
 a parent row records the access rows it cascades to with
 ``record_cascaded_removals``, which sends no notice: the parent is going.
@@ -25,6 +25,7 @@ from django.http import HttpRequest
 from apps.audit.access import (
     AuditedAccessModel,
     delete_access_row,
+    lock_access_rows,
     record_cascaded_removals,
     save_access_row,
 )
@@ -52,7 +53,9 @@ class AccessAuditAdminMixin(admin.ModelAdmin[Any]):
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
         with transaction.atomic():
             if issubclass(self.model, AuditedAccessModel):
-                for row in queryset.order_by("pk"):
+                rows = list(queryset.order_by("pk"))
+                lock_access_rows(self.model, rows)
+                for row in rows:
                     delete_access_row(row, actor=request.user)
                 return
             record_cascaded_removals(queryset, actor=request.user)
@@ -72,6 +75,7 @@ class AccessAuditAdminMixin(admin.ModelAdmin[Any]):
         with transaction.atomic():
             # commit=False leaves the deleted rows for us to delete.
             rows = formset.save(commit=False)
+            lock_access_rows(model, [*formset.deleted_objects, *rows])
             for row in formset.deleted_objects:
                 delete_access_row(row, actor=request.user)
             for row in rows:

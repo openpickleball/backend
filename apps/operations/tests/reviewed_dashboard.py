@@ -16,6 +16,7 @@ from config.request_labels import OPERATION_IDS, PARTNER_CODES, PARTNER_FIELD_CO
 # The names of OPEN's own tasks, from its code. A new task needs its name
 # here: read OD2 and OD26, which let all staff see how often each one ran.
 _TASKS: Final = (
+    "apps.accounts.tasks.send_waiting_device_notices",
     "apps.accounts.tasks.sweep_sessions",
     "apps.clubs.tasks.end_organizer_trials",
     "apps.clubs.tasks.open_unusual_reviews",
@@ -136,6 +137,7 @@ _AUDIT_ACTIONS: Final = (
     *("event.create", "event.change", "event.delete", "organizer.trial_end"),
     *("organizer.create", "organizer.change"),
     *("organizer.close", "organizer_invite.create"),
+    *("organizer_invite.cancel", "club_invite.cancel"),
     *("organizer_verification_request.create", "organizer_verification_request.change"),
     *("organizer_member.add", "organizer_member.change", "organizer_member.remove"),
     *("club.create", "club.change", "club.picture_set", "club.picture_remove"),

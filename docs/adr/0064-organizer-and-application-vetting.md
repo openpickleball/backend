@@ -18,6 +18,7 @@
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: the partner sharing rules say OPEN shares a player's age and gender division only when that player allowed it through Log in with OPEN)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the owner can change an application's `card_origins`, the sites that may show its rating cards, after registration, with MFA and no review)
 - Amended by: [ADR 0184](0184-email-moderators-when-a-review-opens.md) (#977: the flags are counted every 15 minutes, and moderators get an email about each open Re-review)
+- Amended by: [ADR 0185](0185-suspend-an-application-when-its-owner-stops-being-an-admin.md) (an application is suspended, with no moderator, when its owner stops being an admin of the owning Organizer)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 

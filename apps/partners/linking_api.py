@@ -13,8 +13,8 @@ handle from ``/oauth/authorize/`` and answers it here, through
   stores the player's consent to the application (a Link Consent, ADR
   0116), so later requests from the application for scopes the player
   has allowed it get their code at ``/oauth/authorize/`` without this
-  page, until the player removes the app (``/me/linked-apps``, #77) or
-  a moderator suspends or revokes the application or withdraws its
+  page, until the player removes the app (``/me/linked-apps``, #77), the
+  application is suspended or revoked, or a moderator withdraws its
   linking approval. A
   player aged 13 to 17 approves like an adult (ADR 0123). A player whose
   birth year and month were removed, and an Account with no Player, get

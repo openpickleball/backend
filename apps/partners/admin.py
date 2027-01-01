@@ -5,6 +5,10 @@ django-oauth-toolkit registers its own admin for the swapped Application
 model. This module runs after it (``apps.partners`` follows
 ``oauth2_provider`` in ``INSTALLED_APPS``) and replaces it.
 
+It replaces the toolkit's admins of access tokens, refresh tokens, grants,
+and ID tokens too: each is for reading, and only a superuser revokes a
+token there (#978).
+
 The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again. The
 purpose and security contact are read-only once given (#430), and
@@ -78,8 +82,20 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.safestring import SafeString
-from oauth2_provider.admin import ApplicationAdmin
+from oauth2_provider.admin import (
+    AccessTokenAdmin,
+    ApplicationAdmin,
+    GrantAdmin,
+    IDTokenAdmin,
+    RefreshTokenAdmin,
+)
 from oauth2_provider.forms import ApplicationForm
+from oauth2_provider.models import (
+    get_access_token_model,
+    get_grant_model,
+    get_id_token_model,
+    get_refresh_token_model,
+)
 
 from apps.accounts.deletion import is_deleted_email
 from apps.accounts.locks import hold_active_account
@@ -193,7 +209,14 @@ _ASSISTANT_SHAPE = ("client_type", "requested_scope_set")
 # get_readonly_fields).
 _REGISTRATION_DATA = ("purpose", "security_contact_email")
 
-admin.site.unregister(PartnerApplication)
+for _model in (
+    PartnerApplication,
+    get_access_token_model(),
+    get_refresh_token_model(),
+    get_grant_model(),
+    get_id_token_model(),
+):
+    admin.site.unregister(_model)
 
 
 class PartnerApplicationActionForm(ReasonActionForm):
@@ -1249,3 +1272,51 @@ class ClubApplicationGrantAdmin(
     list_select_related = ("club", "application")
     raw_id_fields = ("club", "application")
     readonly_fields = ("created_at",)
+
+
+class _ReadOnlyTokenAdmin(admin.ModelAdmin[Any]):
+    """A token or grant the OAuth flows made: staff with its permission read
+    it, and nobody adds, changes, or deletes one, superusers included.
+
+    A revoke action, where the toolkit has one, is a superuser's. It records
+    one ``admin.action`` Audit Event per row, as any admin action does.
+    """
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_revoke_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["revoke"]`` only
+        where this is True, and refuses it elsewhere."""
+        user = request.user
+        return user.is_active and user.is_superuser
+
+
+@admin.register(get_access_token_model())
+class ReadOnlyAccessTokenAdmin(_ReadOnlyTokenAdmin, AccessTokenAdmin):
+    @admin.action(permissions=["revoke"], description="Revoke selected access tokens")
+    def revoke_tokens(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
+        super().revoke_tokens(request, queryset)
+
+
+@admin.register(get_refresh_token_model())
+class ReadOnlyRefreshTokenAdmin(_ReadOnlyTokenAdmin, RefreshTokenAdmin):
+    @admin.action(permissions=["revoke"], description="Revoke selected refresh tokens")
+    def revoke_tokens(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
+        super().revoke_tokens(request, queryset)
+
+
+@admin.register(get_grant_model())
+class ReadOnlyGrantAdmin(_ReadOnlyTokenAdmin, GrantAdmin):
+    pass
+
+
+@admin.register(get_id_token_model())
+class ReadOnlyIDTokenAdmin(_ReadOnlyTokenAdmin, IDTokenAdmin):
+    pass

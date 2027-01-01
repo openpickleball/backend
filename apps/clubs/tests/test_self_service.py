@@ -255,7 +255,7 @@ def test_inviting_the_address_again_replaces_the_invite() -> None:
     assert invite.role == MemberRole.MATCH_MANAGER
 
 
-def test_inviting_a_member_stores_and_sends_nothing() -> None:
+def test_inviting_a_member_stores_an_invite_and_sends_nothing() -> None:
     organizer = OrganizerFactory.create()
     admin = _admin_of(organizer)
     member = _account()
@@ -265,7 +265,7 @@ def test_inviting_a_member_stores_and_sends_nothing() -> None:
         organizer.pk, actor=admin, email=member.email.upper(), role=MemberRole.ADMIN
     )
 
-    assert not OrganizerInvite.objects.exists()
+    assert OrganizerInvite.objects.get().email == member.email
     assert not QueuedEmail.objects.filter(to=member.email).exists()
 
 
