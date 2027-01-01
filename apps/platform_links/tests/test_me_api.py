@@ -396,3 +396,24 @@ def test_the_whole_flow_links_the_platform_id(application: PartnerApplication) -
     }
     assert linked.status_code == 201
     assert PlatformPlayerLink.objects.get().player == player
+
+
+def test_each_players_token_answers_about_that_player_only(
+    application: PartnerApplication,
+) -> None:
+    players = [
+        PlayerFactory.create(birth_year=1980, gender_division="mens"),
+        PlayerFactory.create(birth_year=1990, gender_division="womens"),
+    ]
+    scope = "profile:read eligibility:read"
+    tokens = [_token(application, scope, account=p.account) for p in players]
+
+    for player, token in zip(players, tokens, strict=True):
+        linked = _me(token)
+        eligibility = Client().get(
+            f"{ME}/eligibility", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert linked.status_code == eligibility.status_code == 200
+        assert linked.json()["player"] == player.public_code
+        assert eligibility.json()["player"] == player.public_code
+        assert eligibility.json()["gender_division"] == player.gender_division

@@ -8,7 +8,8 @@ with OPEN's account security changes (#100, ADR 0047): sessions by
 opaque string ids, the app client's ``X-Device-Token`` on login and the
 MFA login stage (passkey login and the passkey stage too), login's
 429, the passkey stage's 401 (#466), and social login on the browser client only, with no provider token
-login (#176, ADR 0151). Passkeys (#117, ADR 0056) are named by
+login (#176, ADR 0151). The phone number paths, which OPEN does not
+serve, are left out (#978). Passkeys (#117, ADR 0056) are named by
 opaque string ids too, never a row id. This uses allauth's internal
 ``get_schema``: check it when upgrading allauth (a test pins the result).
 """
@@ -413,6 +414,12 @@ def _browser_only_social_login(
             operation["description"] = f"{text}\n\n{_BROWSER_ONLY}".lstrip()
 
 
+def _no_phone_numbers(spec: dict[str, Any], root: str, client: str) -> None:
+    """Leave out allauth's phone paths, a 404 on both clients (#978)."""
+    for endpoint in ("account/phone", "auth/phone/verify", "auth/phone/verify/resend"):
+        spec["paths"].pop(f"{root}/{client}/v1/{endpoint}", None)
+
+
 def open_schema() -> dict[str, Any]:
     """allauth's document, with the signup age and password checks for
     each client and OPEN's account security changes."""
@@ -430,6 +437,7 @@ def open_schema() -> dict[str, Any]:
         spec["paths"][f"{root}/{path}"] = {"post": operation}
     _add_account_security(spec, root, pinned)
     _browser_only_social_login(spec, root, pinned, clients)
+    _no_phone_numbers(spec, root, clients[0] if pinned else "{client}")
     info = spec.setdefault("info", {})
     info["description"] = (
         f"{info.get('description', '').rstrip()}\n\n{_LINKS_BACK}"

@@ -144,3 +144,14 @@ def test_the_document_lists_both_scope_alternatives() -> None:
         {"PartnerAuth": ["matches:read"]},
     ]
     assert 429 in operation["responses"]
+
+
+@pytest.mark.django_db
+def test_another_applications_owner_is_not_listed() -> None:
+    owner = OrganizerFactory.create()
+    owned = approve(PartnerApplicationFactory.create(organizer=owner))
+    unowned = approve(PartnerApplicationFactory.create())
+
+    assert _get(_token(unowned, "matches:read")).json() == []
+    (row,) = _get(_token(owned, "matches:read")).json()
+    assert row["organizer"] == owner.public_code

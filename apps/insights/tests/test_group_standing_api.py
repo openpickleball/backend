@@ -459,6 +459,33 @@ def test_leaving_rankings_ends_both_at_once(me: Player) -> None:
     assert set(reasons(me).values()) == {"not_in_rankings"}
 
 
+def test_another_players_rating_and_settings_change_nothing(me: Player) -> None:
+    store_both()
+    before = ask(me)
+    assert reasons(me) == {"age": None, "division": None}
+    other: Player = PlayerFactory.create(
+        birth_year=born(56), birth_month=6, gender_division="womens"
+    )
+
+    rate(other, 7.9)
+    assert ask(me) == before
+    set_privacy(other, **dict.fromkeys(SETTINGS.values(), HIDDEN))
+    leave(other)
+
+    assert set(reasons(other).values()) == {"not_in_rankings"}
+    assert ask(me) == before
+
+
+def test_a_player_without_a_rating_gets_no_other_players_standing(me: Player) -> None:
+    store_both()
+    unrated: Player = PlayerFactory.create(
+        birth_year=born(55), birth_month=6, gender_division="womens"
+    )
+
+    assert set(reasons(unrated).values()) == {"not_established"}
+    assert reasons(me) == {"age": None, "division": None}
+
+
 # The chart
 
 

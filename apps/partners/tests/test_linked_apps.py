@@ -353,6 +353,42 @@ def test_client_credentials_tokens_and_other_accounts_are_left_out(
     assert _apps(account) == []
 
 
+def test_another_accounts_use_of_the_same_app_changes_nothing(
+    application: PartnerApplication, account: "_User"
+) -> None:
+    """The other Account linked the app earlier, with more scopes, used it
+    later, and linked a second app."""
+    _token_row(application, account, with_refresh=True)
+    before = linked_apps.linked_apps(account)
+    assert [item.application for item in before] == [application.client_id]
+    player = PlayerFactory.create()
+    other, theirs = player.account, linking_application()
+    now = timezone.now()
+
+    earlier = _token_row(application, other, scope="profile:read")
+    AccessToken.objects.filter(pk=earlier.pk).update(created=now - timedelta(days=9))
+    _token_row(application, other, with_refresh=True)
+    AccessToken.objects.filter(user=other).exclude(pk=earlier.pk).update(
+        created=now + timedelta(minutes=5)
+    )
+    RefreshToken.objects.filter(user=other).update(created=now + timedelta(minutes=9))
+    Grant.objects.create(
+        application=application,
+        user=other,
+        code=secrets.token_hex(16),
+        expires=now + timedelta(minutes=1),
+        redirect_uri="https://platform.example.org/made-up",
+        scope="eligibility:read",
+    )
+    _oauth_link(theirs, player)
+
+    assert linked_apps.linked_apps(account) == before
+    assert {item.application for item in linked_apps.linked_apps(other)} == {
+        application.client_id,
+        theirs.client_id,
+    }
+
+
 def test_apps_are_sorted_oldest_first(account: "_User") -> None:
     first, second, third = (linking_application() for _ in range(3))
     _consent(account, second)

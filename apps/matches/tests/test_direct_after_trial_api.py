@@ -33,6 +33,7 @@ from apps.matches.tests.test_partner_direct_matches import (
     _patch,
     _payload,
     _post,
+    _token,
 )
 from apps.matches.workflow import confirm_match, dispute_match
 from apps.partners.models import PartnerApplication
@@ -421,6 +422,28 @@ def test_without_the_approval_a_vouch_is_a_404(
 
     assert _vouch(trusted, match).status_code == 404
     assert not MatchVouch.objects.exists()
+
+
+def test_a_vouch_needs_the_write_scope(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    _other_scores(players)
+    match = _sent(trusted, players)
+
+    response = Client().post(
+        f"{MATCHES}/{match.public_code}/vouch",
+        {},
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {_token(trusted, 'matches:read')}"},
+    )
+
+    assert (response.status_code, response.json()["code"]) == (
+        403,
+        "insufficient_scope",
+    )
+    assert not MatchVouch.objects.exists()
+    assert _vouch(trusted, match).status_code == 200
+    assert MatchVouch.objects.count() == 1
 
 
 def test_a_bulk_resend_of_a_disputed_match_is_pending(
