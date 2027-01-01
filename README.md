@@ -104,6 +104,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `WEBAUTHN_RP_ID` | The passkey relying party ID (ADR 0056). Default `openpb.org`. | no | no | `example.org` | default |
 | `WEBAUTHN_ALLOWED_ORIGINS` | Exact origins passkeys may be used from, https with DEBUG off. Empty means `FRONTEND_URL`. | no | no | `https://app.example.org` | default |
 | `ADMIN_WEBAUTHN_ORIGIN` | The admin's exact origin, https with DEBUG off, where active staff may use a passkey (ADR 0158). Empty means the admin takes only codes. | no | no | `https://api.example.org` | spec |
+| `ADMIN_REQUIRE_PASSKEY` | Whether the admin takes only a passkey, never a code (ADR 0158). Needs `ADMIN_WEBAUTHN_ORIGIN`, or startup stops. Empty means false. Read `docs/runbook.md` before you turn it on. | no | no | `true` | default |
 | `OPEN_PEAK_RATING_WINDOW_DAYS` | How many days a player's window peak goes back, by the date a match was played (#174), 1 to 36500. Default 365. | no | no | `365` | default |
 | `OPEN_PUBLIC_PROFILE_URL` | The base of the rating lookup's `profile_url`. Default `https://app.openpb.org/players/`. | no | no | `https://app.example.org/players/` | default |
 | `SECURITY_TXT_CONTACT` | The contact in `/.well-known/security.txt`. The email change notice also shows it as plain text; an https value makes the notice show the default's address instead. Default `mailto:security@openpb.org`. | no | no | `mailto:security@example.org` | default |

@@ -2652,6 +2652,18 @@ WEBAUTHN_ALLOWED_ORIGINS = _origins(
 ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
     "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG
 )
+# On: the admin takes only a passkey, never a code, and staff with a passkey
+# need it to add or remove one (#979, ADR 0158). Off by default, so nobody is
+# locked out: run check_staff_passkeys first (docs/runbook.md). A code is then
+# no way in, so without the admin's origin nothing would be.
+ADMIN_REQUIRE_PASSKEY = _flag("ADMIN_REQUIRE_PASSKEY", False)
+if ADMIN_REQUIRE_PASSKEY and not ADMIN_WEBAUTHN_ORIGIN:
+    raise ImproperlyConfigured(
+        "ADMIN_REQUIRE_PASSKEY needs ADMIN_WEBAUTHN_ORIGIN: without it the admin "
+        "takes no passkey and would be closed to everyone. Set "
+        "ADMIN_WEBAUTHN_ORIGIN, or turn ADMIN_REQUIRE_PASSKEY off (see "
+        ".env.example)."
+    )
 # No "trust this browser": every login with a method asks for a code.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
