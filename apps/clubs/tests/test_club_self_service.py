@@ -269,14 +269,14 @@ def test_invite_stores_a_hash_and_queues_one_email_with_the_code() -> None:
     _no_address(event)
 
 
-def test_inviting_an_admins_address_stores_and_sends_nothing() -> None:
+def test_inviting_an_admins_address_stores_an_invite_and_sends_nothing() -> None:
     club = ClubFactory.create()
     admin = _admin_of(club)
     other = _admin_of(club)
 
     invite_admin(club.pk, actor=admin, email=other.email.upper())
 
-    assert not ClubInvite.objects.exists()
+    assert ClubInvite.objects.get().email == other.email
     assert not QueuedEmail.objects.exists()
 
 

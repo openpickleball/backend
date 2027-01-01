@@ -543,12 +543,12 @@ def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -
     Raises ``InvalidInviteEmail`` before any lookup, ``NotFound`` for an
     actor who is not its admin, and ``Conflict`` when a new address would
     pass ``ORGANIZER_OPEN_INVITES_LIMIT`` (re-inviting an address whose
-    earlier invite expired counts as new). Otherwise returns the same way
-    whether or not the address has an Account: an address that is a
-    member's login gets nothing; any other replaces its earlier invite
-    to this Organizer, stores the new key's hash, records one
-    ``organizer_invite.create`` event (the OPEN Code and the role), and
-    queues one email with the link.
+    earlier invite expired counts as new). Otherwise does the same for
+    every address, whether or not it has an Account or is a member's
+    (ADR 0186): replaces its earlier invite to this Organizer, stores the
+    new key's hash, and records one ``organizer_invite.create`` event (the
+    OPEN Code and the role). Then it queues one email with the link,
+    except to an address that is a member's login.
     """
     address = normalized_invite_email(email)
     role = MemberRole(role)
@@ -567,8 +567,6 @@ def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -
             ).count()
             if open_count >= settings.ORGANIZER_OPEN_INVITES_LIMIT:
                 raise Conflict(ConflictCode.OPEN_INVITES_LIMIT, OPEN_INVITES_MESSAGE)
-        if _member_address(organizer.pk, address):
-            return
         if earlier is not None:
             earlier.delete()
         key = new_invite_key()
@@ -587,6 +585,10 @@ def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -
             # The OPEN Code and the role, never the address (ADR 0009).
             after={"organizer": organizer.public_code, "role": str(role)},
         )
+        if _member_address(organizer.pk, address):
+            # A member needs no link: the key is kept nowhere, so nobody
+            # can accept this invite.
+            return
         queue_email(
             render_organizer_invite(
                 address,

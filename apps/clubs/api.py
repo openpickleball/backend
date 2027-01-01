@@ -506,8 +506,10 @@ def invite_organizer_member(
     The answer is the same whether or not the address has an OPEN
     Account, is already a member, or was invited before: an invite email
     with a link that works once goes to any address that is not a
-    member's, replacing an earlier invite to it. The invitee accepts
-    while signed in with that address (`accept_organizer_invite`). 409
+    member's, replacing an earlier invite to it. An invite to any
+    address is listed (`list_organizer_invites`) and counts as an open
+    invite. The invitee accepts while signed in with that address
+    (`accept_organizer_invite`). 409
     when the Organizer has too many open invites. Limited per Account to
     a number of invites a day; past that the answer is 429 with a
     Retry-After header.

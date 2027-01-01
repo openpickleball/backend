@@ -297,11 +297,12 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
     Raises ``InvalidInviteEmail`` before any lookup, ``NotFound`` for an
     actor who is not its admin, and ``Conflict`` when a new address would
     pass ``CLUB_OPEN_INVITES_LIMIT`` (re-inviting an address whose earlier
-    invite expired counts as new). Otherwise returns the same way whether
-    or not the address has an Account: an address that is an admin's
-    login gets nothing; any other replaces its earlier invite to this
-    Club, stores the new key's hash, records one ``club_invite.create``
-    event (the Club's OPEN Code), and queues one email with the link.
+    invite expired counts as new). Otherwise does the same for every
+    address, whether or not it has an Account or is an admin's (ADR 0186):
+    replaces its earlier invite to this Club, stores the new key's hash,
+    and records one ``club_invite.create`` event (the Club's OPEN Code).
+    Then it queues one email with the link, except to an address that is
+    an admin's login.
     """
     address = normalized_invite_email(email)
     now = timezone.now()
@@ -319,8 +320,6 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
             ).count()
             if open_count >= settings.CLUB_OPEN_INVITES_LIMIT:
                 raise Conflict(ConflictCode.OPEN_INVITES_LIMIT, OPEN_INVITES_MESSAGE)
-        if _admin_address(club.pk, address):
-            return
         if earlier is not None:
             earlier.delete()
         key = new_invite_key()
@@ -338,6 +337,10 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
             # The OPEN Code, never the address (ADR 0009).
             after={"club": club.public_code},
         )
+        if _admin_address(club.pk, address):
+            # An admin needs no link: the key is kept nowhere, so nobody
+            # can accept this invite.
+            return
         queue_email(
             render_club_invite(
                 address,

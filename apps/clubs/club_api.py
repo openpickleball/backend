@@ -549,8 +549,10 @@ def invite_club_admin(
     The answer is the same whether or not the address has an OPEN
     Account, is already an admin, or was invited before: an invite email
     with a link that works once goes to any address that is not an
-    admin's, replacing an earlier invite to it. The invitee accepts
-    while signed in with that address (`accept_club_invite`). 409 when
+    admin's, replacing an earlier invite to it. An invite to any address
+    is listed (`list_club_invites`) and counts as an open invite. The
+    invitee accepts while signed in with that address
+    (`accept_club_invite`). 409 when
     the Club has too many open invites, or OPEN moderators took it down.
     Limited per Account to a number
     of invites a day; past that the answer is 429 with a Retry-After
