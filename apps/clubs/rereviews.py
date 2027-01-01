@@ -10,7 +10,8 @@ transaction:
   verified Organizer, read under its lock. ``apps.clubs.self_service``
   calls ``open_rereview`` inside that change. A staff change in the admin
   opens none (staff are trusted; a known limit).
-- ``unusual_flags``: the daily task (``open_flag_rereviews``) counts the
+- ``unusual_flags``: the 15 minute check (``open_flag_rereviews``, run by
+  ``apps.clubs.tasks.open_unusual_reviews``, #977) counts the
   signal flags (``SIGNAL_FLAG_REASONS``, leaving out ``first_matches``,
   a trial marker) on matches of the Organizer's
   Events since the latest of the window start
@@ -25,11 +26,13 @@ required reason (``clear_rereview``, rule ``moderator``), and
 ``unverify_organizer`` closes the open one under its Organizer lock
 (``close_open_rereviews``, rule ``organizer_unverified``), each with one
 ``organizer_rereview.close`` Audit Event. A re-review changes nothing
-else: no Organizer, Match, flag, or rating field, and no authority. It
-sends no email.
+else: no Organizer, Match, flag, or rating field, and no authority.
+Opening one sends nothing. The same check then emails the moderators who
+may act on it, once (``apps.clubs.review_emails``, ADR 0184), and the
+Organizer is never told.
 
 Lock order: ``open_rereview`` runs under the caller's Organizer lock
-(``FOR UPDATE``); the daily task locks only the Organizer row;
+(``FOR UPDATE``); the flag check locks only the Organizer row;
 ``clear_rereview`` locks only the re-review row, never the Organizer, as
 ``close_report`` does.
 """

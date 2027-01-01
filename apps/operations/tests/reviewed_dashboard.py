@@ -18,6 +18,7 @@ from config.request_labels import OPERATION_IDS, PARTNER_CODES, PARTNER_FIELD_CO
 _TASKS: Final = (
     "apps.accounts.tasks.sweep_sessions",
     "apps.clubs.tasks.end_organizer_trials",
+    "apps.clubs.tasks.open_unusual_reviews",
     "apps.clubs.tasks.review_organizer_verifications",
     "apps.clubs.tasks.run_verification_checks",
     "apps.clubs.tasks.sweep_club_invites",

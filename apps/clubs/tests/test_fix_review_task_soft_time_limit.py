@@ -1,4 +1,4 @@
-"""The verification review task stops at its soft time limit (#394).
+"""The unusual review task stops at its soft time limit (#394, #977).
 
 One step's failure must not skip the other, but Celery's soft time limit
 means the task is out of time: it stops at once, and the second step
@@ -30,11 +30,11 @@ def test_a_soft_time_limit_in_step_one_skips_step_two(
         calls.append("second")
         return 0
 
-    monkeypatch.setattr(tasks, "close_stale_requests", out_of_time)
-    monkeypatch.setattr(tasks, "open_flag_rereviews", second)
+    monkeypatch.setattr(tasks, "open_flag_rereviews", out_of_time)
+    monkeypatch.setattr(tasks, "open_flag_reviews", second)
 
     with pytest.raises(SoftTimeLimitExceeded):
-        tasks.review_organizer_verifications()
+        tasks.open_unusual_reviews()
 
     assert calls == []
 

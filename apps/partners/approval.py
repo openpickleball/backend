@@ -128,7 +128,7 @@ one ``application_review.close`` event. Revocation, ``withdraw_direct``,
 and a Scope Set without ``matches:write`` close an open one in their own
 transaction, with that event besides their own; a suspension leaves it
 open. The application row is locked
-before the review row, as the daily count that opens one does.
+before the review row, as the flag count that opens one does.
 
 The four approving calls (``approve_application``,
 ``unsuspend_application``, ``approve_linking``, and ``approve_direct``)
