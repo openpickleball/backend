@@ -23,9 +23,24 @@ One of these is enough:
 
 - **Email:** an answer from an address at the club's own domain that names the OPEN Code of the person to add. An address at a free mail service is not one.
 - **Website or social account:** a code from OPEN, posted by the club itself: on a page of its website, or in a post by its official social account. A comment, a review, a forum, or a guestbook does not count, because anybody can write there.
-- **Document:** only for a club with no website and no official social account. A lease, a court permit, or a registration that names both the club and the person, with everything else blacked out.
+- **Document:** only for a club with no website and no official social account. A lease, a court permit, or a registration that names both the club and the person, with everything else blacked out. The name must match the player who becomes the admin.
 
 Knowing the club, a business card, or a photo is not enough alone. Without proof, nothing changes unless the current admins agree.
+
+## The last day for an answer
+
+Every email that asks for something has a last day. Write it in the email and in the note. It is 14 days after you send the email, unless you have a reason for another date. Current admins always get 14 days. Asking again for the same thing does not move the last day.
+
+| You wait for | Nothing usable came by the last day |
+| --- | --- |
+| The account (email 1), or the code from its login address (email 2a) | Nothing changes |
+| Proof (emails 1, 2b, and 2c) | There is no proof |
+| A current admin, when there is proof (email 3) | Hand it over |
+| A current admin, when there is no proof (email 4) | Nothing changes |
+| The proof of an admin who objects (email 5) | They cannot prove it |
+| The owner's answers (email 6) | Nothing changes |
+
+**"Nothing changes" always means:** write the decision and its date in the note, send email 8 to the person who asked and email 9 to each admin you wrote to, and go to step 9.
 
 ## The steps
 
@@ -33,19 +48,16 @@ Knowing the club, a business card, or a photo is not enough alone. Without proof
 
 ### 1. Open a note and look at the club
 
-1. Put every email about this request under one label or folder, named with the club's OPEN Code, in both mailboxes (info@openpb.org and security@openpb.org). Do the same with each new one. Step 9 deletes what is there.
-2. Open a note in the project's private records, not on GitHub. It holds the club's OPEN Code, the date of the request, the kind of proof, the decision and its date, each last day for an answer, and the date to delete the emails. Write no name, address, or detail of the proof in it. The admin stores no reason for a change of admins, so this note is the only record of why.
+1. Put every email about this request under one label or folder, in both mailboxes (info@openpb.org and security@openpb.org). Name it with the club's OPEN Code and the date of the request, such as "{code} 2027-01-05". Do the same with each new email. Step 9 deletes what is there.
+2. Open a note with the same name in the project's private records, not on GitHub. It holds the kind of proof, each last day, the decision and its date, and the date to delete the emails. Write no name, address, or detail of the proof in it. The admin stores no reason for a change of admins, so this note is the only record of why.
 3. In the admin, open Clubs, search for the OPEN Code (the admin calls it "Public code"), and open the club. Each row under "Club roles" is one admin, by login address. "Taken down at" has a date if a moderator took the club down. A moderator who is not a superuser does not see the admins.
-4. Was the club made to mislead people, for example to collect another club's players? Then there is no handover. A moderator takes it down: in the list of Clubs, select it, type a reason without the club's name, and run "Take down selected clubs". Send email 8 to the person who asks, and go to step 9. Its admins get OPEN's own email, so do not send them email 9. If the club was made in good faith, go on. If you find out later that it was not, come back here.
+4. Was the club made to mislead people, for example to collect another club's players? Then there is no handover. A moderator takes it down: in the list of Clubs, select it, type a reason without the club's name, and run "Take down selected clubs". Write the decision in the note, send email 8 to the person who asks, and go to step 9. The admins get OPEN's own email, so do not send them email 9. If the club was made in good faith, go on. If you find out later that it was not, come back here.
 
 **Check:** the note has the OPEN Code of the club you opened, and no name.
 
 ### 2. Ask for what you need
 
-Send **email 1**. Use 14 days from today as the date in it, unless you have a reason for another one, and write the date in the note.
-
-- **They did not give an account by then:** nothing changes. Send email 8 and go to step 9.
-- **They gave an account but no usable proof:** do the account checks in step 3, and then either ask the current admins (step 4, email 4), or send email 8 and go to step 9.
+Send **email 1**. When the account is there, go on with step 3.
 
 ### 3. Check the account and the proof
 
@@ -57,7 +69,7 @@ openssl rand -hex 6
 
 **The account:**
 
-1. In the admin, open Players, search for the OPEN Code they gave, and open the player. "Account" must show exactly the login address they gave.
+1. In the admin, open Players, search for the OPEN Code they gave, and open the player. "Account" must show exactly the login address they gave. If it does not, ask once more for the right one.
 2. Send a code to that login address with **email 2a**. The code must come back from there. A sender's address can be faked, and a code cannot.
 
 **The proof:**
@@ -66,52 +78,47 @@ openssl rand -hex 6
 2. Check what they gave:
    - **Email:** send a code to the address at the club's domain with **email 2b**. The answer must come from there with the code, and name the OPEN Code of the person to add. Compare that with the request. If it is missing or another one, it is no proof. The person at that address may not know who wrote to us.
    - **Website or social account:** send a code with **email 2c**, only to the login address that you checked, so that nobody else can post it. When they say it is there, open the page that you found yourself, and read the code on it. The club itself must have posted it, not a visitor.
-   - **Document:** it must name the club and the person who asks. If it shows more, such as a home address or an ID number, delete it at once, also from the trash, and ask for a new copy.
+   - **Document:** it must name the club and the person. Compare the name with the one from email 1 and with "Display name" on the player's page, which can be a first name and an initial. If one does not match, it is no proof. Do not use "Reveal personal data". If the document shows more than it needs to, such as a home address or an ID number, delete it at once, also from the trash, and ask for a new copy.
 
-**Check:** the player's page matches, and the code came back from the login address. Without both, do not go on. Write in the note which proof holds, or that there is none.
+**Check:** the player's page matches, and the code came back from the login address. Write in the note which proof holds, or that there is none.
 
 ### 4. Write to the current admins
 
-1. Send **email 3** to the address of each row under "Club roles", with a new code in each. If there is no proof, send **email 4** instead. Write to each admin separately: in one email they would see each other's addresses.
-2. Write the last day in the note, and in the email as the date. It is 14 days after the email.
+Send **email 3** to the address of each row under "Club roles", with a new code in each. If there is no proof, send **email 4** instead. Write to each admin separately: in one email they would see each other's addresses.
 
-If the club has no admin, there is nobody to write to. Go on with step 5 and decide on the proof.
+If the club has no admin, there is nobody to write to. With proof, go on with step 6. Without proof, nothing changes.
 
 **Check:** each email went to one person, and says nothing about the person who asks unless they gave permission.
 
 ### 5. Decide
 
-Count an answer as "agrees" only when it has the code from your email in it.
+An answer counts as "agrees" only when it has the code from your email in it. An objection needs no code, because it only asks for more care.
 
 | Answer | With proof | Without proof |
 | --- | --- | --- |
 | Every admin agrees | Hand it over | Hand it over |
 | An admin says the club is not theirs | Counts as "agrees" | Ask if they agree that the owner becomes its admin. Only a yes counts |
-| No answer by the last day | Hand it over | Nothing changes |
-| One admin objects | Ask for the same proof, below | Nothing changes |
+| An admin does not answer | Counts as "agrees" | Nothing changes |
+| An admin objects | Ask for the same proof, below | Nothing changes |
 
-**An objection.** Send **email 5** to the admin who objects. Use 14 days from today as the date, unless you have a reason for another one, and write it in the note. Check the proof as in step 3. Their login address is the one under "Club roles", and the code from email 3 in their answer shows that it is theirs, so leave out email 2a. If the code is not there, send email 2a to that address first. Find their OPEN Code on the page of their player. Then:
+**An objection.** Send **email 5**, with a new code, to the admin's address under "Club roles". Never send it to the address that the objection came from, if that is another one. Proof without that code in the answer does not count as theirs. Check the proof as in step 3, with the OPEN Code and "Display name" of their own player. Then:
 
-- They cannot prove it, and the owner did: hand it over.
-- They prove it, and the owner did not: nothing changes.
-- Neither can prove it: nothing changes.
-- Both prove it: nothing changes until the maintainer decides. Ask the maintainer.
+- They cannot prove it: hand it over.
+- They prove it, and so did the owner: nothing changes until the maintainer decides. Ask the maintainer, and write that decision in the note.
 
-If nothing changes, send **email 8** to the person who asked, and **email 9** to each admin you wrote to. Then go to step 9.
+"Hand it over" means: go on with step 6.
 
 **Check:** the decision and its date are in the note.
 
 ### 6. Prepare the owner
 
-Send **email 6**. Use 14 days from today as the date in it, unless you have a reason for another one, and write the date in the note. It asks:
+Send **email 6**. It asks:
 
 1. **Is two-factor on?** The admin does not show it, so you have to ask. Without it, the new admin cannot do anything for the club. **Step 7 waits until they say it is on.**
 2. **May the current admins stay?** They stay an admin only if the owner agrees. Their membership of the club stays either way. Leave this question out when the club has no admin.
 3. **Which club, if they made a second one?** OPEN cannot merge clubs, so they pick one. The OPEN Code, members, home club choices, picture, admins, permissions for organizers and apps, events, and matches of each club stay with that club.
-   - **They keep the club from the request:** first open the second one in the admin. The owner's login address must be under its "Club roles", or it is not theirs to give up. If it has other admins too, ask the maintainer. When the owner has said in writing that it can go, and step 7 is done, a moderator takes it down, as in step 1. OPEN sends its admins an email about it.
-   - **They keep the second one:** there is no handover, and the other club stays as it is. Send email 9 to its admins, and go to step 9.
-
-If they do not answer, or two-factor is not on by the date, nothing changes. Write that in the note as the decision, with today's date. Send email 8 to them and email 9 to each admin you wrote to, and go to step 9.
+   - Before you ask, open the second club in the admin. The owner's login address must be under its "Club roles", or it is not theirs to give up. If it has other admins too, ask the maintainer.
+   - If they keep the second one, there is no handover. Write the decision in the note, send email 9 to the admins of the other club, and go to step 9.
 
 **Check:** the owner wrote that two-factor is on, and answered every question you asked.
 
@@ -119,7 +126,7 @@ If they do not answer, or two-factor is not on by the date, nothing changes. Wri
 
 Add the new admin first. The new admin can see the name and OPEN Code of every other admin in the app, so when the old admin goes, do both saves right after each other.
 
-1. In the admin, open the club. Compare "Club roles" with the admins you wrote to. If somebody became an admin since then, stop: write to them first, as in step 4, with 14 days of their own.
+1. In the admin, open the club. Compare "Club roles" with the admins you wrote to. Did somebody become an admin since then? With proof, go on: they get no time of their own, and are treated like the other current admins. Without proof, stop and send them email 4 first, because every admin must agree.
 2. Under "Club roles", click "Add another Club role".
 3. In the new row, open the empty "Account" list, type the owner's login address, and choose exactly that address. Set "Role" to "Admin", because it starts empty. Never change the account on a row that is there already, and do not use the pencil or plus signs beside it: they change or make an account.
 4. Save with "Save and continue editing".
@@ -128,16 +135,17 @@ Add the new admin first. The new admin can see the name and OPEN Code of every o
 5. If a current admin goes, tick "Delete?" on their row, and save again.
 
    **Check:** the owner's row is still there, and the right row is gone. OPEN does not stop you from removing the last admin.
+6. If the owner gave up a second club, a moderator takes it down now, as in step 1. OPEN emails its admins about it.
 
 OPEN sends its own emails at each save. An add tells the admins who were there before, and not the new one. A removal tells the removed admin and everybody who is still an admin, the new one too. Invites that the removed admin sent do not work while that person is not an admin. They end 7 days after they were sent.
 
 If the club is taken down, the new admin cannot change it until a moderator puts it back: in the list of Clubs, select it, type a reason without the club's name, and run "Put back selected clubs".
 
-**The other way.** A current admin who agrees can do it in the app, if the owner gave permission to share their login address. The admin invites that address, the owner accepts, and then the admin chooses "Leave". The app refuses the last step until the owner has two-factor on. Look at "Club roles" afterwards.
+**The other way.** A current admin who agrees can do it in the app, if the owner gave permission to share their login address. The admin invites that address, the owner accepts, and then the admin chooses "Leave". The app refuses the last step until the owner has two-factor on. It does not work while the club is taken down. Look at "Club roles" afterwards.
 
 ### 8. Tell both
 
-Send **email 7** to the new admin and **email 10** to each admin from before.
+Send **email 7** to the new admin and **email 10** to each admin from before, also one who was added since step 4.
 
 The app has no list of open invites yet, and it does not show which apps may use the club's name. So check both yourself:
 
@@ -150,13 +158,14 @@ If the new admin wants another name and the app refuses it, because an event or 
 
 ### 9. Delete the emails after 90 days
 
-1. Write the date of the decision in the note, and the date 90 days later. This is also for a request that ended with no change.
-2. On that day, look for emails of this request that are not under its label yet: search both mailboxes for the OPEN Code and for each address under the label, sent emails and drafts too. Delete everything under the label in both mailboxes, then empty the trash in both. Delete forwarded copies and downloaded files on every device that had them.
-3. Write in the note that it is done. The note can stay, since it names nobody.
+1. Write in the note the date 90 days after the decision. This is also for a request that ended with no change.
+2. On that day, look in both mailboxes for emails of this request that are not under its label yet: search for the OPEN Code and for each address under the label, in sent emails and drafts too. Leave emails of another request about the same club.
+3. Delete everything under the label in both mailboxes, then empty the trash in both. It is fine to empty all of it. Delete forwarded copies and downloaded files on every device that had them.
+4. Write in the note that it is done. The note can stay, since it names nobody.
 
-**Check:** in both mailboxes, the label is empty, the trash is empty, and a search for the OPEN Code finds nothing.
+**Check:** in both mailboxes, this request's label and the trash are empty, and the same searches find nothing from this request.
 
-If somebody objects within the 90 days, handle it as in step 5. A new decision starts a new 90 days.
+**An objection within the 90 days** is handled as in step 5. If the admin who objects was removed, their address is in this request's emails. If they cannot prove it, the new admin stays. If they prove it, ask the maintainer. A new decision starts a new 90 days.
 
 ## If something went wrong
 
@@ -199,7 +208,7 @@ Replace every `{placeholder}`. `{code}` is the club's OPEN Code, and `{check}` i
 >
 > Hello,
 >
-> Somebody asked to become an admin of club {code} on OPEN, and gave this address as their sign-in address. If that was you, answer this email from this address, and leave this code in your answer: {check}
+> Somebody asked to become an admin of club {code} on OPEN, and gave this address as their sign-in address. If that was you, answer this email from this address by {date}, and leave this code in your answer: {check}
 >
 > If it was not you, do not send the code to anybody. You can ignore this email.
 >
@@ -215,7 +224,7 @@ Do not write who asked, even when you are asked.
 >
 > Somebody told us that they run club {code} on OPEN, the Open Pickleball Evaluation Network, and gave this address as the club's own. They want to manage the club there as its admin. An admin can change the club's page, and decides who else manages it and which organizers can use its name.
 >
-> If the club wants this, answer from this address with both of these:
+> If the club wants this, answer from this address by {date} with both of these:
 >
 > - this code: {check}
 > - the OPEN Code of the person who should be the admin. It starts with P. Ask that person for it.
@@ -234,7 +243,7 @@ Do not write who asked, even when you are asked.
 >
 > It must be on a page of the club's website, or in a post by its official social account. A comment, a review, a forum, or a guestbook does not count. Do not give the code to anybody outside the club.
 >
-> Then answer this email and tell us where it is. You can remove it when we write that we have seen it.
+> Then answer this email by {date} and tell us where it is. You can remove it when we write that we have seen it.
 >
 > The OPEN team
 
@@ -292,13 +301,13 @@ Use only one of the two paragraphs about who wrote.
 >
 > Hello,
 >
-> Thank you for your answer. We now ask you for the same proof that we ask of everybody. Please send one of these by {date}:
+> We got an answer in your name that you do not agree with the change of club {code}. We now ask you for the same proof that we ask of everybody. Please answer this email by {date}, leave this code in your answer: {check}, and send one of these:
 >
 > - An email address at the club's own domain. Tell us the address, and we will send a code to it. The answer from there must name your OPEN Code.
 > - The club's website or its official social account. We will send you a code that the club posts there.
 > - Only if the club has neither: a document that names both the club and you, such as a lease, a court permit, or a registration. Black out everything else before you send it.
 >
-> Then we decide. If we do not hear from you by {date}, we decide with the proof we have. Nothing changes before that.
+> Then we decide. If we do not hear from you by {date}, we decide with the proof we have. Nothing changes before that. If you did not object, tell us.
 >
 > We use what you send us only for this question, and delete it 90 days after the decision.
 >
@@ -312,10 +321,9 @@ Use only one of the two paragraphs about who wrote.
 >
 > We can make you an admin of club {code}. Please answer these by {date}. If we do not hear from you, or two-factor authentication is not on by then, nothing changes.
 >
-> 1. Is two-factor authentication on for your OPEN account? Without it, you cannot manage the club. It is in the app under Settings, Password and security.
-> [2. May the club's current admins stay admins next to you? If you say no, they stop being admins. If they are members of the club, they stay members.]
->
-> [3. You also created club {second code}. We cannot merge two clubs, so please choose one. Each club keeps its own OPEN Code, members, picture, admins, events, and matches, and players who chose it as their home club do not move. If you choose {code}, we take the page of {second code} down: other players can no longer open it or choose it, and organizers and apps can no longer name it on new events and matches. If you choose {second code}, we do not change {code}.]
+> - Is two-factor authentication on for your OPEN account? Without it, you cannot manage the club. It is in the app under Settings, Password and security.
+> - [May the club's current admins stay admins next to you? If you say no, they stop being admins. If they are members of the club, they stay members.]
+> - [You also created club {second code}. We cannot merge two clubs, so please choose one. Each club keeps its own OPEN Code, members, picture, admins, events, and matches, and players who chose it as their home club do not move. If you choose {code}, we take the page of {second code} down: other players can no longer open it or choose it, and organizers and apps can no longer name it on new events and matches. If you choose {second code}, we do not change {code}.]
 >
 > When the change is made, you may get an automatic email that an admin was removed from the club. That is part of it.
 >
@@ -344,7 +352,7 @@ Use only one of the two paragraphs about who wrote.
 
 ### Email 8: to the person who asked, when nothing changes
 
-Use one of the two paragraphs in the middle, or none.
+Use the paragraph that fits, or none.
 
 > Subject: Club {code} on OPEN
 >
@@ -354,7 +362,7 @@ Use one of the two paragraphs in the middle, or none.
 >
 > [No proof:] We did not get proof that we can use. If you have it later, write to us again.
 >
-> [No answer, or no two-factor:] We did not hear from you in time that two-factor authentication is on. When it is, write to us again.
+> [No answer, or no two-factor:] We did not get what we asked you for in time. When you have it, write to us again.
 >
 > You can create a club of your own in the app, under Organize.
 >
