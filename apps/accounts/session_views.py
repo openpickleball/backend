@@ -17,17 +17,17 @@ clients, ahead of allauth's URLconf.
   change whose session ended, or whose Account got another password or
   was deactivated, while it waited for that lock is refused with 401
   (#859).
-- ``ResetPasswordView`` (``auth/password/reset``): allauth's reset from a
-  key, checked again once the Account is locked so that one key resets
-  one time (#768), then one ``password.change`` Audit Event, the removal
-  of every passkey (audited, ADR 0056; staff and superusers keep theirs,
-  #466, ADR 0158) and of every provider account
-  (audited, ADR 0151), and the end of every session of the Account, in
-  one transaction. One provider account stays when the Account had no
-  password and the reset came from a browser signed in through it
-  (``provider_proven_by_session``, #768). It answers after the
-  sessions ended, so a session signed in to the Account is told it is
-  signed out.
+- ``ResetPasswordView`` (``auth/password/reset``): the key checked again
+  once the Account is locked, so that one key resets one time (#768), the
+  removal of every provider account (audited, ADR 0151), allauth's reset,
+  which would delete some of them unaudited (#974), then one
+  ``password.change`` Audit Event, the removal of every passkey (audited,
+  ADR 0056; staff and superusers keep theirs, #466, ADR 0158), and the
+  end of every session of the Account, in one transaction. One provider
+  account stays when the Account had no password and the reset came from
+  a browser signed in through it (``provider_proven_by_session``, #768).
+  It answers after the sessions ended, so a session signed in to the
+  Account is told it is signed out.
 
 A refused input changes nothing and records nothing: allauth answers it
 before ``post`` runs, and ``ResetPasswordView`` answers a key that no
@@ -238,6 +238,13 @@ class ResetPasswordView(BaseResetPasswordView):
             # Before the reset below sets the password: this reads whether
             # the Account had one.
             keep = provider_proven_by_session(request, account, client=self.client)
+            # A provider account someone connected with the old password
+            # goes (#176, decision 3, ADR 0151), except the one a player
+            # with no password is signed in with here (#768). Before
+            # allauth's reset, which deletes them itself, with no Audit
+            # Event, for an Account that never signed in and has no
+            # verified address (#974).
+            disconnect_providers_after_reset(account, keep=keep)
             super().post(request, *args, **kwargs)
             record_event(
                 action=AuditAction.PASSWORD_CHANGE,
@@ -248,10 +255,6 @@ class ResetPasswordView(BaseResetPasswordView):
             # A passkey someone added with the old password goes too
             # (#117, ADR 0056). Staff keep theirs (#466, ADR 0158).
             remove_passkeys_after_reset(account)
-            # And so does a provider account connected with it (#176,
-            # decision 3, ADR 0151), except the one a player with no
-            # password is signed in with here (#768).
-            disconnect_providers_after_reset(account, keep=keep)
             end_all_sessions(request, account)
             if getattr(request.user, "pk", None) == account.pk:
                 # Signed in to this Account without a user session row:

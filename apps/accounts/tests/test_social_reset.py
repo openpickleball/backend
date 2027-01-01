@@ -447,3 +447,29 @@ def test_a_reset_locks_out_someone_who_signed_up_with_the_owners_address() -> No
     assert flow is not None
     assert flow["id"] == "provider_signup"
     assert HeadlessSession(BROWSER).login(EMAIL, NEW_PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize("base", [BROWSER, APP], ids=["browser", "app"])
+def test_a_reset_of_a_sign_up_never_verified_records_the_disconnect(
+    base: str,
+) -> None:
+    """allauth itself deletes the provider accounts of an Account that
+    never signed in and has no verified address. The event must still be
+    recorded."""
+    signing_up = HeadlessSession(BROWSER)
+    provider_login(signing_up, uid=int(OTHER_UID), email=EMAIL, verified=False)
+    signed_up = signing_up.post(
+        "auth/provider/signup", {"email": EMAIL, **SIGNUP_DETAILS}
+    )
+    assert signed_up.status_code == 401, signed_up.content
+    account = SocialAccount.objects.get(uid=OTHER_UID).user
+    assert account.last_login is None
+    assert not EmailAddress.objects.filter(user=account, verified=True).exists()
+
+    response = _reset(base)
+
+    assert response.status_code == 401, response.content
+    assert _connected(account) == []
+    event = AuditEvent.objects.get(action=AuditAction.SOCIAL_DISCONNECT)
+    assert event.actor_user_id == account.pk
+    assert event.after == {"provider": "dummy"}
