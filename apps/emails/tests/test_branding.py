@@ -168,12 +168,13 @@ def test_every_email_is_found() -> None:
 
     assert "account/email/email_confirmation_signup" in prefixes
     assert "accounts/email/email_changed" in prefixes
+    assert "accounts/email/sign_in_changed" in prefixes
     assert "matches/email/recorded_notice" in prefixes
     assert "matches/email/void_notice" in prefixes
     assert "matches/email/notice_digest" in prefixes
     assert "matches/email/void_dispute_notice" in prefixes
     assert "ratings/email/rating_change" in prefixes
-    assert len(prefixes) == 23, prefixes
+    assert len(prefixes) == 24, prefixes
 
 
 @pytest.mark.parametrize("prefix", _email_prefixes())

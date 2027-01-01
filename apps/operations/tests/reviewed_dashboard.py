@@ -99,6 +99,7 @@ _AREAS: Final = ("app", "partner", "public", "admin", "other")
 _LIMITS: Final = (
     *("login", "login_failed", "signup", "reset_password", "reset_password_from_key"),
     *("confirm_email", "reauthenticate", "change_password", "manage_email"),
+    *("change_sign_in_method",),
     *("provider_callback", "webauthn_login", "account", "partner", "oauth"),
     *("embed_card", "status_email", "status_webhooks", "status_network"),
     *("status_ratings", "list_listed_organizers", "player_search", "rankings"),

@@ -29,7 +29,8 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   (``config.admin_autocomplete``, issue #161): ``register`` gives every
   admin and its inlines safe autocomplete widgets, and fixed error text
   on their choice and many-to-many fields (issue #162).
-- A staff Account's own password change records ``password.change``. It
+- A staff Account's own password change records ``password.change`` and
+  sends ``sign_in_method_changed`` (#976). It
   locks the Account first, and is refused when its session ended while it
   waited (#859).
 - The login page takes no password. Its script
@@ -327,6 +328,10 @@ class OpenAdminSite(admin.AdminSite):
             end_sessions_after_password_change,
             signed_in_account,
         )
+        from apps.accounts.sign_in_methods import (
+            SignInMethodChange,
+            report_sign_in_change,
+        )
         from apps.accounts.social_adapter import lock_account
         from apps.accounts.social_callback import unread_session
 
@@ -352,6 +357,8 @@ class OpenAdminSite(admin.AdminSite):
                 record_event(
                     action=AuditAction.PASSWORD_CHANGE, actor=account, target=account
                 )
+                # No allauth signal tells of this one (#976).
+                report_sign_in_change(account.pk, SignInMethodChange.PASSWORD_CHANGED)
                 # The other sessions end; this one keeps its row (#100).
                 end_sessions_after_password_change(request, account, old_key)
             return response

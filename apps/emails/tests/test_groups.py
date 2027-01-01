@@ -16,6 +16,7 @@ GROUPS = {
     "account/email/password_reset_key": EmailGroup.ACCOUNT,
     "accounts/email/email_changed": EmailGroup.ACCOUNT,
     "accounts/email/new_sign_in": EmailGroup.ACCOUNT,
+    "accounts/email/sign_in_changed": EmailGroup.ACCOUNT,
     "clubs/email/club_invite": EmailGroup.ORGANIZER,
     "clubs/email/organizer_invite": EmailGroup.ORGANIZER,
     "clubs/email/review_opened": EmailGroup.ORGANIZER,

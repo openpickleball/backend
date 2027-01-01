@@ -64,6 +64,7 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "reauthenticate",
         "change_password",
         "manage_email",
+        "change_sign_in_method",
         "provider_callback",
         "webauthn_login",
         # The scope of each throttle of the API (config/throttling.py).
@@ -228,7 +229,8 @@ def read_hour(start: float) -> dict[str, int]:
 # allauth's own limits
 
 # The limit behind a 429 at each of allauth's paths that has one, by the names
-# in ACCOUNT_RATE_LIMITS and MFA_RATE_LIMITS. A test drives each limit.
+# in ACCOUNT_RATE_LIMITS and MFA_RATE_LIMITS. A path with two limits has one
+# name for both. A test drives each limit.
 _ALLAUTH_LIMITS: Final = {
     "auth/login": "login",
     "auth/signup": "signup",
@@ -242,6 +244,10 @@ _ALLAUTH_LIMITS: Final = {
     "auth/webauthn/login": "webauthn_login",
     "account/password/change": "change_password",
     "account/email": "manage_email",
+    "account/authenticators/totp": "change_sign_in_method",
+    "account/authenticators/webauthn": "change_sign_in_method",
+    "account/authenticators/recovery-codes": "change_sign_in_method",
+    "account/providers": "change_sign_in_method",
 }
 _ALLAUTH_PREFIXES: Final = ("/_allauth/browser/v1/", "/_allauth/app/v1/")
 

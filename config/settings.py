@@ -2255,8 +2255,9 @@ OPEN_PEAK_RATING_WINDOW_DAYS = _days("OPEN_PEAK_RATING_WINDOW_DAYS", 365)
 
 # The security contact the organization security policy (SECURITY.md)
 # names. SECURITY_TXT_CONTACT overrides it in an environment. The email
-# change notice shows this address when SECURITY_TXT_CONTACT is an https
-# URL (apps/accounts/email_change.py, ADR 0081).
+# change notice and the sign-in change notice show this address when
+# SECURITY_TXT_CONTACT is an https URL (security_contact in
+# apps/accounts/email_change.py, ADR 0081, ADR 0182).
 SECURITY_TXT_CONTACT_DEFAULT = "mailto:security@openpb.org"
 
 # A security.txt value: printable ASCII with no space, so it cannot break
@@ -2272,8 +2273,8 @@ def _security_txt_contact(name: str, *, require_https: bool) -> str:
 
     A ``mailto:`` address or an ``https://`` URL (``http://`` only with
     DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT. The
-    email change notice also shows it as plain text, falling back to the
-    default's address when it is an https URL.
+    email change notice and the sign-in change notice also show it as plain
+    text, falling back to the default's address when it is an https URL.
     """
     value = _raw(name).strip()
     if not value:
@@ -2455,12 +2456,27 @@ ACCOUNT_RATE_LIMITS = {
     # Resending the verification email, once per 3 minutes per address.
     "confirm_email": "1/3m/key",
     "reauthenticate": "10/m/user",
+    # Every password change request, wrong ones too: allauth counts it before
+    # it reads the input. So the hourly limit is password_changed, below.
     "change_password": "5/m/user",
     "manage_email": "10/m/user",
     # OPEN's own action, not allauth's: every provider login callback, per
     # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
     # ask the provider for a token.
     "provider_callback": "30/m/ip",
+    # Also OPEN's own: each accepted password change or first password, since
+    # it sends an email (#976, ChangePasswordView in
+    # apps/accounts/session_views.py). Wrong requests never count here.
+    "password_changed": "20/h/user",
+    # Also OPEN's own (#976, over_change_limit in
+    # apps/accounts/sign_in_methods.py). Each of these changes sends an email.
+    # What adds, for the Account: an authenticator app, a passkey, or new
+    # recovery codes.
+    "add_sign_in_method": "20/h/user",
+    # Those, each removal, and each provider disconnect, for the session that
+    # makes it: another session can never use up the player's removals.
+    # The key is the session's key, which allauth hashes.
+    "change_sign_in_method": "20/h/key",
 }
 
 # A password change keeps the session that made it (allauth's default, set
@@ -2469,7 +2485,9 @@ ACCOUNT_RATE_LIMITS = {
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
 # allauth's security notification emails (password changed, email added,
 # provider account connected or removed) stay off (allauth's default, set
-# explicitly): OPEN has no templates for them (see Email).
+# explicitly). OPEN sends its own instead, one per action, with no IP address
+# or user agent: apps/accounts/sign_in_notice.py (#976, ADR 0182) and
+# apps/accounts/email_change.py (#420, ADR 0081).
 ACCOUNT_EMAIL_NOTIFICATIONS = False
 
 # Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes

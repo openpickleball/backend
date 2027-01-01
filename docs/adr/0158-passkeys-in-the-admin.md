@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-23
+- Amended by: [ADR 0182](0182-email-players-when-their-sign-in-methods-change.md) (a change of a staff member's two-factor methods now emails them)
 
 This is the decision issue #466 asks for. The project owner accepted it on 2026-12-24, with option B below, and #466 built it the same day. `ADMIN_WEBAUTHN_ORIGIN` is empty by default. Until production sets it, the admin takes codes only, as the Context section describes. The user verification and password reset rules for staff apply without it. The runbook's section "A staff member lost their two-factor method" covers a lockout. It amends [ADR 0045](0045-harden-the-admin.md) (a passkey opens the admin and allows a staff grant), [ADR 0056](0056-passkeys.md) (one more origin, for staff only; a staff Account's passkey steps always need user verification; and a password reset keeps its passkeys), and [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (what it says of that reset). [ADR 0063](0063-api-hosts-routes-and-admin.md) stays: the admin answers on `api.openpb.org` only.
 
@@ -90,7 +91,7 @@ This table is for an admin that also takes codes. The amendment below says what 
 - A passkey login on the admin's page makes an ordinary session on `api.openpb.org`, good for the API too, as a login with a code does today (ADR 0045).
 - The build also updates the records that repeat ADR 0056's reset rule (ADR 0057 and ADR 0151), the Authentication rules, the README's admin section, the messages, and the tests that pin TOTP for staff, whose factory enrolls every staff Account in TOTP.
 - If the passkey path breaks, staff with TOTP still get in with a code (amended below).
-- Two related gaps stay open for people who are not staff. A reset still removes the passkeys of moderators and of owners of production Partner Applications, who also need MFA for the API. The Organizer step-up still accepts a touch with no PIN. Each is a separate question, and so is an email to staff when their MFA methods change, which would make an attack through fact 2 visible.
+- Two related gaps stay open for people who are not staff. A reset still removes the passkeys of moderators and of owners of production Partner Applications, who also need MFA for the API. The Organizer step-up still accepts a touch with no PIN. Each is a separate question, and so is an email to staff when their MFA methods change, which would make an attack through fact 2 visible (added later by ADR 0182).
 
 ## Amendment of 2027-01-01: requiring a passkey (#979)
 
@@ -146,7 +147,7 @@ Players and Organizer members see no change. The Organizer step-up still takes a
 - **Option D, a separate host.** The strongest separation. It can come later, by changing the setting's value along with the domain and routes, and the passkeys keep working. Not chosen now: it changes ADR 0063 and needs DNS, a domain, and new ingress rules for a small staff.
 - **Option E, TOTP only.** The owner chose passkeys.
 - **Serving the admin on `app.openpb.org`.** ADR 0063 rejected it.
-- **Counting a passkey step only when it was made on the admin's page.** It would stop the one-prompt form of fact 2. Rejected because it does not hold: with a second prompt, the same attacker can use the PWA's passkey steps to add an authenticator app or make new recovery codes, and those steps count. Closing fact 2 means changing where staff manage their methods, which is a larger decision. Each such change is recorded in the audit log, but OPEN emails nobody about it (ADR 0043). The staff member may get only the email about a new sign-in (ADR 0047).
+- **Counting a passkey step only when it was made on the admin's page.** It would stop the one-prompt form of fact 2. Rejected because it does not hold: with a second prompt, the same attacker can use the PWA's passkey steps to add an authenticator app or make new recovery codes, and those steps count. Closing fact 2 means changing where staff manage their methods, which is a larger decision. Each such change is recorded in the audit log. When this was decided, OPEN emailed nobody about it (ADR 0043), and the staff member might get only the email about a new sign-in (ADR 0047). Since ADR 0182, OPEN emails them about each change.
 - **A passkey only as the second factor, always after a password.** It keeps two separate things to steal. Not chosen: the issue asks for a passkey alone, and a verified passkey is already a device plus a PIN or fingerprint. It is the fallback if one passkey is too little for the admin.
 - **Requiring user verification everywhere** (`MFA_WEBAUTHN_USER_VERIFICATION`). It would stop players whose security key has no PIN from using it as a second factor.
 - **A reset that removes staff passkeys and also takes away staff status.** It closes fact 3 too, but anyone with the mailbox could demote the last superuser.
