@@ -31,14 +31,14 @@ Checking the code turned up three facts that matter once a passkey opens the adm
 - A new setting, `ADMIN_WEBAUTHN_ORIGIN`, holds one exact origin, checked like the other origin settings and by `accounts.W001`. Production sets `https://api.openpb.org`. It is empty by default. Empty means the admin takes TOTP only, as today, so clearing it turns passkeys in the admin off without a release.
 - `WEBAUTHN_ALLOWED_ORIGINS` does not change.
 - A passkey from the admin's origin is accepted for passkey login, for the step after a password, and for reauthentication, and only when the Account is active staff. Anyone else gets `incorrect_code`, the answer for any bad passkey. It is never accepted for adding a passkey, which stays in the PWA.
-- The admin's two time limits keep reading `last_mfa_at`, unchanged. A passkey reauthentication already moves it.
+- The admin's two time limits keep reading `last_mfa_at`, unchanged (amended below). A passkey reauthentication already moves it.
 
 ### The rest
 
-- **Who gets in.** With the setting on, the admin's rule, the set-up page, and the rule for granting staff or superuser status accept TOTP or a passkey. Recovery codes alone still never count as a method. The messages name both methods.
-- **Login page.** It offers "Sign in with a passkey" (`auth/webauthn/login`), and after a password a passkey (`auth/webauthn/authenticate`) or a code. The second path matters: a passkey added without the passwordless option may not be found by the browser for passkey login, but works after a password. The script stays a static file, with no change to the Content Security Policy.
-- **Writes.** The page offers a passkey (`auth/webauthn/reauthenticate`) or a code, whichever the Account has. A write without a recent step still runs nothing.
-- **User verification.** For an Account with `is_staff` or `is_superuser`, every passkey step needs it, in the PWA too: passkey login as today, and also the step after a password, reauthentication, and adding a passkey, which counts as an MFA step too. The server asks for it as required and refuses an answer without it. A touch alone then does not open the admin or allow a write. The one remainder is a touch from before the Account became staff, or before the release: it counts until the time limits above pass. Players' passkey steps do not change. Staff whose security key has no PIN must set one, or use a code.
+- **Who gets in.** With the setting on, the admin's rule, the set-up page, and the rule for granting staff or superuser status accept TOTP or a passkey (amended below). Recovery codes alone still never count as a method. The messages name both methods.
+- **Login page.** It offers "Sign in with a passkey" (`auth/webauthn/login`), and after a password a passkey (`auth/webauthn/authenticate`) or a code (amended below). The second path matters: a passkey added without the passwordless option may not be found by the browser for passkey login, but works after a password. The script stays a static file, with no change to the Content Security Policy.
+- **Writes.** The page offers a passkey (`auth/webauthn/reauthenticate`) or a code, whichever the Account has (amended below). A write without a recent step still runs nothing.
+- **User verification.** For an Account with `is_staff` or `is_superuser`, every passkey step needs it, in the PWA too: passkey login as today, and also the step after a password, reauthentication, and adding a passkey, which counts as an MFA step too. The server asks for it as required and refuses an answer without it. A touch alone then does not open the admin or allow a write. The one remainder is a touch from before the Account became staff, or before the release: it counts until the time limits above pass. Players' passkey steps do not change. Staff whose security key has no PIN must set one, or use a code (amended below).
 - **Password reset.** A reset by email keeps the passkeys of an Account with `is_staff` or `is_superuser`, as it keeps TOTP for everyone. The mailbox alone then never replaces a staff member's second factor. Every session still ends. Other Accounts keep ADR 0056's rule. This rule and the one above do not depend on the setting.
 - **Audit.** Admin changes are recorded as before. A passkey login or reauthentication still records no event of its own.
 
@@ -60,6 +60,8 @@ No option helps against malware on a staff member's device, or someone who can u
 
 ## Losing a passkey, and lockout
 
+This table is for an admin that also takes codes. The amendment below says what changes when it takes only a passkey.
+
 | The staff member | What happens |
 | --- | --- |
 | Lost the passkey, has TOTP or another passkey | Signs in with that, and removes the lost one in the PWA. |
@@ -70,13 +72,13 @@ No option helps against malware on a staff member's device, or someone who can u
 | Reset the password by email | Keeps the passkey, and signs in with it. |
 
 - For the third row, a person with production console access would remove the lost method after checking who is asking. No command or runbook covers that today. The build adds a runbook section, and that removal must be recorded as `mfa.change`.
-- Staff are advised, not required, to have two passkeys on different devices, or a passkey and TOTP, and to save the recovery codes.
+- Staff are advised, not required, to have two passkeys on different devices, or a passkey and TOTP (amended below), and to save the recovery codes.
 - OPEN has no rule that protects the last superuser: one can lose every method or be deactivated. This record adds none. Two superusers, each with a way back in, is the advice.
 - When `SECRET_KEY` is rotated and the old key is dropped, older passkeys stop working for passkey login (ADR 0056). They still work after a password, so the admin's second path covers this. An Account with no password needs a reset first.
 
 ## Taking a passkey away
 
-- The staff member removes it in the PWA, after an MFA reauthentication (ADR 0105). That ends the Account's other sessions, the admin's included. If it was the last method, the admin closes at the next request, since the rule reads the database each time.
+- The staff member removes it in the PWA, after an MFA reauthentication (ADR 0105, amended below). That ends the Account's other sessions, the admin's included. If it was the last method, the admin closes at the next request, since the rule reads the database each time.
 - Staff cannot remove another Account's passkey in the admin. To stop someone at once, a superuser turns off `is_active`, or `is_staff` for the admin alone. Both take effect at the next request, and an inactive Account cannot sign in with a passkey.
 - **The last-admin refusal does not change.** `last_mfa_admin` (ADR 0057) protects an Organizer's last admin with MFA and already counts passkeys. It does not protect the admin site: staff may remove their own last method and lose the admin until they add one.
 - The rules for staff and superuser Accounts stay as in ADR 0045 and ADR 0048: only a superuser grants power, and no staff or superuser Account is deleted in the admin.
@@ -88,8 +90,55 @@ No option helps against malware on a staff member's device, or someone who can u
 - Someone who takes over a staff Account that has no method yet can add their own passkey, and a reset no longer removes it. The same is true of TOTP today (ADR 0045). The answer is the same: enroll a new superuser at once, and deactivate an Account that may be taken over.
 - A passkey login on the admin's page makes an ordinary session on `api.openpb.org`, good for the API too, as a login with a code does today (ADR 0045).
 - The build also updates the records that repeat ADR 0056's reset rule (ADR 0057 and ADR 0151), the Authentication rules, the README's admin section, the messages, and the tests that pin TOTP for staff, whose factory enrolls every staff Account in TOTP.
-- If the passkey path breaks, staff with TOTP still get in with a code.
+- If the passkey path breaks, staff with TOTP still get in with a code (amended below).
 - Two related gaps stay open for people who are not staff. A reset still removes the passkeys of moderators and of owners of production Partner Applications, who also need MFA for the API. The Organizer step-up still accepts a touch with no PIN. Each is a separate question, and so is an email to staff when their MFA methods change, which would make an attack through fact 2 visible.
+
+## Amendment of 2027-01-01: requiring a passkey (#979)
+
+A passkey cannot be typed into a fake page. A password and a code can, and the admin still took them, so a phished password and code opened it, for staff with a passkey too. They could also add a passkey of the attacker's own.
+
+**The decision.** A new setting, `ADMIN_REQUIRE_PASSKEY`, makes the admin take only a passkey. While it is on:
+
+- **Who gets in.** Only a passkey is a method for the admin: for the admin's own rule, for the set-up page, and for granting `is_staff` or `is_superuser`. An existing grant is not checked again.
+- **The time limits.** Both read the latest passkey step of the session (`last_admin_step_at`). A TOTP or recovery code neither extends nor replaces it. A code typed after a passkey step takes nothing away.
+- **Passkey changes.** A staff or superuser Account that has a passkey can get creation options, add a passkey, or remove one only when its latest reauthentication was a passkey one (`needs_passkey_step`). The 401 offers only the passkey. Renaming one does not need it, because it changes no method.
+- **The first passkey.** An Account with no passkey has no such step to take, so it adds the first one as before, also after the console removed a lost one.
+- **The login page.** It offers no code, and says how to add a passkey. The password step stays, because a passkey stored without the passwordless option is found only after it.
+
+Players and Organizer members see no change. The Organizer step-up still takes any second factor.
+
+**Why a setting, and why it is off.** Issue #979 asked for no new setting: the rule would have followed `ADMIN_WEBAUTHN_ORIGIN`. Production already sets that, so the release itself would have locked out any staff member with no passkey. With its own setting, the release changes nothing, the maintainer checks with `manage.py check_staff_passkeys` first, and the way back is to change one variable. The setting needs `ADMIN_WEBAUTHN_ORIGIN`. Without it the admin would take nothing at all, so startup stops, the deploy fails, and the release before it keeps serving. The Security tab counts "Staff without a passkey" whatever the setting says. The runbook's section "Require a passkey for staff in the admin" has the steps.
+
+**Losing a passkey, while it is on.** Another passkey opens the admin. TOTP and recovery codes no longer do, and they can neither add a passkey nor remove the lost one. With no passkey left to use, a person with console access removes the lost ones (`remove_lost_method`), and the staff member adds a new first one in the app. If the passkey path itself breaks, someone with hosting access turns the setting off. So two passkeys on different devices matter more than before. Hosting access can reset any staff Account, so it must be protected at least as well as the admin.
+
+**What stays open:**
+
+- A staff member with no passkey yet. A phished password and code can still add the first passkey, and then open the admin. That is why everyone adds theirs before the setting is turned on, and why a grant needs one. Adding a passkey counts as a passkey step for that session, as adding any method does, so a first passkey opens the admin at once, with no second step.
+- A passkey that somebody planted with a phished password and code before the setting is on, or before the Account is staff. It stays trusted. The command shows how many passkeys each staff member has, and the runbook has each person check their own list, right before the setting is turned on and before somebody is made staff.
+- TOTP and recovery codes of staff still change after a code. They no longer open the admin.
+- The API still takes a code for staff, a moderator's operations included.
+- Fact 2 above, malware on a staff member's device, and someone who can unlock their passkeys.
+- Anyone with hosting access, who can turn the setting off or use the console.
+
+**Other paths that change a method or staff status.** Each was checked and left as it is:
+
+| Path | Why it is left |
+| --- | --- |
+| A password reset | It keeps the passkeys and codes of staff and superusers, and adds no method (`remove_passkeys_after_reset`). |
+| Sign-in with Google or Facebook | It adds no authenticator. An Account with a method still has to use it. |
+| `remove_lost_method` | It needs the production console. It adds nothing, and records its event. |
+| `createsuperuser` and any other command or shell in the console | It needs the production console, which can change anything. The new superuser has no passkey, so the admin stays closed to it until it adds one. |
+| The admin's form to add an Account | It grants nothing: staff status comes only from the change form, which checks. |
+| Groups and permissions in the admin | Only a superuser changes them, and they do not open the admin without staff status. |
+| Account deletion | It removes every method and clears staff status. It refuses staff and superusers. |
+| allauth's own admin for authenticators | OPEN unregisters it, so staff can neither see nor change one there. |
+| allauth's own pages and sign-up with a passkey | The pages are not served, and that sign-up is off. |
+
+**Alternatives for the amendment.**
+
+- *The rule follows `ADMIN_WEBAUTHN_ORIGIN`, with no new setting.* Rejected above: it locks people out on the day of a release.
+- *Only refuse a code from staff who have a passkey.* Nobody is locked out, but a staff member without one stays open to phishing for good, and nobody can tell from the setting whether the admin is safe.
+- *Need a passkey for the API too.* A larger change for moderators, and the app would have to ask for it. It is a separate question.
 
 ## Alternatives considered
 

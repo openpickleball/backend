@@ -59,7 +59,11 @@ session's latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
 must be a second factor step (``reauthenticated_with_mfa``, #464, ADR
 0105), so the password cannot add a factor or turn MFA off and then change
 the login email. Unseen recovery codes older than that timeout need a TOTP or
-passkey reauthentication too (``_may_see_unseen_codes``). A first method keeps allauth's recent reauthentication of
+passkey reauthentication too (``_may_see_unseen_codes``). With
+``ADMIN_REQUIRE_PASSKEY`` on, a staff or superuser Account that has a passkey
+needs that step to be a passkey one to add or remove a passkey, the creation
+options included (``needs_passkey_step``, #979, ADR 0158): a code is no
+longer enough, and the 401 offers only the passkey. A first method keeps allauth's recent reauthentication of
 any kind. Adding
 TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
@@ -188,6 +192,7 @@ from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
     accounts_with_mfa,
     has_mfa,
+    needs_passkey_step,
     reauthenticated_with_mfa,
     record_mfa_change,
     session_passed_mfa,
@@ -217,6 +222,8 @@ from config.security_counts import Kind
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
     from django.http import HttpRequest, HttpResponse, HttpResponseBase
+
+_PASSKEY: tuple[str, ...] = (Authenticator.Type.WEBAUTHN,)
 
 # allauth's flow id for a reauthentication with an MFA code.
 _MFA_REAUTHENTICATE_FLOW = "mfa_reauthenticate"
@@ -374,6 +381,14 @@ class MFAReauthenticationResponse(ReauthenticationResponse):
         return [flow for flow in flows if flow.get("id") == _MFA_REAUTHENTICATE_FLOW]
 
 
+class PasskeyReauthenticationResponse(MFAReauthenticationResponse):
+    """The same 401, offering only a passkey, never a code (#979)."""
+
+    def _get_flows(self, request: "HttpRequest", user: Any) -> list[Any]:
+        flows = super()._get_flows(request, user)
+        return [{**flow, "types": list(_PASSKEY)} for flow in flows]
+
+
 class _LocksSignedInAccount:
     """Lock the signed-in Account's row first, inside the atomic dispatch,
     and refuse a request whose session ended while it waited (#859), before
@@ -423,7 +438,10 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
     whose latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
     was a second factor step (``reauthenticated_with_mfa``, #464, ADR
     0105), so the password alone can neither add a factor nor turn MFA
-    off. ``reauthentication_first`` methods also need allauth's recent
+    off. ``passkey_changes`` methods (adding or removing a passkey) need that
+    step to be a passkey one for an Account that ``needs_passkey_step`` (#979,
+    ADR 0158). It is checked first, so the app asks once, for the passkey.
+    ``reauthentication_first`` methods also need allauth's recent
     reauthentication before the input is validated. Each refusal is
     allauth's 401 offering only ``mfa_reauthenticate``, except allauth's
     own, which lists every flow.
@@ -431,6 +449,7 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
 
     session_checked: ClassVar[frozenset[str]] = frozenset()
     mfa_changes: ClassVar[frozenset[str]] = frozenset()
+    passkey_changes: ClassVar[frozenset[str]] = frozenset()
     reauthentication_first: ClassVar[frozenset[str]] = frozenset()
 
     def handle(
@@ -439,6 +458,14 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
         method = request.method or ""
         if request.user.is_authenticated:
             account = _account(request.user)
+            if (
+                method in self.passkey_changes
+                and needs_passkey_step(account)
+                and not reauthenticated_with_mfa(
+                    request.session, account, types=_PASSKEY
+                )
+            ):
+                return PasskeyReauthenticationResponse(request)
             guarded = method in self.session_checked or method in self.mfa_changes
             enrolled = guarded and has_mfa(account)
             if (
@@ -654,6 +681,7 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
     # The creation options (GET) start an add; a rename (PUT) changes no
     # method.
     mfa_changes = frozenset({"GET", "POST", "DELETE"})
+    passkey_changes = mfa_changes
     reauthentication_first = frozenset({"GET", "POST", "PUT", "DELETE"})
 
     def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":

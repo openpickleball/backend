@@ -3,7 +3,8 @@
 
 An app review puts a Partner Application approved for direct submission
 back in the moderators' queue. It is the Organizer Re-review's counterpart
-(``apps.clubs.rereviews``). The daily task (``open_flag_reviews``) counts
+(``apps.clubs.rereviews``). The 15 minute check (``open_flag_reviews``, run
+by ``apps.clubs.tasks.open_unusual_reviews``, #977) counts
 the signal flags (``SIGNAL_FLAG_REASONS``, leaving out ``first_matches``, a
 trial marker) on the application's direct matches and opens one at
 ``PARTNER_REVIEW_FLAG_COUNT``. Each flag counts, so two flags on one match
@@ -25,9 +26,11 @@ open and close records one Audit Event with the review as target:
 ``application_review.open`` (no actor, ``after`` with the ``client_id``
 and the flag count) and ``application_review.close`` (the moderator and
 the reason, ``before`` and ``after`` with only ``closed_at`` and
-``close_rule``). Neither holds the application's name. A review changes nothing else: no application, Match, flag, or
-rating field, and no authority. It sends no email and no webhook event,
-and the partner is never told.
+``close_rule``). Neither holds the application's name. A review changes
+nothing else: no application, Match, flag, or rating field, and no
+authority. Opening one sends nothing. The same check then emails the
+moderators who may act on it, once (``apps.clubs.review_emails``, ADR
+0184). There is no webhook event, and the partner is never told.
 
 Lock order, everywhere: the application row ``FOR UPDATE``, then the
 review row. Nothing here locks a Match or a Player, so it adds no lock

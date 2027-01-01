@@ -2,7 +2,7 @@
 
 - what OPEN refused, by the hour, from the stored samples of
   ``config.security_counts``;
-- how many staff Accounts have two-factor;
+- how many staff Accounts have two-factor, and how many have no passkey;
 - how long until a partner secret that is being replaced ends, and until
   Valkey's certificate does.
 
@@ -181,9 +181,10 @@ def _spike_text(kind: Kind, count: float, high: float | None) -> str:
 
 def _staff(view: View) -> dict[str, int]:
     # Not at the top: it loads the models.
-    from apps.accounts.mfa import accounts_with_mfa
+    from apps.accounts.mfa import accounts_with_mfa, accounts_with_passkey
 
     has_mfa = Q(pk__in=accounts_with_mfa())
+    has_passkey = Q(pk__in=accounts_with_passkey())
 
     def read() -> dict[str, int]:
         accounts = get_user_model().objects.filter(
@@ -192,6 +193,7 @@ def _staff(view: View) -> dict[str, int]:
         found: dict[str, int] = accounts.aggregate(
             with_mfa=Count("pk", filter=has_mfa),
             without_mfa=Count("pk", filter=~has_mfa),
+            without_passkey=Count("pk", filter=~has_passkey),
         )
         return found
 
@@ -252,6 +254,12 @@ FACTS: Final = (
         "Staff without two-factor",
         SUPERUSERS,
         lambda v: f"{_staff(v)['without_mfa']:,}",
+    ),
+    # They lose the admin once ADMIN_REQUIRE_PASSKEY is on (#979).
+    Fact(
+        "Staff without a passkey",
+        SUPERUSERS,
+        lambda v: f"{_staff(v)['without_passkey']:,}",
     ),
     Fact("Oldest partner secret being replaced", SUPERUSERS, _replaced_secret_text),
     Fact("Valkey's certificate", SUPERUSERS, _certificate_text),

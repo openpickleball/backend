@@ -332,7 +332,8 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
 
     Only for an Account with ``is_staff`` or ``is_superuser``: a password
     reset keeps its TOTP and passkeys (ADR 0158), so one that also lost its
-    recovery codes has no other way back in. ``docs/runbook.md`` says how to
+    recovery codes has no other way back in. With ``ADMIN_REQUIRE_PASSKEY``
+    on, neither has one that lost its only passkey (#979). ``docs/runbook.md`` says how to
     check who is asking first. ``kind`` is ``totp`` or ``webauthn`` (every
     passkey), and ``reason`` is stored in the audit log, so it names nobody.
 

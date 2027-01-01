@@ -3,8 +3,10 @@
 // with the password and then a code from the authenticator app, or, in code
 // mode, confirms a code for a signed-in session. When the server shows the
 // passkey button (ADR 0158), a passkey signs in alone, replaces the code
-// after the password, or confirms the session. On success it opens the
-// page the server chose (data-next, already checked to stay on this
+// after the password, or confirms the session. When the server asks for a
+// passkey only (data-passkey-only, #979), the code step is never shown, and
+// an Account without a passkey is told how to add one. On success it opens
+// the page the server chose (data-next, already checked to stay on this
 // site). Messages are fixed text and never repeat what was typed.
 
 const MESSAGES = {
@@ -19,6 +21,17 @@ const MESSAGES = {
   failed: "Signing in did not work. Reload the page and try again.",
 };
 
+// Instead of the ones above when the admin takes only a passkey.
+const PASSKEY_ONLY_MESSAGES = {
+  passkey: "That passkey was not accepted here. Try another passkey.",
+  cancelled:
+    "The passkey step did not finish. Try again. A security key works here only once it has a PIN.",
+  unsupported:
+    "This browser cannot use passkeys here. Use another browser or device.",
+  needed:
+    "The admin needs a passkey, and this account has none. Add one in the OPEN app, then sign in here with it.",
+};
+
 const form = document.getElementById("open-admin-login");
 const errorBox = document.getElementById("open-admin-error");
 const codeRow = document.getElementById("open-admin-code-row");
@@ -31,6 +44,7 @@ const passkeyButton = document.getElementById("open-admin-passkey");
 
 const base = form.dataset.base;
 const next = form.dataset.next;
+const passkeyOnly = form.dataset.passkeyOnly !== undefined;
 let mode = form.dataset.mode;
 // Where the keyboard focus goes when the running step ends. A disabled
 // button takes no focus, and run() disables the buttons during a step.
@@ -56,7 +70,10 @@ function csrfToken() {
 }
 
 function showError(key) {
-  errorBox.textContent = MESSAGES[key];
+  const messages = passkeyOnly
+    ? { ...MESSAGES, ...PASSKEY_ONLY_MESSAGES }
+    : MESSAGES;
+  errorBox.textContent = messages[key];
   errorBox.hidden = false;
 }
 
@@ -102,16 +119,28 @@ function pendingTypes(payload) {
 }
 
 function showSecondStep(types) {
+  const takesPasskey = passkeyButton !== null && types.includes("webauthn");
+  if (passkeyOnly && !takesPasskey) {
+    // No step here opens the admin: stay on the password step.
+    showError("needed");
+    return;
+  }
   mode = "mfa";
-  for (const id of ["open-admin-credentials", "open-admin-password-row"]) {
+  for (const id of [
+    "open-admin-passkey-help",
+    "open-admin-credentials",
+    "open-admin-password-row",
+  ]) {
     const row = document.getElementById(id);
     if (row) {
       row.hidden = true;
     }
   }
-  const takesPasskey = passkeyButton !== null && types.includes("webauthn");
   const takesCode =
-    !takesPasskey || types.includes("totp") || types.includes("recovery_codes");
+    !passkeyOnly &&
+    (!takesPasskey ||
+      types.includes("totp") ||
+      types.includes("recovery_codes"));
   if (passkeyButton !== null) {
     passkeyRow.hidden = !takesPasskey;
     passkeyButton.value = "Use a passkey";

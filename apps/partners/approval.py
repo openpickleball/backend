@@ -128,7 +128,7 @@ one ``application_review.close`` event. Revocation, ``withdraw_direct``,
 and a Scope Set without ``matches:write`` close an open one in their own
 transaction, with that event besides their own; a suspension leaves it
 open. The application row is locked
-before the review row, as the daily count that opens one does.
+before the review row, as the flag count that opens one does.
 
 The four approving calls (``approve_application``,
 ``unsuspend_application``, ``approve_linking``, and ``approve_direct``)
@@ -207,6 +207,7 @@ __all__ = [
     "direct_state_problem",
     "is_platform",
     "linking_problem",
+    "may_review_application",
     "reject_application",
     "review_version",
     "revoke_account_tokens",
@@ -1420,6 +1421,16 @@ def _check_scope_set(scope_set: object) -> ScopeSet:
     if not isinstance(scope_set, str) or scope_set not in GRANTED_SCOPE_SETS:
         raise ValueError(SCOPE_SET_MESSAGE)
     return ScopeSet(scope_set)
+
+
+def may_review_application(
+    account: "_User | AnonymousUser", application: PartnerApplication
+) -> bool:
+    """Whether ``account`` may act on ``application`` as a moderator, by the
+    rules of every call here. Reads only and takes no lock, so it is for
+    telling people (#977), never in place of a call's own check."""
+    fresh = _reviewer(account.pk)
+    return fresh is not None and not _conflicts(application, fresh)
 
 
 def _check_actor(actor: "_User | AnonymousUser") -> "_User":

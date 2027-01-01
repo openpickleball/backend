@@ -960,7 +960,7 @@ ALLOWED_HOSTS = _list("DJANGO_ALLOWED_HOSTS")
 # ADMIN_SESSION_SECONDS after its latest MFA step, and a write needs an
 # MFA step within ADMIN_REAUTHENTICATION_SECONDS (config/admin.py).
 ADMIN_URL = _admin_url("ADMIN_URL", debug=DEBUG)
-# Both at least 30: less would send nearly every write back for a code.
+# Both at least 30: less would send nearly every write back to the login page.
 # Unset or empty, reauthentication is min(300, the session), so a short
 # session needs no second variable.
 ADMIN_SESSION_SECONDS = _seconds("ADMIN_SESSION_SECONDS", 3600, minimum=30)
@@ -1772,13 +1772,22 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Closes verification requests whose moderator question went
-    # unanswered, then opens re-reviews of verified Organizers past the
-    # unusual flag count (#394, ADR 0064) and app reviews of applications
-    # past theirs (#560, ADR 0128). A run missed for an hour is dropped.
+    # unanswered (#394, ADR 0064). A run missed for an hour is dropped.
     "review-organizer-verifications": {
         "task": "apps.clubs.tasks.review_organizer_verifications",
         "schedule": crontab(hour=4, minute=25),
         "options": {"expire_seconds": 3600},
+    },
+    # Opens re-reviews of verified Organizers past the unusual flag count
+    # (#394, ADR 0064) and app reviews of applications past theirs (#560,
+    # ADR 0128), then emails moderators about each open review, and once
+    # more when flags follow an added admin (#977, ADR 0184). Two minutes
+    # past each quarter hour, away from the entries that start on it and
+    # from the sampling minutes. A run missed for 15 minutes is dropped.
+    "open-unusual-reviews": {
+        "task": "apps.clubs.tasks.open_unusual_reviews",
+        "schedule": crontab(minute="2-59/15"),
+        "options": {"expire_seconds": 900},
     },
     # Deletes notifications 90 days old or beyond each Account's newest
     # 500, and push subscriptions not registered again in 60 days (#369,
@@ -1998,8 +2007,8 @@ PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
 # Signal flags (unusual submission, ADR 0049) on an application's direct
 # matches, within ORGANIZER_REVIEW_WINDOW_DAYS, since its direct submission
 # approval, and since its last app review closed, that open an app review
-# (#560). The daily task counts them, leaving out first_matches flags,
-# which the trial already covers. Unset or empty gives 3.
+# (#560). A check every 15 minutes counts them, leaving out first_matches
+# flags, which the trial already covers. Unset or empty gives 3.
 PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
 
 
@@ -2021,8 +2030,9 @@ ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
 # Signal flags (unusual submission, ADR 0049) on a verified Organizer's
 # Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
-# verification, that put it back into review. The daily task counts them,
-# leaving out first_matches flags, which the trial already covers.
+# verification, that put it back into review. A check every 15 minutes
+# counts them, leaving out first_matches flags, which the trial already
+# covers.
 # Unset or empty gives 3.
 ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 
@@ -2670,7 +2680,19 @@ WEBAUTHN_ALLOWED_ORIGINS = _origins(
 ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
     "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG
 )
-# No "trust this browser": every login with a method asks for a code.
+# On: the admin takes only a passkey, never a code, and staff with a passkey
+# need it to add or remove one (#979, ADR 0158). Off by default, so nobody is
+# locked out: run check_staff_passkeys first (docs/runbook.md). A code is then
+# no way in, so without the admin's origin nothing would be.
+ADMIN_REQUIRE_PASSKEY = _flag("ADMIN_REQUIRE_PASSKEY", False)
+if ADMIN_REQUIRE_PASSKEY and not ADMIN_WEBAUTHN_ORIGIN:
+    raise ImproperlyConfigured(
+        "ADMIN_REQUIRE_PASSKEY needs ADMIN_WEBAUTHN_ORIGIN: without it the admin "
+        "takes no passkey and would be closed to everyone. Set "
+        "ADMIN_WEBAUTHN_ORIGIN, or turn ADMIN_REQUIRE_PASSKEY off (see "
+        ".env.example)."
+    )
+# No "trust this browser": every login with a method needs its step.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
 # made again.

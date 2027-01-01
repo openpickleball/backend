@@ -1,0 +1,13 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}{% if organizer_code %}OPEN, the Open Pickleball Evaluation Network, opened a review of organizer {{ organizer_code }} on {{ opened_at }}, because {% if admin_added %}an admin was added to it.{% if flag_count is not None %} Its matches now have {{ flag_count }} unusual submission flag{{ flag_count|pluralize }} too.{% endif %}{% else %}its matches got {{ flag_count }} unusual submission flag{{ flag_count|pluralize }}.{% endif %}
+
+The review itself changes nothing: the organizer's matches count as before until a moderator acts.
+
+The review waits in OPEN's admin, under "Organizer rereviews".{% else %}OPEN, the Open Pickleball Evaluation Network, opened a review of a partner application on {{ opened_at }}, because the matches it sent with no event got {{ flag_count }} unusual submission flag{{ flag_count|pluralize }}.
+
+The review itself changes nothing: the application's matches count as before until a moderator acts.
+
+The review waits in OPEN's admin, under "Application reviews".{% endif %} {% if flag_count is None %}The runbook says what to check, and what to do if someone took over an account.{% else %}The runbook says how to tell a large tournament from an account that someone took over, and what to do then.{% endif %}
+
+OPEN has not told {% if organizer_code %}the organizer{% else %}the application's owner{% endif %} about this review.{% endblock content %}
+{% block reason %}You received this email because your OPEN account may review {% if organizer_code %}organizers{% else %}partner applications{% endif %}.{% endblock reason %}

@@ -34,7 +34,7 @@ def test_first_matches_flags_never_open_a_rereview() -> None:
     organizer = verified_organizer(trial=True)
     _flags(organizer, FlagRule.FIRST_MATCHES, 25)
 
-    assert tasks.review_organizer_verifications() == 0
+    assert tasks.open_unusual_reviews() == 0
 
     assert not OrganizerRereview.objects.filter(organizer=organizer).exists()
 
@@ -44,7 +44,7 @@ def test_three_flags_of_another_unusual_rule_still_open_one() -> None:
     _flags(organizer, FlagRule.FIRST_MATCHES, 25)
     _flags(organizer, FlagRule.LARGE_BATCH, 3)
 
-    assert tasks.review_organizer_verifications() == 1
+    assert tasks.open_unusual_reviews() == 1
 
     rereview = OrganizerRereview.objects.get(organizer=organizer)
     assert rereview.flag_count == 3
