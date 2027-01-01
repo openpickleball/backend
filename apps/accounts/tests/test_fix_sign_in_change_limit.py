@@ -2,11 +2,12 @@
 email (#976).
 
 A player who reauthenticated once could make new recovery codes in a loop,
-and so use up OPEN's email budget for the day. Every change of a two-factor
-method, and every provider disconnect, now counts against one limit per
-Account, and the password change has an hourly limit too. A request over the
-limit gets allauth's own 429 and changes, records, and sends nothing. A
-refused request does not count. Made-up data only.
+and so use up OPEN's email budget for the day. Now a method added and new
+recovery codes count against an hourly limit for the Account. Those, every
+two-factor removal, and every provider disconnect count against one for the
+session. The password change has an hourly limit for the Account too. A
+request over a limit gets allauth's own 429 and changes, records, and sends
+nothing. A refused request does not count. Made-up data only.
 """
 
 import time
