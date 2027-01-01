@@ -8,7 +8,7 @@ This is the decision record for issue #982. The project owner decided it on 2026
 
 ## Context
 
-Every rating state, history row, and replay stores a spec version, and the API, the webhooks, and the data export send it. It was `1.0.0rc1`, a placeholder. ADR 0025 says that rating-spec has a tag of that name. It has no tag at all, and its changelog says that no version has been published. The value looks like a nearly approved 1.0.0.
+Every rating state, history row, and replay stores a spec version, and the API, the webhooks, and the data export send it. It was `1.0.0rc1`, a placeholder. ADR 0025 says that rating-spec has a tag of that name. Before `pilot-1`, it had no tag at all, and its changelog says that no official version has been published. The value looks like a nearly approved 1.0.0.
 
 Only the governing board can approve an official spec, and it is not seated. So the whole pilot would run with the placeholder. Rating history is append-only (hard rule 3), so each row from a pilot match would name a spec that does not exist, for good.
 
@@ -25,6 +25,7 @@ Only the governing board can approve an official spec, and it is not seated. So 
 
 - Anyone can look up the method behind a pilot rating by its `spec_version`.
 - An engine upgrade in the pilot needs one more step, a new pilot spec, even when it changes no rating.
+- The first replay under a new spec name sends one `rating.updated` webhook for every singles and doubles rating of every linked player, even when no number changed, because the webhook shows `spec_version`.
 - A replay stored under `1.0.0rc1` keeps that value. It changes no rating when no match had counted.
 - When the board approves an official spec, the setting becomes that version (#548).
 

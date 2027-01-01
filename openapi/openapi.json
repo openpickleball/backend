@@ -3861,7 +3861,7 @@
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }
@@ -4002,7 +4002,7 @@
             "description": "What would raise this rating's reliability to the level the engine needs for an established rating, as the engine estimated it together with this rating. Null for a rating stored before OPEN kept this, until the rating is next updated. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           },
@@ -5677,7 +5677,7 @@
             "description": "What would raise this rating's reliability to the level the engine needs for an established rating, as the engine estimated it together with this rating. Null for a rating stored before OPEN kept this, until the rating is next updated. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           },
@@ -9924,7 +9924,7 @@
             "type": "number"
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }
@@ -10059,7 +10059,7 @@
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }
@@ -10384,7 +10384,7 @@
             "type": "number"
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }
@@ -12761,7 +12761,7 @@
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }
@@ -12858,7 +12858,7 @@
             "description": "What would raise this rating's reliability to the level the engine needs for an established rating, as the engine estimated it together with this rating. Null for a rating stored before OPEN kept this, until the rating is next updated. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           },
@@ -13168,7 +13168,7 @@
             "title": "Oldest Pending Age Seconds"
           },
           "spec_version": {
-            "description": "The rating spec in use. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec in use. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           },
@@ -13442,7 +13442,7 @@
             "title": "Params Version"
           },
           "spec_version": {
-            "description": "The rating spec used. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec used. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }
@@ -14173,7 +14173,7 @@
             "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds. A player with only self-reported matches stays below 60, however many they play: 60 or more needs at least 3 matches from a tournament, a league, or verified rec play in the same rating format. A value stored before this rule started can show more."
           },
           "spec_version": {
-            "description": "The rating spec the rating follows. During the pilot it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
+            "description": "The rating spec the rating follows. Until the governing board approves an official spec, it names a pilot spec, such as `pilot-1`, which is not an official OPEN rating spec. Each one is published at https://github.com/openpickleball/rating-spec/tree/main/pilot.",
             "title": "Spec Version",
             "type": "string"
           }

@@ -156,20 +156,24 @@ openpickleball/rating-spec tag the ratings follow. It is `pilot-1`, a
 which is not an official version (ADR 0181). Every rating state, history row,
 and replay stores a spec version, by default this one (ADR 0025).
 
-A pilot spec names one engine version and one parameter set. So an engine
-upgrade or a new parameter set needs the next pilot spec:
+A pilot spec names one engine version, one parameter set, which matches count,
+and the shown rating. So each of these needs the next pilot spec: an engine
+upgrade, a new parameter set, a change to which matches count, and a change to
+the shown rating.
 
 1. Publish it in rating-spec, and make its tag.
 2. Add it to `PUBLISHED_SPECS` in `scripts/check_rating_spec.py`, with its
    tag's commit and the engine version, parameter set, and parameter
    fingerprint its file names. Change the setting in the same pull request as
-   the engine or the set.
+   the method.
 3. Deploy, then run the recompute (`recompute_ratings`, below).
 
 When the governing board approves an official version, change the setting to
 that version in the same way.
 
-Two checks keep this true:
+Two checks help keep this true. Neither sees a change to which matches count or
+to the shown rating when the engine and the set stay the same, so the author
+and the reviewer must look for one:
 
 - The test suite fails when the setting is not in `PUBLISHED_SPECS`, or when
   the installed engine, the parameter set, or its fingerprint is not the one
@@ -289,9 +293,13 @@ The recompute moves every rating without waiting for a match. Run it by hand:
    version. If `last_replay_config_version` still names the old one, or is
    null (no replay has run yet), go on. If it names the new one, a replay
    already moved every rating to the new engine. You are done only if the
-   release did not change the parameter set. The status never names the set:
-   both versions are the engine's, and they stay the same when only the set
-   changes. "Which set the ratings are from" below shows it.
+   release did not change the parameter set or the spec version. The status
+   does not show whether the ratings moved to either. It never names the set:
+   both versions above are the engine's, and they stay the same when only the
+   set or the spec version changes. Its `spec_version` is the setting, not what
+   the stored ratings hold. "Which set the ratings are from" below shows the
+   set. For a new spec version, go on: the dry run counts a rating stored under
+   the old one as changed.
 3. From a console on the `worker` component, run the dry run:
 
    `python manage.py recompute_ratings --dry-run --verbosity 2`
@@ -318,7 +326,10 @@ Each rating gets one history row and one Audit Event from the first replay.
 No rating change email goes out for a rating the player already had (ADR
 0145). A `rating.updated` webhook goes out only where a value it shows changed. After a
 change of parameter set, that is nearly every singles and doubles rating of a
-linked player, each with a null `old_rating` (ADR 0178).
+linked player, each with a null `old_rating` (ADR 0178). The spec version is
+one of those values. So the first replay under a new spec name sends one for
+every singles and doubles rating of every linked player, even when no number
+changed (ADR 0181).
 
 Running the recompute again is safe. If you go back to the old release, the
 same gap opens the other way, so run these steps on it too. Going back from
@@ -366,7 +377,10 @@ so a `v1` row would stay for good (ADR 0178).
 
 1. Deploy the release. Wait until the deployment is Active, so no process with
    the old engine still runs.
-2. Open `GET /api/v1/status/ratings`. `engine_version` must be `1.2.0`.
+2. Open `GET /api/v1/status/ratings`. `engine_version` must be `1.2.0`, and
+   `spec_version` must be `pilot-1`. If `spec_version` is another value, stop.
+   Do not run the recompute, because it would store the old name for good (ADR
+   0181).
    `last_rating_update_at` is null, because no rating has been stored under
    `v2` yet. If it has a time, a match or a replay came first. Go on anyway.
    `status` can say `delayed` until step 4 when matches have counted.

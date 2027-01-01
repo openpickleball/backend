@@ -243,8 +243,9 @@ _ESTABLISHED = (
     "own. " + _WHAT_TO_SHOW
 )
 _PILOT_SPEC = (
-    " During the pilot it names a pilot spec, such as `pilot-1`, which is not "
-    "an official OPEN rating spec. Each one is published at "
+    " Until the governing board approves an official spec, it names a pilot "
+    "spec, such as `pilot-1`, which is not an official OPEN rating spec. Each "
+    "one is published at "
     "https://github.com/openpickleball/rating-spec/tree/main/pilot."
 )
 _SPEC_VERSION = "The rating spec the rating follows." + _PILOT_SPEC
