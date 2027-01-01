@@ -146,12 +146,38 @@ class FixedWindowThrottle(BaseThrottle):
         return 0
 
     def allow_request(self, request: HttpRequest) -> bool:
-        self._refused.retry_after = None
+        return self._allow(self.bucket(request), self.limits_for(request))
+
+    def allow_bucket(self, bucket: str) -> bool:
+        """``allow_request`` for a caller that has no request to read the
+        bucket from, or has read it already (#943)."""
+        return self._allow(bucket, self.limits())
+
+    def count_request(self, request: HttpRequest) -> None:
+        """Count ``request`` and nothing else (#943): it is answered
+        already, so a full window refuses and reports nothing."""
+        self._add(self.bucket(request), self.limits_for(request))
+
+    def check_cache(self, request: HttpRequest) -> None:
+        """Read one counter of ``request``, so that a cache that cannot
+        count fails now, before the caller queries the database (#943)."""
         bucket = self.bucket(request)
-        if bucket is None:
+        for name, _limit, period in self.limits_for(request)[:1]:
+            self.cache.get(self._key(name, str(bucket), int(self.timer() // period)))
+
+    def _allow(self, bucket: str | None, windows: Windows) -> bool:
+        self._refused.retry_after = self._add(bucket, windows)
+        if self._refused.retry_after is None:
             return True
+        security_counts.note(Kind.RATE_LIMITED, self.scope)
+        return False
+
+    def _add(self, bucket: str | None, windows: Windows) -> float | None:
+        """Count one request in each window until one is full. The seconds
+        until it may be tried again, or None when none is full."""
+        if bucket is None:
+            return None
         now = self.timer()
-        windows = self.limits_for(request)
         for index, (name, limit, period) in enumerate(windows):
             window = int(now // period)
             key = self._key(name, bucket, window)
@@ -159,10 +185,8 @@ class FixedWindowThrottle(BaseThrottle):
             timeout = math.ceil(end - now) + THROTTLE_TIMEOUT_MARGIN
             if self._count(key, timeout) > limit:
                 end = max(end, self._full_window_end(windows[index + 1 :], bucket, now))
-                self._refused.retry_after = max(1.0, end - now)
-                security_counts.note(Kind.RATE_LIMITED, self.scope)
-                return False
-        return True
+                return max(1.0, end - now)
+        return None
 
     def _key(self, name: str, bucket: str, window: int) -> str:
         return f"throttle:{self.scope}:{name}:{bucket}:{window}"

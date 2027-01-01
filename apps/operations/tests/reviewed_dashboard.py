@@ -102,6 +102,7 @@ _LIMITS: Final = (
     *("confirm_email", "reauthenticate", "change_password", "manage_email"),
     *("change_sign_in_method",),
     *("provider_callback", "webauthn_login", "account", "partner", "oauth"),
+    *("oauth_assistant", "oauth_assistant_player"),
     *("embed_card", "status_email", "status_webhooks", "status_network"),
     *("status_ratings", "list_listed_organizers", "player_search", "rankings"),
     *("rating-simulation", "data_export", "profile_picture", "picture_report"),

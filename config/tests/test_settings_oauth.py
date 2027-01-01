@@ -24,6 +24,8 @@ DEFAULTS = {
     "OAUTH_REFRESH_TOKEN_EXPIRE_DAYS": 30,
     "OAUTH_TOKEN_THROTTLE_PER_MINUTE": 30,
     "OAUTH_TOKEN_THROTTLE_PER_DAY": 1000,
+    "OAUTH_ASSISTANT_THROTTLE_PER_MINUTE": 600,
+    "OAUTH_ASSISTANT_THROTTLE_PER_DAY": 100_000,
 }
 # Set in a case to show it is never read.
 GRACE = "OAUTH_REFRESH_TOKEN_GRACE_PERIOD_SECONDS"
@@ -131,6 +133,8 @@ def test_whole_numbers_are_read_into_the_provider_settings() -> None:
         ("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", "36500"),
         ("OAUTH_TOKEN_THROTTLE_PER_MINUTE", "1"),
         ("OAUTH_TOKEN_THROTTLE_PER_DAY", "1000000"),
+        ("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", "1"),
+        ("OAUTH_ASSISTANT_THROTTLE_PER_DAY", "1000000"),
     ],
 )
 def test_the_bounds_are_accepted(name: str, value: str) -> None:
@@ -155,6 +159,9 @@ def test_the_bounds_are_accepted(name: str, value: str) -> None:
         ("OAUTH_TOKEN_THROTTLE_PER_DAY", "0"),
         ("OAUTH_TOKEN_THROTTLE_PER_DAY", "1.5"),
         ("OAUTH_TOKEN_THROTTLE_PER_DAY", "ten-MARKER"),
+        ("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", "0"),
+        ("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", "600/m-MARKER"),
+        ("OAUTH_ASSISTANT_THROTTLE_PER_DAY", "1000001"),
     ],
 )
 def test_a_bad_value_stops_startup_without_echoing_it(name: str, value: str) -> None:

@@ -16,6 +16,11 @@ refused request counts too. Past a limit the answer is a 429 with OPEN's
 ``ErrorResponse`` body (as the body limit's 413 on these paths is), a
 ``Retry-After`` in whole seconds, and ``Cache-Control: no-store``.
 
+An AI assistant's token request is the one exception (#943,
+``apps.partners.throttles``): one that holds a live code or refresh token
+of that assistant is counted by player, and by IP address only once it has
+failed. The assistant's own limit gives the same 429.
+
 django-oauth-toolkit answers a device code token request itself, looking
 up the device code before any client authentication (and failing with a
 500 when the code is missing). The device grant is not issued, so the
@@ -30,6 +35,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
+from django.core.exceptions import BadRequest, SuspiciousOperation
 from django.db import transaction
 from django.http import (
     HttpRequest,
@@ -37,7 +43,9 @@ from django.http import (
     HttpResponseBase,
     HttpResponseRedirect,
     JsonResponse,
+    UnreadablePostError,
 )
+from django.http.multipartparser import MultiPartParserError
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
@@ -53,6 +61,12 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 from apps.partners import linking, oauth
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ASSISTANT_RESOURCE, linking_scopes_for
+from apps.partners.throttles import (
+    AssistantLimitReached,
+    assistant_player_throttle,
+    live_assistant_bucket,
+    names_a_credential,
+)
 from config import security_counts
 from config.auth import AgreementsRequired, MFARequired, require_mfa
 from config.security_counts import Kind
@@ -99,11 +113,18 @@ def _throttled(wait: float | None) -> JsonResponse:
 class _Throttled:
     """Counts each request against ``oauth_endpoint_throttle`` first."""
 
+    def over_limit(self, request: HttpRequest) -> JsonResponse | None:
+        """Count ``request``. The 429 past the limit, else None."""
+        if oauth_endpoint_throttle.allow_request(request):
+            return None
+        return _throttled(oauth_endpoint_throttle.wait())
+
     def dispatch(
         self, request: HttpRequest, *args: Any, **kwargs: Any
     ) -> HttpResponseBase:
-        if not oauth_endpoint_throttle.allow_request(request):
-            return _throttled(oauth_endpoint_throttle.wait())
+        refused = self.over_limit(request)
+        if refused is not None:
+            return refused
         response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
             request, *args, **kwargs
         )
@@ -135,11 +156,81 @@ class _CountsRefusals:
         return response
 
 
+# What reading a form raises when nobody can parse it.
+_UNREADABLE: Final = (
+    BadRequest,
+    SuspiciousOperation,
+    MultiPartParserError,
+    UnreadablePostError,
+)
+
+
+class _AssistantThrottled(_Throttled):
+    """``_Throttled`` for the token endpoint, where a request with a live
+    code or refresh token of an AI assistant is counted by player instead
+    (#943, ``apps.partners.throttles``).
+
+    Whether it is live is decided here, before any count, from the same
+    values django-oauth-toolkit reads: the form alone, and the last of a
+    repeated parameter. Such a request that fails (a 4xx other than a 429)
+    is then counted by IP address too. With no cache, it gets its 503
+    before any query, like every other request.
+    """
+
+    def over_limit(self, request: HttpRequest) -> JsonResponse | None:
+        try:
+            bucket = self._assistant_bucket(request)
+        except _UNREADABLE:
+            refused = super().over_limit(request)
+            if refused is not None:
+                return refused
+            # Fails as it always has. Django gives an empty form when a
+            # broken one is read again, so the first error goes on.
+            raise
+        if bucket is None:
+            return super().over_limit(request)
+        self._counted_by_player = True
+        if assistant_player_throttle.allow_bucket(bucket):
+            return None
+        return _throttled(assistant_player_throttle.wait())
+
+    def _assistant_bucket(self, request: HttpRequest) -> str | None:
+        """The bucket of the assistant and player whose live code or token
+        ``request`` holds, or None. oauthlib refuses a query here, so only
+        the form is read."""
+        if (
+            request.method != "POST"
+            or request.META.get("QUERY_STRING")
+            or not names_a_credential(request.POST)
+        ):
+            return None
+        oauth_endpoint_throttle.check_cache(request)
+        return live_assistant_bucket(request.POST)
+
+    def dispatch(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> HttpResponseBase:
+        # Django makes one view object per request.
+        self._counted_by_player = False
+        try:
+            response = super().dispatch(request, *args, **kwargs)
+        except AssistantLimitReached as limit:
+            # Raised through the request's transaction, which rolled back.
+            return _throttled(limit.wait)
+        if (
+            self._counted_by_player
+            and 400 <= response.status_code < 500
+            and response.status_code != 429
+        ):
+            oauth_endpoint_throttle.count_request(request)
+        return response
+
+
 # The subclasses override dispatch, so django-oauth-toolkit's csrf_exempt
 # and login_not_required on its views' dispatch must be applied again.
 @method_decorator(csrf_exempt, name="dispatch")
 @method_decorator(login_not_required, name="dispatch")
-class TokenView(_CountsRefusals, _Throttled, BaseTokenView):
+class TokenView(_CountsRefusals, _AssistantThrottled, BaseTokenView):
     """The token endpoint, ``/oauth/token/``.
 
     Each request runs in one transaction (the throttle counts before it),

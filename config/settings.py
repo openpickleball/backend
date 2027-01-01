@@ -1236,6 +1236,12 @@ OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # /oauth/authorize/ together (apps.partners.views), read on each request.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Tokens one AI assistant may get for all its players together (#943,
+# apps.partners.throttles), read on each request. Its players share a few
+# addresses, so a request with a live code or refresh token is counted by
+# player and not by client IP, with the two numbers above.
+OAUTH_ASSISTANT_THROTTLE_PER_MINUTE = _rate("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", 600)
+OAUTH_ASSISTANT_THROTTLE_PER_DAY = _rate("OAUTH_ASSISTANT_THROTTLE_PER_DAY", 100_000)
 # Seconds a pending Log in with OPEN request lives between the authorize
 # step and the player's approval or denial on the consent page (#75,
 # apps.partners.linking). Fixed here, never read from the environment.

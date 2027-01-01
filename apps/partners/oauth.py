@@ -142,6 +142,7 @@ from apps.partners.scopes import (
     linking_scopes_for,
     scopes_for,
 )
+from apps.partners.throttles import AssistantLimitReached, assistant_throttle
 
 if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
@@ -556,7 +557,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
 
         An AI assistant's token is stored only for OPEN's MCP server and
         the scope ``players:read`` (#943). The checks before this one
-        refuse anything else, so this is the last line of defence.
+        refuse anything else, so this is the last line of defence. Then
+        the request is counted against the assistant's own limit, and
+        ``AssistantLimitReached`` past it undoes the whole request.
         """
         matched = _noted(request, _MATCHED_HASH)
         application = _application(request.client)
@@ -583,6 +586,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
             and _is_assistant_scope(token.get("scope"))
         ):
             raise ClientNotAuthenticated(request=request)
+        # After every check, so junk never uses up an assistant's limit.
+        if stored.is_assistant and not assistant_throttle.allow_bucket(str(stored.pk)):
+            raise AssistantLimitReached(assistant_throttle.wait())
         return super()._save_bearer_token(token, request, *args, **kwargs)
 
     def validate_redirect_uri(

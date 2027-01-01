@@ -71,6 +71,8 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "account",
         "partner",
         "oauth",
+        "oauth_assistant",
+        "oauth_assistant_player",
         "embed_card",
         "status_email",
         "status_webhooks",
