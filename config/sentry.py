@@ -703,22 +703,60 @@ def before_send_log(log: Log, hint: Hint) -> Log | None:
     return cast(Log, raw)
 
 
-def scrub_envelope_headers(envelope: Envelope) -> None:
-    """Scrub the transaction name in an envelope's ``trace`` header.
+# What the SDK puts in an envelope's trace header (sentry-sdk 3.1, its
+# Baggage class), and the shape each value has. A client can set them all, and
+# any other name, with its own baggage header.
+_TRACE_ID: Final = re.compile(r"[0-9a-f]{32}")
+_NUMBER: Final = re.compile(r"[0-9]{1,20}(?:\.[0-9]{1,20})?(?:e-?[0-9]{1,3})?")
+_TRACE_VALUES: Final[Mapping[str, re.Pattern[str]]] = {
+    "public_key": re.compile("[0-9A-Za-z]{1,64}"),
+    "trace_id": _TRACE_ID,
+    "replay_id": _TRACE_ID,
+    "sample_rate": _NUMBER,
+    "sample_rand": _NUMBER,
+    "sampled": re.compile("true|false"),
+    "org_id": re.compile("[0-9]{1,20}"),
+}
+_TRACE_TEXTS: Final = frozenset({"release", "environment", "transaction"})
+# The version after the name of a release, such as open-app@1.2.3, which
+# would otherwise read as an email address.
+_RELEASE_VERSION: Final = re.compile(r"[0-9]+(?:\.[0-9]+){0,2}(?:[-+].*)?")
 
-    The SDK puts it there for events and spans, and no ``before_send`` hook
-    sees it. The rest of the header (the public key, the trace's id, the
-    sample rate) stays as it is, since Sentry needs it. A name that cannot be
-    scrubbed is left out, and the envelope is still sent.
+
+def _scrub_trace_value(name: str, value: str) -> str | None:
+    """A value of the trace header as it may be sent, or None."""
+    shape = _TRACE_VALUES.get(name)
+    if shape is not None:
+        return value if shape.fullmatch(value) else None
+    if name == "release":
+        product, at, version = value.rpartition("@")
+        if at and _RELEASE_VERSION.fullmatch(version):
+            return f"{scrub_text(product)}@{scrub_text(version)}"
+    return scrub_text(value)
+
+
+def scrub_envelope_headers(envelope: Envelope) -> None:
+    """Scrub the ``trace`` header of an envelope.
+
+    The SDK puts it on events and spans, and no ``before_send`` hook sees it.
+    It holds the transaction's name, and every ``sentry-`` item of the
+    request's own baggage header. Only the names Sentry knows are kept. A
+    value that has the wrong shape or cannot be scrubbed is left out, and the
+    envelope is still sent.
     """
     trace = envelope.headers.get("trace")
-    if not isinstance(trace, Mapping) or "transaction" not in trace:
+    if not isinstance(trace, Mapping):
         return
-    # A copy: the SDK can still use the one it gave.
-    kept = {key: value for key, value in trace.items() if key != "transaction"}
-    # No log line on an error: it could become another envelope.
-    with suppress(Exception):
-        kept["transaction"] = scrub_text(trace["transaction"])
+    # A new one: the SDK can still use the one it gave.
+    kept: dict[str, str] = {}
+    for name, value in trace.items():
+        if name not in _TRACE_VALUES and name not in _TRACE_TEXTS:
+            continue
+        # No log line on an error: it could become another envelope.
+        with suppress(Exception):
+            scrubbed = _scrub_trace_value(name, value)
+            if scrubbed is not None:
+                kept[name] = scrubbed
     envelope.headers["trace"] = kept
 
 
