@@ -21,17 +21,20 @@ An Account gets at most one new sign-in email an hour
 queued at once. The ones in the next hour wait in the row, and one email
 tells them all once the hour is over: ``send_waiting_notices``, every 10
 minutes, or the next such sign-in. What waits is in the database, so a
-stopped worker or cache only delays it. No login is ever refused.
+stopped worker or cache only delays it. No login is ever refused. The
+task writes only to a login address the Account has verified (ADR 0182):
+staff may have typed a new one meanwhile, and then the email waits until
+the player verifies it.
 
-Either way the marker is written
-back with this Account's tag first: as the cookie (HttpOnly, SameSite
-Lax, Secure and ``__Host-`` with DEBUG off) for the browser client, or
-in the ``X-Device-Token`` response header for the app client, which
-sends it back with its next login's requests.
+Either way the marker is written back with this Account's tag first: as
+the cookie (HttpOnly, SameSite Lax, Secure and ``__Host-`` with DEBUG
+off) for the browser client, or in the ``X-Device-Token`` response header
+for the app client, which sends it back with its next login's requests.
 
 The email names the time, in UTC to the minute, and the client type (for
-several sign-ins, how many and the time of the first), and links to the web app's session list. It holds no IP address, user agent,
-location, request host, or recipient address.
+several sign-ins, how many and the time of the first), and links to the
+web app's session list. It holds no IP address, user agent, location,
+request host, or recipient address.
 """
 
 import logging
@@ -39,13 +42,15 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from allauth.account.models import EmailAddress
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models.functions import Lower
 from django.http import HttpRequest, HttpResponseBase
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -239,7 +244,13 @@ class WaitingNoticesFailed(Exception):
 
 
 def _due() -> QuerySet[NewDeviceNotice]:
+    verified = (
+        EmailAddress.objects.filter(user_id=OuterRef("account_id"), verified=True)
+        .alias(email_lower=Lower("email"))
+        .filter(email_lower=Lower(OuterRef("account__email")))
+    )
     return NewDeviceNotice.objects.filter(
+        Exists(verified),
         waiting__gt=0,
         last_sent_at__lte=timezone.now() - NOTICE_INTERVAL,
         account__is_active=True,

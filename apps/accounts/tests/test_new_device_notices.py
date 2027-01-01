@@ -19,6 +19,7 @@ from apps.accounts.devices import NEW_SIGN_IN, WaitingNoticesFailed, send_sign_i
 from apps.accounts.models import NewDeviceNotice, User
 from apps.accounts.tasks import send_waiting_device_notices
 from apps.accounts.tests.factories import UserFactory
+from apps.clubs.tests.factories import verify_login_address
 from apps.emails.models import QueuedEmail
 from apps.emails.rendering import utc_minute
 from apps.emails.services import queue_email
@@ -30,6 +31,12 @@ from apps.emails.tests.hygiene import (
 pytestmark = pytest.mark.django_db
 
 HOUR = timedelta(hours=1)
+
+
+def _player() -> User:
+    """An Account with a verified login address, as one that signs in has."""
+    account: User = verify_login_address(UserFactory.create())
+    return account
 
 
 def _sign_in(account: User, client: Any = "browser", at: Any = None) -> None:
@@ -49,7 +56,7 @@ def _an_hour_passes() -> None:
 
 
 def test_the_task_sends_one_email_for_every_sign_in_that_waited() -> None:
-    account = UserFactory.create()
+    account = _player()
     first_waiting = timezone.now() - timedelta(minutes=50)
     _sign_in(account)
     _sign_in(account, "app", first_waiting)
@@ -70,7 +77,7 @@ def test_the_task_sends_one_email_for_every_sign_in_that_waited() -> None:
 
 
 def test_one_sign_in_that_waited_gets_the_usual_email() -> None:
-    account = UserFactory.create()
+    account = _player()
     at = timezone.now() - timedelta(minutes=50)
     _sign_in(account)
     _sign_in(account, "app", at)
@@ -85,7 +92,7 @@ def test_one_sign_in_that_waited_gets_the_usual_email() -> None:
 
 
 def test_nothing_goes_out_before_the_hour_is_over() -> None:
-    account = UserFactory.create()
+    account = _player()
     _sign_in(account)
     _sign_in(account)
 
@@ -95,7 +102,7 @@ def test_nothing_goes_out_before_the_hour_is_over() -> None:
 
 
 def test_the_next_sign_in_tells_the_waiting_ones_when_no_task_ran() -> None:
-    account = UserFactory.create()
+    account = _player()
     for _ in range(3):
         _sign_in(account)
     _an_hour_passes()
@@ -110,7 +117,7 @@ def test_the_next_sign_in_tells_the_waiting_ones_when_no_task_ran() -> None:
 def test_an_email_that_cannot_be_queued_waits_for_the_next_run(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    failing, other = UserFactory.create(), UserFactory.create()
+    failing, other = _player(), _player()
     for account in (failing, other):
         _sign_in(account)
         _sign_in(account)
@@ -133,7 +140,7 @@ def test_an_email_that_cannot_be_queued_waits_for_the_next_run(
 
 
 def test_an_inactive_account_gets_nothing() -> None:
-    account = UserFactory.create()
+    account = _player()
     _sign_in(account)
     _sign_in(account)
     _an_hour_passes()
@@ -145,8 +152,26 @@ def test_an_inactive_account_gets_nothing() -> None:
     assert len(_emails()) == 1
 
 
+def test_what_waits_goes_only_to_a_verified_login_address() -> None:
+    account = _player()
+    _sign_in(account)
+    _sign_in(account)
+    _an_hour_passes()
+    # Staff type a new login address, which nobody has verified yet.
+    account.email = "new.address@example.org"
+    account.save()
+
+    assert send_waiting_device_notices() == 0
+    assert NewDeviceNotice.objects.get().waiting == 1
+
+    verify_login_address(account)
+
+    assert send_waiting_device_notices() == 1
+    assert _emails()[-1].to == "new.address@example.org"
+
+
 def test_a_row_goes_a_day_after_its_last_email_unless_something_waits() -> None:
-    idle, recent, waiting = (UserFactory.create() for _ in range(3))
+    idle, recent, waiting = (_player() for _ in range(3))
     for account in (idle, recent, waiting):
         _sign_in(account)
     _sign_in(waiting)
@@ -164,7 +189,7 @@ def test_a_row_goes_a_day_after_its_last_email_unless_something_waits() -> None:
 
 
 def test_account_deletion_deletes_the_row() -> None:
-    account = UserFactory.create()
+    account = _player()
     _sign_in(account)
 
     delete_account(account, actor=account)
@@ -173,7 +198,7 @@ def test_account_deletion_deletes_the_row() -> None:
 
 
 def test_the_email_about_several_is_clean() -> None:
-    account = UserFactory.create()
+    account = _player()
 
     message = devices.render_sign_in_alert(
         account, client="browser", at=timezone.now(), count=12
