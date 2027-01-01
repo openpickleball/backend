@@ -256,9 +256,11 @@ Each moderator who may act on the review gets the email. A member of the organiz
 
    - **Neither is ticked:** filter by "Match confirmed", and take the oldest.
    - **One is ticked:** filter by "Trial match recorded". Do not use "Match confirmed" for such a match: it names somebody else, the player who confirmed it or the moderator who released it. This depends on the match, not on whether the organizer is on trial now.
-   - **"Corrects" names another match, whatever is ticked:** a correction has neither event from its sender. Search for the number of the match it corrects, with the action "Manual match edit".
+   - **"Corrects" names another match, whatever is ticked:** this match is a correction. See below.
 
-   The "Actor user" of that event sent the match, or the correction, whether by a results file or one at a time. For an application, open the event: "Actor application" names it.
+   The "Actor user" of that event sent the match, whether by a results file or one at a time. For an application, open the event: "Actor application" names it.
+
+   **Corrections.** "Submitted by" on a correction usually still means the sender of the first match, not who corrected it, so never act on it. Open the match that "Corrects" names, and search Audit events for that match's number with the action "Manual match edit". If there is none, use "Void dispute outcome". The actor of that event made the correction.
 
    A flag only says that a number is high: more than 100 matches in one upload, more than 200 from one sender in a day, more than 30 for one player in a day, or the same scores sent twice. A large event does all of these. One sign from the right column proves nothing. If you are not sure, ask the organizer's admins about the event through a contact you already trust, such as the phone number on their own site. Do not use an address that changed lately.
 
@@ -271,18 +273,24 @@ Each moderator who may act on the review gets the email. A member of the organiz
 **If someone took over an account,** work in this order. Stop new matches first, then close the way in, then repair.
 
 1. **Remove the verification.** In Organizers, select the organizer, type a reason, and run "Remove verification from selected". From then on nobody can record matches for its events, and an application that acts for it cannot either. It also closes the review and the organizer's open reports, and its admins get an email that the verification was removed. The matches that already count stay. A member of the organizer cannot do this.
-2. **Close the account.** First find the Account that sent the matches, as the text below the table in step 4 above says: the event to use depends on the match. A superuser then opens it in Users and does both of these, in this order:
+2. **Close the account.** First find who sent the matches, or made the corrections, as the text below the table in step 4 above says. Go by that event, never by "Submitted by" on a correction. If it is an Account, a superuser opens it in Users and does both of these, in this order:
    1. Turn off "Active", and save. That refuses every session, the password, and every passkey at once. It ends nothing: turning "Active" on again would bring the old sessions and the old password back.
    2. Open the Account again, click "Reset password" by its password ("Set password" for an Account that has none, because its owner signed up with Google or Facebook), and set a new random password that you do not keep. That ends every session, in the browser and in the apps, for good.
 
    Leave "Active" off. That page removes no passkey, no authenticator app, and no connected Google or Facebook account, so these would work again once "Active" is on. Step 4 takes care of them.
 
-   If "Submitted by" on the matches shows a `client_id` and not "Account", suspend that application instead, because its secret may have leaked: in the list of Partner applications, select it, type a reason, and run "Suspend selected (ends their tokens)".
-3. **Void the matches in bulk.** This works after the verification is removed, and any moderator may do it. Find the wrong match with the earliest "Created at". In Matches, search for its OPEN Code, select it, type a reason, and run one of these:
+   If it is an application, suspend that application instead, because its secret may have leaked: in the list of Partner applications, select it, type a reason, and run "Suspend selected (ends their tokens)".
+3. **Void the matches in bulk.** This works after the verification is removed, and any moderator may do it. Find the earliest match, by "Created at", that the taken over account sent itself. Never select a correction ("Corrects" names another match): the void would take the matches of the first match's sender. In Matches, search for its OPEN Code, select it, type a reason, and run one of these:
    - "Void every match in the selected match's upload batch", for one results file. Do it once for each file.
    - "Void every match its submitter recorded on or after the selected match's day (UTC)", for everything this sender recorded since then. It starts at the day the selected match was recorded, not the day it was played, so a later match would leave the earlier ones. It takes the sender's matches for other organizers and their own self-reported ones too, so check the number on the next page.
 
    The page shows how many matches it will void. Confirm it. The void runs in the background, and "Bulk void runs" on the match's page shows the result. It leaves out a match that you played in: another moderator voids that one. Ratings are calculated again by themselves. See also [A bulk void stopped partway](#a-bulk-void-stopped-partway).
+
+   **Corrections of other senders' matches stay.** Neither action voids them, and a moderator has no action for a single match. To list them, a superuser opens Audit events and adds `?action__exact=match.edit&actor_user__id__exact=` and the number in the address of the Account's page in Users. "After" on each event names the correction. What can be done:
+   - A player in the match can dispute it in the app, with no deadline, but only once for each match. It then stops counting at once. If nobody settles the dispute, OPEN voids the match after 30 days.
+   - The organizer can void or correct it only when it is verified again, its new trial is over, and its event ended at most 30 days ago. The trial alone usually takes longer than that, so do not count on it.
+
+   So write the list down, and ask the organizer's admins, once you know who they are, to tell those players.
 4. **Give the account back to its owner.** Check who they are on a call where you see and know the person, or face to face. Check that the Account's address is still theirs, and that nobody else can read that mailbox. Then, for an Account that is not staff:
    1. Have the owner open the app's page for a forgotten password, and their mailbox. OPEN sends no reset email while "Active" is off.
    2. The superuser turns "Active" on. The owner asks for the reset email at once, opens its link, and sets a new password. Stay on the call until it is done. If it does not work within a few minutes, turn "Active" off again.
