@@ -139,7 +139,7 @@ def test_a_live_code_and_token_work_when_their_address_is_over_the_limit(
 def test_one_player_over_the_limit_stops_no_other(
     assistant: PartnerApplication, settings: Any
 ) -> None:
-    settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 2
+    settings.OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE = 2
     account = UserFactory.create()
     _, first = stored_tokens(assistant, account=account)
     for _ in range(2):
@@ -158,7 +158,7 @@ def test_one_player_over_the_limit_stops_no_other(
 def test_the_day_limit_of_a_player(
     assistant: PartnerApplication, settings: Any
 ) -> None:
-    settings.OAUTH_TOKEN_THROTTLE_PER_DAY = 1
+    settings.OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY = 1
     _, raw = stored_tokens(assistant)
     renewed = refresh(assistant, raw)
 
@@ -249,7 +249,10 @@ def _other_clients_code(assistant: PartnerApplication) -> dict[str, Any]:
 
 
 def _used_token(assistant: PartnerApplication) -> dict[str, Any]:
-    _, raw = stored_tokens(assistant)
+    """One whose family its first replay ends. A replay that still ends one
+    goes through (``test_fix_assistant_review``)."""
+    code, verifier = stored_code(assistant)
+    raw = exchange(assistant, code, verifier).json()["refresh_token"]
     assert refresh(assistant, raw).status_code == 200
     return {"refresh_token": raw}
 
@@ -500,7 +503,7 @@ def test_the_limits_report_their_own_names(
 ) -> None:
     settings.OAUTH_ASSISTANT_THROTTLE_PER_MINUTE = 0
     _throttled(refresh(assistant, stored_tokens(assistant)[1]))
-    settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 0
+    settings.OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE = 0
     _throttled(refresh(assistant, stored_tokens(assistant)[1]))
 
     assert counter_store.refusals() == {
