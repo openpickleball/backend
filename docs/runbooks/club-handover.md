@@ -121,7 +121,7 @@ Send **email 6**. It asks:
    - Before you ask, open the second club in the admin. The owner's login address must be under its "Club roles", or it is not theirs to give up: leave the question out and go on. If it has other admins too, ask the maintainer.
    - If they keep the second one, there is no handover. Write the decision in the note, send email 9 to the admins of the other club, and go to step 9.
 
-**Check:** the owner wrote that two-factor is on, agreed that the current admins can see their name and OPEN Code, and answered every question you asked.
+**Check:** the owner wrote that two-factor is on, agreed that the current admins can see their name and OPEN Code if the club has any, and answered every question you asked.
 
 ### 7. Change the admins
 
