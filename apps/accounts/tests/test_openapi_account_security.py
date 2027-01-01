@@ -62,6 +62,27 @@ def test_the_lockout_429_is_documented(spec: dict[str, Any], path: str) -> None:
     assert responses["429"] == {"$ref": "#/components/responses/TooManyRequests"}
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "method"),
+    [
+        ("account/authenticators/totp", "post"),
+        ("account/authenticators/totp", "delete"),
+        ("account/authenticators/recovery-codes", "post"),
+        ("account/authenticators/webauthn", "post"),
+        ("account/authenticators/webauthn", "delete"),
+        ("account/providers", "delete"),
+    ],
+)
+def test_the_limit_on_sign_in_changes_is_documented(
+    spec: dict[str, Any], endpoint: str, method: str
+) -> None:
+    operation = spec["paths"][f"/_allauth/{{client}}/v1/{endpoint}"][method]
+
+    assert operation["responses"]["429"] == {
+        "$ref": "#/components/responses/TooManyRequests"
+    }
+
+
 @pytest.mark.parametrize("method", ["get", "post"])
 @pytest.mark.parametrize("client", ["{client}", "browser"])
 def test_the_passkey_step_documents_the_401_for_no_waiting_login(

@@ -64,6 +64,7 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "reauthenticate",
         "change_password",
         "manage_email",
+        "change_sign_in_method",
         "provider_callback",
         "webauthn_login",
         # The scope of each throttle of the API (config/throttling.py).
@@ -242,6 +243,10 @@ _ALLAUTH_LIMITS: Final = {
     "auth/webauthn/login": "webauthn_login",
     "account/password/change": "change_password",
     "account/email": "manage_email",
+    "account/authenticators/totp": "change_sign_in_method",
+    "account/authenticators/webauthn": "change_sign_in_method",
+    "account/authenticators/recovery-codes": "change_sign_in_method",
+    "account/providers": "change_sign_in_method",
 }
 _ALLAUTH_PREFIXES: Final = ("/_allauth/browser/v1/", "/_allauth/app/v1/")
 

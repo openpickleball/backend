@@ -384,6 +384,19 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
         )
         unauthorized["description"] = _MFA_CHANGE_401
         operation["responses"]["401"] = unauthorized
+    # The hourly limit on changes to sign-in methods (#976).
+    for endpoint, method in (
+        ("account/authenticators/totp", "post"),
+        ("account/authenticators/totp", "delete"),
+        ("account/authenticators/recovery-codes", "post"),
+        ("account/authenticators/webauthn", "post"),
+        ("account/authenticators/webauthn", "delete"),
+        ("account/providers", "delete"),
+    ):
+        operation = spec["paths"][f"{root}/{client}/v1/{endpoint}"][method]
+        operation["responses"]["429"] = {
+            "$ref": "#/components/responses/TooManyRequests"
+        }
     codes = spec["paths"][f"{root}/{client}/v1/account/authenticators/recovery-codes"]
     unauthorized = copy.deepcopy(
         spec["components"]["responses"]["ReauthenticationRequired"]

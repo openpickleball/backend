@@ -173,8 +173,12 @@ def test_od32_all_staff_see_only_the_errors_of_the_sign_in_area(
 
     assert readings() - without == {Reading("server_errors", 13, "sign_in")}
     assert registry.get_metric("sign_in_times").seen_by == "accounts.view_user"
+    # A limit's name (#976), not the area.
+    limit = "change_sign_in_method"
     for metric in registry.metrics():
-        named = [label for label in metric.labels if "sign_in" in label]
+        named = [
+            label for label in metric.labels if "sign_in" in label and label != limit
+        ]
         assert not named or metric.name == "server_errors"
 
 

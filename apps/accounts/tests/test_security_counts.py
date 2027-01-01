@@ -194,11 +194,23 @@ def _callback(session: HeadlessSession) -> Any:
     return session.client.get(CALLBACK_PATH, {"state": "made-up", "code": CODE})
 
 
+def _add_totp(session: HeadlessSession) -> Any:
+    assert session.reauthenticate().status_code == 200
+    path = "account/authenticators/totp"
+    secret = session.get(path).json()["meta"]["secret"]
+    return session.post(path, {"code": totp_code(secret)})
+
+
 type _Send = Callable[[HeadlessSession], Any]
 _NEW = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
 # One request for each path behind each limit. The limits by user need a
 # session first.
-SIGNED_IN = {"reauthenticate", "change_password", "manage_email"}
+SIGNED_IN = {
+    "reauthenticate",
+    "change_password",
+    "manage_email",
+    "change_sign_in_method",
+}
 LIMITED: list[tuple[str, _Send]] = [
     ("login", lambda s: s.login(EMAIL)),
     ("login_failed", lambda s: s.login(EMAIL)),
@@ -213,6 +225,8 @@ LIMITED: list[tuple[str, _Send]] = [
     ("reauthenticate", lambda s: s.reauthenticate()),
     ("change_password", lambda s: s.post("account/password/change", _NEW)),
     ("manage_email", lambda s: s.post("account/email", {"email": "n@example.org"})),
+    # Its other paths: test_fix_sign_in_change_limit.py.
+    ("change_sign_in_method", _add_totp),
     ("webauthn_login", lambda s: s.post("auth/webauthn/login", {"credential": {}})),
 ]
 BROWSER_LIMITED: list[tuple[str, _Send]] = [

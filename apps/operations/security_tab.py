@@ -59,6 +59,7 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "reauthenticate": "Confirming the password again",
         "change_password": "Changing the password",
         "manage_email": "Changing the email address",
+        "change_sign_in_method": "Changing two-factor methods or provider accounts",
         "provider_callback": "Return from Google or Facebook",
         "webauthn_login": "Sign-in with a passkey",
         "account": "Requests of a signed-in player",

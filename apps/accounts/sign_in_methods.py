@@ -27,10 +27,14 @@ command has no hook.
 """
 
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
+from allauth.core import ratelimit
 from allauth.mfa.models import Authenticator
 from django.dispatch import Signal
+
+if TYPE_CHECKING:
+    from django.http import HttpRequest, HttpResponse
 
 
 class SignInMethodChange(StrEnum):
@@ -76,6 +80,21 @@ def report_sign_in_change(
         change=change,
         provider=provider,
         by_staff=by_staff,
+    )
+
+
+def over_change_limit(request: "HttpRequest") -> "HttpResponse | None":
+    """Count one change of a sign-in method, or return allauth's 429.
+
+    Each change sends an email, so one Account may make only so many in an
+    hour (``change_sign_in_method`` in ``ACCOUNT_RATE_LIMITS``). Call it once
+    per request that will make a change, after every check that may refuse
+    it and before anything is written. The count is in the cache, outside
+    the transaction, so a change that fails later still counts.
+    """
+    return cast(
+        "HttpResponse | None",
+        ratelimit.consume_or_429(request, action="change_sign_in_method"),
     )
 
 

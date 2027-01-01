@@ -10,10 +10,11 @@ reauthentication, and passkey login.
 Audit. Each MFA change records one ``mfa.change`` Audit Event in the
 change's own transaction (``apps.accounts.mfa.record_mfa_change``), so
 the change and its event commit together or not at all. allauth's own
-signals for these changes run after commit, which is too late. Each one
-also sends ``sign_in_method_changed`` in that transaction
-(``apps.accounts.sign_in_methods``, #976): adding TOTP and making new codes
-report it here, the others through allauth's signals.
+signals for adding TOTP and making codes run after the commit, which is too
+late. Each change also sends ``sign_in_method_changed`` in that transaction
+(``apps.accounts.sign_in_methods``, #976): this module reports adding TOTP
+and making new codes, and allauth's signals, sent inside the transaction,
+report an added passkey and every removal.
 
 - ``ManageTOTPView``: adding TOTP records ``added totp``, and
   ``added recovery_codes`` when the first method made the codes.
@@ -63,6 +64,13 @@ any kind. Adding
 TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
+
+Limit (#976). Each change sends the player an email, so adding or removing
+a method and making new codes count against one hourly limit per Account
+(``over_change_limit``), shared with a provider disconnect. It is counted
+once every check has let the request through and before anything is written,
+so a refused request does not count. Over the limit the answer is allauth's
+429, and nothing changes, is recorded, or is sent.
 
 Ended sessions (#859, ADR 0047). A signed-in request may wait for the
 Account lock while another request ends its session, changes the password,
@@ -195,7 +203,11 @@ from apps.accounts.passkeys import (
     request_options,
 )
 from apps.accounts.sessions import end_other_sessions, signed_in_account
-from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
+from apps.accounts.sign_in_methods import (
+    SignInMethodChange,
+    over_change_limit,
+    report_sign_in_change,
+)
 from apps.accounts.sign_in_notice import one_notice
 from apps.accounts.stages import AuthenticateStage
 from config.security_counts import Kind
@@ -493,6 +505,9 @@ class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
     reauthentication_first = frozenset({"POST", "DELETE"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         # allauth's own steps, since activate_totp's second result (the
         # recovery codes it made, if any) decides the second event.
         totp, recovery_codes = totp_flows.activate_totp(request, self.input)
@@ -518,6 +533,9 @@ class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
         last_method, refusal = _check_method_removal(account, [totp.pk])
         if refusal is not None:
             return refusal
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         # The codes go with the last method (allauth's
         # delete_dangling_recovery_codes).
         codes_go = (
@@ -565,6 +583,9 @@ class ManageRecoveryCodesView(_GuardsMFAChanges, BaseManageRecoveryCodesView):
         return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         response: HttpResponse = super().post(request, *args, **kwargs)
         account = _account(request.user)
         record_mfa_change(account, "regenerated", Authenticator.Type.RECOVERY_CODES)
@@ -644,6 +665,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         return cast("HttpResponse", mfa_response.AddWebAuthnResponse(request, options))
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         # allauth's own steps, since add_authenticator's second result
         # (the recovery codes it made, if any) decides the second event.
         passkey, recovery_codes = webauthn_flows.add_authenticator(
@@ -684,6 +708,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         )
         if refusal is not None:
             return refusal
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         # The codes go with the last method (allauth's
         # delete_dangling_recovery_codes).
         codes_go = (

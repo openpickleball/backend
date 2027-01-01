@@ -43,7 +43,7 @@ from apps.accounts.sign_in_notice import (
     render_sign_in_notice,
 )
 from apps.accounts.tests.admin import sign_in_to_admin, staff_with_totp
-from apps.accounts.tests.factories import UserFactory, enroll_totp
+from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
 from apps.accounts.tests.headless import (
     APP,
     BROWSER,
@@ -58,6 +58,8 @@ from apps.accounts.tests.headless import (
     verify_from_last_mail,
 )
 from apps.accounts.tests.passkey_flows import (
+    add,
+    new_passkey,
     passkeys,
     signed_in,
     stored_passkey,
@@ -66,6 +68,8 @@ from apps.accounts.tests.passkey_flows import (
 )
 from apps.accounts.tests.sign_in_changes import (
     CHANGES,
+    CODES_PATH,
+    TOTP_PATH,
     past_passkey,
     ready,
     remove_every_passkey,
@@ -229,6 +233,25 @@ def test_two_passkeys_removed_in_one_request_send_one_email(
 
     assert queued == [(SIGN_IN_CHANGED, account.email)]
     assert _lines(_only_mail()) == ["2 passkeys were removed."]
+
+
+@pytest.mark.parametrize("base", [APP, BROWSER])
+def test_a_whole_setup_fits_inside_the_limit(base: str) -> None:
+    account = verified_account()
+    session = signed_in(base, account)
+    mail.outbox.clear()
+    secret: str = session.get(TOTP_PATH).json()["meta"]["secret"]
+
+    answers = [session.post(TOTP_PATH, {"code": totp_code(secret)})]
+    assert session.mfa_reauthenticate(totp_code(secret, 1)).status_code == 200
+    answers += [add(session, new_passkey()) for _ in range(5)]
+    for _ in range(3):
+        answers.append(session.post(CODES_PATH, {}))
+    answers.append(remove_every_passkey(session, account))
+    answers.append(session.delete(TOTP_PATH))
+
+    assert {answer.status_code for answer in answers} == {200}
+    assert len(mail.outbox) == len(answers) == 11
 
 
 @pytest.mark.parametrize("base", [APP, BROWSER])
