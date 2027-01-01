@@ -8,10 +8,10 @@ its own:
 - ``exchange`` needs both the server's secret (``live_secret``) and the
   player's token. Neither alone gives anything.
 - An API token lives ``API_TOKEN_SECONDS`` (60), or until the player's token
-  ends if that is sooner. Nothing makes one longer, and it has no refresh
-  token.
+  or the server's secret ends, if that is sooner. Nothing makes one longer,
+  and it has no refresh token.
 - An API token is never more than the player's token it came from.
-  ``find_api_token`` checks that one again by the same rule (``_usable``),
+  ``find_api_token`` checks that one again by the same rule (``_allowed``),
   and that the server's secret still works, each time. So whatever ends one
   of them ends the API token at once: the player removing the assistant, a
   refresh, a suspension, Account deletion, or ``revoke_secrets``.
@@ -54,9 +54,10 @@ from apps.players.sharing import shared_with_partners
 
 # The one resource (RFC 8707) a player's token for the MCP server names.
 MCP_RESOURCE: Final = "https://mcp.openpb.org/mcp"
+# The most rows one transaction of the daily cleanup deletes.
+CLEANUP_BATCH: Final = 1000
 # How long the secret before still works after a rotation: time to deploy
 # the new one. Fixed, never a setting.
-CLEANUP_BATCH: Final = 1000
 SECRET_OVERLAP: Final = timedelta(hours=1)
 
 _TOKEN_BYTES: Final = 32
@@ -75,8 +76,9 @@ class BadPlayerToken(Exception):
 
 
 class ExpiredPlayerToken(BadPlayerToken):
-    """The token is OPEN's own and past its time. Ordinary: the assistant
-    refreshes it next. Only for the counts, never for the answer."""
+    """The token is past its time, and nothing else is wrong with it.
+    Ordinary: the assistant refreshes it next. Only for the counts, never for
+    the answer."""
 
 
 class BadServerSecret(Exception):
@@ -120,18 +122,18 @@ def live_secret(raw: str) -> McpServerSecret | None:
     ).first()
 
 
-def _usable(token: Any, now: datetime) -> bool:
-    """Whether a player's token may reach OPEN through the MCP server now:
-    live, for ``players:read`` and this server only, from an approved
+def _allowed(token: Any) -> bool:
+    """Whether a player's token may reach OPEN through the MCP server while it
+    lives: for ``players:read`` and this server only, from an approved
     assistant, for an active Account that could link one (ADR 0159). The one
-    rule for the exchange and for ``find_api_token``."""
+    rule for the exchange and for ``find_api_token``, which both check its
+    time too."""
     account, application = token.user, token.application
     if account is None or application is None or not account.is_active:
         return False
     player = getattr(account, "player", None)
     return (
-        token.expires > now
-        and token.scope.split() == [Scope.PLAYERS_READ.value]
+        token.scope.split() == [Scope.PLAYERS_READ.value]
         and token.resource == [MCP_RESOURCE]
         and _assistant_client(application)
         and player is not None
@@ -145,12 +147,10 @@ def _player_tokens() -> Any:
 
 def _check(token: Any, now: datetime) -> None:
     """Raise unless ``token`` may be exchanged now."""
-    if token is None:
+    if token is None or not _allowed(token):
         raise BadPlayerToken
     if token.expires <= now:
         raise ExpiredPlayerToken
-    if not _usable(token, now):
-        raise BadPlayerToken
 
 
 def exchange(
@@ -220,7 +220,10 @@ def find_api_token(raw: str) -> AssistantApiToken | None:
         .select_related(*(f"player_token__{owner}" for owner in _OWNERS))
         .first()
     )
-    if found is None or not _usable(found.player_token, now):
+    if found is None:
+        return None
+    token = found.player_token
+    if token.expires <= now or not _allowed(token):
         return None
     return found
 
