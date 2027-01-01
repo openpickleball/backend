@@ -73,6 +73,10 @@ class AuditAction(models.TextChoices):
         "oauth_app.assistant",
         "OAuth application marked as an AI assistant or not",
     )
+    OAUTH_APP_CLIENT_DOCUMENT = (
+        "oauth_app.client_document",
+        "OAuth application client ID metadata document read",
+    )
     OAUTH_APP_LINKING_APPROVE = (
         "oauth_app.linking_approve",
         "OAuth application Log in with OPEN approval",

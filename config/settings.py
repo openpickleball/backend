@@ -1359,6 +1359,11 @@ OAUTH2_PROVIDER = {
     # fixed here, never read from the environment.
     "PKCE_REQUIRED": True,
     "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
+    # Never: with it, a sign-in request with a web address as its client id
+    # would make the library fetch that address and create an application
+    # (#943, ADR 0159). A moderator reads a document instead
+    # (apps.partners.client_documents).
+    "CIMD_ENABLED": False,
 }
 
 MIDDLEWARE = [
