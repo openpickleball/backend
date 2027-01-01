@@ -4,6 +4,7 @@
 - Date: 2026-12-28
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club that is taken down keeps its picture, which its admins still see and can remove; a take down leaves the reports of the picture open)
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: what a take down does to memberships is decided, as recommended here; members and home players do not stop a rename)
+- Amended by: issue #927, 2026-12-31 (staff hand a Club over to its real owner, below)
 
 This is the decision record for issue #888. It amends [ADR 0055](0055-club-self-service.md) (staff no longer handle duplicate and impostor Clubs alone), [ADR 0029](0029-moderator-review-in-the-admin.md) (the `Moderator` group also acts on Clubs), [ADR 0030](0030-api-throttling.md) (reporting a Club has a day limit of its own), [ADR 0048](0048-account-deletion.md) (deletion removes the Account's Club Reports), [ADR 0051](0051-player-data-export.md) (the export lists them), [ADR 0057](0057-organizer-and-club-admin-security.md) (two more security notices), and [ADR 0147](0147-club-events-list.md) (the Events of a Club that is taken down).
 
@@ -65,6 +66,20 @@ Decided with #884 ([ADR 0173](0173-players-join-clubs.md)), as this record first
 - Its memberships are kept, but do not count toward a player's 10 and are left out of the player's own list, with nothing said.
 - A player can still leave it by its OPEN Code.
 - Putting it back restores its memberships, even when that takes a player past 10. They cannot join another Club until they are under the limit.
+
+### Handing a Club over to its real owner
+
+Decided by the maintainer with issue #927. The steps and the emails are in [`docs/runbooks/club-handover.md`](../runbooks/club-handover.md).
+
+- Only staff decide. The change is made by staff in the admin, or in the app by a current admin who agrees. A Club made to mislead people is taken down, and one made in good faith is handed over.
+- Proof is an email from an address at the club's own domain, or a code from OPEN that the Club itself posts on its website or official social account. For a club with neither, it is a document that names both the club and the person, with everything else blacked out. Without proof, nothing changes unless the current admin agrees.
+- The current admin has 14 days from OPEN's email. After that, staff decide on the proof. An admin added after that email gets no new period when there is proof.
+- If the current admin objects, staff ask them for the same proof and decide. If neither side can prove it, nothing changes.
+- The current admin stays an admin only if the owner agrees. Their membership stays either way.
+- Clubs are not merged (ADR 0055). An owner who already made a second Club picks one.
+- Neither side learns who the other is from OPEN's emails, unless the person who asks allows it, and OPEN never says whether anybody reported the Club.
+- The proof is deleted 90 days after the decision.
+- A handover does not verify the Club, and changes no match and no rating.
 
 ## Consequences
 
