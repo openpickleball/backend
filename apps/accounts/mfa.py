@@ -20,6 +20,9 @@ Account's id, never from an instance cache:
   0158).
 - ``needs_user_verification``: whether every passkey step of the Account
   needs user verification (staff and superusers, #466, ADR 0158).
+- ``needs_passkey_step``: whether adding or removing a passkey of the
+  Account needs a passkey step (staff and superusers who have one, with
+  ``ADMIN_REQUIRE_PASSKEY`` on, #979, ADR 0158).
 - ``accounts_with_mfa``: the ids of those Accounts, for ``pk__in=`` and
   ``account_id__in=`` filters in queries that mirror ``has_mfa``.
 - ``mfa_required``: the Account must have a method before it uses the
@@ -169,6 +172,19 @@ def needs_user_verification(account: object) -> bool:
     counts there (#466, ADR 0158). It does not depend on
     ``ADMIN_WEBAUTHN_ORIGIN``."""
     return is_staff_or_superuser(account)
+
+
+def needs_passkey_step(account: object) -> bool:
+    """True when adding or removing a passkey of ``account`` needs a passkey
+    step (``apps/accounts/mfa_views.py``): staff and superusers who have one,
+    with ``ADMIN_REQUIRE_PASSKEY`` on (#979, ADR 0158). Only a passkey then
+    opens the admin, so a phished code must not be able to add one. Without a
+    passkey there is no such step to take, so a first one is added as before."""
+    return bool(
+        settings.ADMIN_REQUIRE_PASSKEY
+        and is_staff_or_superuser(account)
+        and has_passkey(account)
+    )
 
 
 def accounts_with_mfa() -> QuerySet[Authenticator, dict[str, int]]:
