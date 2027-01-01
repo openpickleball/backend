@@ -1,0 +1,38 @@
+name: Rating spec
+
+# Compares the rating specs recorded in scripts/check_rating_spec.py with
+# the tags of openpickleball/rating-spec (ADR 0181). The daily run catches a
+# tag that was moved or deleted after the last change here.
+# Never make this a required check: it depends on another repository, and
+# the paths filter skips it on most pull requests. The required tests tie
+# OPEN_RATING_SPEC_VERSION to the record.
+on:
+  pull_request:
+    paths:
+      - scripts/check_rating_spec.py
+      - config/tests/test_rating_spec_check.py
+      - .github/workflows/rating-spec.yml
+  push:
+    branches: [main]
+  schedule:
+    - cron: "51 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rating-spec-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rating-spec:
+    name: rating-spec
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Standard library and git only, so the runner's own are enough.
+      - run: python3 scripts/check_rating_spec.py

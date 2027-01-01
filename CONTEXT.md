@@ -431,5 +431,9 @@ _Avoid_: log entry (Django's admin `LogEntry` is a different thing), history.
 **Rating Spec**:
 The published, versioned definition of how OPEN ratings are calculated. Only the governing board changes the official spec.
 
+**Pilot Spec**:
+The published, exact method behind the pilot ratings, such as `pilot-1`: the engine version, the parameter set, which Matches count, and the shown rating. It is not an official Rating Spec, and the governing board has not approved it. It never changes once published: a new method gets a new Pilot Spec. Each one is a tag in `openpickleball/rating-spec`. Backend: `OPEN_RATING_SPEC_VERSION`, sent as `spec_version` (ADR 0181).
+_Avoid_: draft spec, release candidate, version 1.0.
+
 **Conformance**:
 Meeting the board's published requirements for showing an OPEN rating. Only conforming tools may display one.

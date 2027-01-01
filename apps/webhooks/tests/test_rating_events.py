@@ -265,7 +265,7 @@ def test_no_event_holds_a_name_or_a_platform_id(player: Player) -> None:
     assert PLATFORM_ID not in stored
 
 
-@override_settings(OPEN_RATING_SPEC_VERSION="1.0.0rc1")
+@override_settings(OPEN_RATING_SPEC_VERSION="pilot-1")
 def test_a_submitted_match_then_a_replay_that_drops_it(
     django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
 ) -> None:
