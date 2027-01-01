@@ -29,7 +29,7 @@ from apps.matches.models import (
 from apps.matches.tests.factories import DoublesMatchFactory, MatchFactory
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.engine_adapter import RatingSummary, engine_version
+from apps.ratings.engine_adapter import RatingSummary, engine_version, live_config
 from apps.ratings.models import (
     RatingChangeKind,
     RatingHistory,
@@ -48,6 +48,7 @@ from apps.ratings.tests.factories import (
     replay_provenance,
     replay_values,
 )
+from scripts.check_rating_spec import PUBLISHED_SPECS
 
 pytestmark = pytest.mark.django_db
 
@@ -112,14 +113,31 @@ def _live(player: Player, match: Match, summary: RatingSummary) -> RatingHistory
 # The spec version setting
 
 
-def test_the_spec_version_is_the_pilot_spec_for_the_loaded_method() -> None:
-    """A pilot spec names one engine version and one parameter set (ADR 0181),
-    so a change of either needs a new spec, and this test."""
+def test_the_spec_version_is_a_published_spec() -> None:
+    """Every rating stores it for good, so it must name a real tag (ADR 0181).
+    `scripts/check_rating_spec.py` checks the record against the tags."""
+    assert settings.OPEN_RATING_SPEC_VERSION in PUBLISHED_SPECS, (
+        f"OPEN_RATING_SPEC_VERSION is {settings.OPEN_RATING_SPEC_VERSION!r}, which "
+        "is not in PUBLISHED_SPECS (scripts/check_rating_spec.py). Publish the "
+        'spec first: docs/engine.md, "The rating spec version".'
+    )
+
+
+def test_the_published_spec_names_the_method_in_use() -> None:
+    """A change of engine or parameter set needs the next spec (ADR 0181)."""
+    spec = PUBLISHED_SPECS[settings.OPEN_RATING_SPEC_VERSION]
     assert (
-        settings.OPEN_RATING_SPEC_VERSION,
+        spec.engine_version,
+        spec.parameter_set,
+        spec.parameter_fingerprint,
+    ) == (
         engine_version(),
         settings.OPEN_ENGINE_PARAMETER_SET,
-    ) == ("pilot-1", "1.2.0", "v2")
+        live_config().parameter_fingerprint,
+    ), (
+        "The engine or the parameter set is not the one the rating spec names. "
+        'Publish the next spec: docs/engine.md, "The rating spec version".'
+    )
 
 
 # Live updates

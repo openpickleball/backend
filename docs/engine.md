@@ -160,11 +160,24 @@ A pilot spec names one engine version and one parameter set. So an engine
 upgrade or a new parameter set needs the next pilot spec:
 
 1. Publish it in rating-spec, and make its tag.
-2. Change the setting in the same pull request as the engine or the set.
+2. Add it to `PUBLISHED_SPECS` in `scripts/check_rating_spec.py`, with its
+   tag's commit and the engine version, parameter set, and parameter
+   fingerprint its file names. Change the setting in the same pull request as
+   the engine or the set.
 3. Deploy, then run the recompute (`recompute_ratings`, below).
 
 When the governing board approves an official version, change the setting to
 that version in the same way.
+
+Two checks keep this true:
+
+- The test suite fails when the setting is not in `PUBLISHED_SPECS`, or when
+  the installed engine, the parameter set, or its fingerprint is not the one
+  that spec names.
+- `python3 scripts/check_rating_spec.py` fails when a recorded spec has no tag
+  in rating-spec, or the tag names another commit. CI runs it every day, on
+  every push to `main`, and when the script changes. It is not a required
+  check, because it depends on another repository.
 
 ## The engine version
 
@@ -222,6 +235,8 @@ leave it alone (`.github/dependabot.yml`): follow the steps below.
    that `uv.lock` names the new version, from `https://pypi.org/simple`, with
    the hashes PyPI lists, and update `EXPECTED_ENGINE_VERSION` in
    `apps/ratings/tests/test_engine_adapter.py`.
+   Also publish the next pilot spec and record it (see "The rating spec
+   version" above). Until then the test suite fails.
 4. Run the full test suite (`uv run pytest -n auto`) and fix what the new
    version breaks in the adapter, never by copying engine code.
 5. Run the backtest once under each version, each in its own environment.

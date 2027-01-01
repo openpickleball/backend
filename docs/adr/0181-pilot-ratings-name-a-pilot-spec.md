@@ -17,6 +17,7 @@ Only the governing board can approve an official spec, and it is not seated. So 
 - **`OPEN_RATING_SPEC_VERSION` is `pilot-1`.** It names [the pilot spec](https://github.com/openpickleball/rating-spec/blob/main/pilot/pilot-1.md) in openpickleball/rating-spec: engine 1.2.0, parameter set `v2`, which matches count, and the shown rating. It is not an official version, and the file and the API say so.
 - **The setting names only what is published.** The tag exists in rating-spec before a release that names it is deployed.
 - **A change of method changes the name.** A new engine version, a new parameter set, or a change to which matches count or to the shown rating needs the next pilot spec, published first. The setting changes in the same pull request as the method, and the recompute follows (`docs/engine.md`).
+- **Two checks hold this.** `PUBLISHED_SPECS` in `scripts/check_rating_spec.py` records each spec's tag, commit, engine version, parameter set, and parameter fingerprint. A required test fails when the setting, the installed engine, or the parameter set does not match that record. The script compares the record with the real tags, every day and on every push to `main`. It is not a required check, because it depends on another repository.
 - **The field keeps its name and type.** `spec_version` stays a string that is never null. Its descriptions say that a pilot spec is not an official version.
 - **It must be live before any match counts in production.** On 2026-12-31 the public status showed no rating update yet.
 

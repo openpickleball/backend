@@ -45,6 +45,8 @@ A pull request merges only when these checks pass:
 
 `agreement-versions` runs when a pull request changes `config/settings.py` or the check itself, on every push to `main`, and every day. It fails when the default Terms of Service or Privacy Policy version in the settings is not the one openpb.org shows, or when it cannot read a page. It is not a required check, because it depends on a website. Run it yourself with `python3 scripts/check_agreement_versions.py`.
 
+`rating-spec` runs when a pull request changes `scripts/check_rating_spec.py`, its test, or its workflow, on every push to `main`, and every day. It fails when a rating spec recorded in that script has no tag in openpickleball/rating-spec, when the tag names another commit, or when it cannot read the tags. It is not a required check, because it depends on another repository. Run it yourself with `python3 scripts/check_rating_spec.py`.
+
 `fuzz` runs when a pull request changes a parser the fuzz targets cover, a fuzz target, `uv.lock`, or the workflow itself, and every week (see "Fuzzing" below). It is not a required check, because it tries new input each time and can find an old bug your change did not cause. If that happens, open an issue for it, or report it privately when it is a security problem.
 
 A maintainer reviews and merges every pull request.
