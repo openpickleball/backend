@@ -36,6 +36,7 @@ LIMITED_ACTIONS = (
     "reauthenticate",
     "change_password",
     "manage_email",
+    "add_sign_in_method",
     "change_sign_in_method",
 )
 

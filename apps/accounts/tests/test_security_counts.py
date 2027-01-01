@@ -209,8 +209,11 @@ SIGNED_IN = {
     "reauthenticate",
     "change_password",
     "manage_email",
+    "add_sign_in_method",
     "change_sign_in_method",
 }
+# A limit counted under the name of another one on the same path.
+COUNTED_AS = {"add_sign_in_method": "change_sign_in_method"}
 LIMITED: list[tuple[str, _Send]] = [
     ("login", lambda s: s.login(EMAIL)),
     ("login_failed", lambda s: s.login(EMAIL)),
@@ -226,6 +229,7 @@ LIMITED: list[tuple[str, _Send]] = [
     ("change_password", lambda s: s.post("account/password/change", _NEW)),
     ("manage_email", lambda s: s.post("account/email", {"email": "n@example.org"})),
     # Its other paths: test_fix_sign_in_change_limit.py.
+    ("add_sign_in_method", _add_totp),
     ("change_sign_in_method", _add_totp),
     ("webauthn_login", lambda s: s.post("auth/webauthn/login", {"credential": {}})),
 ]
@@ -254,7 +258,7 @@ def _check_limit(
     response = send(session)
 
     assert response.status_code == (302 if name == "provider_callback" else 429)
-    assert store.refusals() == {f"rate_limited:{name}": 1}
+    assert store.refusals() == {f"rate_limited:{COUNTED_AS.get(name, name)}": 1}
 
 
 @pytest.mark.parametrize(("name", "send"), LIMITED)
@@ -287,7 +291,7 @@ def test_each_limit_in_the_settings_has_a_test_and_a_label() -> None:
     tested = {name for name, _ in [*LIMITED, *BROWSER_LIMITED]}
 
     assert names == tested | NEVER_REFUSED
-    assert names <= set(REASONS[Kind.RATE_LIMITED])
+    assert names - set(COUNTED_AS) <= set(REASONS[Kind.RATE_LIMITED])
     # allauth's own limits for what OPEN has turned off.
     assert {*account_settings.RATE_LIMITS, *mfa_settings.RATE_LIMITS} - names == {
         "change_phone",

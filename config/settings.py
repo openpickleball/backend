@@ -2454,10 +2454,15 @@ ACCOUNT_RATE_LIMITS = {
     # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
     # ask the provider for a token.
     "provider_callback": "30/m/ip",
-    # Also OPEN's own: each authenticator app or passkey added or removed, new
-    # recovery codes, and each provider disconnect, together (#976,
-    # apps/accounts/sign_in_methods.py). Each one sends an email.
-    "change_sign_in_method": "20/h/user",
+    # Also OPEN's own (#976, over_change_limit in
+    # apps/accounts/sign_in_methods.py). Each of these changes sends an email.
+    # What adds, for the Account: an authenticator app, a passkey, or new
+    # recovery codes.
+    "add_sign_in_method": "20/h/user",
+    # Those, each removal, and each provider disconnect, for the session that
+    # makes it: nobody else in the Account can use up the player's removals.
+    # The key is the session's key, which allauth hashes.
+    "change_sign_in_method": "20/h/key",
 }
 
 # A password change keeps the session that made it (allauth's default, set

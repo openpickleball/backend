@@ -229,7 +229,8 @@ def read_hour(start: float) -> dict[str, int]:
 # allauth's own limits
 
 # The limit behind a 429 at each of allauth's paths that has one, by the names
-# in ACCOUNT_RATE_LIMITS and MFA_RATE_LIMITS. A test drives each limit.
+# in ACCOUNT_RATE_LIMITS and MFA_RATE_LIMITS. A path with two limits has one
+# name for both. A test drives each limit.
 _ALLAUTH_LIMITS: Final = {
     "auth/login": "login",
     "auth/signup": "signup",

@@ -281,8 +281,8 @@ class ManageProvidersView(BaseManageProvidersView):
     and refuses a request whose session ended while it waited (#859), then
     records one ``social.disconnect`` event (the provider id only) in
     a savepoint before allauth's delete, so allauth's reauthentication
-    refusal rolls the event back. It counts against the hourly limit it
-    shares with the two-factor changes (``over_change_limit``, #976).
+    refusal rolls the event back. It counts against the session's hourly
+    limit, shared with the two-factor changes (``over_change_limit``, #976).
 
     A provider account whose provider is turned off is still listed, with
     no flows, and disconnected by the same rules (#177).

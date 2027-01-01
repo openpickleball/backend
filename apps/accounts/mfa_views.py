@@ -65,12 +65,14 @@ TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
 
-Limit (#976). Each change sends the player an email, so adding or removing
-a method and making new codes count against one hourly limit per Account
-(``over_change_limit``), shared with a provider disconnect. It is counted
-once every check has let the request through and before anything is written,
-so a refused request does not count. Over the limit the answer is allauth's
-429, and nothing changes, is recorded, or is sent.
+Limits (#976, ``over_change_limit``). Each change sends the player an email,
+so adding a method and making new codes have an hourly limit for the
+Account. Those and every removal also have one for the session, shared with a
+provider disconnect, so another session can never use up the player's
+removals. A change is counted once every check has let the request through
+and before anything is written, so a refused request does not count. Over a
+limit the answer is allauth's 429, and nothing changes, is recorded, or is
+sent.
 
 Ended sessions (#859, ADR 0047). A signed-in request may wait for the
 Account lock while another request ends its session, changes the password,
@@ -505,7 +507,7 @@ class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
     reauthentication_first = frozenset({"POST", "DELETE"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
-        limited = over_change_limit(request)
+        limited = over_change_limit(request, adds=True)
         if limited is not None:
             return limited
         # allauth's own steps, since activate_totp's second result (the
@@ -583,7 +585,7 @@ class ManageRecoveryCodesView(_GuardsMFAChanges, BaseManageRecoveryCodesView):
         return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
-        limited = over_change_limit(request)
+        limited = over_change_limit(request, adds=True)
         if limited is not None:
             return limited
         response: HttpResponse = super().post(request, *args, **kwargs)
@@ -665,7 +667,7 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         return cast("HttpResponse", mfa_response.AddWebAuthnResponse(request, options))
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
-        limited = over_change_limit(request)
+        limited = over_change_limit(request, adds=True)
         if limited is not None:
             return limited
         # allauth's own steps, since add_authenticator's second result

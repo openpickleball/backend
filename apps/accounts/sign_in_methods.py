@@ -83,19 +83,34 @@ def report_sign_in_change(
     )
 
 
-def over_change_limit(request: "HttpRequest") -> "HttpResponse | None":
+def over_change_limit(
+    request: "HttpRequest", *, adds: bool = False
+) -> "HttpResponse | None":
     """Count one change of a sign-in method, or return allauth's 429.
 
-    Each change sends an email, so one Account may make only so many in an
-    hour (``change_sign_in_method`` in ``ACCOUNT_RATE_LIMITS``). Call it once
-    per request that will make a change, after every check that may refuse
-    it and before anything is written. The count is in the cache, outside
-    the transaction, so a change that fails later still counts.
+    Each change sends an email, so the changes have hourly limits in
+    ``ACCOUNT_RATE_LIMITS``. What ``adds`` (an authenticator app, a passkey,
+    or new recovery codes) counts for the whole Account
+    (``add_sign_in_method``). Every change also counts in its own session
+    (``change_sign_in_method``), and a removal counts only there: someone
+    else in the Account can never use up the player's removals. Removals need
+    no limit for the Account, since each needs a method that was added.
+
+    The Account's limit comes first, so an addition it refuses takes nothing
+    from the session's. allauth hashes the session's key before it goes into
+    the cache. Call this once per request that will make a change, after
+    every check that may refuse it and before anything is written. The count
+    is in the cache, outside the transaction, so a change that fails later
+    still counts.
     """
-    return cast(
-        "HttpResponse | None",
-        ratelimit.consume_or_429(request, action="change_sign_in_method"),
-    )
+    limited = None
+    if adds:
+        limited = ratelimit.consume_or_429(request, action="add_sign_in_method")
+    if limited is None:
+        limited = ratelimit.consume_or_429(
+            request, action="change_sign_in_method", key=request.session.session_key
+        )
+    return cast("HttpResponse | None", limited)
 
 
 def report_method_removed(
