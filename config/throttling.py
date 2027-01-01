@@ -49,6 +49,10 @@ to twice a limit across a window edge. Accepted.
   partner operation shares. django-oauth-toolkit 3.4.1 has no ninja
   throttle (its ``contrib.ninja`` holds only the auth class), so this
   one is OPEN's; revisit when a release adds one.
+- ``AssistantPlayerThrottle`` and ``AssistantThrottle``
+  (``apps.partners.throttles``, #943) limit an AI assistant at the token
+  endpoint: each of its players, and all of them together. Their caller
+  gives the bucket (``allow_bucket``), not the request.
 
 Rates are read from settings on every request, so ``override_settings``
 and a changed environment take effect at once.

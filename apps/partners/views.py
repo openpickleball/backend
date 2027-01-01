@@ -19,7 +19,9 @@ refused request counts too. Past a limit the answer is a 429 with OPEN's
 An AI assistant's token request is the one exception (#943,
 ``apps.partners.throttles``): one that holds a live code or refresh token
 of that assistant is counted by player, and by IP address only once it has
-failed. The assistant's own limit gives the same 429.
+failed. The assistant's own limit gives the same 429. A replay of a used
+refresh token that ends a live family goes through past the IP address's
+limit.
 
 django-oauth-toolkit answers a device code token request itself, looking
 up the device code before any client authentication (and failing with a
@@ -64,6 +66,7 @@ from apps.partners.scopes import ASSISTANT_RESOURCE, linking_scopes_for
 from apps.partners.throttles import (
     AssistantLimitReached,
     assistant_player_throttle,
+    ends_a_live_family,
     live_assistant_bucket,
     names_a_credential,
 )
@@ -142,11 +145,18 @@ def _count_refusal(response: HttpResponseBase) -> None:
 
 
 class _CountsRefusals:
-    """Counts what the endpoint refuses. For the two that check a client."""
+    """Counts what the endpoint refuses. For the two that check a client.
+
+    Also reads a multipart form as UTF-8, whatever charset it names: some
+    charsets give text that oauthlib cannot encode, or cannot decode a form
+    at all, and the request failed with a 500.
+    """
 
     def dispatch(
         self, request: HttpRequest, *args: Any, **kwargs: Any
     ) -> HttpResponseBase:
+        if request.content_type == "multipart/form-data":
+            request.encoding = "utf-8"
         response: HttpResponseBase = super().dispatch(  # type: ignore[misc]
             request, *args, **kwargs
         )
@@ -188,7 +198,10 @@ class _AssistantThrottled(_Throttled):
             # broken one is read again, so the first error goes on.
             raise
         if bucket is None:
-            return super().over_limit(request)
+            refused = super().over_limit(request)
+            if refused is not None and self._ends_a_live_family(request):
+                return None
+            return refused
         self._counted_by_player = True
         if assistant_player_throttle.allow_bucket(bucket):
             return None
@@ -198,14 +211,25 @@ class _AssistantThrottled(_Throttled):
         """The bucket of the assistant and player whose live code or token
         ``request`` holds, or None. oauthlib refuses a query here, so only
         the form is read."""
-        if (
-            request.method != "POST"
-            or request.META.get("QUERY_STRING")
-            or not names_a_credential(request.POST)
-        ):
+        if not self._is_form(request) or not names_a_credential(request.POST):
             return None
         oauth_endpoint_throttle.check_cache(request)
         return live_assistant_bucket(request.POST)
+
+    def _ends_a_live_family(self, request: HttpRequest) -> bool:
+        """Whether ``request`` is a replay that ends a live family, and sends
+        no secret: with one, the client is refused first and the family goes
+        on."""
+        return (
+            self._is_form(request)
+            and "client_secret" not in request.POST
+            and "HTTP_AUTHORIZATION" not in request.META
+            and ends_a_live_family(request.POST)
+        )
+
+    @staticmethod
+    def _is_form(request: HttpRequest) -> bool:
+        return request.method == "POST" and not request.META.get("QUERY_STRING")
 
     def dispatch(
         self, request: HttpRequest, *args: Any, **kwargs: Any

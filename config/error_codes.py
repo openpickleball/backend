@@ -674,9 +674,12 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "throttled",
         429,
         "Too many requests from your IP address to `/oauth/` for a minute or "
-        "a day. This body is an `ErrorResponse`, not an OAuth error.",
+        "a day. For an AI assistant also: too many for one player, or for all "
+        "its players together. This body is an `ErrorResponse`, not an OAuth "
+        "error.",
         Retry.AFTER_WAIT,
-        "Wait the number of seconds in `Retry-After`. Reuse an access token "
+        "Wait the number of seconds in `Retry-After`. A code or refresh token "
+        "you sent still works then, if it has not expired. Reuse an access token "
         "until it expires instead of asking for one per request.",
     ),
     ErrorCode(

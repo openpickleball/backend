@@ -315,9 +315,11 @@ def _check_assistant_resource(request: Any) -> None:
 
 def _check_assistant_token_request(request: Any) -> None:
     """The ``resource`` and ``scope`` of an AI assistant's exchange or
-    refresh (#943). The scope may be left out, and a blank one is left
-    out (RFC 6749, section 3.2)."""
+    refresh (#943). The scope may be left out, and a blank one, spaces
+    included, is left out (RFC 6749, section 3.2)."""
     _check_assistant_resource(request)
+    if isinstance(request.scope, str) and not request.scope.strip():
+        request.scope = None
     if request.scope and not _is_assistant_scope(request.scope):
         raise InvalidScopeError(request=request)
 
@@ -586,6 +588,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
             and _is_assistant_scope(token.get("scope"))
         ):
             raise ClientNotAuthenticated(request=request)
+        # django-oauth-toolkit reads this one with getattr, which answers with
+        # a request parameter of that name when the validator noted none.
+        request.refresh_token_instance = _noted(request, "refresh_token_instance")
         # After every check, so junk never uses up an assistant's limit.
         if stored.is_assistant and not assistant_throttle.allow_bucket(str(stored.pk)):
             raise AssistantLimitReached(assistant_throttle.wait())

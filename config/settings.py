@@ -1233,15 +1233,24 @@ OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
 )
 OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
-# /oauth/authorize/ together (apps.partners.views), read on each request.
+# /oauth/authorize/ together (apps.partners.views), read on each request. A
+# live code or refresh token of an AI assistant is counted by player instead.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 # Tokens one AI assistant may get for all its players together (#943,
-# apps.partners.throttles), read on each request. Its players share a few
-# addresses, so a request with a live code or refresh token is counted by
-# player and not by client IP, with the two numbers above.
+# apps.partners.throttles), read on each request.
 OAUTH_ASSISTANT_THROTTLE_PER_MINUTE = _rate("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", 600)
 OAUTH_ASSISTANT_THROTTLE_PER_DAY = _rate("OAUTH_ASSISTANT_THROTTLE_PER_DAY", 100_000)
+# Token requests one player may make through one AI assistant. Its players
+# share a few addresses, so a request with a live code or refresh token is
+# counted here and not by client IP. Far below the assistant's own numbers,
+# so a few Accounts cannot use those up.
+OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE = _rate(
+    "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE", 10
+)
+OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY = _rate(
+    "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY", 100
+)
 # Seconds a pending Log in with OPEN request lives between the authorize
 # step and the player's approval or denial on the consent page (#75,
 # apps.partners.linking). Fixed here, never read from the environment.

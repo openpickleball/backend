@@ -9,8 +9,12 @@ provider. So the endpoint's limit per client IP
 - A request that holds a live code or refresh token of the assistant it
   names (``live_assistant_bucket``) is counted by that assistant and that
   player together (``assistant_player_throttle``), never by IP address
-  first. The numbers are those of one IP address.
-- Every other request is counted by IP address before anything else.
+  first. Its numbers are far below the assistant's own limit, so a few
+  Accounts cannot use that up.
+- Every other request is counted by IP address before anything else. Past
+  that limit one kind still goes through: a used refresh token whose family
+  has a live token (``ends_a_live_family``). The replay ends the family, so
+  a full address never hides one.
 - ``assistant_throttle`` is the assistant's own limit over all its players.
   ``apps.partners.oauth`` counts a request there only after every check, as
   the last step before the token is stored, and raises
@@ -30,12 +34,12 @@ from config.throttling import DAY, MINUTE, FixedWindowThrottle, Windows
 
 
 class AssistantPlayerThrottle(FixedWindowThrottle):
-    """Per assistant and player, with the limits of one client IP."""
+    """Per assistant and player."""
 
     def limits(self) -> Windows:
         return (
-            ("minute", settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE, MINUTE),
-            ("day", settings.OAUTH_TOKEN_THROTTLE_PER_DAY, DAY),
+            ("minute", settings.OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE, MINUTE),
+            ("day", settings.OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY, DAY),
         )
 
 
@@ -122,6 +126,30 @@ def live_assistant_bucket(data: Mapping[str, str]) -> str | None:
         )
     found = rows.values_list("application_id", "user_id").first()
     return None if found is None else f"{found[0]}:{found[1]}"
+
+
+def ends_a_live_family(data: Mapping[str, str]) -> bool:
+    """Whether ``data`` replays a used refresh token of the AI assistant it
+    names, whose family still has a live refresh token. One query.
+
+    The endpoint ends the family for it and issues nothing, so this is true
+    once for each family. The caller checks that the request sends no secret:
+    one that does is refused before the family ends.
+    """
+    if data.get("grant_type") != "refresh_token" or not names_a_credential(data):
+        return False
+    tokens = get_refresh_token_model().objects
+    family = (
+        tokens.filter(
+            token_checksum=token_checksum(data["refresh_token"]),
+            revoked__isnull=False,
+            application__client_id=data["client_id"],
+            application__is_assistant=True,
+        )
+        .values("token_family")
+        .filter(token_family__isnull=False)
+    )
+    return bool(tokens.filter(token_family__in=family, revoked__isnull=True).exists())
 
 
 def token_checksum(token: str) -> str:
