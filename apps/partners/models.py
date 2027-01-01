@@ -1243,7 +1243,9 @@ class LinkConsent(models.Model):
     ``linking_approved_at`` and every requested scope is in ``scope``; then
     the authorize step issues the code with no consent page, after the
     same Account and Player checks, with the application row held ``FOR
-    SHARE``. A consent page whose request was made at or before the
+    SHARE``. An AI assistant's never does (#943): it asks every time, and
+    its row is only for the linked apps list and the data export. A consent
+    page whose request was made at or before the
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion

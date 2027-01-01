@@ -6,8 +6,9 @@ handle from ``/oauth/authorize/`` and answers it here, through
 
 - ``GET /me/link-requests/{handle}`` (``get_link_request``): what the
   player is asked to approve: the application's name, who owns it (an
-  Organizer, with its OPEN Code and name, or a platform), each scope with
-  its plain-language description, and when the request ends.
+  Organizer, with its OPEN Code and name, or a platform), whether it is an
+  AI assistant and the address the browser goes back to (#943), each scope
+  with its plain-language description, and when the request ends.
 - ``POST .../{handle}/approve`` (``approve_link_request``): issues the
   authorization code and returns the URL to send the browser to. It also
   stores the player's consent to the application (a Link Consent, ADR
@@ -15,7 +16,7 @@ handle from ``/oauth/authorize/`` and answers it here, through
   has allowed it get their code at ``/oauth/authorize/`` without this
   page, until the player removes the app (``/me/linked-apps``, #77), the
   application is suspended or revoked, or a moderator withdraws its
-  linking approval. A
+  linking approval. An AI assistant gets this page every time. A
   player aged 13 to 17 approves like an adult (ADR 0123). A player whose
   birth year and month were removed, and an Account with no Player, get
   403 ``link_not_allowed`` (fixed text, never sent to the platform); the

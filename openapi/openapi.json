@@ -2838,7 +2838,7 @@
         "type": "object"
       },
       "ExportLinkConsentOut": {
-        "description": "The player's remembered consent to one Partner Application (#76,\nADR 0116): the scopes it may get without the consent page again.",
+        "description": "The player's remembered consent to one Partner Application (#76,\nADR 0116): the scopes it may get without the consent page again. An AI\nassistant always shows the page again.",
         "properties": {
           "application": {
             "description": "The application's client_id.",

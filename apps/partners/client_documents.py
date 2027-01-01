@@ -17,8 +17,10 @@ from typing import Any, Final
 from urllib.parse import unquote, urlsplit
 
 from apps.outbound_http.client import (
+    DestinationRefused,
     OutboundHTTPError,
     OutboundResponse,
+    count_refusal,
     request,
     validate_url,
 )
@@ -68,7 +70,8 @@ def _is_printable_ascii(value: str) -> bool:
 def address_problem(address: str) -> str | None:
     """Why ``address`` cannot be a document's, as fixed text, or None. Reads
     nothing. A client id is compared as the whole string, so an address that
-    could be written another way is refused."""
+    could be written another way is refused. Counts a refused destination, so
+    call it once for each address somebody gives."""
     if (
         len(address) > MAX_ADDRESS_LENGTH
         or not is_document_address(address)
@@ -79,6 +82,9 @@ def address_problem(address: str) -> str | None:
         return ADDRESS_MESSAGE
     try:
         validate_url(address)
+    except DestinationRefused as refused:
+        count_refusal(refused)
+        return ADDRESS_MESSAGE
     except OutboundHTTPError:
         return ADDRESS_MESSAGE
     parts = urlsplit(address)

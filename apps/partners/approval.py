@@ -143,7 +143,8 @@ refused and nothing changes: a moderator withdraws Log in with OPEN, reads
 it again, and it is approved again. It records one
 ``oauth_app.client_document`` event with ``client_id`` and
 ``redirect_uris``, and nothing when the document says what is stored. An
-application with one stays an assistant.
+application with one stays an assistant. Rejecting one that was never
+approved gives it a generated client id again.
 
 An app review (#560, ADR 0128, ``apps.partners.reviews``) is cleared with
 ``clear_application_review``, under the same reason and actor rules, with
@@ -177,6 +178,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from oauth2_provider.generators import generate_client_id
 from oauth2_provider.models import (
     get_access_token_model,
     get_device_grant_model,
@@ -701,7 +703,11 @@ def reject_application(
     clearing any pending first approval and closing an open production
     access request, and record ``oauth_app.reject``.
 
-    The owner may ask again. Refused for a revoked application, and for
+    The owner may ask again. So an AI assistant that was never approved and
+    whose client id is the address of its client ID metadata document gets a
+    new generated one (#943): the owner's operations cannot ask for a client
+    id that is a web address, and the address would stay taken. The event
+    then holds ``client_id`` before and after. Refused for a revoked application, and for
     an approved one with no pending first approval and no open request
     (suspend or revoke it instead). Always records the rejection, which
     is the decision.
@@ -726,8 +732,17 @@ def reject_application(
             _clear_first(locked)
             locked.production_requested_at = None
             locked.save(update_fields=[*_FIRST_FIELDS, *REQUEST_FIELDS])
-        _record(AuditAction.OAUTH_APP_REJECT, locked, account, before, reason)
+        changed: dict[str, str] = {}
+        if locked.approved_at is None and is_document_address(locked.client_id):
+            before["client_id"] = locked.client_id
+            locked.client_id = generate_client_id()
+            locked.save(update_fields=["client_id"])
+            changed["client_id"] = locked.client_id
+        _record(
+            AuditAction.OAUTH_APP_REJECT, locked, account, before, reason, **changed
+        )
     _copy(locked, application)
+    application.client_id = locked.client_id
     return True
 
 
