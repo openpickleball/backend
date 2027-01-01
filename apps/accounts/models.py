@@ -182,6 +182,11 @@ class User(AbstractUser):
         the callback, from the stored row). The check of the old row
         runs before the old rows are deleted.
 
+        The new sign-ins that wait for an email are told to the old
+        address in the same transaction
+        (``apps.accounts.devices.tell_old_address``, ADR 0047), with the
+        same exceptions for an unverified address and a placeholder.
+
         Raw writes (`QuerySet.update`, `bulk_update`, raw SQL) skip this.
         """
         update_fields = kwargs.get("update_fields")
@@ -209,8 +214,11 @@ class User(AbstractUser):
                 ).exists()
                 rows.exclude(email_lower=Lower(Value(self.email))).delete()
                 # A case-only change names the same mailbox: no notice.
-                if old_verified and stored.lower() != self.email.lower():
-                    self._notify_old_address(stored, using=kwargs.get("using"))
+                if stored.lower() != self.email.lower():
+                    using = kwargs.get("using")
+                    self._tell_waiting_sign_ins(stored, old_verified, using=using)
+                    if old_verified:
+                        self._notify_old_address(stored, using=using)
 
     def _notify_old_address(self, stored: str, *, using: str | None) -> None:
         """Tell the old, verified address of the change once it commits.
@@ -235,6 +243,20 @@ class User(AbstractUser):
             ),
             using=using,
         )
+
+    def _tell_waiting_sign_ins(
+        self, stored: str, verified: bool, *, using: str | None
+    ) -> None:
+        """Tell the new sign-ins that wait to the old address, unless
+        either address is a deletion's placeholder: a deletion deletes what
+        waits."""
+        # Imported here, as in _notify_old_address.
+        from apps.accounts.deletion import is_deleted_email
+        from apps.accounts.devices import tell_old_address
+
+        if is_deleted_email(stored) or is_deleted_email(self.email):
+            return
+        tell_old_address(self.pk, stored, verified=verified, using=using)
 
     def get_full_name(self) -> str:
         """Accounts carry no name; a person's name lives on Player."""
@@ -300,7 +322,8 @@ class NewDeviceNotice(models.Model):
     no email has told yet.
 
     Written only by ``apps.accounts.devices``. It holds no IP address, user
-    agent, or device value, and goes a day after the last email.
+    agent, or device value. It goes a day after the last email, once
+    nothing waits.
     """
 
     account = models.OneToOneField(

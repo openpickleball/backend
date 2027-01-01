@@ -21,10 +21,13 @@ An Account gets at most one new sign-in email an hour
 queued at once. The ones in the next hour wait in the row, and one email
 tells them all once the hour is over: ``send_waiting_notices``, every 10
 minutes, or the next such sign-in. What waits is in the database, so a
-stopped worker or cache only delays it. No login is ever refused. The
-task writes only to a login address the Account has verified (ADR 0182):
-staff may have typed a new one meanwhile, and then the email waits until
-the player verifies it.
+stopped worker or cache, or an email that cannot be queued, only delays
+it. No login is ever refused.
+
+What waits belongs to the login address the sign-ins were made with. When
+that address changes, ``tell_old_address`` queues it to the old one in the
+change's transaction and empties the row. The task writes only to a login
+address the Account has verified (ADR 0182).
 
 Either way the marker is written back with this Account's tag first: as
 the cookie (HttpOnly, SameSite Lax, Secure and ``__Host-`` with DEBUG
@@ -49,7 +52,7 @@ from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.db.models.functions import Lower
 from django.http import HttpRequest, HttpResponseBase
 from django.utils import timezone
@@ -162,13 +165,19 @@ def write_marker(request: HttpRequest, response: HttpResponseBase) -> None:
 
 
 def render_sign_in_alert(
-    account: "_User", *, client: str, at: datetime, count: int = 1
+    account: "_User",
+    *,
+    client: str,
+    at: datetime,
+    count: int = 1,
+    address: str | None = None,
 ) -> EmailMultiAlternatives:
-    """The new sign-in email to ``account``'s login address, for one
-    sign-in, or for ``count`` of them with the first at ``at``."""
+    """The new sign-in email to ``account``'s login address, or to
+    ``address``, for one sign-in, or for ``count`` of them with the first at
+    ``at``."""
     return render_email(
         NEW_SIGN_IN,
-        str(account.email),
+        address or str(account.email),
         {
             "client": _CLIENT_NAMES[client],
             "count": count,
@@ -181,11 +190,12 @@ def render_sign_in_alert(
 def send_sign_in_alert(account_pk: int, client: Client, at: str) -> None:
     """Tell a sign-in from a new device (an on_commit callback of the login).
 
-    Queues the email now, with any sign-ins that waited, or leaves this one
-    waiting when an email went out within ``NOTICE_INTERVAL``. It reads the
-    Account again and does nothing for an inactive one. A failure is logged
-    with the error class only and never fails the login, which has already
-    committed.
+    Counts the sign-in, then queues the email now, with any sign-ins that
+    waited, or leaves it waiting when an email went out within
+    ``NOTICE_INTERVAL``. An email that cannot be queued leaves it waiting
+    too, for the task's next run. It reads the Account again and does
+    nothing for an inactive one. A failure is logged with the error class
+    only and never fails the login, which has already committed.
     """
     try:
         with transaction.atomic():
@@ -196,14 +206,13 @@ def send_sign_in_alert(account_pk: int, client: Client, at: str) -> None:
                 notice.first_waiting_at = datetime.fromisoformat(at)
                 notice.first_waiting_client = client
             notice.waiting += 1
+            notice.save()
             now = timezone.now()
             if (
                 notice.last_sent_at is None
                 or notice.last_sent_at <= now - NOTICE_INTERVAL
             ):
-                _send(notice, now)
-            else:
-                notice.save()
+                _try_to_send(notice, now)
     except Exception as error:
         logger.error("Could not queue a new sign-in email (%s).", type(error).__name__)
 
@@ -221,18 +230,68 @@ def _locked_notice(account_pk: int) -> NewDeviceNotice:
     return NewDeviceNotice.objects.select_for_update().get(account_id=account_pk)
 
 
-def _send(notice: NewDeviceNotice, now: datetime) -> None:
+def _try_to_send(notice: NewDeviceNotice, now: datetime) -> None:
+    """``_send`` in a savepoint: a failure is logged with the error class
+    only, and what waits is still in the row."""
+    try:
+        with transaction.atomic():
+            _send(notice, now)
+    except Exception as error:
+        logger.error("Could not queue a new sign-in email (%s).", type(error).__name__)
+
+
+def tell_old_address(
+    account_pk: int, old_address: str, *, verified: bool, using: str | None = None
+) -> None:
+    """Queue what waits to the login address the sign-ins were made with,
+    and empty the row, when that address changes.
+
+    ``User.save()`` calls it in the change's transaction, once the Account's
+    row is written and so locked; the notice's row is locked here. An
+    address that was not ``verified``, and an inactive Account, get no
+    email, and nothing waits for the next address. A failure is logged with
+    the error class only and never fails the change; what waits then stays,
+    for the Account's next verified address.
+    """
+    try:
+        with transaction.atomic(using=using):
+            notice = (
+                NewDeviceNotice.objects.using(using)
+                .select_for_update(of=("self",))
+                .select_related("account")
+                .filter(account_id=account_pk, waiting__gt=0)
+                .first()
+            )
+            if notice is None:
+                return
+            if verified and notice.account.is_active:
+                _send(notice, timezone.now(), address=old_address)
+            else:
+                _empty(notice)
+    except Exception as error:
+        logger.error("Could not queue a new sign-in email (%s).", type(error).__name__)
+
+
+def _send(
+    notice: NewDeviceNotice, now: datetime, *, address: str | None = None
+) -> None:
     """Queue one email for everything that waits in the locked ``notice``,
-    and empty it."""
+    to the login address or to ``address``, and empty it."""
     account = get_user_model()._default_manager.get(pk=notice.account_id)
     message = render_sign_in_alert(
         account,
         client=notice.first_waiting_client,
         at=notice.first_waiting_at or now,
         count=notice.waiting,
+        address=address,
     )
     queue_email(message, template=NEW_SIGN_IN)
     notice.last_sent_at = now
+    _empty(notice)
+
+
+def _empty(notice: NewDeviceNotice) -> None:
+    """Save ``notice`` with nothing waiting."""
     notice.waiting = 0
     notice.first_waiting_at = None
     notice.first_waiting_client = ""
@@ -244,6 +303,8 @@ class WaitingNoticesFailed(Exception):
 
 
 def _due() -> QuerySet[NewDeviceNotice]:
+    """The rows to tell now. One with no ``last_sent_at`` holds a sign-in
+    whose own email could not be queued."""
     verified = (
         EmailAddress.objects.filter(user_id=OuterRef("account_id"), verified=True)
         .alias(email_lower=Lower("email"))
@@ -251,8 +312,9 @@ def _due() -> QuerySet[NewDeviceNotice]:
     )
     return NewDeviceNotice.objects.filter(
         Exists(verified),
+        Q(last_sent_at__isnull=True)
+        | Q(last_sent_at__lte=timezone.now() - NOTICE_INTERVAL),
         waiting__gt=0,
-        last_sent_at__lte=timezone.now() - NOTICE_INTERVAL,
         account__is_active=True,
     )
 
@@ -294,7 +356,8 @@ def send_waiting_notices() -> int:
                 type(error).__name__,
             )
     NewDeviceNotice.objects.filter(
-        waiting=0, last_sent_at__lt=timezone.now() - NOTICE_KEPT
+        Q(last_sent_at__isnull=True) | Q(last_sent_at__lt=timezone.now() - NOTICE_KEPT),
+        waiting=0,
     ).delete()
     if failed:
         raise WaitingNoticesFailed(f"{failed} new sign-in emails were not queued.")

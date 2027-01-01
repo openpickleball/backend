@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from allauth.account.models import EmailAddress
 from celery.schedules import crontab
 from django.conf import settings
 from django.utils import timezone
@@ -152,14 +153,22 @@ def test_an_inactive_account_gets_nothing() -> None:
     assert len(_emails()) == 1
 
 
-def test_what_waits_goes_only_to_a_verified_login_address() -> None:
+def _account_with_one_waiting() -> User:
     account = _player()
     _sign_in(account)
     _sign_in(account)
-    _an_hour_passes()
-    # Staff type a new login address, which nobody has verified yet.
-    account.email = "new.address@example.org"
+    return account
+
+
+def _change_address(account: User, address: str = "new.address@example.org") -> None:
+    account.email = address
     account.save()
+
+
+def test_the_task_writes_only_to_a_verified_login_address() -> None:
+    account = _account_with_one_waiting()
+    _an_hour_passes()
+    EmailAddress.objects.filter(user=account).update(verified=False)
 
     assert send_waiting_device_notices() == 0
     assert NewDeviceNotice.objects.get().waiting == 1
@@ -167,7 +176,76 @@ def test_what_waits_goes_only_to_a_verified_login_address() -> None:
     verify_login_address(account)
 
     assert send_waiting_device_notices() == 1
-    assert _emails()[-1].to == "new.address@example.org"
+
+
+def test_a_sign_in_after_a_change_of_address_tells_only_itself() -> None:
+    account = _account_with_one_waiting()
+    old = account.email
+    _change_address(account)
+    _an_hour_passes()
+
+    _sign_in(account)
+
+    assert [email.to for email in _emails()] == [old, old, account.email]
+    assert "times" not in _emails()[-1].body
+
+
+@pytest.mark.parametrize("why", ["unverified", "inactive"])
+def test_an_old_address_that_gets_no_email_leaves_nothing_waiting(why: str) -> None:
+    account = _account_with_one_waiting()
+    if why == "unverified":
+        EmailAddress.objects.filter(user=account).update(verified=False)
+    else:
+        User.objects.filter(pk=account.pk).update(is_active=False)
+        account.refresh_from_db()
+
+    _change_address(account)
+
+    assert len(_emails()) == 1
+    assert NewDeviceNotice.objects.get().waiting == 0
+
+
+def test_a_change_of_case_only_leaves_what_waits() -> None:
+    account = _account_with_one_waiting()
+
+    _change_address(account, account.email.upper())
+
+    assert len(_emails()) == 1
+    assert NewDeviceNotice.objects.get().waiting == 1
+
+
+def test_an_email_that_cannot_be_queued_never_stops_a_change_of_address(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    account = _account_with_one_waiting()
+    old = account.email
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(f"made-up failure for {old}")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(devices, "queue_email", refuse)
+        _change_address(account)
+
+    account.refresh_from_db()
+    assert account.email == "new.address@example.org"
+    assert NewDeviceNotice.objects.get().waiting == 1
+    assert "(RuntimeError)" in caplog.text
+    assert old not in caplog.text
+
+
+def test_a_row_that_never_had_an_email_goes_once_nothing_waits() -> None:
+    NewDeviceNotice.objects.create(account=_player())
+    waiting = NewDeviceNotice.objects.create(
+        account=UserFactory.create(),
+        waiting=1,
+        first_waiting_at=timezone.now(),
+        first_waiting_client="browser",
+    )
+
+    assert send_waiting_device_notices() == 0
+
+    assert list(NewDeviceNotice.objects.all()) == [waiting]
 
 
 def test_a_row_goes_a_day_after_its_last_email_unless_something_waits() -> None:
