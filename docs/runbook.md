@@ -231,15 +231,15 @@ A run that still shows "queued or running" after that, and whose counts do not m
 
 ### Unusual submissions opened a review
 
-OPEN sends moderators an email, "Review needed", when a review opens (ADR 0184). A check every 15 minutes opens a review when the matches of a verified organizer, or the matches a partner application sent with no Event, get 3 unusual submission flags in the review window. A review of an organizer also opens when somebody becomes an admin of it. Nothing has changed for the organizer, the application, or their matches, and OPEN has not told them. Do not tell them about the review before you know who you are talking to.
+OPEN sends moderators an email, "Review needed", when a review opens (ADR 0184). A check every 15 minutes opens a review when the matches of a verified organizer, or the matches a partner application sent with no Event, get 3 unusual submission flags in the review window. A review of an organizer also opens when somebody becomes an admin of it in the app, by accepting an invite or by a promotion. A change that staff make in the admin opens none. If the organizer's matches get 3 flags while a review for an added admin is open, the same review stays open and OPEN sends a second email, which names both causes. Nothing has changed for the organizer, the application, or their matches, and OPEN has not told them. Do not tell them about the review before you know who you are talking to.
 
-Each moderator who may act on the review gets the email. Members of the organizer, and the owner of the application, do not. For an application, go on with [An app review is open](#an-app-review-is-open), and use the table below. For an organizer, follow these steps.
+Each moderator who may act on the review gets the email. A member of the organizer does not, and for an application neither its owner nor a member of the organizer that owns it does. For an application, go on with [An app review is open](#an-app-review-is-open), and use the table below. For an organizer, follow these steps.
 
 **Who can do what.** A moderator can open the review, remove the verification, and void matches. Only a superuser, or staff with those permissions, can open Events, Audit events, and Users. If you cannot, ask one to do those steps with you.
 
-1. In the admin, open Organizer rereviews, filter by open, and open the review. "Trigger" says why it opened.
-2. Click the organizer's code to open its page. "Moderator review" shows the open reports, the disputes, and the signal flags of the last 90 days. "Signal flags" there also counts the flags of a new organizer's first matches, which open no review, so it can be higher than the number in the email.
-3. Find the matches. The number in the address of the organizer's page is its row number. Open Events and add `?organizer__id__exact=` and that number to the address. Open the newest event, and take the number in its address. Then open Matches and add `?event__id__exact=` and the event's number. Without access to Events, open Matches, which lists the newest dates first, and look for matches whose page names an event of this organizer.
+1. In the admin, open Organizer rereviews, filter by open, and open the review. "Trigger" says why it opened, and "Flag count" says whether flags are a cause too. "An admin member was added" with a flag count means both: do every step below.
+2. Click the organizer's code to open its page. "Moderator review" shows the open reports, the disputes, and the signal flags of the last 90 days. "Signal flags" there also counts the flags of a new organizer's first matches, which open no review, so it can be higher than the number in the email. Look at it even when the review has no flag count: there may be one or two flags that did not reach 3.
+3. Find the matches. The number in the address of the organizer's page is its row number. Open Events and add `?organizer__id__exact=` and that number to the address. For each event, take the number in the address of its page, open Matches, and add `?event__id__exact=` and that number. Look at every event that has recent matches, not only the newest: an old event that gets new matches is a sign of a takeover. Without access to Events, ask a superuser for the codes of its events: a match's page shows the code of its event, but not whose event it is.
 4. Open some of the matches and compare them with this table.
 
 | Look at | A large tournament | An account that someone took over |
@@ -249,12 +249,14 @@ Each moderator who may act on the review gets the email. Members of the organize
 | "Teams" in several matches | Many different players, each in a few matches | The same few players win again and again |
 | "Scores" | Varied | The same score many times, or nearly all one-sided |
 | Disputes and open reports on the organizer's page | Few | Several since the matches came |
-| Audit events with the action "Results file uploaded" | The "Actor user" is who always uploads | It is another member, or one who never did it before |
+| Who sent the matches: "Actor user" of the match's "Match confirmed" event in Audit events (see below the table) | It is who always sends them | It is another member, or one who never did it before |
 | Audit events of that Account: "Password change", "MFA change", "Organizer member added" | Nothing new | A change shortly before the matches came |
+
+   To see who sent a match, take the number in the address of its page, open Audit events, filter by the action "Match confirmed", and search for the number. This needs the permission to view audit events, which the Moderator group does not have. The search also finds longer numbers that contain it, so look for the row whose target is exactly that number. If there are two, take the oldest. Its "Actor user" sent the match, whether by a results file or one at a time. For an organizer on trial, filter by "Trial match recorded" instead. For an application, open the event: "Actor application" names it.
 
    A flag only says that a number is high: more than 100 matches in one upload, more than 200 from one sender in a day, more than 30 for one player in a day, or the same scores sent twice. A large event does all of these. One sign from the right column proves nothing. If you are not sure, ask the organizer's admins about the event through a contact you already trust, such as the phone number on their own site. Do not use an address that changed lately.
 
-5. **When an admin was added:** a superuser sees the members on the organizer's page, and who invited the new admin under "Organizer member invited" in Audit events. Check with an admin you already know that they meant to add this person. If they did, clear the review (step 6). If nobody did, treat it as a takeover.
+5. **When an admin was added** (the "Trigger" says so, with or without a flag count): a superuser sees the members on the organizer's page, and who invited the new admin under "Organizer member invited" in Audit events. Check with an admin you already know that they meant to add this person. If nobody did, treat it as a takeover. If they did, look at "Signal flags" on the organizer's page once more before you clear the review (step 6). Clearing discards the flags so far, also those that did not reach 3, so check their matches first (steps 3 and 4).
 
 **If the matches are real:**
 
@@ -263,22 +265,36 @@ Each moderator who may act on the review gets the email. Members of the organize
 **If someone took over an account,** work in this order. Stop new matches first, then close the way in, then repair.
 
 1. **Remove the verification.** In Organizers, select the organizer, type a reason, and run "Remove verification from selected". From then on nobody can record matches for its events, and an application that acts for it cannot either. It also closes the review and the organizer's open reports, and its admins get an email that the verification was removed. The matches that already count stay. A member of the organizer cannot do this.
-2. **Close the account.** A superuser opens the Account that uploaded the matches in Users and turns off "Active". That ends its access at once. If "Submitted by" on the matches shows a `client_id` and not "Account", suspend that application on its page instead: the secret of the application may have leaked.
-3. **Void the matches in bulk.** This works after the verification is removed, and any moderator may do it. In Matches, search for the OPEN Code of one of the wrong matches, select it, type a reason, and run one of these:
+2. **Close the account.** First find the Account that sent the matches, as below the table in step 4 above. A superuser then opens it in Users and does both of these, in this order:
+   1. Turn off "Active", and save. That refuses every session, the password, and every passkey at once. It ends nothing: turning "Active" on again would bring the old sessions and the old password back.
+   2. Open the Account again, click "Reset password" by its password, and set a new random password that you do not keep. That ends every session, in the browser and in the apps, for good.
+
+   Leave "Active" off. That page removes no passkey, no authenticator app, and no connected Google or Facebook account, so these would work again once "Active" is on. Step 4 takes care of them.
+
+   If "Submitted by" on the matches shows a `client_id` and not "Account", suspend that application instead, because its secret may have leaked: in the list of Partner applications, select it, type a reason, and run "Suspend selected (ends their tokens)".
+3. **Void the matches in bulk.** This works after the verification is removed, and any moderator may do it. Find the wrong match with the earliest "Created at". In Matches, search for its OPEN Code, select it, type a reason, and run one of these:
    - "Void every match in the selected match's upload batch", for one results file. Do it once for each file.
-   - "Void every match its submitter recorded on or after the selected match's day (UTC)", for everything this sender recorded since then. It takes the sender's matches for other organizers and their own self-reported ones too, so check the number on the next page.
+   - "Void every match its submitter recorded on or after the selected match's day (UTC)", for everything this sender recorded since then. It starts at the day the selected match was recorded, not the day it was played, so a later match would leave the earlier ones. It takes the sender's matches for other organizers and their own self-reported ones too, so check the number on the next page.
 
    The page shows how many matches it will void. Confirm it. The void runs in the background, and "Bulk void runs" on the match's page shows the result. It leaves out a match that you played in: another moderator voids that one. Ratings are calculated again by themselves. See also [A bulk void stopped partway](#a-bulk-void-stopped-partway).
-4. **Give the account back to its owner.** Check who they are on a call where you see and know the person, or face to face. Check that the Account's address is still theirs. Have the superuser turn "Active" on while you are on the call, and have them reset their password by email at once. The reset ends every session and removes the passkeys of an Account that is not staff. It does not remove an authenticator app. They then check their two-factor methods, and remove any that is not theirs. For staff, see [A staff member lost their two-factor method](#a-staff-member-lost-their-two-factor-method).
+4. **Give the account back to its owner.** Check who they are on a call where you see and know the person, or face to face. Check that the Account's address is still theirs, and that nobody else can read that mailbox. Then, for an Account that is not staff:
+   1. Have the owner open the app's page for a forgotten password, and their mailbox. OPEN sends no reset email while "Active" is off.
+   2. The superuser turns "Active" on. The owner asks for the reset email at once, opens its link, and sets a new password. Stay on the call until it is done. If it does not work within a few minutes, turn "Active" off again.
+   3. The reset ends every session, and removes every passkey and every connected Google or Facebook account. It does not remove an authenticator app. The owner signs in, checks their two-factor methods and the apps they linked, and removes what is not theirs. If the sign-in asks for a code that the owner does not have, turn "Active" off again: someone else added an authenticator app, and the admin has no way to remove it.
+
+   **A short moment remains.** Between turning "Active" on and the end of the reset, someone who added a passkey or connected a Google or Facebook account can sign in with it. Their old sessions and the old password do not work. The reset ends a session they start in that moment. Afterwards, look in Audit events for changes by this Account in those minutes.
+
+   For staff, a reset removes no passkey. Leave "Active" off and follow [A staff member lost their two-factor method](#a-staff-member-lost-their-two-factor-method), which removes the passkeys and the authenticator app from the console. Turn "Active" on only after that.
 5. **Check the members of the organizer.** A superuser removes, on the organizer's page, every member that the admins do not know. Look too at the applications the organizer granted.
 6. **Write it down.** Follow [incident response](security/incident-response.md), also for who to tell. The organizer can ask for verification again when this is done. It then starts a new trial, and only flags after the new verification count.
 
-**If you expected an email and got none:** the review queues on the Activity tab of the Operations page, and the lists in the admin, always show the open reviews. Then look for the cause:
+**If you expected an email and got none:** look at the lists in the admin, which show the open reviews as they are now. They leave out a review that you are tied to, also for a superuser. The review queues on the Activity tab of the Operations page count every open review, but as it was at the start of the hour. Then look for the cause:
 
 - The review opened less than 15 minutes ago, or was closed before the check.
-- You are a member of the organizer, or own the application, so OPEN leaves you out.
+- You are a member of the organizer, own the application, or are a member of the organizer that owns it, so OPEN leaves you out.
+- Flags came while the review was open. Only the first 3 flags on a review for an added admin send a second email. No others do.
 - Your Account is not staff, lacks a permission, has no two-factor method that opens the admin, or has a login address that is not verified. When this is so for every moderator, the worker logs "Open reviews with no moderator who can be emailed" once a day, which is a Sentry issue. OPEN sends the emails at the next check after you correct it.
-- Moderators were already told of 10 reviews on this UTC day. The worker logs "Open reviews waiting for a later day", and OPEN sends the emails after midnight UTC. So many reviews at once are a sign of their own: work through the list now.
+- Moderators were already told 10 times on this UTC day, or 5 times of a review with no flags, which only an added admin opened. The worker logs "Open reviews waiting for a later day", and OPEN sends the emails after midnight UTC. So many reviews at once are a sign of their own: work through the list now.
 - The emails could not be queued. The worker logs "Could not queue the emails of", and the next check tries again.
 - The provider refused the email, for example because its limit is used up. OPEN does not send it again. See [Email limit alerts](#email-limit-alerts) and [Emails are late](#emails-are-late).
 - The task does not run. See [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing), for `open-unusual-reviews`.
@@ -290,7 +306,7 @@ A check that runs every 15 minutes opened it because the matches a partner appli
 1. In the admin, open Application reviews, filter by open, and open the review. A moderator who owns the application, or is a member of its organizer, does not see the review: another moderator takes it.
 2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch (each match's page shows both), and for players with many matches on one date. A large league day can be real.
 3. If the matches look right, go back to the list, select the review, type a reason, and run "Clear selected app reviews". The same flags do not open it again.
-4. If they do not, act on the application's page: suspend it while you find out more (the review stays open), withdraw direct submission, or revoke it for good. The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
+4. If they do not, go to the list of Partner applications, select the application, type a reason, and run one of these: "Suspend selected (ends their tokens)" while you find out more (the review stays open), "Withdraw direct submission", or "Revoke selected for good (ends their tokens)". The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
 
 ### Email budget warnings
 

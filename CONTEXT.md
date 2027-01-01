@@ -77,7 +77,7 @@ A moderator's question to an Organizer about its open Verification Request (#394
 _Avoid_: ticket, information request, reply.
 
 **Re-review**:
-A verified Organizer back in the moderators' review queue (#394, ADR 0064), opened when an admin member is added through self-service or its unusual submission flags reach a threshold (a first matches flag does not count: the trial already holds those matches). It changes nothing by itself: a moderator clears it with a reason, or unverifies the Organizer, which closes it. OPEN emails the moderators who may act on it once, and never tells the Organizer (ADR 0184). An Organizer has at most one open re-review. Backend: `clubs.OrganizerRereview`.
+A verified Organizer back in the moderators' review queue (#394, ADR 0064), opened when an admin member is added through self-service or its unusual submission flags reach a threshold (a first matches flag does not count: the trial already holds those matches). It changes nothing by itself: a moderator clears it with a reason, or unverifies the Organizer, which closes it. OPEN emails the moderators who may act on it once, and once more when flags reach the threshold on one that an added admin opened. It never tells the Organizer (ADR 0184). An Organizer has at most one open re-review. Backend: `clubs.OrganizerRereview`.
 _Avoid_: review flag, suspension, probation.
 
 **Evidence Level**:
