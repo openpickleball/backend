@@ -102,6 +102,11 @@ GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE = (
     "authenticator app or a passkey: the Account must set it up in the OPEN "
     "app first."
 )
+# With ADMIN_REQUIRE_PASSKEY on (#979, ADR 0158).
+GRANT_NEEDS_PASSKEY_MESSAGE = (
+    "Staff and superuser status need a passkey: the Account must add one in "
+    "the OPEN app first. Two passkeys on different devices are recommended."
+)
 
 
 def _is_superuser(request: HttpRequest) -> bool:
@@ -190,7 +195,8 @@ class AccountChangeForm(UserChangeForm):
     """The Account change form, refusing a new grant of staff or superuser
     status to an Account without a method the admin takes
     (``has_admin_method``, #101, #466, ADR 0158: TOTP, or a passkey when
-    ``ADMIN_WEBAUTHN_ORIGIN`` is set), with fixed text that names no
+    ``ADMIN_WEBAUTHN_ORIGIN`` is set, or a passkey only with
+    ``ADMIN_REQUIRE_PASSKEY`` on, #979), with fixed text that names no
     Account. A grant the Account already holds is not
     checked again. It also refuses a placeholder address
     (``_placeholder_errors``, #344)."""
@@ -201,12 +207,13 @@ class AccountChangeForm(UserChangeForm):
             # Before _post_clean, the instance still holds the stored values.
             newly_granted = cleaned.get(name) and not getattr(self.instance, name)
             if newly_granted and not has_admin_method(self.instance):
-                self.add_error(
-                    name,
-                    GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE
-                    if settings.ADMIN_WEBAUTHN_ORIGIN
-                    else GRANT_NEEDS_MFA_MESSAGE,
-                )
+                if settings.ADMIN_REQUIRE_PASSKEY:
+                    message = GRANT_NEEDS_PASSKEY_MESSAGE
+                elif settings.ADMIN_WEBAUTHN_ORIGIN:
+                    message = GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE
+                else:
+                    message = GRANT_NEEDS_MFA_MESSAGE
+                self.add_error(name, message)
         _placeholder_errors(self, cleaned, self.instance.email or None)
         return cleaned
 
