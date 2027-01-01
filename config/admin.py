@@ -41,7 +41,8 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   also takes a passkey, alone or after the password
   (``auth/webauthn/login``, ``auth/webauthn/authenticate``), or to
   confirm (``auth/webauthn/reauthenticate``). A staff Account without a
-  method gets a page that tells it to set one up in the OPEN app.
+  method gets a page that tells it to set one up in the OPEN app. With
+  ``ADMIN_REQUIRE_PASSKEY`` on the page never offers a code (#979).
 
 - ``operations/`` is the staff Operations dashboard (#141, #806, ADR
   0165): an overview, and a tab for each area under ``operations/<tab>/``
@@ -398,9 +399,10 @@ class OpenAdminSite(admin.AdminSite):
         account = _account(request)
         context = {**self.each_context(request), "title": "Log in", "subtitle": None}
         passkeys = bool(settings.ADMIN_WEBAUTHN_ORIGIN)
+        passkey_only: bool = settings.ADMIN_REQUIRE_PASSKEY
         if account is not None and not has_admin_method(account):
             security_counts.note(Kind.ADMIN_VISITS, "no_second_factor")
-            if settings.ADMIN_REQUIRE_PASSKEY:
+            if passkey_only:
                 message = PASSKEY_REQUIRED_MESSAGE
             elif passkeys:
                 message = MFA_OR_PASSKEY_REQUIRED_MESSAGE
@@ -426,7 +428,10 @@ class OpenAdminSite(admin.AdminSite):
                 # know who it is yet. A signed-in Account is offered what
                 # it has.
                 "offer_passkey": passkeys and (account is None or has_passkey(account)),
-                "offer_code": account is not None and has_code_method(account),
+                "offer_code": not passkey_only
+                and account is not None
+                and has_code_method(account),
+                "passkey_only": passkey_only,
                 "next": target,
                 "allauth_base": ALLAUTH_BROWSER_BASE,
                 "csrf_cookie_name": settings.CSRF_COOKIE_NAME,
