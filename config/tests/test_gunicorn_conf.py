@@ -41,6 +41,16 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert conf["workers"] == 2
 
 
+def test_the_worker_timeout_is_set_and_leaves_room_for_a_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.players.pictures import MAX_DECODE_SECONDS
+
+    conf = _load(monkeypatch)
+    assert conf["timeout"] == 30
+    assert conf["timeout"] > MAX_DECODE_SECONDS * 2
+
+
 @pytest.mark.parametrize("blank", ["", "  "])
 def test_blank_port_means_unset(monkeypatch: pytest.MonkeyPatch, blank: str) -> None:
     conf = _load(monkeypatch, PORT=blank)

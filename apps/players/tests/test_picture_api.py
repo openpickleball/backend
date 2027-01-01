@@ -25,6 +25,7 @@ from apps.players.pictures import (
 from apps.players.tests.factories import PlayerFactory
 from apps.players.tests.picture_support import (
     jpeg_bytes,
+    many_scans_jpeg,
     picture_storage,
     pictures_on,
     stored_names,
@@ -98,6 +99,19 @@ def test_upload_returns_the_own_player_with_the_picture(
     assert body["picture"] == {"small": f"{base}/128", "large": f"{base}/512"}
     assert body["picture_upload_allowed"] is True
     assert player.picture_key not in response.content.decode()
+
+
+def test_a_small_jpeg_with_many_scans_is_refused(
+    pictures_on: InMemoryStorage,
+) -> None:
+    client = _client(PlayerFactory.create().account)
+
+    response = _upload(client, many_scans_jpeg(1000))
+
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["message"] == NOT_A_PICTURE_MESSAGE
+    assert stored_names(pictures_on) == set()
+    assert _upload(client, many_scans_jpeg(10)).status_code == 200
 
 
 def test_the_served_picture_has_no_exif(pictures_on: InMemoryStorage) -> None:
