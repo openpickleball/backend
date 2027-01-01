@@ -11,6 +11,7 @@ from typing import Any, ClassVar
 import pytest
 import sentry_sdk
 from sentry_sdk.envelope import Envelope
+from sentry_sdk.scope import Scope, ScopeType, use_isolation_scope, use_scope
 from sentry_sdk.transport import Transport
 
 from config import sentry as open_sentry
@@ -48,7 +49,12 @@ def everything_sent() -> str:
 def captured_sentry(
     monkeypatch: pytest.MonkeyPatch, *, enable_logs: bool = True
 ) -> Iterator[None]:
-    """Start Sentry with OPEN's init_sentry() and an in-memory transport."""
+    """Start Sentry with OPEN's init_sentry() and an in-memory transport.
+
+    It has scopes of its own. The worker's scopes can hold what an earlier test
+    left, and sentry_sdk.isolation_scope() copies it: a breadcrumb, or a
+    request that is gone once Python frees it.
+    """
     real_init = sentry_sdk.init
     Captured.envelopes = []
 
@@ -56,15 +62,19 @@ def captured_sentry(
         real_init(**{**options, "transport": Captured})
 
     monkeypatch.setattr(sentry_sdk, "init", init)
-    open_sentry.init_sentry(
-        dsn=DSN,
-        environment="test",
-        release=None,
-        traces_sample_rate=1.0,
-        enable_logs=enable_logs,
-    )
-    yield
-    client = sentry_sdk.get_client()
-    client.flush()
-    client.close()
-    sentry_sdk.get_global_scope().set_client(None)
+    with (
+        use_isolation_scope(Scope(ty=ScopeType.ISOLATION)),
+        use_scope(Scope(ty=ScopeType.CURRENT)),
+    ):
+        open_sentry.init_sentry(
+            dsn=DSN,
+            environment="test",
+            release=None,
+            traces_sample_rate=1.0,
+            enable_logs=enable_logs,
+        )
+        yield
+        client = sentry_sdk.get_client()
+        client.flush()
+        client.close()
+        sentry_sdk.get_global_scope().set_client(None)
