@@ -341,7 +341,7 @@ When production moves to a new cluster (a restore, a recreation, or a new cluste
 3. Step 9: `open-backup-run --check`.
 4. Watch for the next scheduled run on Healthchecks.io.
 
-[Restore](restore.md), section 4, step 7, does the same after a restore. If the new cluster has a new `cluster_name`, change it in one pull request in `.do/production.yaml`, in `config/tests/test_app_spec.py`, which pins it, and in every doc that names the old one (`git grep open-production-pg`). The drill reads production's cluster names from `.do/production.yaml` in the checkout it runs in, a checkout of production's release tag ([Restore](restore.md), section 5). So until a release tag carries the change, only the drill's session check stops it at the new cluster.
+[Restore](restore.md), section 4, step 8, does the same after a restore. If the new cluster has a new `cluster_name`, change it in one pull request in `.do/production.yaml`, in `config/tests/test_app_spec.py`, which pins it, and in every doc that names the old one (`git grep open-production-pg`). The drill reads production's cluster names from `.do/production.yaml` in the checkout it runs in, a checkout of production's release tag ([Restore](restore.md), section 5). So until a release tag carries the change, only the drill's session check stops it at the new cluster.
 
 ## Replacing the key
 
