@@ -1248,7 +1248,7 @@ def run_marked_exchange(at: datetime) -> None:
     """A failed token exchange of a caller with the MCP server's secret, whose
     every other value is marked (#945). Without the secret it is another kind
     of refusal, which ``run_marked_refusals`` has."""
-    secret = rotate_secret()
+    secret = rotate_secret().raw
     with _quiet("django.request"), pytest.MonkeyPatch.context() as patch:
         patch.setattr(security_counts, "_time", at.timestamp)
         response = exchange(MARK, secret)

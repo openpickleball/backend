@@ -48,7 +48,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def secret() -> McpServerSecret:
-    found = live_secret(token_exchange.rotate_secret())
+    found = live_secret(token_exchange.rotate_secret().raw)
     assert found is not None
     return found
 

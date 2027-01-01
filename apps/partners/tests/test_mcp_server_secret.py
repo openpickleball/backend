@@ -41,7 +41,7 @@ def _api_token(raw_secret: str) -> str:
 
 
 def test_only_the_hash_is_stored() -> None:
-    raw = rotate_secret()
+    raw = rotate_secret().raw
 
     row = McpServerSecret.objects.get()
     assert row.secret_hash == hashlib.sha256(raw.encode()).hexdigest()
@@ -58,8 +58,8 @@ def test_an_unknown_secret_is_not_live(raw: str) -> None:
 def test_the_secret_before_works_for_one_more_hour(
     clock: dict[str, datetime],
 ) -> None:
-    old = rotate_secret()
-    new = rotate_secret()
+    old = rotate_secret().raw
+    new = rotate_secret().raw
 
     api_token = _api_token(old)
     clock["now"] += HOUR - timedelta(seconds=1)
@@ -71,7 +71,7 @@ def test_the_secret_before_works_for_one_more_hour(
 
 
 def test_an_api_token_ends_with_the_overlap(clock: dict[str, datetime]) -> None:
-    old = rotate_secret()
+    old = rotate_secret().raw
     rotate_secret()
     clock["now"] += HOUR - timedelta(seconds=10)
     api_token = _api_token(old)
@@ -83,10 +83,10 @@ def test_an_api_token_ends_with_the_overlap(clock: dict[str, datetime]) -> None:
 
 
 def test_no_overlap_ends_the_secret_before_at_once() -> None:
-    old = rotate_secret()
+    old = rotate_secret().raw
     api_token = _api_token(old)
 
-    new = rotate_secret(overlap=False)
+    new = rotate_secret(overlap=False).raw
 
     assert live_secret(old) is None
     assert find_api_token(api_token) is None
@@ -94,7 +94,7 @@ def test_no_overlap_ends_the_secret_before_at_once() -> None:
 
 
 def test_a_second_rotation_ends_the_oldest_at_once() -> None:
-    first, second, third = rotate_secret(), rotate_secret(), rotate_secret()
+    first, second, third = rotate_secret().raw, rotate_secret().raw, rotate_secret().raw
 
     assert live_secret(first) is None
     assert live_secret(second) is not None
@@ -114,7 +114,7 @@ def test_a_secret_that_ended_keeps_its_time(clock: dict[str, datetime]) -> None:
 
 
 def test_a_revocation_ends_every_secret_and_api_token() -> None:
-    old, new = rotate_secret(), rotate_secret()
+    old, new = rotate_secret().raw, rotate_secret().raw
     api_tokens = [_api_token(old), _api_token(new)]
 
     assert revoke_secrets() == 2
@@ -126,16 +126,16 @@ def test_a_revocation_ends_every_secret_and_api_token() -> None:
 
 
 def test_a_new_secret_after_a_revocation_brings_nothing_back() -> None:
-    api_token = _api_token(rotate_secret())
+    api_token = _api_token(rotate_secret().raw)
     revoke_secrets()
 
-    assert live_secret(rotate_secret()) is not None
+    assert live_secret(rotate_secret().raw) is not None
 
     assert find_api_token(api_token) is None
 
 
 def test_each_change_records_one_audit_event(clock: dict[str, datetime]) -> None:
-    raw = [rotate_secret(), rotate_secret()]
+    raw = [rotate_secret().raw, rotate_secret().raw]
     revoke_secrets()
     revoke_secrets()
 
@@ -177,7 +177,7 @@ def test_the_command_prints_the_new_secret_once() -> None:
 
 
 def test_the_command_rotates_with_and_without_an_overlap() -> None:
-    first = rotate_secret()
+    first = rotate_secret().raw
     _run("rotate")
     assert live_secret(first) is not None
     _run("rotate", "--no-overlap")
@@ -185,8 +185,29 @@ def test_the_command_rotates_with_and_without_an_overlap() -> None:
     assert McpServerSecret.objects.filter(ends_at__isnull=True).count() == 1
 
 
+def test_a_second_rotation_says_that_an_older_secret_ended(
+    clock: dict[str, datetime],
+) -> None:
+    """The MCP server may still be using it."""
+    ended = "An older secret that still worked has ended now"
+    assert ended not in _run("rotate")
+    assert ended not in _run("rotate")
+    assert ended in _run("rotate")
+
+    clock["now"] += HOUR
+    assert ended not in _run("rotate")
+    # Every other one ends then, and the command says so already.
+    assert "No other secret works." in _run("rotate", "--no-overlap")
+
+
+def test_the_result_of_a_rotation_hides_the_secret() -> None:
+    rotated = rotate_secret()
+
+    assert rotated.raw not in repr(rotated)
+
+
 def test_the_command_revokes() -> None:
-    raw = rotate_secret()
+    raw = rotate_secret().raw
 
     assert "1" in _run("revoke")
 

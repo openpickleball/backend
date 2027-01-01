@@ -266,8 +266,17 @@ def _end(secret: McpServerSecret, at: datetime) -> None:
     secret.save(update_fields=["ends_at"])
 
 
-def rotate_secret(*, overlap: bool = True) -> str:
-    """Make a new secret and return it raw, the only time anybody sees it.
+@dataclass(frozen=True, slots=True)
+class Rotated:
+    """The new raw secret, the only time anybody sees it, and whether one in
+    its overlap ended early for it: the server may still be using that one."""
+
+    raw: str = field(repr=False)
+    older_ended: bool
+
+
+def rotate_secret(*, overlap: bool = True) -> Rotated:
+    """Make a new secret.
 
     The current one works for ``SECRET_OVERLAP`` more, or ends now without
     ``overlap``. An older one that still worked ends now.
@@ -275,6 +284,7 @@ def rotate_secret(*, overlap: bool = True) -> str:
     raw = secrets.token_urlsafe(_TOKEN_BYTES)
     with transaction.atomic():
         now, live = _lock_secrets()
+        older_ended = any(secret.ends_at is not None for secret in live)
         older_ends_at: datetime | None = None
         for secret in live:
             if overlap and secret.ends_at is None:
@@ -293,7 +303,7 @@ def rotate_secret(*, overlap: bool = True) -> str:
                 else None
             },
         )
-    return raw
+    return Rotated(raw, older_ended)
 
 
 def revoke_secrets() -> int:

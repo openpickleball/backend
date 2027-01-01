@@ -46,15 +46,20 @@ class Command(BaseCommand):
             self._status()
 
     def _rotate(self, *, overlap: bool) -> None:
-        raw = rotate_secret(overlap=overlap)
+        rotated = rotate_secret(overlap=overlap)
         self.stdout.write("The new secret. It is not shown again:")
-        self.stdout.write(raw)
+        self.stdout.write(rotated.raw)
         hours = int(SECRET_OVERLAP.total_seconds() // 3600)
         self.stdout.write(
             f"The one before, if any, works for {hours} more hour."
             if overlap
             else "No other secret works."
         )
+        if overlap and rotated.older_ended:
+            self.stdout.write(
+                "An older secret that still worked has ended now. If the MCP server "
+                "still uses that one, give it the new one at once."
+            )
 
     def _status(self) -> None:
         times = secret_times()

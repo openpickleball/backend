@@ -71,7 +71,7 @@ class World:
             self.application, account=self.account
         )
         AccessToken.objects.update(resource=[RESOURCE])
-        found = live_secret(rotate_secret())
+        found = live_secret(rotate_secret().raw)
         assert found is not None
         self.secret: McpServerSecret = found
 
@@ -256,8 +256,8 @@ def test_two_rotations_at_once_leave_one_current_secret(world: World) -> None:
 
     assert McpServerSecret.objects.filter(ends_at__isnull=True).count() == 1
     # The second came after the first, whose secret is now the one before.
-    assert live_secret(second) is not None
-    assert live_secret(first) is not None
+    assert live_secret(second.raw) is not None
+    assert live_secret(first.raw) is not None
     secret = McpServerSecret.objects.get(pk=world.secret.pk)
     newest = McpServerSecret.objects.order_by("-pk")[0]
     assert secret.ends_at is not None
@@ -267,8 +267,8 @@ def test_two_rotations_at_once_leave_one_current_secret(world: World) -> None:
 def test_two_first_rotations_at_once_leave_one_current_secret() -> None:
     first, second = _race(rotate_secret, rotate_secret)
 
-    assert live_secret(first) is not None
-    assert live_secret(second) is not None
+    assert live_secret(first.raw) is not None
+    assert live_secret(second.raw) is not None
     assert McpServerSecret.objects.filter(ends_at__isnull=True).count() == 1
 
 

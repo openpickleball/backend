@@ -54,7 +54,7 @@ THROTTLED = {"error": "temporarily_unavailable", "reason": "throttled"}
 
 @pytest.fixture
 def secret() -> str:
-    return rotate_secret()
+    return rotate_secret().raw
 
 
 def _assert_answer(response: Any, status: int, body: dict[str, Any]) -> None:
