@@ -11,15 +11,17 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   database on every request: TOTP, or a passkey when
   ``ADMIN_WEBAUTHN_ORIGIN`` is set, #466, ADR 0158) whose session passed
   MFA within
-  ``ADMIN_SESSION_SECONDS`` (``apps.accounts.mfa.last_mfa_at``).
+  ``ADMIN_SESSION_SECONDS`` (``apps.accounts.mfa.last_admin_step_at``).
+- With ``ADMIN_REQUIRE_PASSKEY`` on, only a passkey is such a method, and
+  only a passkey step counts as the MFA step, here and below (#979).
 - A signed-in Account that is not active staff gets 404 on every admin
   URL, the login page included, the same answer as an unknown path.
 - Logout works for any signed-in active staff Account, whatever the limits.
 - Every unsafe request (anything but GET, HEAD, OPTIONS), logout aside,
   needs an MFA step within ``ADMIN_REAUTHENTICATION_SECONDS``. Otherwise
   nothing runs and it is redirected to the login page, which then asks
-  for a code. A redirected form's data is lost: the admin enters it
-  again.
+  for a code or a passkey. A redirected form's data is lost: the admin
+  enters it again.
 - Every add, change, delete, and custom action made through it records
   an Audit Event (``register`` adds ``apps.audit.admin_audit``'s mixin
   to every admin).
@@ -39,7 +41,8 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   also takes a passkey, alone or after the password
   (``auth/webauthn/login``, ``auth/webauthn/authenticate``), or to
   confirm (``auth/webauthn/reauthenticate``). A staff Account without a
-  method gets a page that tells it to set one up in the OPEN app.
+  method gets a page that tells it to set one up in the OPEN app. With
+  ``ADMIN_REQUIRE_PASSKEY`` on the page never offers a code (#979).
 
 - ``operations/`` is the staff Operations dashboard (#141, #806, ADR
   0165): an overview, and a tab for each area under ``operations/<tab>/``
@@ -88,7 +91,7 @@ from apps.accounts.mfa import (
     has_admin_method,
     has_code_method,
     has_passkey,
-    last_mfa_at,
+    last_admin_step_at,
 )
 from apps.audit.admin_audit import audited_admin_class
 from apps.audit.models import AuditAction
@@ -109,6 +112,12 @@ MFA_REQUIRED_MESSAGE = (
 MFA_OR_PASSKEY_REQUIRED_MESSAGE = (
     "Set up two-factor authentication with an authenticator app or a passkey "
     "in the OPEN app before using the admin."
+)
+# With ADMIN_REQUIRE_PASSKEY on (#979, ADR 0158).
+PASSKEY_REQUIRED_MESSAGE = (
+    "The admin needs a passkey. Add one in the OPEN app, then sign in here "
+    "with it. Add two, on different devices, so a lost device does not lock "
+    "you out."
 )
 
 # allauth's headless browser client, which the login page's script calls.
@@ -132,13 +141,14 @@ def _is_active_staff(account: "_User") -> bool:
 
 
 def _mfa_within(request: HttpRequest, account: "_User", seconds: int) -> bool:
-    """True when the session's latest MFA step is at most ``seconds`` old."""
-    last = last_mfa_at(request.session, account)
+    """True when the session's latest step that the admin takes is at most
+    ``seconds`` old."""
+    last = last_admin_step_at(request.session, account)
     return last is not None and time.time() - last <= seconds
 
 
 class OpenAdminSite(admin.AdminSite):
-    """Django's admin site, open only to active staff with a recent code.
+    """Django's admin site, open only to active staff with a recent step.
 
     A visit that is refused for good is counted by its reason (#816). The
     redirect to the login page and the 403 of a refresh are not: they are
@@ -389,17 +399,19 @@ class OpenAdminSite(admin.AdminSite):
         account = _account(request)
         context = {**self.each_context(request), "title": "Log in", "subtitle": None}
         passkeys = bool(settings.ADMIN_WEBAUTHN_ORIGIN)
+        passkey_only: bool = settings.ADMIN_REQUIRE_PASSKEY
         if account is not None and not has_admin_method(account):
             security_counts.note(Kind.ADMIN_VISITS, "no_second_factor")
+            if passkey_only:
+                message = PASSKEY_REQUIRED_MESSAGE
+            elif passkeys:
+                message = MFA_OR_PASSKEY_REQUIRED_MESSAGE
+            else:
+                message = MFA_REQUIRED_MESSAGE
             return TemplateResponse(
                 request,
                 "admin/open_mfa_required.html",
-                {
-                    **context,
-                    "message": MFA_OR_PASSKEY_REQUIRED_MESSAGE
-                    if passkeys
-                    else MFA_REQUIRED_MESSAGE,
-                },
+                {**context, "message": message},
                 status=403,
             )
         target = self._next(request)
@@ -416,7 +428,10 @@ class OpenAdminSite(admin.AdminSite):
                 # know who it is yet. A signed-in Account is offered what
                 # it has.
                 "offer_passkey": passkeys and (account is None or has_passkey(account)),
-                "offer_code": account is not None and has_code_method(account),
+                "offer_code": not passkey_only
+                and account is not None
+                and has_code_method(account),
+                "passkey_only": passkey_only,
                 "next": target,
                 "allauth_base": ALLAUTH_BROWSER_BASE,
                 "csrf_cookie_name": settings.CSRF_COOKIE_NAME,

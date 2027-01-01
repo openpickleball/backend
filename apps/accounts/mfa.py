@@ -11,7 +11,8 @@ Account's id, never from an instance cache:
 - ``has_admin_method``: the Account has a method the admin's login page
   takes (``config/admin.py``, #466, ADR 0158): TOTP or a passkey when
   ``ADMIN_WEBAUTHN_ORIGIN`` is set, TOTP only when it is empty, since a
-  passkey from the admin's origin is then refused.
+  passkey from the admin's origin is then refused. With
+  ``ADMIN_REQUIRE_PASSKEY`` on, a passkey only (#979).
 - ``has_passkey`` and ``has_code_method`` (TOTP or recovery codes): what
   the admin's login page offers a signed-in Account.
 - ``is_staff_or_superuser``: whether the stored Account has ``is_staff`` or
@@ -19,8 +20,12 @@ Account's id, never from an instance cache:
   0158).
 - ``needs_user_verification``: whether every passkey step of the Account
   needs user verification (staff and superusers, #466, ADR 0158).
+- ``needs_passkey_step``: whether adding or removing a passkey of the
+  Account needs a passkey step (staff and superusers who have one, with
+  ``ADMIN_REQUIRE_PASSKEY`` on, #979, ADR 0158).
 - ``accounts_with_mfa``: the ids of those Accounts, for ``pk__in=`` and
   ``account_id__in=`` filters in queries that mirror ``has_mfa``.
+  ``accounts_with_passkey`` is the same for ``has_passkey``.
 - ``mfa_required``: the Account must have a method before it uses the
   API (``config/auth.py``): staff, superusers, moderators, and owners of
   a production (non-sandbox) Partner Application. The admin needs a
@@ -40,8 +45,10 @@ Account's id, never from an instance cache:
   MFA stage, is not signed in at all. The admin needs it too
   (``config/admin.py``).
 - ``last_mfa_at``: when the session last passed the second factor, for
-  the admin's session and reauthentication limits (``config/admin.py``)
-  and the Organizer step-up (``config/auth.py``, #232).
+  the Organizer step-up (``config/auth.py``, #232).
+- ``last_admin_step_at``: the same for the admin's session and
+  reauthentication limits (``config/admin.py``). With
+  ``ADMIN_REQUIRE_PASSKEY`` on, only a passkey step counts (#979).
 - ``last_authenticated_at``: when the session last took any
   authentication step, for the step-up of an Account without MFA.
 - ``reauthenticated_with_mfa``: the session's latest reauthentication,
@@ -137,7 +144,10 @@ def has_code_method(actor: object) -> bool:
 def has_admin_method(actor: object) -> bool:
     """True when ``actor`` is a saved Account with a method the admin takes:
     TOTP, and with ``ADMIN_WEBAUTHN_ORIGIN`` set a passkey too (ADR 0158).
-    The admin's own rule and the rule for granting staff status."""
+    With ``ADMIN_REQUIRE_PASSKEY`` on, a passkey only (#979). The admin's own
+    rule and the rule for granting staff status."""
+    if settings.ADMIN_REQUIRE_PASSKEY:
+        return has_passkey(actor)
     return has_mfa(actor) if settings.ADMIN_WEBAUTHN_ORIGIN else has_totp(actor)
 
 
@@ -165,10 +175,31 @@ def needs_user_verification(account: object) -> bool:
     return is_staff_or_superuser(account)
 
 
+def needs_passkey_step(account: object) -> bool:
+    """True when adding or removing a passkey of ``account`` needs a passkey
+    step (``apps/accounts/mfa_views.py``): staff and superusers who have one,
+    with ``ADMIN_REQUIRE_PASSKEY`` on (#979, ADR 0158). Only a passkey then
+    opens the admin, so a phished code must not be able to add one. Without a
+    passkey there is no such step to take, so a first one is added as before."""
+    return bool(
+        settings.ADMIN_REQUIRE_PASSKEY
+        and is_staff_or_superuser(account)
+        and has_passkey(account)
+    )
+
+
 def accounts_with_mfa() -> QuerySet[Authenticator, dict[str, int]]:
     """The ``user_id`` of every Account with a method, as a subquery."""
     ids: QuerySet[Authenticator, dict[str, int]] = Authenticator.objects.filter(
         type__in=MFA_METHOD_TYPES
+    ).values("user_id")
+    return ids
+
+
+def accounts_with_passkey() -> QuerySet[Authenticator, dict[str, int]]:
+    """The ``user_id`` of every Account with a passkey, as a subquery."""
+    ids: QuerySet[Authenticator, dict[str, int]] = Authenticator.objects.filter(
+        type=Authenticator.Type.WEBAUTHN
     ).values("user_id")
     return ids
 
@@ -300,7 +331,11 @@ def session_passed_mfa(session: SessionBase, account: "_User") -> bool:
 
 
 def _latest_at(
-    session: SessionBase, account: "_User", *, mfa_only: bool
+    session: SessionBase,
+    account: "_User",
+    *,
+    mfa_only: bool,
+    types: tuple[str, ...] | None = None,
 ) -> float | None:
     records = get_authentication_records(SimpleNamespace(session=session), account)
     times = [
@@ -308,6 +343,7 @@ def _latest_at(
         for record in records
         if isinstance(record, dict)
         and (not mfa_only or record.get("method") == "mfa")
+        and (types is None or record.get("type") in types)
         and isinstance(record.get("at"), int | float)
         and not isinstance(record.get("at"), bool)
         and math.isfinite(record["at"])
@@ -321,10 +357,26 @@ def last_mfa_at(session: SessionBase, account: "_User") -> float | None:
     The latest ``at`` (seconds since the epoch, allauth's ``time.time()``)
     of the session's ``mfa`` records bound to ``account``, or None when it
     has none. A record without a finite number for its time is skipped.
-    The admin's time limits read it (``config/admin.py``), and so does the
-    Organizer step-up (``config.auth.require_step_up``).
+    The Organizer step-up reads it (``config.auth.require_step_up``), and so
+    does ``last_admin_step_at`` with ``ADMIN_REQUIRE_PASSKEY`` off.
     """
     return _latest_at(session, account, mfa_only=True)
+
+
+def last_admin_step_at(session: SessionBase, account: "_User") -> float | None:
+    """When ``account`` last took a step in ``session`` that the admin takes,
+    for the admin's time limits (``config/admin.py``).
+
+    ``last_mfa_at``, or with ``ADMIN_REQUIRE_PASSKEY`` on the latest passkey
+    step (#979, ADR 0158). A code then counts for nothing, so a later one
+    neither extends nor replaces the passkey step. A record that does not say
+    its type is no passkey step.
+    """
+    if settings.ADMIN_REQUIRE_PASSKEY:
+        return _latest_at(
+            session, account, mfa_only=True, types=(Authenticator.Type.WEBAUTHN,)
+        )
+    return last_mfa_at(session, account)
 
 
 def last_authenticated_at(session: SessionBase, account: "_User") -> float | None:

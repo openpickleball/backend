@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
+from apps.accounts.tests.passkey_flows import stored_passkey
 from apps.charts.components import Status
 from apps.operations import registry, security_tab, services
 from apps.operations.collectors import SECURITY_REASONS, SECURITY_TOTALS
@@ -461,6 +462,26 @@ def test_staff_with_and_without_two_factor_are_two_counts(superuser: User) -> No
 
     assert facts["Staff with two-factor"] == "2"
     assert facts["Staff without two-factor"] == "3"
+
+
+@pytest.mark.parametrize("required", [False, True], ids=["off", "on"])
+def test_staff_without_a_passkey_are_counted_whatever_the_setting(
+    superuser: User, settings: Any, required: bool
+) -> None:
+    """A superuser sees who would lose the admin before it is required (#979)."""
+    settings.ADMIN_WEBAUTHN_ORIGIN = "https://api.example.org"
+    settings.ADMIN_REQUIRE_PASSKEY = required
+    assert _facts(_view(superuser))["Staff without a passkey"] == "1"
+
+    stored_passkey(UserFactory.create(is_staff=True, mfa=True))
+    stored_passkey(UserFactory.create(is_superuser=True, mfa=False))
+    stored_passkey(superuser)
+    UserFactory.create(is_staff=True, mfa=True)
+    UserFactory.create(is_superuser=True, mfa=False)
+    UserFactory.create(is_staff=True, mfa=True, is_active=False)
+    UserFactory.create(mfa=True)
+
+    assert _facts(_view(superuser))["Staff without a passkey"] == "2"
 
 
 SECRETS = "Oldest partner secret being replaced"

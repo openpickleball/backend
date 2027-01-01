@@ -50,6 +50,7 @@ STORAGES = {
 # Off and empty whatever .env says: a test that needs one sets it.
 STATUS_CHECKS_ALERT_ENABLED = False
 ADMIN_WEBAUTHN_ORIGIN = ""
+ADMIN_REQUIRE_PASSKEY = False
 
 # Settings hash passwords with Django's default, PBKDF2, at production
 # strength: about 80 ms per hash, which made hashing most of the run time.

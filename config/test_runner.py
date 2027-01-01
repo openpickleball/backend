@@ -97,6 +97,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
     # Off and empty whatever .env says: a test that needs one sets it.
     "STATUS_CHECKS_ALERT_ENABLED": False,
     "ADMIN_WEBAUTHN_ORIGIN": "",
+    "ADMIN_REQUIRE_PASSKEY": False,
     "PASSWORD_HASHERS": [
         "django.contrib.auth.hashers.MD5PasswordHasher",
         *global_settings.PASSWORD_HASHERS,

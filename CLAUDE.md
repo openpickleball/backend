@@ -125,6 +125,7 @@ uv run python manage.py recompute_ratings --dry-run  # full replay of the counte
 uv run python manage.py export_engine_dataset --recipient 1 --approved-by 2 --output /tmp/d.json   # de-identified match copy for one approved volunteer; personal data, never publish; docs/runbooks/engine-dataset.md
 uv run python manage.py export_evaluation_data --run-by 2 --purpose count --output-dir /mnt/encrypted/export-1   # private, identifiable match files for the evaluation; the maintainer only; never before the runbook's conditions are met; docs/runbooks/evaluation-export.md
 uv run python manage.py withdraw_community_chart matches_by_month   # delete a wrong or unsafe community chart until its next release; docs/runbook.md
+uv run python manage.py check_staff_passkeys      # who would lose the admin with ADMIN_REQUIRE_PASSKEY on; Account ids only; docs/runbook.md
 uv run python manage.py check_restore --nonempty accounts_user   # check a restored database (DATABASE_URL); counts only; docs/runbooks/restore.md
 uv run gunicorn                           # serve with gunicorn.conf.py (PORT, WEB_CONCURRENCY)
 docker build -t open-backend:dev .        # production image: gunicorn by default; override the command for migrate, worker, beat
