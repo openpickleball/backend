@@ -114,7 +114,6 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         OTHER: "Another reason",
     },
     Kind.TOKEN_EXCHANGES: {
-        "invalid_client": "No or a wrong secret of the MCP server",
         "invalid_request": "The request is not valid",
         "invalid_subject_token": "The player's token is unknown or may not be used",
         "unsupported_grant_type": "Another kind of request",

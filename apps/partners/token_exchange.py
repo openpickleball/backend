@@ -56,6 +56,7 @@ from apps.players.sharing import shared_with_partners
 MCP_RESOURCE: Final = "https://mcp.openpb.org/mcp"
 # How long the secret before still works after a rotation: time to deploy
 # the new one. Fixed, never a setting.
+CLEANUP_BATCH: Final = 1000
 SECRET_OVERLAP: Final = timedelta(hours=1)
 
 _TOKEN_BYTES: Final = 32
@@ -71,6 +72,11 @@ _OWNERS: Final = ("user__player", "application")
 
 class BadPlayerToken(Exception):
     """The player's token may not be exchanged, whatever the reason."""
+
+
+class ExpiredPlayerToken(BadPlayerToken):
+    """The token is OPEN's own and past its time. Ordinary: the assistant
+    refreshes it next. Only for the counts, never for the answer."""
 
 
 class BadServerSecret(Exception):
@@ -137,6 +143,16 @@ def _player_tokens() -> Any:
     return get_access_token_model().objects.select_related(*_OWNERS)
 
 
+def _check(token: Any, now: datetime) -> None:
+    """Raise unless ``token`` may be exchanged now."""
+    if token is None:
+        raise BadPlayerToken
+    if token.expires <= now:
+        raise ExpiredPlayerToken
+    if not _usable(token, now):
+        raise BadPlayerToken
+
+
 def exchange(
     raw_token: str, secret: McpServerSecret, count: Callable[[int], object]
 ) -> Exchanged:
@@ -148,8 +164,7 @@ def exchange(
     Raises ``BadPlayerToken``, ``Held``, or ``BadServerSecret``.
     """
     token = _player_tokens().filter(token_checksum=_hash(raw_token)).first()
-    if token is None or not _usable(token, timezone.now()):
-        raise BadPlayerToken
+    _check(token, timezone.now())
     count(token.user_id)
     with transaction.atomic():
         if not hold_active_account(token.user_id) or not _stored(token.application):
@@ -159,19 +174,22 @@ def exchange(
             _player_tokens().select_for_update(of=("self",)).filter(pk=token.pk).first()
         )
         now = timezone.now()
-        if token is None or not _usable(token, now):
-            raise BadPlayerToken
-        if not McpServerSecret.objects.filter(
+        _check(token, now)
+        server = McpServerSecret.objects.filter(
             _secret_is_live(now), pk=secret.pk
-        ).exists():
+        ).first()
+        if server is None:
             raise BadServerSecret
         _refuse_held(token.user)
         raw = secrets.token_urlsafe(_TOKEN_BYTES)
+        # Nothing it comes from ends sooner than the answer says.
         expires_at = min(now + timedelta(seconds=API_TOKEN_SECONDS), token.expires)
+        if server.ends_at is not None:
+            expires_at = min(expires_at, server.ends_at)
         AssistantApiToken.objects.create(
             token_hash=_hash(raw),
             player_token=token,
-            server_secret=secret,
+            server_secret=server,
             created_at=now,
             expires_at=expires_at,
         )
@@ -208,16 +226,25 @@ def find_api_token(raw: str) -> AssistantApiToken | None:
 
 
 def delete_expired_api_tokens() -> None:
-    """Delete every expired row (the daily token cleanup). A row somebody
-    else holds is left for the next run, so this never waits for a removal
-    that deletes the same rows."""
+    """Delete every expired row (the daily token cleanup), ``CLEANUP_BATCH``
+    in each transaction. A row somebody else holds is left for the next run,
+    so this never waits for a removal that deletes the same rows, and it ends
+    when no other row is left."""
+    now = timezone.now()
+    while _delete_expired_batch(now):
+        pass
+
+
+def _delete_expired_batch(now: datetime) -> bool:
+    """Delete some expired rows. False when it found none it could lock."""
     with transaction.atomic():
         expired = list(
             AssistantApiToken.objects.select_for_update(skip_locked=True)
-            .filter(expires_at__lte=timezone.now())
-            .values_list("pk", flat=True)
+            .filter(expires_at__lte=now)
+            .values_list("pk", flat=True)[:CLEANUP_BATCH]
         )
         AssistantApiToken.objects.filter(pk__in=expired).delete()
+    return bool(expired)
 
 
 # The server's secret

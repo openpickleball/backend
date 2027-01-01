@@ -13,21 +13,23 @@ and ``subject_token_type``, once each, and nothing else. In order:
 2. **The form.** Anything unusual is 400 ``malformed_request``. No
    parameter asks for a longer life, another scope, or another audience.
 3. **The player's token.** A bad one is 400 ``invalid_subject_token``,
-   whatever is wrong with it. These are counted for the alert and never
+   whatever is wrong with it. These are counted for the alert, except one
+   that only expired, as each player's does every hour. They are never
    limited: one shared limit would let a stranger who sends junk to the MCP
    server lock players out. The MCP server limits failures by source.
 4. **The player's limit**, one for all of the player's assistants. Only a
    good token counts, a held one too.
 5. **Holds.** 403 ``interaction_required``, with a sentence for the player.
 
-``reason`` names the failure, and never ``code``: all staff may see the
-codes of this path on the Operations pages (``config.request_counters``),
-and refused tokens are for superusers (#816). A database or Valkey that
+``reason`` names the failure, and never ``code``, in a 429 too: all staff may
+see the codes of this path on the Operations pages
+(``config.request_counters``), and refused tokens are for superusers (#816). A database or Valkey that
 fails gives a 5xx, never an answer about the token.
 """
 
 import base64
 import binascii
+import math
 from typing import Any, Final
 from urllib.parse import parse_qsl
 
@@ -43,12 +45,12 @@ from apps.partners.scopes import Scope
 from apps.partners.token_exchange import (
     BadPlayerToken,
     BadServerSecret,
+    ExpiredPlayerToken,
     Held,
     HoldReason,
     exchange,
     live_secret,
 )
-from apps.partners.views import _throttled
 from config import security_counts
 from config.security_counts import Kind
 from config.throttling import (
@@ -116,6 +118,12 @@ def _refused(error: str, reason: str, status: int = 400) -> HttpResponse:
     return JsonResponse({"error": error, "reason": reason}, status=status)
 
 
+def _over_limit(wait: float | None) -> HttpResponse:
+    response = _refused("temporarily_unavailable", "throttled", status=429)
+    response["Retry-After"] = str(max(1, math.ceil(wait or 1)))
+    return response
+
+
 def _malformed() -> HttpResponse:
     security_counts.note(Kind.TOKEN_EXCHANGES, "invalid_request")
     return _refused("invalid_request", "malformed_request")
@@ -124,8 +132,8 @@ def _malformed() -> HttpResponse:
 def _not_the_server(request: HttpRequest) -> HttpResponse:
     """The one answer to a request without a working secret of the server."""
     if not client_throttle.allow_request(request):
-        return _throttled(client_throttle.wait())
-    security_counts.note(Kind.TOKEN_EXCHANGES, "invalid_client")
+        return _over_limit(client_throttle.wait())
+    security_counts.note(Kind.EXCHANGE_CALLERS)
     response = _refused("invalid_client", "invalid_client", status=401)
     response["WWW-Authenticate"] = 'Basic realm="OPEN"'
     return response
@@ -216,11 +224,13 @@ class TokenExchangeView(View):
             exchanged = exchange(form["subject_token"], secret, count)
         except BadServerSecret:
             return _not_the_server(request)
-        except BadPlayerToken:
-            security_counts.note(Kind.TOKEN_EXCHANGES, "invalid_subject_token")
+        except BadPlayerToken as bad:
+            # The answer never tells the two apart.
+            if not isinstance(bad, ExpiredPlayerToken):
+                security_counts.note(Kind.TOKEN_EXCHANGES, "invalid_subject_token")
             return _refused("invalid_request", "invalid_subject_token")
         except _OverLimit:
-            return _throttled(player_throttle.wait())
+            return _over_limit(player_throttle.wait())
         except Held as held:
             return JsonResponse(
                 {
