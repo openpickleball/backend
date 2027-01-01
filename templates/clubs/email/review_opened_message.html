@@ -1,7 +1,7 @@
 {% extends "emails/base_message.html" %}
 {% block title %}{% if organizer_code %}Review needed: organizer {{ organizer_code }}{% else %}Review needed: a partner application{% endif %}{% endblock title %}
 {% block content %}{% if organizer_code %}
-<p style="margin: 0 0 16px;">OPEN, the Open Pickleball Evaluation Network, opened a review of organizer {{ organizer_code }} on {{ opened_at }}, because {% if flag_count is None %}an admin was added to it{% else %}its matches got {{ flag_count }} unusual submission flag{{ flag_count|pluralize }}{% endif %}.</p>
+<p style="margin: 0 0 16px;">OPEN, the Open Pickleball Evaluation Network, opened a review of organizer {{ organizer_code }} on {{ opened_at }}, because {% if admin_added %}an admin was added to it.{% if flag_count is not None %} Its matches now have {{ flag_count }} unusual submission flag{{ flag_count|pluralize }} too.{% endif %}{% else %}its matches got {{ flag_count }} unusual submission flag{{ flag_count|pluralize }}.{% endif %}</p>
 <p style="margin: 0 0 16px;">The review itself changes nothing: the organizer's matches count as before until a moderator acts.</p>
 {% else %}
 <p style="margin: 0 0 16px;">OPEN, the Open Pickleball Evaluation Network, opened a review of a partner application on {{ opened_at }}, because the matches it sent with no event got {{ flag_count }} unusual submission flag{{ flag_count|pluralize }}.</p>

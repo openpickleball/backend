@@ -6,9 +6,14 @@ sends nothing. ``tell_moderators``, the last step of the 15 minute
 ``open_unusual_reviews`` task, queues the emails of each open review that
 has none yet, whatever opened it, and sets ``moderators_told_at`` on the
 review in the same transaction. So a failure is tried again at the next
-check, a killed worker loses nothing, a review closed before the check
-sends nothing, and one that stays open is told once, however many flags
-come later.
+check, a killed worker loses nothing, and a review closed before the check
+sends nothing.
+
+A review that stays open is told once, however many flags come later. The
+one exception is a Re-review that an added admin opened: when flags reach
+the threshold after that email, moderators are told once more, with both
+causes, and ``flags_told_at`` is set. Flags found before the first email
+give one email with both causes, which sets both fields.
 
 Who gets it: each active staff Account that can sign in to the admin
 (``has_admin_method``), may open the list the review is in, has a verified
@@ -33,7 +38,7 @@ does. The Organizer, the application, and the Accounts are read without a
 lock: someone added to the Organizer in the same moment can still be told.
 
 The email holds the Organizer's OPEN Code, or "a partner application", why
-the review opened, the flag count, and the time. It never holds a name, a
+the review opened, the flag count, and the time it opened. It never holds a name, a
 ``client_id``, or a link, and never says where the admin is. A log line
 holds a row id, an error class, or a count, never an address, a name, or a
 code.
@@ -49,6 +54,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from redis.exceptions import RedisError
 
@@ -82,6 +88,20 @@ _FLAG_TTL_SECONDS: Final = 2 * 24 * 60 * 60
 
 type _Review = OrganizerRereview | ApplicationReview
 
+# The open reviews with something that moderators were not told.
+_UNTOLD: Final[dict[type[_Review], Q]] = {
+    OrganizerRereview: Q(closed_at__isnull=True)
+    & (
+        Q(moderators_told_at__isnull=True)
+        | Q(
+            trigger=RereviewTrigger.ADMIN_ADDED,
+            flag_count__isnull=False,
+            flags_told_at__isnull=True,
+        )
+    ),
+    ApplicationReview: Q(closed_at__isnull=True, moderators_told_at__isnull=True),
+}
+
 
 class ReviewEmailsFailed(RuntimeError):
     """The emails of some open reviews could not be queued. The message
@@ -103,20 +123,23 @@ def render_review_email(
     to: str,
     *,
     organizer_code: str | None,
+    trigger: str | None,
     flag_count: int | None,
     opened_at: datetime,
 ) -> EmailMultiAlternatives:
     """The email to ``to`` about one open review.
 
     ``organizer_code`` is the Organizer's OPEN Code for a Re-review, and
-    None for an app review. ``flag_count`` is None when an added admin
-    opened the Re-review.
+    None for an app review. ``trigger`` is a Re-review's
+    ``RereviewTrigger``, and None for an app review, which only flags open.
+    ``flag_count`` is None while an added admin is the only cause.
     """
     return render_email(
         REVIEW_OPENED,
         to,
         {
             "organizer_code": organizer_code,
+            "admin_added": trigger == RereviewTrigger.ADMIN_ADDED,
             "flag_count": flag_count,
             "opened_at": utc_minute(opened_at),
         },
@@ -124,8 +147,8 @@ def render_review_email(
 
 
 def tell_moderators(now: datetime | None = None) -> int:
-    """Queue the emails of each open review that moderators were not told
-    of; return how many reviews were told.
+    """Queue the emails of each open review with something that moderators
+    were not told; return how many reviews they were told of.
 
     One transaction for each review. Safe to run twice. A failure on one
     review queues nothing for it, is logged by row id and class, and the
@@ -172,18 +195,18 @@ def tell_moderators(now: datetime | None = None) -> int:
 
 
 def _untold() -> list[tuple[type[_Review], int]]:
-    """Each open review nobody was told of, in the order to tell them:
+    """Each open review with something untold, in the order to tell them:
     those that flags opened first, then the oldest first."""
     found: list[tuple[bool, datetime, int, type[_Review]]] = [
         (trigger == RereviewTrigger.ADMIN_ADDED, opened_at, pk, OrganizerRereview)
         for trigger, opened_at, pk in OrganizerRereview.objects.filter(
-            closed_at__isnull=True, moderators_told_at__isnull=True
+            _UNTOLD[OrganizerRereview]
         ).values_list("trigger", "opened_at", "pk")
     ]
     found += [
         (False, opened_at, pk, ApplicationReview)
         for opened_at, pk in ApplicationReview.objects.filter(
-            closed_at__isnull=True, moderators_told_at__isnull=True
+            _UNTOLD[ApplicationReview]
         ).values_list("opened_at", "pk")
     ]
     found.sort(key=lambda row: row[:3])
@@ -206,31 +229,43 @@ def _tell(kind: type[_Review], pk: int, now: datetime) -> _Outcome:
     with transaction.atomic():
         # Read again under the lock: a run or a moderator can have been first.
         review: _Review | None = (
-            kind.objects.select_for_update()
-            .filter(pk=pk, closed_at__isnull=True, moderators_told_at__isnull=True)
-            .first()
+            kind.objects.select_for_update().filter(_UNTOLD[kind], pk=pk).first()
         )
         if review is None:
             return _Outcome.SKIPPED
         recipients = _recipients(review)
         if not recipients:
             return _Outcome.NOBODY
-        code = (
-            review.organizer.public_code
-            if isinstance(review, OrganizerRereview)
-            else None
-        )
+        code = trigger = None
+        if isinstance(review, OrganizerRereview):
+            code, trigger = review.organizer.public_code, review.trigger
         for account in recipients:
             message = render_review_email(
                 account.email,
                 organizer_code=code,
+                trigger=trigger,
                 flag_count=review.flag_count,
                 opened_at=review.opened_at,
             )
             queue_email(message, template=REVIEW_OPENED)
-        review.moderators_told_at = now
-        review.save(update_fields=["moderators_told_at"])
+        _mark_told(review, now)
     return _Outcome.TOLD
+
+
+def _mark_told(review: _Review, now: datetime) -> None:
+    """Set each time that this telling covers."""
+    fields = []
+    if review.moderators_told_at is None:
+        review.moderators_told_at = now
+        fields.append("moderators_told_at")
+    if (
+        isinstance(review, OrganizerRereview)
+        and review.trigger == RereviewTrigger.ADMIN_ADDED
+        and review.flag_count is not None
+    ):
+        review.flags_told_at = now
+        fields.append("flags_told_at")
+    review.save(update_fields=fields)
 
 
 def _recipients(review: _Review) -> "list[_User]":

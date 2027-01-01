@@ -27,7 +27,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditEvent
 from apps.clubs import review_emails as module
-from apps.clubs.models import MemberRole, OrganizerRereview
+from apps.clubs.models import MemberRole, OrganizerRereview, RereviewTrigger
 from apps.clubs.review_emails import (
     REVIEWS_TOLD_A_DAY,
     ReviewEmailsFailed,
@@ -57,6 +57,7 @@ pytestmark = pytest.mark.django_db
 LOGGER = "apps.clubs.review_emails"
 NOON = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 TO = "made-up-moderator@example.org"
+ADMIN, FLAGS = RereviewTrigger.ADMIN_ADDED, RereviewTrigger.UNUSUAL_FLAGS
 
 
 def _html(message: EmailMultiAlternatives) -> str:
@@ -320,7 +321,7 @@ def test_a_member_of_the_owning_organizer_gets_none(role: str) -> None:
 
 def test_the_email_about_flags_on_an_organizers_matches() -> None:
     message = render_review_email(
-        TO, organizer_code="O-MADE", flag_count=3, opened_at=NOON
+        TO, organizer_code="O-MADE", trigger=FLAGS, flag_count=3, opened_at=NOON
     )
 
     assert_clean_message(message)
@@ -339,7 +340,7 @@ def test_the_email_about_flags_on_an_organizers_matches() -> None:
 
 def test_the_email_about_an_added_admin() -> None:
     message = render_review_email(
-        TO, organizer_code="O-MADE", flag_count=None, opened_at=NOON
+        TO, organizer_code="O-MADE", trigger=ADMIN, flag_count=None, opened_at=NOON
     )
 
     assert_clean_message(message)
@@ -350,7 +351,9 @@ def test_the_email_about_an_added_admin() -> None:
 
 
 def test_the_email_about_an_application() -> None:
-    message = render_review_email(TO, organizer_code=None, flag_count=4, opened_at=NOON)
+    message = render_review_email(
+        TO, organizer_code=None, trigger=None, flag_count=4, opened_at=NOON
+    )
 
     assert_clean_message(message)
     assert message.subject == "Review needed: a partner application"
@@ -366,7 +369,13 @@ def test_the_email_about_an_application() -> None:
 
 @pytest.mark.parametrize("code", ["O-MADE", None])
 def test_one_flag_is_singular(code: str | None) -> None:
-    message = render_review_email(TO, organizer_code=code, flag_count=1, opened_at=NOON)
+    message = render_review_email(
+        TO,
+        organizer_code=code,
+        trigger=FLAGS if code else None,
+        flag_count=1,
+        opened_at=NOON,
+    )
 
     for text in (str(message.body), _html(message)):
         assert "got 1 unusual submission flag." in text
@@ -376,7 +385,11 @@ def test_it_names_the_lists_as_the_admin_does() -> None:
     """A moderator looks for these words on the admin's first page."""
     for model, code in ((OrganizerRereview, "O-MADE"), (ApplicationReview, None)):
         message = render_review_email(
-            TO, organizer_code=code, flag_count=3, opened_at=NOON
+            TO,
+            organizer_code=code,
+            trigger=FLAGS if code else None,
+            flag_count=3,
+            opened_at=NOON,
         )
         title = str(model._meta.verbose_name_plural)
         title = title[:1].upper() + title[1:]

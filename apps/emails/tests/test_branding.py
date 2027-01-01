@@ -65,6 +65,7 @@ CONTEXT: dict[str, Any] = {
     "club_code": "C-MADE",
     "organizer_code": "O-MADE",
     "role_label": "an admin",
+    "admin_added": True,
     "flag_count": 3,
     "opened_at": "2 November 2026 at 14:05 UTC",
     "client_id": "made-up-client-id",
