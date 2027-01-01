@@ -22,8 +22,9 @@ turned off by name):
   token, secret, cookie, session, CSRF value, authorization, signature,
   email, IP address, or any key ending in ``key``) becomes
   ``[Filtered]``;
-- in every remaining string, email addresses, bearer tokens,
-  ``name=value`` secrets, and IPv4 addresses are replaced;
+- in every remaining string, a URL or a path too, email addresses (also
+  with a URL-encoded at sign), bearer tokens, ``name=value`` secrets, and
+  IP addresses are replaced;
 - the admin's path (``ADMIN_URL``, ADR 0045) is written ``/[admin]``, as in
   the logs, except in the place of an error in the code (a file, module, or
   function name). No hook sees an envelope's headers, so ``OpenTransport``
@@ -165,8 +166,9 @@ _SENSITIVE_KEYS: Final = frozenset(
     {"code", "keys", "args", "kwargs", "user", "auth", "endpoint"}
 )
 
+# The at sign can be URL-encoded, once or more.
 _EMAIL: Final = re.compile(
-    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}"
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}(?:@|%(?:25){0,8}40)[A-Za-z0-9-]{1,63}"
     r"(?:\.[A-Za-z0-9-]{1,63}){1,8}"
 )
 # A VAPID Authorization value is "vapid t=<JWT>, k=<public key>".
@@ -219,15 +221,6 @@ def scrub_text(text: str) -> str:
     for pattern, replace in _RULES:
         traced.sub(pattern, replace)
     return _write_admin_paths(traced, paths)
-
-
-def _scrub_path(text: str) -> str:
-    """Only the rules for paths: no token, and the admin's path written
-    ``/[admin]``. For a path or a URL that the other rules do not touch."""
-    traced = _Traced(text)
-    for pattern, replace in _PATH_RULES:
-        traced.sub(pattern, replace)
-    return _write_admin_paths(traced, _admin_paths(text))
 
 
 def _ipv6(match: re.Match[str]) -> str:
@@ -535,7 +528,7 @@ def _span_name(name: str, attributes: Mapping[str, Any]) -> str:
         return _command_only(name)
     if op.startswith("http.client"):
         method, _, url = name.partition(" ")
-        return f"{method} {_origin(url)}" if url else method
+        return f"{method} {scrub_text(_origin(url))}" if url else method
     return scrub_text(name)
 
 
@@ -562,10 +555,8 @@ def _span_attribute(
         return False, None
     if key == "url.full" and isinstance(value, str):
         if str(attributes.get("sentry.op") or "").startswith("http.client"):
-            return True, _origin(value)
-        return True, _scrub_path(_without_query(value))
-    if key == "url.path" and isinstance(value, str):
-        return True, _scrub_path(value)
+            return True, scrub_text(_origin(value))
+        return True, scrub_text(_without_query(value))
     return True, _scrub_attribute(key, value)
 
 

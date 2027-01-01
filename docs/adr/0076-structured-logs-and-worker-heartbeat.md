@@ -36,7 +36,7 @@ Nothing showed whether a worker was still running tasks. The Operations page (#1
 ## Consequences
 
 - Every log line in the runtime logs parses as JSON and can be searched by field. A request's lines are found by its `X-Request-ID`, and a task's by its `task_id`.
-- `scrub_text` can remove more than needed: its email pattern takes a path in front of an address, and it replaces every IPv4 address. That is accepted.
+- `scrub_text` can remove more than needed: its email pattern takes a path in front of an address, also when the at sign is URL-encoded, and it replaces every IPv4 address, also as the host of a URL. That is accepted.
 - A log line no longer has an exception's message. Finding why an exception happened needs Sentry (where it is on, with its own scrubbing) or reproducing it.
 - Celery's worker and beat still print their startup banner to stdout in plain text. It is not a log record and holds no personal data (the broker URL's password is masked). `--quiet` would hide it; the deploy commands are unchanged.
 - The heartbeat read on the Operations page uses the cache's own 5 second connect and read timeouts, not the 2 second broker bound of ADR 0066, so a hung Valkey adds up to that wait to a page load.
