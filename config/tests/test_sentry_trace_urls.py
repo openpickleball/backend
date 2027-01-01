@@ -84,8 +84,7 @@ def test_a_traced_request_names_no_address_in_its_path(
 def test_an_outgoing_request_names_no_address_and_no_ip_host(
     sentry_on: None, server: int, address: str
 ) -> None:
-    # Its own scope, so the breadcrumb does not reach another test.
-    with sentry_sdk.isolation_scope(), sentry_sdk.start_span(name="job"):
+    with sentry_sdk.start_span(name="job"):
         connection = http.client.HTTPConnection("127.0.0.1", server)
         connection.request("GET", f"/x/{address}?to={address}")
         connection.getresponse().read()
