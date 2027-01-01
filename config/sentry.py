@@ -27,7 +27,7 @@ turned off by name):
 - a log is the message of the record's runtime line, with its request or
   task, its status code, and its exception's class
   (``config.logging.SafeRecordFilter``, ADR 0183), never an extra, a
-  parameter, or a stack;
+  parameter, or the line's ``stack`` field;
 - Valkey spans and breadcrumbs keep only the command name, never the
   key, and outgoing HTTP spans and breadcrumbs keep only the method,
   scheme, and host.
@@ -449,7 +449,13 @@ def before_send_check_in(event: Event, hint: Hint) -> Event | None:
 
 
 def before_send_log(log: Log, hint: Hint) -> Log | None:
-    """Sentry's ``before_send_log``: scrub every log record's text and attributes."""
+    """Sentry's ``before_send_log``: scrub every log record's text and attributes.
+
+    ``config.logging.SafeRecordFilter`` has already taken out an exception's
+    text and the admin path, which this hook cannot tell apart from other
+    text. It leaves ``scrub_text`` to this hook, so a log is safe only after
+    both. The SDK drops a log when this hook raises.
+    """
     raw = cast(dict[str, Any], log)
     if isinstance(raw.get("body"), str):
         raw["body"] = scrub_text(raw["body"])

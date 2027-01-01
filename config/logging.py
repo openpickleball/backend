@@ -16,8 +16,9 @@ Logs must never hold personal data or secrets (ADR 0009):
   record's own exception or its text, and the ``exc`` argument of
   Celery's task lines become the exception's class name; any other text
   a library puts in a message is only scrubbed;
-- ``QueryStringFilter`` drops query strings from ``django.server`` lines
-  (and gunicorn's error log, ``config/gunicorn_logging.py``);
+- ``QueryStringFilter`` drops query strings from ``django.server`` lines,
+  from Django's CSRF lines (a refused Referer), and from gunicorn's error
+  log (``config/gunicorn_logging.py``);
 - the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``,
   and a Log in with OPEN consent handle (#75) or a rating card's token
   (#717) in a path is filtered.
@@ -25,8 +26,8 @@ Logs must never hold personal data or secrets (ADR 0009):
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
 the task context from the Celery signal receivers in ``config/celery.py``.
 A Sentry log holds the same message and the same fields, except ``time``
-and ``stack`` (#956, ADR 0183): ``SafeRecordFilter`` makes both from
-``safe_message`` and ``context_fields``, which the formatter uses too.
+and ``stack`` (#956, ADR 0183): ``SafeRecordFilter`` and the formatter
+share the code that makes them.
 Nothing here loads Django settings: gunicorn's master imports this module
 through ``gunicorn.conf.py``. The admin path is read only from settings
 Django has already loaded.
@@ -89,8 +90,16 @@ class JsonFormatter(logging.Formatter):
 def safe_message(record: logging.LogRecord) -> str:
     """The record's message without exception text, the private admin path,
     path tokens, emails, tokens, secrets, and IP addresses. The runtime line
-    and the Sentry log of a record both use it."""
-    return scrub_text(without_path_tokens(_without_admin_path(_message(record))))
+    of a record has it, and so does its Sentry log: ``SafeRecordFilter`` and
+    ``config.sentry.before_send_log`` each do one half of it."""
+    return scrub_text(_unscrubbed_message(record))
+
+
+def _unscrubbed_message(record: logging.LogRecord) -> str:
+    """Everything ``safe_message`` does before the last step,
+    ``scrub_text``. That step must run once: on its own output it can remove
+    more."""
+    return without_path_tokens(_without_admin_path(_message(record)))
 
 
 def context_fields(record: logging.LogRecord) -> dict[str, str | int]:
@@ -118,8 +127,12 @@ def context_fields(record: logging.LogRecord) -> dict[str, str | int]:
 
 class SafeRecordFilter(logging.Filter):
     """Gives its handler a new record with only what a runtime line may hold
-    (#956, ADR 0183): the safe message, the context fields, and where and
-    when the record was made.
+    (#956, ADR 0183): the message, the context fields, and where and when the
+    record was made.
+
+    The message is not finished here. Emails, tokens, secrets, and IP
+    addresses are still in it, and ``config.sentry.before_send_log`` removes
+    them with ``scrub_text``. So never use this filter without that hook.
 
     It is for Sentry's logs handler (``config.sentry.init_sentry``), which
     reads a record's arguments, extras, and exception. A handler's filter may
@@ -127,41 +140,40 @@ class SafeRecordFilter(logging.Filter):
     never changes, since Sentry's events and breadcrumbs read it next.
     """
 
-    _KEPT = (
-        "levelname",
-        "created",
-        "msecs",
-        "relativeCreated",
-        "thread",
-        "threadName",
-        "process",
-        "processName",
+    _KEPT = frozenset(
+        {
+            "name",
+            "levelno",
+            "levelname",
+            "pathname",
+            "filename",
+            "module",
+            "lineno",
+            "funcName",
+            "created",
+            "msecs",
+            "relativeCreated",
+            "thread",
+            "threadName",
+            "process",
+            "processName",
+        }
     )
 
     def filter(self, record: logging.LogRecord) -> logging.LogRecord:
         fields: dict[str, str | int]
         try:
-            message, fields = safe_message(record), context_fields(record)
+            message, fields = _unscrubbed_message(record), context_fields(record)
         except Exception:
             # Sentry calls its handler outside its own error capture, so an
             # error here would reach the code that logged. Nothing of such a
             # record can be trusted to be safe, so a fixed text stands in.
             message, fields = UNREADABLE, {}
-        safe = logging.LogRecord(
-            record.name,
-            record.levelno,
-            record.pathname,
-            record.lineno,
-            message,
-            (),
-            None,
-            func=record.funcName,
-        )
-        for name in self._KEPT:
-            setattr(safe, name, getattr(record, name))
-        for name, value in fields.items():
-            setattr(safe, name, value)
-        return safe
+        kept = {
+            name: value for name, value in vars(record).items() if name in self._KEPT
+        }
+        # An attribute the record lacks keeps makeLogRecord's own default.
+        return logging.makeLogRecord({**kept, "msg": message, **fields})
 
 
 class _ClassName(str):
@@ -173,8 +185,8 @@ class _ClassName(str):
 
 def _message(record: logging.LogRecord) -> str:
     """The formatted message, built as ``LogRecord.getMessage`` builds it
-    but without changing the record (other handlers, Sentry's included,
-    still see it whole).
+    but without changing the record: other handlers, such as Sentry's for
+    events and breadcrumbs, still see it whole.
 
     Exceptions are replaced before formatting, so no exception text gets
     in and the rest of the message stays as written: an argument that is
@@ -292,7 +304,7 @@ class StdoutHandler(logging.StreamHandler[TextIO]):
 
 
 class QueryStringFilter(logging.Filter):
-    """Drop query strings from a record's message (``django.server``).
+    """Drop query strings from a record's message.
 
     ``_message`` never raises, so neither does this filter.
     """
