@@ -229,9 +229,63 @@ A run that still shows "queued or running" after that, and whose counts do not m
 
 `python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`
 
+### Unusual submissions opened a review
+
+OPEN sends moderators an email, "Review needed", when a review opens (ADR 0184). A check every 15 minutes opens a review when the matches of a verified organizer, or the matches a partner application sent with no Event, get 3 unusual submission flags in the review window. A review of an organizer also opens when somebody becomes an admin of it. Nothing has changed for the organizer, the application, or their matches, and OPEN has not told them. Do not tell them about the review before you know who you are talking to.
+
+Each moderator who may act on the review gets the email. Members of the organizer, and the owner of the application, do not. For an application, go on with [An app review is open](#an-app-review-is-open), and use the table below. For an organizer, follow these steps.
+
+**Who can do what.** A moderator can open the review, remove the verification, and void matches. Only a superuser, or staff with those permissions, can open Events, Audit events, and Users. If you cannot, ask one to do those steps with you.
+
+1. In the admin, open Organizer rereviews, filter by open, and open the review. "Trigger" says why it opened.
+2. Click the organizer's code to open its page. "Moderator review" shows the open reports, the disputes, and the signal flags of the last 90 days. "Signal flags" there also counts the flags of a new organizer's first matches, which open no review, so it can be higher than the number in the email.
+3. Find the matches. The number in the address of the organizer's page is its row number. Open Events and add `?organizer__id__exact=` and that number to the address. Open the newest event, and take the number in its address. Then open Matches and add `?event__id__exact=` and the event's number. Without access to Events, open Matches, which lists the newest dates first, and look for matches whose page names an event of this organizer.
+4. Open some of the matches and compare them with this table.
+
+| Look at | A large tournament | An account that someone took over |
+| --- | --- | --- |
+| The event, and its page on the organizer's own site | It was announced, and its dates fit the matches | Nobody has heard of it, or it is an old event that gets new matches |
+| "Played on" and "Created at" (in UTC) on the match's page | The results came during the event or just after it | Many matches from different dates came at once, or at an hour that is odd for the organizer |
+| "Teams" in several matches | Many different players, each in a few matches | The same few players win again and again |
+| "Scores" | Varied | The same score many times, or nearly all one-sided |
+| Disputes and open reports on the organizer's page | Few | Several since the matches came |
+| Audit events with the action "Results file uploaded" | The "Actor user" is who always uploads | It is another member, or one who never did it before |
+| Audit events of that Account: "Password change", "MFA change", "Organizer member added" | Nothing new | A change shortly before the matches came |
+
+   A flag only says that a number is high: more than 100 matches in one upload, more than 200 from one sender in a day, more than 30 for one player in a day, or the same scores sent twice. A large event does all of these. One sign from the right column proves nothing. If you are not sure, ask the organizer's admins about the event through a contact you already trust, such as the phone number on their own site. Do not use an address that changed lately.
+
+5. **When an admin was added:** a superuser sees the members on the organizer's page, and who invited the new admin under "Organizer member invited" in Audit events. Check with an admin you already know that they meant to add this person. If they did, clear the review (step 6). If nobody did, treat it as a takeover.
+
+**If the matches are real:**
+
+6. Go back to the list of Organizer rereviews, select the review, type a reason, and run "Clear selected re-reviews". The same flags do not open it again. New flags do, and send another email, so for an event that is still sending results, wait until it is over.
+
+**If someone took over an account,** work in this order. Stop new matches first, then close the way in, then repair.
+
+1. **Remove the verification.** In Organizers, select the organizer, type a reason, and run "Remove verification from selected". From then on nobody can record matches for its events, and an application that acts for it cannot either. It also closes the review and the organizer's open reports, and its admins get an email that the verification was removed. The matches that already count stay. A member of the organizer cannot do this.
+2. **Close the account.** A superuser opens the Account that uploaded the matches in Users and turns off "Active". That ends its access at once. If "Submitted by" on the matches shows a `client_id` and not "Account", suspend that application on its page instead: the secret of the application may have leaked.
+3. **Void the matches in bulk.** This works after the verification is removed, and any moderator may do it. In Matches, search for the OPEN Code of one of the wrong matches, select it, type a reason, and run one of these:
+   - "Void every match in the selected match's upload batch", for one results file. Do it once for each file.
+   - "Void every match its submitter recorded on or after the selected match's day (UTC)", for everything this sender recorded since then. It takes the sender's matches for other organizers and their own self-reported ones too, so check the number on the next page.
+
+   The page shows how many matches it will void. Confirm it. The void runs in the background, and "Bulk void runs" on the match's page shows the result. It leaves out a match that you played in: another moderator voids that one. Ratings are calculated again by themselves. See also [A bulk void stopped partway](#a-bulk-void-stopped-partway).
+4. **Give the account back to its owner.** Check who they are on a call where you see and know the person, or face to face. Check that the Account's address is still theirs. Have the superuser turn "Active" on while you are on the call, and have them reset their password by email at once. The reset ends every session and removes the passkeys of an Account that is not staff. It does not remove an authenticator app. They then check their two-factor methods, and remove any that is not theirs. For staff, see [A staff member lost their two-factor method](#a-staff-member-lost-their-two-factor-method).
+5. **Check the members of the organizer.** A superuser removes, on the organizer's page, every member that the admins do not know. Look too at the applications the organizer granted.
+6. **Write it down.** Follow [incident response](security/incident-response.md), also for who to tell. The organizer can ask for verification again when this is done. It then starts a new trial, and only flags after the new verification count.
+
+**If you expected an email and got none:** the review queues on the Activity tab of the Operations page, and the lists in the admin, always show the open reviews. Then look for the cause:
+
+- The review opened less than 15 minutes ago, or was closed before the check.
+- You are a member of the organizer, or own the application, so OPEN leaves you out.
+- Your Account is not staff, lacks a permission, has no two-factor method that opens the admin, or has a login address that is not verified. When this is so for every moderator, the worker logs "Open reviews with no moderator who can be emailed" once a day, which is a Sentry issue. OPEN sends the emails at the next check after you correct it.
+- Moderators were already told of 10 reviews on this UTC day. The worker logs "Open reviews waiting for a later day", and OPEN sends the emails after midnight UTC. So many reviews at once are a sign of their own: work through the list now.
+- The emails could not be queued. The worker logs "Could not queue the emails of", and the next check tries again.
+- The provider refused the email, for example because its limit is used up. OPEN does not send it again. See [Email limit alerts](#email-limit-alerts) and [Emails are late](#emails-are-late).
+- The task does not run. See [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing), for `open-unusual-reviews`.
+
 ### An app review is open
 
-The daily task opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Nothing has changed for the application or its matches.
+A check that runs every 15 minutes opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Moderators got an email about it: see [Unusual submissions opened a review](#unusual-submissions-opened-a-review). Nothing has changed for the application or its matches.
 
 1. In the admin, open Application reviews, filter by open, and open the review. A moderator who owns the application, or is a member of its organizer, does not see the review: another moderator takes it.
 2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch (each match's page shows both), and for players with many matches on one date. A large league day can be real.

@@ -77,7 +77,7 @@ A moderator's question to an Organizer about its open Verification Request (#394
 _Avoid_: ticket, information request, reply.
 
 **Re-review**:
-A verified Organizer back in the moderators' review queue (#394, ADR 0064), opened when an admin member is added through self-service or its unusual submission flags reach a threshold (a first matches flag does not count: the trial already holds those matches). It changes nothing by itself: a moderator clears it with a reason, or unverifies the Organizer, which closes it. An Organizer has at most one open re-review. Backend: `clubs.OrganizerRereview`.
+A verified Organizer back in the moderators' review queue (#394, ADR 0064), opened when an admin member is added through self-service or its unusual submission flags reach a threshold (a first matches flag does not count: the trial already holds those matches). It changes nothing by itself: a moderator clears it with a reason, or unverifies the Organizer, which closes it. OPEN emails the moderators who may act on it once, and never tells the Organizer (ADR 0184). An Organizer has at most one open re-review. Backend: `clubs.OrganizerRereview`.
 _Avoid_: review flag, suspension, probation.
 
 **Evidence Level**:
@@ -141,7 +141,7 @@ The time after each direct submission approval of a Partner Application during w
 _Avoid_: probation, partner trial, sandbox (that is the local partner sandbox).
 
 **App Review**:
-A Partner Application back in the moderators' review queue (#560, ADR 0128), opened by the daily task when the unusual submission flags on its Direct Matches reach a threshold (a first matches flag does not count, and neither does a flag on a match it sent for an Event, which counts toward the Organizer's Re-review). It is the application's counterpart of a **Re-review**. It changes nothing by itself: a moderator clears it with a reason. Revoking the application closes it, and so does ending its direct submission approval. An application has at most one open App Review, and its owner is never told. Backend: `partners.ApplicationReview`.
+A Partner Application back in the moderators' review queue (#560, ADR 0128), opened by a check every 15 minutes when the unusual submission flags on its Direct Matches reach a threshold (a first matches flag does not count, and neither does a flag on a match it sent for an Event, which counts toward the Organizer's Re-review). It is the application's counterpart of a **Re-review**. It changes nothing by itself: a moderator clears it with a reason. Revoking the application closes it, and so does ending its direct submission approval. OPEN emails the moderators who may act on it once (ADR 0184). An application has at most one open App Review, and its owner is never told. Backend: `partners.ApplicationReview`.
 _Avoid_: re-review (that is an Organizer's), approval (that is how an application gets its authority), suspension.
 
 **Webhook Endpoint**:
