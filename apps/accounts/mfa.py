@@ -25,6 +25,7 @@ Account's id, never from an instance cache:
   ``ADMIN_REQUIRE_PASSKEY`` on, #979, ADR 0158).
 - ``accounts_with_mfa``: the ids of those Accounts, for ``pk__in=`` and
   ``account_id__in=`` filters in queries that mirror ``has_mfa``.
+  ``accounts_with_passkey`` is the same for ``has_passkey``.
 - ``mfa_required``: the Account must have a method before it uses the
   API (``config/auth.py``): staff, superusers, moderators, and owners of
   a production (non-sandbox) Partner Application. The admin needs a
@@ -191,6 +192,14 @@ def accounts_with_mfa() -> QuerySet[Authenticator, dict[str, int]]:
     """The ``user_id`` of every Account with a method, as a subquery."""
     ids: QuerySet[Authenticator, dict[str, int]] = Authenticator.objects.filter(
         type__in=MFA_METHOD_TYPES
+    ).values("user_id")
+    return ids
+
+
+def accounts_with_passkey() -> QuerySet[Authenticator, dict[str, int]]:
+    """The ``user_id`` of every Account with a passkey, as a subquery."""
+    ids: QuerySet[Authenticator, dict[str, int]] = Authenticator.objects.filter(
+        type=Authenticator.Type.WEBAUTHN
     ).values("user_id")
     return ids
 
