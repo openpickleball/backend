@@ -316,6 +316,22 @@ def test_a_file_nobody_voided_has_no_void(owned: tuple[Event, User]) -> None:
     assert _client(member).get(_path(results_file.public_code)).status_code == 404
 
 
+def test_a_files_void_is_never_another_files(owned: tuple[Event, User]) -> None:
+    event, member = owned
+    voided, untouched = (uploaded(member, event, pairs(count)) for count in (1, 2))
+    other_event, other_member = organizer_member()
+    theirs = uploaded(other_member, other_event, pairs(3))
+    start(voided, member)
+    start(theirs, other_member)
+    client = _client(member)
+
+    assert client.get(_path(untouched.public_code)).status_code == 404
+    shown = client.get(_path(voided.public_code))
+    assert shown.status_code == 200
+    assert shown.json()["results_file"] == voided.public_code
+    assert shown.json()["total"] == 1
+
+
 def test_a_moderators_void_is_never_shown(owned: tuple[Event, User]) -> None:
     event, member = owned
     results_file = uploaded(member, event, pairs(1))

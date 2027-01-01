@@ -348,6 +348,64 @@ def test_every_operation_is_listed() -> None:
     assert under(CLUB_PATH) == CLUB_CALLS.keys() | NOT_ADMIN_ONLY
 
 
+# The lists an admin reads, and the key that names each row.
+ORGANIZER_LISTS = {
+    "list_organizer_members": "player",
+    "list_organizer_club_grants": "club",
+    "list_organizer_partner_applications": "application",
+    "list_platform_player_links": "player",
+}
+CLUB_LISTS = {
+    "list_club_admins": "player",
+    "list_club_organizer_grants": "organizer",
+    "list_club_application_grants": "application",
+}
+
+
+def _listed(account: User, operation_id: str, code: object, key: str) -> set[str]:
+    response = _send(account, operation_id, Call(), {"code": str(code)})
+    assert response.status_code == 200, response.content
+    return {row[key] for row in response.json()}
+
+
+@pytest.mark.parametrize("operation_id", sorted(ORGANIZER_LISTS))
+def test_each_organizers_list_holds_only_its_own_rows(operation_id: str) -> None:
+    worlds = []
+    for _ in range(2):
+        organizer = verified_organizer()
+        admin = _member(organizer)
+        ClubOrganizerGrantFactory.create(organizer=organizer, club=ClubFactory.create())
+        _organizer_values(organizer, operation_id)
+        worlds.append((organizer, admin))
+    lists = [
+        _listed(
+            admin, operation_id, organizer.public_code, ORGANIZER_LISTS[operation_id]
+        )
+        for organizer, admin in worlds
+    ]
+
+    # Each has the same number of rows, and none in common.
+    assert len(lists[0]) == len(lists[1]) > 0
+    assert lists[0].isdisjoint(lists[1])
+
+
+@pytest.mark.parametrize("operation_id", sorted(CLUB_LISTS))
+def test_each_clubs_list_holds_only_its_own_rows(operation_id: str) -> None:
+    worlds = []
+    for _ in range(2):
+        club = ClubFactory.create()
+        ClubOrganizerGrantFactory.create(club=club, organizer=OrganizerFactory.create())
+        ClubApplicationGrantFactory.create(club=club)
+        worlds.append((club, _club_admin(club)))
+    lists = [
+        _listed(admin, operation_id, club.public_code, CLUB_LISTS[operation_id])
+        for club, admin in worlds
+    ]
+
+    assert len(lists[0]) == len(lists[1]) == 1
+    assert lists[0].isdisjoint(lists[1])
+
+
 def test_my_clubs_leave_out_another_players_club() -> None:
     mine, theirs = ClubFactory.create(), ClubFactory.create()
     clients = []

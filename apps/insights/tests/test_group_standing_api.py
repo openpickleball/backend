@@ -476,6 +476,16 @@ def test_another_players_rating_and_settings_change_nothing(me: Player) -> None:
     assert ask(me) == before
 
 
+def test_a_player_without_a_rating_gets_no_other_players_standing(me: Player) -> None:
+    store_both()
+    unrated: Player = PlayerFactory.create(
+        birth_year=born(55), birth_month=6, gender_division="womens"
+    )
+
+    assert set(reasons(unrated).values()) == {"not_established"}
+    assert reasons(me) == {"age": None, "division": None}
+
+
 # The chart
 
 
