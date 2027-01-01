@@ -73,6 +73,7 @@ from apps.clubs.invites import (
     hash_invite_key,
     invite_by_handle,
     invite_matches_account,
+    lock_invites,
     new_invite_key,
     normalized_invite_email,
     refuses_account,
@@ -508,6 +509,8 @@ def remove_admin(club_id: int, player_code: str, *, actor: "_User") -> None:
         )
         if others == 0:
             raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
+        # The ones it sent go, and the removal is noted on the others.
+        lock_invites(ClubInvite.objects.filter(club_id=club.pk))
         ClubInvite.objects.filter(
             club_id=club.pk, invited_by_id=role.account_id
         ).delete()

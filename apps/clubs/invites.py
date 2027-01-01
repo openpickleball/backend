@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Value
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
@@ -152,6 +152,13 @@ def invite_matches_account(invite: InviteModel, account: "_User") -> bool:
     return has_verified_login_address(account)
 
 
+def lock_invites(invites: models.QuerySet[Any]) -> None:
+    """Lock ``invites`` in id order, as every change of more than one invite
+    does, so two of them never stop each other. Call it before the first
+    write of a transaction that changes several, with all of them."""
+    list(invites.select_for_update(of=("self",)).order_by("pk").values_list("pk"))
+
+
 def refuse_account(open_to: models.QuerySet[Any], account_id: int) -> None:
     """Note on each open invite in ``open_to`` that ``account_id`` may not
     accept it (ADR 0186).
@@ -204,8 +211,14 @@ def invite_by_handle[M: InviteModel](
 
 
 def sweep_expired(model: type[InviteModel], *, now: datetime | None = None) -> int:
-    """Delete ``model``'s expired invites and return how many."""
-    deleted, _ = model._default_manager.filter(
-        expires_at__lte=now or timezone.now()
-    ).delete()
+    """Delete ``model``'s expired invites and return how many. One that
+    another transaction holds is left for the next run."""
+    with transaction.atomic():
+        expired = list(
+            model._default_manager.select_for_update(of=("self",), skip_locked=True)
+            .filter(expires_at__lte=now or timezone.now())
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        deleted, _ = model._default_manager.filter(pk__in=expired).delete()
     return int(deleted)

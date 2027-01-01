@@ -156,6 +156,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.club_picture_reports import delete_reporter_club_picture_reports
 from apps.clubs.club_reports import delete_reporter_club_reports
+from apps.clubs.invites import lock_invites
 from apps.clubs.models import (
     REMOVED_ORGANIZER_NAME,
     ClubInvite,
@@ -437,7 +438,7 @@ def _lock_invites(account: "_User", addresses: set[str]) -> None:
         ),
         ClubInvite.objects.filter(owned | Q(club_id__in=roles.values("club_id"))),
     ):
-        list(invites.select_for_update(of=("self",)).order_by("pk").values_list("pk"))
+        lock_invites(invites)
 
 
 def _deletable(obj: models.Model) -> bool:

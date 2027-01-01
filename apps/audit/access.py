@@ -13,6 +13,8 @@ acting Account explicitly:
   New Member Holds, #232). A save that changes nothing records nothing,
   and a save that raises records nothing.
 - ``delete_access_row()`` records one row's removal, then deletes it.
+- ``lock_access_rows()`` locks, in one order, what several of these saves
+  or deletes in one transaction lock. Call it before the first of them.
 - ``record_cascaded_removals()`` records a removal for every access row a
   delete of other rows (a Club, an Organizer, a Partner Application, an
   Account) will cascade to. Call it in the delete's transaction, just
@@ -246,20 +248,42 @@ def _actor_unless_deleted(actor: Actor, collector: Collector) -> Actor:
     return None if actor.pk in deleted else actor
 
 
+def lock_access_rows[M: AuditedAccessModel](model: type[M], rows: Iterable[M]) -> None:
+    """Lock all that saving or deleting ``rows`` of ``model``, one after the
+    other, locks of its own: every parent first, then every stored row, each
+    kind by id.
+
+    Call it in the transaction, before the first save or delete of more
+    than one row. Account deletion takes the same rows in the same order, so
+    neither stops the other.
+    """
+    rows = list(rows)
+    _lock_parents_of(model, rows)
+    list(
+        model._base_manager.select_for_update(of=("self",))
+        .filter(pk__in=[row.pk for row in rows if row.pk is not None])
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+
+
 def _lock_parents(row: AuditedAccessModel) -> None:
-    """Lock the rows ``AUDIT_LOCK_FIRST`` names before ``row`` itself: the
-    ones ``row`` names now and, with ``AUDIT_LOCK_STORED``, the ones its
-    stored row names. One kind at a time, by id."""
-    for name in row.AUDIT_LOCK_FIRST:
-        field = row._meta.get_field(name)
+    _lock_parents_of(type(row), [row])
+
+
+def _lock_parents_of[M: AuditedAccessModel](model: type[M], rows: list[M]) -> None:
+    """Lock the rows ``AUDIT_LOCK_FIRST`` names before ``rows`` themselves:
+    the ones ``rows`` name now and, with ``AUDIT_LOCK_STORED``, the ones
+    their stored rows name. One kind at a time, by id."""
+    stored = model._base_manager.filter(
+        pk__in=[row.pk for row in rows if row.pk is not None]
+    )
+    for name in model.AUDIT_LOCK_FIRST:
+        field = model._meta.get_field(name)
         assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: AUDIT_LOCK_FIRST names foreign keys
-        parents = {getattr(row, field.attname)}
-        if row.AUDIT_LOCK_STORED and row.pk is not None:
-            parents.update(
-                type(row)
-                ._base_manager.filter(pk=row.pk)
-                .values_list(field.attname, flat=True)
-            )
+        parents = {getattr(row, field.attname) for row in rows}
+        if model.AUDIT_LOCK_STORED:
+            parents.update(stored.values_list(field.attname, flat=True))
         list(
             field.related_model._base_manager.select_for_update()
             .filter(pk__in=parents - {None})

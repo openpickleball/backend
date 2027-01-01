@@ -114,6 +114,7 @@ from apps.clubs.invites import (
     invite_by_handle,
     invite_handle,
     invite_matches_account,
+    lock_invites,
     new_invite_key,
     normalized_invite_email,
     refuses_account,
@@ -440,6 +441,7 @@ def close_organizer(organizer_id: int, *, actor: "_User") -> None:
             raise Conflict(
                 ConflictCode.ORGANIZER_OWNS_APPLICATION, OWNS_APPLICATION_MESSAGE
             )
+        lock_invites(OrganizerInvite.objects.filter(organizer_id=organizer.pk))
         organizer.invites.all().delete()
         # Each kind is locked, all of it, before its first delete: staff can
         # move a grant or a member to another Organizer without this one's
@@ -760,7 +762,9 @@ def _sender_still_admin(invite: OrganizerInvite) -> bool:
 def _delete_sent_invites(organizer: Organizer, account_id: int) -> None:
     """Delete the invites ``account_id`` sent to ``organizer``. Call in the
     transaction that demotes or removes that admin, under the Organizer
-    lock, so none outlives the sender's authority."""
+    lock, so none outlives the sender's authority. Locks every invite there
+    first: a removal also writes on the ones that stay (ADR 0186)."""
+    lock_invites(OrganizerInvite.objects.filter(organizer_id=organizer.pk))
     OrganizerInvite.objects.filter(
         organizer_id=organizer.pk, invited_by_id=account_id
     ).delete()
