@@ -96,8 +96,8 @@ def live_assistant_bucket(data: Mapping[str, str]) -> str | None:
     token ``data`` holds, or None. One query.
 
     Live as the endpoint itself reads it: issued to the AI assistant with
-    that client id, for an Account, and a code that has not expired (a used
-    one is deleted), or a refresh token that is not revoked (a used one is)
+    that client id, and a code that has not expired (a used one is
+    deleted), or a refresh token that is not revoked (a used one is)
     and has not expired.
     """
     if not names_a_credential(data):
@@ -106,7 +106,6 @@ def live_assistant_bucket(data: Mapping[str, str]) -> str | None:
     owner = {
         "application__client_id": data["client_id"],
         "application__is_assistant": True,
-        "user__isnull": False,
     }
     if data["grant_type"] == "authorization_code":
         rows = get_grant_model().objects.filter(

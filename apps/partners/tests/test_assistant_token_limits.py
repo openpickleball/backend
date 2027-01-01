@@ -254,6 +254,13 @@ def _used_token(assistant: PartnerApplication) -> dict[str, Any]:
     return {"refresh_token": raw}
 
 
+def _revoked_token(assistant: PartnerApplication) -> dict[str, Any]:
+    """Revoked, with its access token still there."""
+    _, raw = stored_tokens(assistant)
+    RefreshToken.objects.update(revoked=timezone.now())
+    return {"refresh_token": raw}
+
+
 def _expired_token(assistant: PartnerApplication) -> dict[str, Any]:
     _, raw = stored_tokens(assistant)
     AccessToken.objects.update(expires=timezone.now() - timedelta(days=400))
@@ -283,6 +290,7 @@ def _code_as_a_token(assistant: PartnerApplication) -> dict[str, Any]:
         _expired_code,
         _other_clients_code,
         _used_token,
+        _revoked_token,
         _expired_token,
         _other_clients_token,
         _access_token,
@@ -304,7 +312,11 @@ def test_one_that_is_not_live_is_refused_over_the_address_limit(
 
     assert _by_ip() == before["ip"] + 1
     assert _by_assistant(assistant) == before["assistant"]
-    settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 1
+    # Junk uses up the address's limit, which is far above what a player's own
+    # count could hold by now: only the address can refuse the next one.
+    while _by_ip() < 8:
+        assert refresh(assistant, "made-up").status_code == 400
+    settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 8
     _throttled(post(assistant, **sent))
 
 
