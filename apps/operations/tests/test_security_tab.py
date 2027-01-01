@@ -49,6 +49,7 @@ NOTHING = {
         "rate_limited",
         "partner_tokens",
         "token_exchanges",
+        "exchange_callers",
         "outbound",
         "admin_visits",
     )
@@ -160,7 +161,7 @@ def test_only_superusers_may_see_the_metrics() -> None:
         metric for metric in registry.metrics() if metric.name.startswith("security_")
     ]
 
-    assert len(metrics) == 12
+    assert len(metrics) == 13
     assert {(m.seen_by, m.cadence, m.combine, m.finished) for m in metrics} == {
         (SUPERUSERS, Cadence.HOUR, Combine.TOTAL, True)
     }

@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from typing import Any
 from urllib.parse import urlencode
 
@@ -14,6 +15,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.db import DatabaseError, connection
 from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from apps.accounts.locks import hold_active_account
 from apps.partners import token_exchange
@@ -35,6 +37,7 @@ from apps.partners.tests.exchange_flow import (
 from apps.partners.tests.factories import assistant_application
 from apps.partners.tests.linking_flow import TOKEN_URL
 from apps.partners.token_exchange import find_api_token, revoke_secrets, rotate_secret
+from config import request_counters
 from config.auth import account_auth
 from config.logging import JsonFormatter
 from config.tests.broken_cache import FAULTS, Fault, broken_cache
@@ -46,7 +49,7 @@ pytestmark = pytest.mark.django_db
 INVALID_CLIENT = {"error": "invalid_client", "reason": "invalid_client"}
 MALFORMED = {"error": "invalid_request", "reason": "malformed_request"}
 BAD_TOKEN = {"error": "invalid_request", "reason": "invalid_subject_token"}
-THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
+THROTTLED = {"error": "temporarily_unavailable", "reason": "throttled"}
 
 
 @pytest.fixture
@@ -499,15 +502,69 @@ def test_each_failure_is_counted_by_its_reason(
 ) -> None:
     raw, _ = player_token()
     cases: list[tuple[Callable[[], Any], str]] = [
-        (lambda: exchange(raw, "made-up"), "invalid_client"),
-        (lambda: exchange(raw, secret, scope="x"), "invalid_request"),
-        (lambda: exchange(raw, secret, grant_type="x"), "unsupported_grant_type"),
-        (lambda: exchange("made-up", secret), "invalid_subject_token"),
+        (lambda: exchange(raw, "made-up"), "exchange_callers"),
+        (lambda: exchange(raw, None), "exchange_callers"),
+        (lambda: exchange(raw, secret, scope="x"), "token_exchanges:invalid_request"),
+        (
+            lambda: exchange(raw, secret, grant_type="x"),
+            "token_exchanges:unsupported_grant_type",
+        ),
+        (
+            lambda: exchange("made-up", secret),
+            "token_exchanges:invalid_subject_token",
+        ),
     ]
-    for request, reason in cases:
+    for request, field in cases:
         counter_store.hashes.clear()
         request()
-        assert counter_store.refusals() == {f"token_exchanges:{reason}": 1}
+        assert counter_store.refusals() == {field: 1}
+
+
+def test_an_expired_token_is_answered_like_any_bad_one_and_not_counted(
+    secret: str, counter_store: CounterStore
+) -> None:
+    """Each player's token expires in an hour, and its next use comes here."""
+    expired, _ = player_token(expires_in=-timedelta(seconds=1))
+
+    bad = exchange("made-up", secret)
+    counter_store.hashes.clear()
+    response = exchange(expired, secret)
+
+    _assert_answer(response, 400, BAD_TOKEN)
+    assert response.content == bad.content
+    for answer in (response, bad):
+        del answer["X-Request-ID"]
+    assert response.headers == bad.headers
+    assert counter_store.refusals() == {}
+
+
+def test_every_other_bad_token_is_counted(
+    secret: str, counter_store: CounterStore
+) -> None:
+    suspended = assistant_application()
+    raws = [
+        player_token(scope="profile:read")[0],
+        player_token(resource=["https://elsewhere.example.com/mcp"])[0],
+        player_token(suspended)[0],
+    ]
+    suspended.suspended_at = timezone.now()
+    suspended.save(update_fields=["suspended_at"])
+    for raw in raws:
+        counter_store.hashes.clear()
+        assert exchange(raw, secret).status_code == 400
+        assert counter_store.refusals() == {"token_exchanges:invalid_subject_token": 1}
+
+
+def test_a_limit_is_no_refused_partner_request(secret: str, settings: Any) -> None:
+    """All staff see those on the Requests tab, by their ``code``."""
+    settings.TOKEN_EXCHANGE_THROTTLE_PER_MINUTE = 0
+    settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 0
+    raw, _ = player_token()
+    for response in (exchange(raw, secret), exchange(raw, None)):
+        assert response.status_code == 429
+        names = set(request_counters._names(response.wsgi_request, response, 0.0))
+        assert "limited:partner" in names
+        assert not [name for name in names if name.startswith("partner")]
 
 
 def test_success_holds_limits_and_methods_are_no_failures(

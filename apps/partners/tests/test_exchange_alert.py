@@ -10,11 +10,13 @@ from typing import Any
 import pytest
 from celery.schedules import crontab
 from django.conf import settings
+from django.core.cache import cache
 
 from apps.operations.collectors import SECURITY_TOTALS
 from apps.operations.models import Sample
 from apps.partners import tasks
 from apps.partners.exchange_alert import check_failed_exchanges
+from apps.partners.tests.exchange_flow import send
 from config import security_counts
 from config.logging import JsonFormatter
 from config.security_counts import Kind
@@ -39,11 +41,30 @@ def _failed(
         security_counts.note(kind, reason)
 
 
-def _usual(at: datetime, value: float) -> None:
+FAILURES = SECURITY_TOTALS[Kind.TOKEN_EXCHANGES].name
+CALLERS = "security_exchange_callers"
+
+
+@pytest.fixture(autouse=True)
+def _a_cache_of_its_own() -> None:
+    cache.clear()
+
+
+def _strangers(
+    at: datetime, times: int, monkeypatch: pytest.MonkeyPatch, settings: Any
+) -> None:
+    """Requests without the server's secret, as any stranger can send."""
+    settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 1000
+    monkeypatch.setattr(security_counts, "_time", at.timestamp)
+    for _ in range(times):
+        assert send("", None).status_code == 401
+
+
+def _usual(at: datetime, value: float, metric: str = FAILURES) -> None:
     """12 earlier days that each counted ``value`` in the hour of ``at``."""
     Sample.objects.bulk_create(
         Sample(
-            metric=SECURITY_TOTALS[Kind.TOKEN_EXCHANGES].name,
+            metric=metric,
             at=at - n * timedelta(days=1),
             value=value,
         )
@@ -59,15 +80,89 @@ def test_a_jump_is_one_error_with_counts_and_reasons_only(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     _failed(NOW, 25, monkeypatch)
-    _failed(NOW, 5, monkeypatch, "invalid_client")
+    _failed(NOW, 5, monkeypatch, "invalid_request")
 
     check_failed_exchanges(NOW)
 
     assert _alerts(caplog) == [
         "The MCP server's exchange fails far more often than usual: 30 failures in "
         "the hour from 2026-03-09 12:00 UTC, with no usual range yet "
-        "(invalid_subject_token 25, invalid_client 5)."
+        "(invalid_subject_token 25, invalid_request 5)."
     ]
+
+
+def test_a_jump_of_strangers_is_an_error_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, settings: Any
+) -> None:
+    _strangers(NOW, 30, monkeypatch, settings)
+
+    check_failed_exchanges(NOW)
+    check_failed_exchanges(NOW + timedelta(minutes=15))
+
+    [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert json.loads(JsonFormatter().format(record))["message"] == (
+        "Calls to the MCP server's exchange without its secret are far more frequent "
+        "than usual: 30 in the hour from 2026-03-09 12:00 UTC, with no usual range yet."
+    )
+
+
+@pytest.mark.parametrize("strangers_first", [True, False])
+def test_a_jump_of_one_kind_never_silences_the_other(
+    strangers_first: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    settings: Any,
+) -> None:
+    def strangers() -> None:
+        _strangers(NOW, 30, monkeypatch, settings)
+
+    def failures() -> None:
+        _failed(NOW, 500, monkeypatch)
+
+    steps = [strangers, failures] if strangers_first else [failures, strangers]
+    for number, step in enumerate(steps, 1):
+        step()
+        check_failed_exchanges(NOW + number * timedelta(minutes=15))
+        assert len(_alerts(caplog)) == number
+
+    assert sum("fails far more often" in alert for alert in _alerts(caplog)) == 1
+
+
+def test_steady_strangers_never_raise_the_line_of_the_failures(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, settings: Any
+) -> None:
+    _usual(TWELVE, 1000, CALLERS)
+    _failed(NOW, 30, monkeypatch)
+    _strangers(NOW, 40, monkeypatch, settings)
+
+    check_failed_exchanges(NOW)
+
+    [alert] = _alerts(caplog)
+    assert "(invalid_subject_token 30)" in alert
+
+
+def test_steady_failures_never_raise_the_line_of_the_strangers(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, settings: Any
+) -> None:
+    _usual(TWELVE, 1000)
+    _failed(NOW, 40, monkeypatch)
+    _strangers(NOW, 30, monkeypatch, settings)
+
+    check_failed_exchanges(NOW)
+
+    [alert] = _alerts(caplog)
+    assert "without its secret" in alert
+
+
+def test_two_halves_of_a_jump_are_none(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, settings: Any
+) -> None:
+    _failed(NOW, 29, monkeypatch)
+    _strangers(NOW, 29, monkeypatch, settings)
+
+    check_failed_exchanges(NOW)
+
+    assert _alerts(caplog) == []
 
 
 def test_the_production_log_shows_the_whole_message(
@@ -141,17 +236,17 @@ def test_an_older_hour_is_not_read(
 
 
 @pytest.mark.usefixtures("sentry_on")
-def test_sentry_gets_one_issue_for_each_hour(
-    monkeypatch: pytest.MonkeyPatch,
+def test_sentry_gets_one_issue_for_each_kind_and_hour(
+    monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
     _failed(NOW, 40, monkeypatch)
+    _strangers(NOW, 40, monkeypatch, settings)
 
     check_failed_exchanges(NOW)
 
-    [event] = items("event")
-    assert event["fingerprint"] == [
-        "token-exchange-failures",
-        "2026-03-09T12:00:00+00:00",
+    assert sorted(event["fingerprint"] for event in items("event")) == [
+        ["token-exchange-callers", "2026-03-09T12:00:00+00:00"],
+        ["token-exchange-failures", "2026-03-09T12:00:00+00:00"],
     ]
 
 

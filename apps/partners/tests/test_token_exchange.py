@@ -8,6 +8,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.accounts.mfa import has_mfa
@@ -252,6 +254,24 @@ def test_it_never_outlives_the_players_token(
     assert find_api_token(exchanged.access_token) is None
 
 
+def test_it_never_outlives_the_servers_secret(
+    secret: McpServerSecret, clock: dict[str, datetime]
+) -> None:
+    token_exchange.rotate_secret()
+    clock["now"] += token_exchange.SECRET_OVERLAP - timedelta(seconds=20)
+
+    exchanged = _exchange(player_token()[0], secret)
+
+    assert exchanged.expires_in == 20
+    assert AssistantApiToken.objects.get().expires_at == clock["now"] + timedelta(
+        seconds=20
+    )
+    clock["now"] += timedelta(seconds=19)
+    assert find_api_token(exchanged.access_token) is not None
+    clock["now"] += timedelta(seconds=1)
+    assert find_api_token(exchanged.access_token) is None
+
+
 def test_no_setting_makes_it_longer(settings: Any, secret: McpServerSecret) -> None:
     settings.OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = 3600
     settings.OAUTH2_PROVIDER = {
@@ -456,3 +476,22 @@ def test_the_cleanup_deletes_expired_rows_only(
 
     assert AssistantApiToken.objects.count() == 1
     assert find_api_token(kept.access_token) is not None
+
+
+def test_the_cleanup_works_in_batches(
+    secret: McpServerSecret,
+    clock: dict[str, datetime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(token_exchange, "CLEANUP_BATCH", 2, raising=False)
+    raw, _ = player_token()
+    for _ in range(5):
+        _exchange(raw, secret)
+    clock["now"] += timedelta(seconds=60)
+
+    with CaptureQueriesContext(connection) as queries:
+        delete_expired_api_tokens()
+
+    deletes = [q for q in queries.captured_queries if q["sql"].startswith("DELETE")]
+    assert len(deletes) == 3
+    assert not AssistantApiToken.objects.exists()

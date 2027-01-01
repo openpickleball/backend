@@ -122,7 +122,7 @@ _TOKEN_REASONS: Final = (
     *("invalid_target", "unauthorized_client", "unsupported_grant_type", "other"),
 )
 _EXCHANGE_REASONS: Final = (
-    *("invalid_client", "invalid_request", "invalid_subject_token"),
+    *("invalid_request", "invalid_subject_token"),
     *("unsupported_grant_type", "other"),
 )
 # What was wrong with a URL, never the URL.
@@ -324,6 +324,7 @@ REVIEWED_METRICS: Final = {
             "failed_second_factors": "One total, never by method or Account.",
             "rate_limited": "One total of all limits, never who went over one.",
             "partner_tokens": "One total of all apps, never which one.",
+            "exchange_callers": "One total, never who called or from where.",
             "token_exchanges": "One total of OPEN's own server, never whose token.",
             "outbound": "One total, never the URL, its host, or who gave it.",
             "admin_visits": "One total, never the page or the Account.",
