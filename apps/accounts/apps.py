@@ -19,7 +19,11 @@ class AccountsConfig(AppConfig):
             forget_session_on_logout,
             lift_add_email_block,
         )
-        from apps.accounts.sign_in_methods import connect_receivers
+        from apps.accounts.sign_in_methods import (
+            connect_receivers,
+            sign_in_method_changed,
+        )
+        from apps.accounts.sign_in_notice import note_change
         from apps.accounts.social_adapter import (
             clear_extra_data,
             install_frontend_callback_urls,
@@ -66,3 +70,7 @@ class AccountsConfig(AppConfig):
         )
         # One OPEN signal for every change to how an Account signs in (#976).
         connect_receivers()
+        # And one email to the player for each action that made one.
+        sign_in_method_changed.connect(
+            note_change, dispatch_uid="apps.accounts.note_change"
+        )

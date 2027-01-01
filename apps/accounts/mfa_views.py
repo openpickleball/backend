@@ -196,6 +196,7 @@ from apps.accounts.passkeys import (
 )
 from apps.accounts.sessions import end_other_sessions, signed_in_account
 from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
+from apps.accounts.sign_in_notice import one_notice
 from apps.accounts.stages import AuthenticateStage
 from config.security_counts import Kind
 
@@ -695,8 +696,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
             ).exists()
         )
         # A savepoint: a refusal raised inside it rolls the events back
-        # before allauth turns it into its 401.
-        with transaction.atomic():
+        # before allauth turns it into its 401. One email for every passkey
+        # removed (#976): allauth sends its signal for each.
+        with transaction.atomic(), one_notice():
             for _ in passkeys:
                 record_mfa_change(account, "removed", Authenticator.Type.WEBAUTHN)
             if codes_go:

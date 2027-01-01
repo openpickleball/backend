@@ -55,6 +55,7 @@ class Ready:
     """An Account one request away from a change."""
 
     account: "_User"
+    session: HeadlessSession
     act: Callable[[], Any]
     # Values the change handles that no email may hold.
     secrets: list[str]
@@ -95,6 +96,7 @@ def _password_changed(base: str) -> Ready:
     sent = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
     return Ready(
         account,
+        session,
         lambda: session.post("account/password/change", sent),
         [PASSWORD, NEW_PASSWORD],
     )
@@ -107,7 +109,10 @@ def _password_set(base: str) -> Ready:
     session = past_passkey(base, account)
     sent = {"new_password": NEW_PASSWORD}
     return Ready(
-        account, lambda: session.post("account/password/change", sent), [NEW_PASSWORD]
+        account,
+        session,
+        lambda: session.post("account/password/change", sent),
+        [NEW_PASSWORD],
     )
 
 
@@ -117,7 +122,10 @@ def _password_reset(base: str) -> Ready:
     key = reset_key(session, account)
     sent = {"key": key, "password": NEW_PASSWORD}
     return Ready(
-        account, lambda: session.post("auth/password/reset", sent), [key, NEW_PASSWORD]
+        account,
+        session,
+        lambda: session.post("auth/password/reset", sent),
+        [key, NEW_PASSWORD],
     )
 
 
@@ -127,14 +135,17 @@ def _totp_added(base: str) -> Ready:
     secret: str = session.get(TOTP_PATH).json()["meta"]["secret"]
     code = totp_code(secret)
     return Ready(
-        account, lambda: session.post(TOTP_PATH, {"code": code}), [secret, code]
+        account,
+        session,
+        lambda: session.post(TOTP_PATH, {"code": code}),
+        [secret, code],
     )
 
 
 def _totp_removed(base: str) -> Ready:
     account = verified_account()
     session, secrets = past_mfa(base, account)
-    return Ready(account, lambda: session.delete(TOTP_PATH), secrets)
+    return Ready(account, session, lambda: session.delete(TOTP_PATH), secrets)
 
 
 def _passkey_added(base: str) -> Ready:
@@ -143,6 +154,7 @@ def _passkey_added(base: str) -> Ready:
     credential = new_passkey().register(creation_options(session))
     return Ready(
         account,
+        session,
         lambda: post_registration(session, credential, PASSKEY_NAME),
         [str(credential["id"])],
     )
@@ -151,7 +163,7 @@ def _passkey_added(base: str) -> Ready:
 def _passkey_removed(base: str) -> Ready:
     account = verified_account()
     session = past_passkey(base, account)
-    return Ready(account, lambda: remove_every_passkey(session, account), [])
+    return Ready(account, session, lambda: remove_every_passkey(session, account), [])
 
 
 def remove_every_passkey(session: HeadlessSession, account: "_User") -> Any:
@@ -162,7 +174,7 @@ def remove_every_passkey(session: HeadlessSession, account: "_User") -> Any:
 def _recovery_codes_made(base: str) -> Ready:
     account = verified_account()
     session, secrets = past_mfa(base, account)
-    return Ready(account, lambda: session.post(CODES_PATH, {}), secrets)
+    return Ready(account, session, lambda: session.post(CODES_PATH, {}), secrets)
 
 
 def _provider_connected(base: str) -> Ready:
@@ -171,6 +183,7 @@ def _provider_connected(base: str) -> Ready:
     started = redirect_to_provider(session, process="connect")
     return Ready(
         account,
+        session,
         lambda: provider_answers(session, started["Location"], uid=int(UID)),
         [UID],
     )
@@ -181,7 +194,9 @@ def _provider_disconnected(base: str) -> Ready:
     SocialAccount.objects.create(user=account, provider="dummy", uid=UID)
     session = signed_in(base, account)
     sent = {"provider": "dummy", "account": UID}
-    return Ready(account, lambda: session.delete_json(PROVIDERS_PATH, sent), [UID])
+    return Ready(
+        account, session, lambda: session.delete_json(PROVIDERS_PATH, sent), [UID]
+    )
 
 
 _READY: dict[str, Callable[[str], Ready]] = {

@@ -74,6 +74,7 @@ from apps.accounts.mfa import (
 )
 from apps.accounts.sessions import end_sessions_from_console
 from apps.accounts.sign_in_methods import report_method_removed
+from apps.accounts.sign_in_notice import one_notice
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -339,7 +340,7 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
     and the recovery codes when no method is left, each recorded as
     ``mfa.change`` with no actor; every session of the Account ends; and the
     other admins of its Organizers and Clubs hear it when the last method
-    went. Raises ``ValueError``, with nothing changed, for a blank reason,
+    went. The staff member gets one email about it (#976). Raises ``ValueError``, with nothing changed, for a blank reason,
     another kind, any other Account, or nothing to remove.
     """
     if not reason.strip():
@@ -355,7 +356,8 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
         rows = _lock_rows(account, kind)
         if not rows:
             raise ValueError(f"The Account has no {kind} method to remove.")
-        _remove_rows(account, rows, console_reason=reason.strip())
+        with one_notice():
+            _remove_rows(account, rows, console_reason=reason.strip())
         end_sessions_from_console(account.pk)
 
 

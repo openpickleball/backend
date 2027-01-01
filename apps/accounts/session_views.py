@@ -29,6 +29,10 @@ clients, ahead of allauth's URLconf.
   It answers after the sessions ended, so a session signed in to the
   Account is told it is signed out.
 
+Each change and reset that succeeds sends the player one email about
+everything it changed, once it commits (``apps.accounts.sign_in_notice``,
+#976).
+
 A refused input changes nothing and records nothing: allauth answers it
 before ``post`` runs, and ``ResetPasswordView`` answers a key that no
 longer holds under the lock the same way, before it writes anything. A
@@ -61,6 +65,7 @@ from apps.accounts.sessions import (
     sessions_by_public_id,
     signed_in_account,
 )
+from apps.accounts.sign_in_notice import one_notice
 from apps.accounts.social_adapter import (
     disconnect_providers_after_reset,
     lock_account,
@@ -235,26 +240,28 @@ class ResetPasswordView(BaseResetPasswordView):
             # The Account as read under the lock, for allauth to save.
             self.input.user = checked.user
             account = cast("_User", checked.user)
-            # Before the reset below sets the password: this reads whether
-            # the Account had one.
-            keep = provider_proven_by_session(request, account, client=self.client)
-            # A provider account someone connected with the old password
-            # goes (#176, decision 3, ADR 0151), except the one a player
-            # with no password is signed in with here (#768). Before
-            # allauth's reset, which deletes them itself, with no Audit
-            # Event, for an Account that never signed in and has no
-            # verified address (#974).
-            disconnect_providers_after_reset(account, keep=keep)
-            super().post(request, *args, **kwargs)
-            record_event(
-                action=AuditAction.PASSWORD_CHANGE,
-                actor=account,
-                target=account,
-                after={"method": "reset"},
-            )
-            # A passkey someone added with the old password goes too
-            # (#117, ADR 0056). Staff keep theirs (#466, ADR 0158).
-            remove_passkeys_after_reset(account)
+            # One email for everything this reset changes (#976).
+            with one_notice():
+                # Before the reset below sets the password: this reads whether
+                # the Account had one.
+                keep = provider_proven_by_session(request, account, client=self.client)
+                # A provider account someone connected with the old password
+                # goes (#176, decision 3, ADR 0151), except the one a player
+                # with no password is signed in with here (#768). Before
+                # allauth's reset, which deletes them itself, with no Audit
+                # Event, for an Account that never signed in and has no
+                # verified address (#974).
+                disconnect_providers_after_reset(account, keep=keep)
+                super().post(request, *args, **kwargs)
+                record_event(
+                    action=AuditAction.PASSWORD_CHANGE,
+                    actor=account,
+                    target=account,
+                    after={"method": "reset"},
+                )
+                # A passkey someone added with the old password goes too
+                # (#117, ADR 0056). Staff keep theirs (#466, ADR 0158).
+                remove_passkeys_after_reset(account)
             end_all_sessions(request, account)
             if getattr(request.user, "pk", None) == account.pk:
                 # Signed in to this Account without a user session row:

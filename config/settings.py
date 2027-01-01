@@ -2459,7 +2459,9 @@ ACCOUNT_RATE_LIMITS = {
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
 # allauth's security notification emails (password changed, email added,
 # provider account connected or removed) stay off (allauth's default, set
-# explicitly): OPEN has no templates for them (see Email).
+# explicitly). OPEN sends its own instead, one per action, with no IP address
+# or user agent: apps/accounts/sign_in_notice.py (#976, ADR 0182) and
+# apps/accounts/email_change.py (#420, ADR 0081).
 ACCOUNT_EMAIL_NOTIFICATIONS = False
 
 # Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes
