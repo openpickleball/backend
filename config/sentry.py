@@ -42,7 +42,8 @@ SQL spans and breadcrumbs carry the query text with placeholders only:
 
 import logging
 import re
-from collections.abc import Iterator, Mapping
+from array import array
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 from functools import lru_cache
 from typing import Any, Final, cast
@@ -192,45 +193,131 @@ _INPUT_VALUE: Final = re.compile(r"input_value=.*?(?=, input_type=|$)", re.MULTI
 _KEY_DETAIL: Final = re.compile(r"(Key \([^)]*\))=\([^)]*\)")
 
 
-# Longer text is cut first, so scrubbing stays cheap on any input.
+# The rules for paths run on the whole text, so they must take linear time.
+# Then longer text is cut, so the other rules stay cheap on any input.
 _MAX_TEXT: Final = 16384
+_TRUNCATED: Final = " [truncated]"
 
 
 def scrub_text(text: str) -> str:
     """Replace emails, tokens, named secrets, IP addresses, Log in with OPEN
     consent handles, rating card tokens, and the admin's path in text."""
-    # Paths go before every other rule, and before the cut: one that changed
-    # or cut off part of a path or a token would hide the rest of it.
-    return _scrub_rest(_without_private_paths(text))
-
-
-def _scrub_code_location(text: str) -> str:
-    """``scrub_text`` for a file, module, or function name, which keeps the
-    admin's path: that can be an ordinary word, such as ``operations/``, and
-    Sentry groups events by these names."""
-    return _scrub_rest(without_path_tokens(text))
-
-
-def _scrub_rest(text: str) -> str:
-    """The rules of ``scrub_text`` after the ones for paths."""
-    if len(text) > _MAX_TEXT:
-        text = text[:_MAX_TEXT] + " [truncated]"
-    # Emails first: an address on an IP host goes whole. IPv4 before
-    # IPv6, so a mapped address loses every octet.
-    text = _EMAIL.sub(FILTERED, text)
-    text = _IPV4.sub(FILTERED, text)
-    text = _BEARER.sub(lambda match: f"{match.group(1)} {FILTERED}", text)
-    text = _NAMED_SECRET.sub(lambda match: f"{match.group(1)}={FILTERED}", text)
-    text = _COLON_SECRET.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
-    text = _DETAIL.sub(f"DETAIL: {FILTERED}", text)
-    text = _INPUT_VALUE.sub(f"input_value={FILTERED}", text)
-    text = _KEY_DETAIL.sub(lambda match: f"{match.group(1)}=({FILTERED})", text)
-    return _IPV6.sub(_ipv6, text)
+    paths = _admin_paths(text)
+    if not paths:
+        return _scrub_secrets(text)
+    # The admin's path can stand in an address or a token. Written first, it
+    # would break them in parts that no rule knows. Written last, a part of
+    # it could be left where a rule took the other part. So the rules see the
+    # text as it is, and each character they keep is traced to its place.
+    return _write_admin_paths(text, paths)
 
 
 def _ipv6(match: re.Match[str]) -> str:
     found = match.group(0)
     return FILTERED if "::" in found or found.count(":") >= 5 else found
+
+
+type _Replace = Callable[[re.Match[str]], str]
+
+# In this order. An address on an IP host goes whole, so emails come first.
+# IPv4 before IPv6, so a mapped address loses every octet.
+_RULES: Final[tuple[tuple[re.Pattern[str], _Replace], ...]] = (
+    (_EMAIL, lambda match: FILTERED),
+    (_IPV4, lambda match: FILTERED),
+    (_BEARER, lambda match: f"{match.group(1)} {FILTERED}"),
+    (_NAMED_SECRET, lambda match: f"{match.group(1)}={FILTERED}"),
+    (_COLON_SECRET, lambda match: f"{match.group(1)}{FILTERED}"),
+    (_DETAIL, lambda match: f"DETAIL: {FILTERED}"),
+    (_INPUT_VALUE, lambda match: f"input_value={FILTERED}"),
+    (_KEY_DETAIL, lambda match: f"{match.group(1)}=({FILTERED})"),
+    (_IPV6, _ipv6),
+)
+
+
+def _scrub_secrets(text: str) -> str:
+    """Every rule of ``scrub_text`` but the admin's path. A file, module, or
+    function name gets only these: the path can be an ordinary word, such as
+    ``operations/``, and Sentry groups events by these names."""
+    # Paths go before every other rule, and before the cut: one that changed
+    # or cut off part of a path or a token would hide the rest of it.
+    text = without_path_tokens(text)
+    if len(text) > _MAX_TEXT:
+        text = text[:_MAX_TEXT] + _TRUNCATED
+    for pattern, replace in _RULES:
+        text = pattern.sub(replace, text)
+    return text
+
+
+def _same_start(one: str, other: str) -> int:
+    """How many characters the two have in common at their start."""
+    for at, (first, second) in enumerate(zip(one, other, strict=False)):
+        if first != second:
+            return at
+    return min(len(one), len(other))
+
+
+class _Traced:
+    """Text that knows, for each character, its place in the first text, or
+    -1 for a character that a rule wrote."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.places = array("q", range(len(text)))
+
+    def sub(self, pattern: re.Pattern[str], replace: _Replace) -> None:
+        texts: list[str] = []
+        places = array("q")
+        end = 0
+        for match in pattern.finditer(self.text):
+            found, written = match.group(0), replace(match)
+            # A rule keeps the start of what it found, such as a name.
+            kept = _same_start(found, written)
+            places += self.places[end : match.start() + kept]
+            places += array("q", [-1]) * (len(written) - kept)
+            texts += (self.text[end : match.start()], written)
+            end = match.end()
+        if texts:
+            self.text = "".join((*texts, self.text[end:]))
+            self.places = places + self.places[end:]
+
+    def cut(self) -> None:
+        if len(self.text) > _MAX_TEXT:
+            self.text = self.text[:_MAX_TEXT] + _TRUNCATED
+            self.places = self.places[:_MAX_TEXT]
+            self.places += array("q", [-1]) * len(_TRUNCATED)
+
+
+def _write_admin_paths(text: str, paths: list[tuple[int, int]]) -> str:
+    """``_scrub_secrets``, and ``/[admin]`` for each of ``paths``, also where
+    only part of one is left."""
+    traced = _Traced(text)
+    for pattern, replace in _PATH_RULES:
+        traced.sub(pattern, replace)
+    traced.cut()
+    for pattern, replace in _RULES:
+        traced.sub(pattern, replace)
+    # Places only grow, so what is left of the paths comes in their order.
+    left: dict[int, list[int]] = {}
+    number = 0
+    for at, place in enumerate(traced.places):
+        if place < 0:
+            continue
+        while number < len(paths) and paths[number][1] <= place:
+            number += 1
+        if number == len(paths):
+            break
+        if paths[number][0] <= place:
+            left.setdefault(number, []).append(at)
+    written = list(traced.text)
+    for places in left.values():
+        # A slash alone names nothing.
+        if any(written[at].isalnum() for at in places):
+            written[places[0]] = ADMIN_MARK
+            for at in places[1:]:
+                written[at] = ""
+    # Once more, for a path that only now stands alone: the word before it
+    # read as the path, and a rule took that one.
+    return without_admin_path("".join(written))
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -285,15 +372,24 @@ _SECRET_PATH: Final = re.compile(
 )
 
 
+_PATH_RULES: Final[tuple[tuple[re.Pattern[str], _Replace], ...]] = (
+    (_SIGNED_VALUE, lambda match: FILTERED),
+    (_SECRET_PATH, lambda match: f"{match.group(1)}/{FILTERED}"),
+)
+
+
 def without_path_tokens(text: str) -> str:
     """``text`` without any signed value, and with everything after the start
     of a consent path (``/api/v1/me/link-requests/<handle>``) or a rating
     card address (``/embed/v2/cards/<token>``) replaced, to the end of the
     text. What follows the address is lost with it."""
-    text = _SIGNED_VALUE.sub(FILTERED, text)
-    return _SECRET_PATH.sub(lambda match: f"{match.group(1)}/{FILTERED}", text)
+    for pattern, replace in _PATH_RULES:
+        text = pattern.sub(replace, text)
+    return text
 
 
+# What stands for the admin's path.
+ADMIN_MARK: Final = "/[admin]"
 # A slash as text can hold it: plain, or URL-encoded once or more.
 _SLASH: Final = r"(?:/|%(?:25){0,8}2F)"
 # Where a path can start without its first slash: not inside a word, but
@@ -308,8 +404,8 @@ def _admin_path_pattern(stem: str) -> re.Pattern[str]:
 
     With its first slash it always counts. Without it, as in Django's
     ``NoReverseMatch``, an ordinary word such as ``admin`` counts only before
-    a slash. A stem with a hyphen or a digit is no ordinary word, so it
-    counts alone too.
+    a slash. A stem with a hyphen, an underscore, or a digit is no ordinary
+    word, so it counts alone too.
     """
     # NoReverseMatch quotes a route as a regular expression, and a repr of it
     # doubles each backslash. The number of them is bounded, so long text
@@ -319,7 +415,7 @@ def _admin_path_pattern(stem: str) -> re.Pattern[str]:
         for segment in stem.split("/")
     )
     end = r"(?![\w-])"
-    if re.search("[A-Za-z]", stem) and re.search("[0-9-]", stem):
+    if re.search("[A-Za-z]", stem) and re.search("[0-9_-]", stem):
         pattern = rf"(?:{_SLASH}|{_PATH_START}){path}{end}()"
     else:
         # A page can have the same ordinary name: with the admin at
@@ -334,9 +430,8 @@ def _admin_path_pattern(stem: str) -> re.Pattern[str]:
     return re.compile(pattern, re.IGNORECASE)
 
 
-def without_admin_path(text: str) -> str:
-    """``text`` with the admin's path (``ADMIN_URL``, ADR 0045) replaced by
-    ``/[admin]``.
+def _admin_paths(text: str) -> list[tuple[int, int]]:
+    """Where the admin's path (``ADMIN_URL``, ADR 0045) stands in ``text``.
 
     Settings are read only once Django has loaded them: gunicorn's master
     formats its own lines before any settings exist, and Sentry starts while
@@ -344,20 +439,29 @@ def without_admin_path(text: str) -> str:
     """
     try:
         if not settings.configured:
-            return text
+            return []
         admin_url = str(getattr(settings, "ADMIN_URL", "") or "")
     except (ImproperlyConfigured, AttributeError):
-        return text
+        return []
     stem = admin_url.strip("/")
     if not stem:
-        return text
-    return _admin_path_pattern(stem).sub(r"/[admin]\1", text)
+        return []
+    return [
+        (match.start(), match.start(1))
+        for match in _admin_path_pattern(stem).finditer(text)
+    ]
 
 
-def _without_private_paths(text: str) -> str:
-    # The admin's path last: written over part of a consent path or a rating
-    # card address, it would hide the secret in it.
-    return without_admin_path(without_path_tokens(text))
+def without_admin_path(text: str) -> str:
+    """``text`` with the admin's path written ``/[admin]``, and no other
+    change. Never use the result as the input of ``scrub_text``: the mark can
+    stand in an address or a token, which its rules then no longer know."""
+    parts: list[str] = []
+    end = 0
+    for start, stop in _admin_paths(text):
+        parts += (text[end:start], ADMIN_MARK)
+        end = stop
+    return "".join((*parts, text[end:]))
 
 
 def _without_query(url: str) -> str:
@@ -366,8 +470,8 @@ def _without_query(url: str) -> str:
     except ValueError:
         return FILTERED
     if not parts.scheme:
-        return _without_private_paths(url)
-    return _without_private_paths(f"{parts.scheme}://{parts.netloc}{parts.path}")
+        return without_path_tokens(url)
+    return without_path_tokens(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
 def _origin(url: object) -> str:
@@ -424,7 +528,7 @@ def _span_name(name: str, attributes: Mapping[str, Any]) -> str:
 def _scrub_attribute(key: str, value: Any) -> Any:
     """Scrub the value of a span's or a log's attribute."""
     if key.startswith("code.") and isinstance(value, str):
-        return _scrub_code_location(value)
+        return _scrub_secrets(value)
     return _scrub(value)
 
 
@@ -445,9 +549,9 @@ def _span_attribute(
     if key == "url.full" and isinstance(value, str):
         if str(attributes.get("sentry.op") or "").startswith("http.client"):
             return True, _origin(value)
-        return True, _without_query(value)
+        return True, without_admin_path(_without_query(value))
     if key == "url.path" and isinstance(value, str):
-        return True, _without_private_paths(value)
+        return True, without_admin_path(without_path_tokens(value))
     return True, _scrub_attribute(key, value)
 
 
@@ -514,7 +618,7 @@ def scrub_event(event: Event) -> Event:
         for key in _CODE_KEYS:
             if isinstance(given.get(key), str):
                 # _scrub made this frame, so it is a dict.
-                cast(dict[str, Any], frame)[key] = _scrub_code_location(given[key])
+                cast(dict[str, Any], frame)[key] = _scrub_secrets(given[key])
     if isinstance(request, dict):
         scrubbed["request"] = _scrub_request(request)
     if isinstance(breadcrumbs, dict) and isinstance(breadcrumbs.get("values"), list):

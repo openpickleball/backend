@@ -132,6 +132,13 @@ def test_what_goes_without_an_admin_path_goes_with_one(stem: str) -> None:
                 assert secret not in after, text
 
 
+@override_settings(ADMIN_URL="example/")
+def test_a_path_after_an_address_with_the_same_word_is_written_too() -> None:
+    # The same word twice in a row reads as the path and a page's name. Here
+    # the first one is part of an address.
+    assert scrub_text("robin@quill.example/example/x") == f"{F}/[admin]/x"
+
+
 @override_settings(ADMIN_URL="staff_panel/")
 @pytest.mark.parametrize(
     "text", ["{'path': 'staff_panel'}", "at staff_panel", "'staff_panel/login/'"]

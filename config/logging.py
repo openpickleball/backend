@@ -124,9 +124,10 @@ class SafeRecordFilter(logging.Filter):
     record was made.
 
     The message is not finished here. Emails, tokens, secrets, IP addresses,
-    and the admin path are still in it, and ``config.sentry.before_send_log``
-    removes them with ``scrub_text``, which must run once: on its own output
-    it can remove more. So never use this filter without that hook.
+    consent handles, rating card tokens, and the admin path are still in it.
+    ``config.sentry.before_send_log`` removes them all with ``scrub_text``,
+    which must run once: on its own output it can remove more. So never use
+    this filter without that hook.
 
     It is for Sentry's logs handler (``config.sentry.init_sentry``), which
     reads a record's arguments, extras, and exception. A handler's filter may
