@@ -24,6 +24,9 @@ Logs must never hold personal data or secrets (ADR 0009):
 
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
 the task context from the Celery signal receivers in ``config/celery.py``.
+A Sentry log holds the same message and the same fields, except ``time``
+and ``stack`` (#956, ADR 0183): ``SafeRecordFilter`` makes both from
+``safe_message`` and ``context_fields``, which the formatter uses too.
 Nothing here loads Django settings: gunicorn's master imports this module
 through ``gunicorn.conf.py``. The admin path is read only from settings
 Django has already loaded.
@@ -38,7 +41,7 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TextIO
+from typing import Final, TextIO
 
 from config.sentry import FILTERED, scrub_text, without_path_tokens
 
@@ -58,6 +61,8 @@ request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 task_context: ContextVar[TaskContext | None] = ContextVar("task_context", default=None)
 
 _QUERY = re.compile(r"\?\S*")
+# The text of a Sentry log whose record could not be read.
+UNREADABLE: Final = "[unreadable log record]"
 
 
 class JsonFormatter(logging.Formatter):
@@ -70,30 +75,93 @@ class JsonFormatter(logging.Formatter):
             ),
             "level": record.levelname,
             "logger": record.name,
-            "message": scrub_text(
-                without_path_tokens(_without_admin_path(_message(record)))
-            ),
+            "message": safe_message(record),
+            **context_fields(record),
         }
-        current_request = request_id.get()
-        if current_request:
-            entry["request_id"] = current_request
-        task = task_context.get()
-        if task is not None:
-            entry["task_name"] = task.task_name
-            entry["task_id"] = task.task_id
-            if task.queue:
-                entry["queue"] = task.queue
-        status_code = getattr(record, "status_code", None)
-        if isinstance(status_code, int) and not isinstance(status_code, bool):
-            entry["status_code"] = status_code
         if record.exc_info and record.exc_info[0] is not None:
-            exc_type, _, tb = record.exc_info
-            entry["exc_type"] = exc_type.__name__
             entry["stack"] = [
                 f"{frame.filename}:{frame.lineno} in {frame.name}"
-                for frame in traceback.extract_tb(tb)
+                for frame in traceback.extract_tb(record.exc_info[2])
             ]
         return json.dumps(entry)
+
+
+def safe_message(record: logging.LogRecord) -> str:
+    """The record's message without exception text, the private admin path,
+    path tokens, emails, tokens, secrets, and IP addresses. The runtime line
+    and the Sentry log of a record both use it."""
+    return scrub_text(without_path_tokens(_without_admin_path(_message(record))))
+
+
+def context_fields(record: logging.LogRecord) -> dict[str, str | int]:
+    """The request or task a record was logged in, its status code, and its
+    exception's class, each only when there is one. The runtime line and the
+    Sentry log of a record both hold them. ``config.sentry`` names the same
+    fields in ``_KEPT_LOG_ATTRIBUTES``, so a new one goes in both."""
+    fields: dict[str, str | int] = {}
+    current_request = request_id.get()
+    if current_request:
+        fields["request_id"] = current_request
+    task = task_context.get()
+    if task is not None:
+        fields["task_name"] = task.task_name
+        fields["task_id"] = task.task_id
+        if task.queue:
+            fields["queue"] = task.queue
+    status_code = getattr(record, "status_code", None)
+    if isinstance(status_code, int) and not isinstance(status_code, bool):
+        fields["status_code"] = status_code
+    if record.exc_info and record.exc_info[0] is not None:
+        fields["exc_type"] = record.exc_info[0].__name__
+    return fields
+
+
+class SafeRecordFilter(logging.Filter):
+    """Gives its handler a new record with only what a runtime line may hold
+    (#956, ADR 0183): the safe message, the context fields, and where and
+    when the record was made.
+
+    It is for Sentry's logs handler (``config.sentry.init_sentry``), which
+    reads a record's arguments, extras, and exception. A handler's filter may
+    return another record, which only that handler gets. The given record
+    never changes, since Sentry's events and breadcrumbs read it next.
+    """
+
+    _KEPT = (
+        "levelname",
+        "created",
+        "msecs",
+        "relativeCreated",
+        "thread",
+        "threadName",
+        "process",
+        "processName",
+    )
+
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord:
+        fields: dict[str, str | int]
+        try:
+            message, fields = safe_message(record), context_fields(record)
+        except Exception:
+            # Sentry calls its handler outside its own error capture, so an
+            # error here would reach the code that logged. Nothing of such a
+            # record can be trusted to be safe, so a fixed text stands in.
+            message, fields = UNREADABLE, {}
+        safe = logging.LogRecord(
+            record.name,
+            record.levelno,
+            record.pathname,
+            record.lineno,
+            message,
+            (),
+            None,
+            func=record.funcName,
+        )
+        for name in self._KEPT:
+            setattr(safe, name, getattr(record, name))
+        for name, value in fields.items():
+            setattr(safe, name, value)
+        return safe
 
 
 class _ClassName(str):
