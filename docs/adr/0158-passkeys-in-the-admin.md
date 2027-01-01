@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-23
-- Amended by: [ADR 0182](0182-email-players-when-their-sign-in-methods-change.md) (a change of a staff member's password or two-factor methods now emails them)
+- Amended by: [ADR 0182](0182-email-players-when-their-sign-in-methods-change.md) (a change of a staff member's two-factor methods now emails them)
 
 This is the decision issue #466 asks for. The project owner accepted it on 2026-12-24, with option B below, and #466 built it the same day. `ADMIN_WEBAUTHN_ORIGIN` is empty by default. Until production sets it, the admin takes codes only, as the Context section describes. The user verification and password reset rules for staff apply without it. The runbook's section "A staff member lost their two-factor method" covers a lockout. It amends [ADR 0045](0045-harden-the-admin.md) (a passkey opens the admin and allows a staff grant), [ADR 0056](0056-passkeys.md) (one more origin, for staff only; a staff Account's passkey steps always need user verification; and a password reset keeps its passkeys), and [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (what it says of that reset). [ADR 0063](0063-api-hosts-routes-and-admin.md) stays: the admin answers on `api.openpb.org` only.
 
