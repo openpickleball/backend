@@ -29,6 +29,7 @@ from apps.audit.models import AuditEvent
 from apps.clubs import review_emails as module
 from apps.clubs.models import MemberRole, OrganizerRereview, RereviewTrigger
 from apps.clubs.review_emails import (
+    ADDED_ADMINS_TOLD_A_DAY,
     REVIEWS_TOLD_A_DAY,
     ReviewEmailsFailed,
     render_review_email,
@@ -496,6 +497,54 @@ def test_reviews_opened_by_flags_go_first_and_the_oldest_of_them() -> None:
         f"Review needed: organizer {added.organizer.public_code}",
     ]
     assert app.is_open
+
+
+def test_reviews_with_no_flags_take_half_of_the_day_at_most(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    moderator()
+    for _ in range(ADDED_ADMINS_TOLD_A_DAY + 1):
+        open_rereview_row(flag_count=None)
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert tell_moderators(NOON) == ADDED_ADMINS_TOLD_A_DAY
+        assert tell_moderators(NOON + timedelta(minutes=15)) == 0
+
+    [message] = caplog.messages
+    assert "waiting for a later day: 1 " in message
+
+    assert tell_moderators(NOON + timedelta(days=1)) == 1
+
+
+def test_a_second_telling_about_one_review_counts_too() -> None:
+    """Five added admins, then flags on all of them: the day is used up, and
+    the flags never free a place for a sixth added admin."""
+    moderator()
+    for _ in range(ADDED_ADMINS_TOLD_A_DAY):
+        open_rereview_row(flag_count=None)
+    assert tell_moderators(NOON) == ADDED_ADMINS_TOLD_A_DAY
+    OrganizerRereview.objects.update(flag_count=3)
+    open_rereview_row(flag_count=None)
+    later = NOON + timedelta(minutes=15)
+
+    assert tell_moderators(later) == ADDED_ADMINS_TOLD_A_DAY
+    open_rereview_row(flag_count=3)
+    assert tell_moderators(later + timedelta(minutes=15)) == 0
+
+    assert tell_moderators(NOON + timedelta(days=1)) == 2
+
+
+def test_one_telling_of_both_causes_counts_once() -> None:
+    moderator()
+    for _ in range(ADDED_ADMINS_TOLD_A_DAY):
+        open_rereview_row(flag_count=None)
+    OrganizerRereview.objects.update(flag_count=3)
+    assert tell_moderators(NOON) == ADDED_ADMINS_TOLD_A_DAY
+    for _ in range(ADDED_ADMINS_TOLD_A_DAY):
+        open_rereview_row(flag_count=None)
+
+    # They have flags, so five with none still have their places.
+    assert tell_moderators(NOON + timedelta(minutes=15)) == ADDED_ADMINS_TOLD_A_DAY
 
 
 # Nobody to tell

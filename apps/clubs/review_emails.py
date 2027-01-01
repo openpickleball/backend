@@ -23,9 +23,12 @@ the Organizer under review, the application's owner, and the members of its
 owning Organizer. Nobody else is told: no Organizer, no partner, no
 notification, and no webhook event.
 
-At most ``REVIEWS_TOLD_A_DAY`` reviews are told on a UTC day. The others
-wait for a later day and are never dropped. Reviews that flags opened go
-before those an added admin opened, each kind oldest first. The emails
+Moderators are told at most ``REVIEWS_TOLD_A_DAY`` times on a UTC day, a
+second telling about one review included. At most
+``ADDED_ADMINS_TOLD_A_DAY`` of them are about a review with no flags, which
+only an added admin opened, so these cannot hold a review with flags back
+until the next day. The others wait for a later day and are never dropped.
+Reviews with flags go first, then the rest, each oldest first. The emails
 count toward the daily email budget and never wait for it. Two runs at once
 can pass the bound by a few, and never tell of one review twice.
 
@@ -54,7 +57,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 from redis.exceptions import RedisError
 
@@ -75,9 +78,11 @@ logger = logging.getLogger(__name__)
 
 REVIEW_OPENED: Final = "clubs/email/review_opened"
 
-# How many reviews moderators are told of on one UTC day, so a day's emails
-# are at most this many for each moderator (ADR 0184).
+# How many times moderators are told of a review on one UTC day, so a day's
+# emails are at most this many for each moderator (ADR 0184).
 REVIEWS_TOLD_A_DAY: Final = 10
+# How many of them may be about a review that has no flags.
+ADDED_ADMINS_TOLD_A_DAY: Final = 5
 
 _VIEW_REREVIEW: Final = "clubs.view_organizerrereview"
 _VIEW_APPLICATION_REVIEW: Final = "partners.view_applicationreview"
@@ -156,10 +161,12 @@ def tell_moderators(now: datetime | None = None) -> int:
     The soft time limit is raised at once.
     """
     now = now or timezone.now()
-    left = REVIEWS_TOLD_A_DAY - _told_on_day_of(now)
+    all_told, added_told = _told_on_day_of(now)
+    left = REVIEWS_TOLD_A_DAY - all_told
+    added_left = ADDED_ADMINS_TOLD_A_DAY - added_told
     told = nobody = waiting = failed = 0
-    for kind, pk in _untold():
-        if left <= 0:
+    for kind, pk, has_flags in _untold():
+        if left <= 0 or (not has_flags and added_left <= 0):
             waiting += 1
             continue
         try:
@@ -178,6 +185,8 @@ def tell_moderators(now: datetime | None = None) -> int:
         if outcome is _Outcome.TOLD:
             told += 1
             left -= 1
+            if not has_flags:
+                added_left -= 1
         elif outcome is _Outcome.NOBODY:
             nobody += 1
     if nobody and _first_today("nobody", now):
@@ -185,23 +194,24 @@ def tell_moderators(now: datetime | None = None) -> int:
     if waiting and _first_today("waiting", now):
         logger.error(
             "Open reviews waiting for a later day: %d (moderators are told of "
-            "at most %d a day).",
+            "at most %d a day, and of at most %d that only an added admin opened).",
             waiting,
             REVIEWS_TOLD_A_DAY,
+            ADDED_ADMINS_TOLD_A_DAY,
         )
     if failed:
         raise ReviewEmailsFailed(failed)
     return told
 
 
-def _untold() -> list[tuple[type[_Review], int]]:
-    """Each open review with something untold, in the order to tell them:
-    those that flags opened first, then the oldest first."""
+def _untold() -> list[tuple[type[_Review], int, bool]]:
+    """Each open review with something untold, and whether it has flags, in
+    the order to tell them: those with flags first, then the oldest first."""
     found: list[tuple[bool, datetime, int, type[_Review]]] = [
-        (trigger == RereviewTrigger.ADMIN_ADDED, opened_at, pk, OrganizerRereview)
-        for trigger, opened_at, pk in OrganizerRereview.objects.filter(
+        (flag_count is None, opened_at, pk, OrganizerRereview)
+        for flag_count, opened_at, pk in OrganizerRereview.objects.filter(
             _UNTOLD[OrganizerRereview]
-        ).values_list("trigger", "opened_at", "pk")
+        ).values_list("flag_count", "opened_at", "pk")
     ]
     found += [
         (False, opened_at, pk, ApplicationReview)
@@ -210,19 +220,28 @@ def _untold() -> list[tuple[type[_Review], int]]:
         ).values_list("opened_at", "pk")
     ]
     found.sort(key=lambda row: row[:3])
-    return [(kind, pk) for _later, _opened_at, pk, kind in found]
+    return [(kind, pk, not no_flags) for no_flags, _opened_at, pk, kind in found]
 
 
-def _told_on_day_of(now: datetime) -> int:
-    """How many reviews were told on the UTC day of ``now``, closed ones
-    included."""
+def _told_on_day_of(now: datetime) -> tuple[int, int]:
+    """How many times moderators were told on the UTC day of ``now``, closed
+    reviews included, and how many of those were about a review with no
+    flags then."""
     start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    return sum(
-        kind.objects.filter(
-            moderators_told_at__gte=start, moderators_told_at__lt=start + _DAY
-        ).count()
-        for kind in (OrganizerRereview, ApplicationReview)
+    first = Q(moderators_told_at__gte=start, moderators_told_at__lt=start + _DAY)
+    later = Q(flags_told_at__gte=start, flags_told_at__lt=start + _DAY)
+    # Both times are the same when one telling named both causes.
+    apart = Q(flags_told_at__gt=F("moderators_told_at"))
+    rereviews = OrganizerRereview.objects.all()
+    added = Q(trigger=RereviewTrigger.ADMIN_ADDED) & (
+        Q(flags_told_at__isnull=True) | apart
     )
+    every = (
+        rereviews.filter(first).count()
+        + rereviews.filter(later & apart).count()
+        + ApplicationReview.objects.filter(first).count()
+    )
+    return every, rereviews.filter(first & added).count()
 
 
 def _tell(kind: type[_Review], pk: int, now: datetime) -> _Outcome:
