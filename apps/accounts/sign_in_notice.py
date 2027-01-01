@@ -7,11 +7,12 @@ queues nothing. An action that makes several changes runs inside
 ``one_notice()``, and then sends one email that lists them all.
 
 The callback reads the Account again and writes to its login address as it
-is then. It sends nothing to a missing or inactive Account. For a change
-OPEN staff made, it also needs that address verified: staff can set a
-password on an Account whose address was never shown to be the player's
-(ADR 0081). Every other change came from a session signed in to the
-Account, or from a key mailed to that address.
+is then. It sends nothing to a missing or inactive Account, or to an address
+the Account has not verified (ADR 0081): staff can mistype a new login
+address while the player's sessions stay signed in, so a signed-in session
+does not show that the address is the player's. A password reset is the
+one exception, with everything it changed: its key was mailed to that
+address.
 
 The email names what changed, when, in UTC to the minute, and OPEN's
 security contact as plain text. It holds no link, secret, code, IP address,
@@ -127,9 +128,9 @@ def send_sign_in_notice(
         if account is None or not account.is_active:
             return
         address = str(account.email)
-        if any(change.by_staff for change in changes) and not _is_verified(
-            account_id, address
-        ):
+        # A reset's key was mailed to this address.
+        reset = any(c.change is SignInMethodChange.PASSWORD_RESET for c in changes)
+        if not reset and not _is_verified(account_id, address):
             return
         queue_email(
             render_sign_in_notice(address, changes, at=at), template=SIGN_IN_CHANGED

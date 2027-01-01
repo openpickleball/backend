@@ -463,8 +463,23 @@ def test_the_email_goes_to_the_login_address_at_commit(
         _report(account, C.PASSWORD_CHANGED)
         account.email = "sign.in.moved@example.org"
         account.save()
+        EmailAddress.objects.create(user=account, email=account.email, verified=True)
 
     assert (SIGN_IN_CHANGED, "sign.in.moved@example.org") in queued
+
+
+@pytest.mark.parametrize("base", [APP, BROWSER])
+def test_a_reset_is_mailed_to_the_address_that_got_its_key(base: str) -> None:
+    change = ready("password_reset", base)
+    stored_passkey(change.account)
+    EmailAddress.objects.filter(user=change.account).update(verified=False)
+    mail.outbox.clear()
+
+    change.act()
+
+    message = _only_mail()
+    assert message.to == [change.account.email]
+    assert _lines(message) == ["Your password was reset.", "A passkey was removed."]
 
 
 def test_an_inactive_account_gets_no_email(

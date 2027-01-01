@@ -340,8 +340,9 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
     and the recovery codes when no method is left, each recorded as
     ``mfa.change`` with no actor; every session of the Account ends; and the
     other admins of its Organizers and Clubs hear it when the last method
-    went. The staff member gets one email about it (#976). Raises ``ValueError``, with nothing changed, for a blank reason,
-    another kind, any other Account, or nothing to remove.
+    went. The Account gets one email about it, if it is active and its login
+    address is verified (#976). Raises ``ValueError``, with nothing changed,
+    for a blank reason, another kind, any other Account, or nothing to remove.
     """
     if not reason.strip():
         raise ValueError("Give a reason. It is stored in the audit log.")
