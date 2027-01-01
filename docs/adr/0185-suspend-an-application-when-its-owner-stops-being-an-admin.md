@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2027-01-01
-- Amends: [ADR 0048](0048-account-deletion.md) (deleting an Account also suspends the applications it registered for an Organizer it was an admin of), [ADR 0064](0064-organizer-and-application-vetting.md) (one suspension has no moderator), and [ADR 0113](0113-partner-client-secret-rotation.md) (the owner rotates and revokes a secret only while it is an admin of the owning Organizer)
+- Amends: [ADR 0048](0048-account-deletion.md) (deleting an Account also suspends the applications it registered for an Organizer it was an admin of), [ADR 0064](0064-organizer-and-application-vetting.md) (one suspension has no moderator), [ADR 0057](0057-organizer-and-club-admin-security.md) (its notice also goes to the admin who made the change), and [ADR 0113](0113-partner-client-secret-rotation.md) (the owner rotates and revokes a secret only while it is an admin of the owning Organizer)
 
 This answers part of issue #978.
 
@@ -29,12 +29,12 @@ What does not change: an application that another admin registered, one the Orga
 - An Organizer that removes the person who set up its integration stops that integration. This is meant. The security notice says so, and says to write to OPEN.
 - An admin who is demoted and promoted again still needs a moderator to lift the suspension.
 - Deactivating an Account, or an admin who removes their two-factor method, suspends nothing: the membership is still there. Such an owner still cannot change the application.
-- A platform application goes on after its owner deletes their Account, as before. Moderators can suspend it.
+- This rule is for the applications an Organizer owns. A platform application has no owning Organizer, so it stays approved when its owner's Account is deleted. A moderator can suspend it.
 - Changing a membership now also locks the applications that the Organizer owns and that person registered, after the Organizer and the membership row.
 
 ## Alternatives considered
 
-- **Move the application to another admin.** Rejected. The former admin still knows the secret, and the new owner never accepted the sharing rules.
+- **Move the application to another admin.** Rejected. The person who registers an application accepts the sharing rules and holds its secret. A new owner has done neither, so they register their own.
 - **Revoke it.** Rejected. Revocation is permanent and voids waiting matches. A demotion can be a mistake.
 - **Check the membership at each request.** Rejected. Every token check would read two more tables, and the state would show nowhere.
-- **Only tell a moderator.** Rejected. The application would act until someone reads the email.
+- **Only tell a moderator.** Rejected. Who acts for an Organizer is its admins' decision, and it takes effect at once.

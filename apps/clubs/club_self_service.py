@@ -111,7 +111,8 @@ CREATE_LIMIT_MESSAGE: Final = (
     "This account is already an admin of as many clubs as it may create."
 )
 OPEN_INVITES_MESSAGE: Final = (
-    "This club has too many open invites. Wait until some are accepted or expire."
+    "This club has too many open invites. Cancel one, or wait until some are "
+    "accepted or expire."
 )
 LAST_ADMIN_MESSAGE: Final = (
     "A club must keep at least one admin with two-factor authentication."

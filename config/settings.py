@@ -2577,7 +2577,8 @@ SESSION_COOKIE_AGE = 14 * 86400
 # request rarely writes.
 SESSION_SEEN_REFRESH_SECONDS = 3600
 # New device detection (#100, ADR 0047): a completed login from a browser
-# or app whose signed marker does not show the Account sends one email.
+# or app whose signed marker does not show the Account is told by email. An
+# Account gets one such email an hour: later sign-ins are told together.
 # The browser keeps the marker in this cookie, the app in its
 # X-Device-Token header, each refused after SIGN_IN_DEVICE_COOKIE_DAYS
 # (unset or empty gives 365). HttpOnly and SameSite Lax; with DEBUG off,

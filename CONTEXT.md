@@ -180,7 +180,7 @@ A Partner Application's own ID for one Player, so the application can name that 
 _Avoid_: mapping (in code), external ID (that is another system's ID for a Player, keyed by source).
 
 **Link Consent**:
-A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page for a request made before the application's latest linking approval records none. It ends when the player removes the app (a **Linked App**), when the Account or the application is deleted, and when a moderator suspends or revokes the application or withdraws its linking approval. Backend: `partners.LinkConsent`.
+A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page for a request made before the application's latest linking approval records none. It ends when the player removes the app (a **Linked App**), when the Account or the application is deleted, and when the application is suspended or revoked or a moderator withdraws its linking approval. Backend: `partners.LinkConsent`.
 _Avoid_: grant (an OAuth authorization code), authorization, permission.
 
 **Linked App**:

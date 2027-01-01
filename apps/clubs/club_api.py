@@ -674,8 +674,10 @@ def remove_club_admin(
 
     ``player`` is the admin's player OPEN Code; one that is not an admin
     of this Club gets the same 404 as an unknown code. 409 when it would
-    leave the Club with no admin with two-factor authentication. The invites that admin sent to this
-    Club stop working.
+    leave the Club with no admin with two-factor authentication. The
+    invites that admin sent to this Club stop working, and the
+    removed person cannot accept an invite to it that was open at the
+    removal. A new invite works.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again

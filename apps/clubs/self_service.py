@@ -178,7 +178,8 @@ CREATE_LIMIT_MESSAGE: Final = (
     "This account is already an admin of as many organizers as it may create."
 )
 OPEN_INVITES_MESSAGE: Final = (
-    "This organizer has too many open invites. Wait until some are accepted or expire."
+    "This organizer has too many open invites. Cancel one, or wait until some are "
+    "accepted or expire."
 )
 LAST_ADMIN_MESSAGE: Final = (
     "An organizer must keep at least one admin with two-factor authentication."

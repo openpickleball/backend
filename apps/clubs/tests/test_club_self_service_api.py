@@ -482,7 +482,8 @@ def test_open_invites_past_the_cap_are_409(settings: Any) -> None:
     assert response.status_code == 409
     assert response.json()["code"] == "open_invites_limit"
     assert response.json()["message"] == (
-        "This club has too many open invites. Wait until some are accepted or expire."
+        "This club has too many open invites. Cancel one, or wait until some are "
+        "accepted or expire."
     )
 
 

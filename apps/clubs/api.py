@@ -684,6 +684,10 @@ def change_organizer_member_role(
     would leave the Organizer with no admin with two-factor
     authentication.
 
+    When an admin stops being one, each approved application of this
+    Organizer that they registered is suspended, until a moderator lifts
+    it.
+
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
     (`auth/2fa/reauthenticate` with a code, or
@@ -718,6 +722,13 @@ def remove_organizer_member(
     of this Organizer gets the same 404 as an unknown code. 409 when it
     would leave the Organizer with no admin with two-factor
     authentication.
+
+    When an admin stops being one, each approved application of this
+    Organizer that they registered is suspended, until a moderator lifts
+    it.
+    The invites that person sent stop working, and they cannot
+    accept an invite to this Organizer that was open at the removal. A new
+    invite works.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again

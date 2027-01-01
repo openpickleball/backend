@@ -475,7 +475,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/ApplicationStatus",
-            "description": "`active`: approved and not suspended or revoked; it names the Club while it is also approved to submit matches directly. `pending`: it may not act: not approved, or still in the sandbox. `suspended`: suspended by a moderator, so it may not act. `revoked`: revoked by a moderator. The grant of one that may not act does nothing, and stays listed until it is removed."
+            "description": "`active`: approved and not suspended or revoked; it names the Club while it is also approved to submit matches directly. `pending`: it may not act: not approved, or still in the sandbox. `suspended`: suspended, by a moderator or because its owner is no longer an admin of the Organizer that owns it, so it may not act. `revoked`: revoked by a moderator. The grant of one that may not act does nothing, and stays listed until it is removed."
           }
         },
         "required": [
@@ -8109,7 +8109,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/ApplicationStatus",
-            "description": "`active`: approved and not suspended or revoked; it acts for the Organizer while the Organizer is verified, within its scopes. `pending`: it may not act yet: not approved, its approval was rejected, or it is still in the sandbox. `suspended`: approved, but suspended by a moderator, so it may not act. `revoked`: revoked by a moderator; it never acts again. A suspended or revoked application stays listed, with its grant, until the grant is removed."
+            "description": "`active`: approved and not suspended or revoked; it acts for the Organizer while the Organizer is verified, within its scopes. `pending`: it may not act yet: not approved, its approval was rejected, or it is still in the sandbox. `suspended`: approved, but suspended, by a moderator or because its owner is no longer an admin of the Organizer that owns it, so it may not act. `revoked`: revoked by a moderator; it never acts again. A suspended or revoked application stays listed, with its grant, until the grant is removed."
           }
         },
         "required": [
@@ -15183,7 +15183,7 @@
   "paths": {
     "/api/v1/accounts/me": {
       "delete": {
-        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, clubs, estimated rating, privacy settings, sessions, two-factor\nmethods,\norganizer memberships, and club roles go. Matches you played stay in\nthe ledger, with your player shown as \"Deleted player\" with no code, so\nother players' ratings do not change. Every session of the Account\nends, this one included. The same email address can sign up again\nafterwards. A staff or superuser Account gets 409. An Account that\nmust use two-factor authentication sets up a method first (403\n`mfa_required`).",
+        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, clubs, estimated rating, privacy settings, sessions, two-factor\nmethods,\norganizer memberships, and club roles go. Matches you played stay in\nthe ledger, with your player shown as \"Deleted player\" with no code, so\nother players' ratings do not change. Every session of the Account\nends, this one included. The same email address can sign up again\nafterwards. Each approved application that you registered for an\norganizer you are an admin of is suspended. A staff or superuser\nAccount gets 409. An Account that\nmust use two-factor authentication sets up a method first (403\n`mfa_required`).",
         "operationId": "delete_current_account",
         "parameters": [],
         "responses": {
@@ -16339,7 +16339,7 @@
     },
     "/api/v1/clubs/{code}/admins/{player}": {
       "delete": {
-        "description": "Remove an admin, yourself included. For a Club admin with MFA.\n\n``player`` is the admin's player OPEN Code; one that is not an admin\nof this Club gets the same 404 as an unknown code. 409 when it would\nleave the Club with no admin with two-factor authentication. The invites that admin sent to this\nClub stop working.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Remove an admin, yourself included. For a Club admin with MFA.\n\n``player`` is the admin's player OPEN Code; one that is not an admin\nof this Club gets the same 404 as an unknown code. 409 when it would\nleave the Club with no admin with two-factor authentication. The\ninvites that admin sent to this Club stop working, and the\nremoved person cannot accept an invite to it that was open at the\nremoval. A new invite works.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "remove_club_admin",
         "parameters": [
           {
@@ -17274,7 +17274,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `open_invites_limit`: there are too many open invites. Code `club_taken_down`: OPEN moderators took this Club down.",
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites. Cancel one, or wait until some are accepted or expire. Code `club_taken_down`: OPEN moderators took this Club down.",
             "x-error-codes": [
               "open_invites_limit",
               "club_taken_down"
@@ -30536,7 +30536,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites. Cancel one, or wait until some are accepted or expire.",
             "x-error-codes": [
               "open_invites_limit"
             ]
@@ -31023,7 +31023,7 @@
     },
     "/api/v1/organizer/organizers/{code}/members/{player}": {
       "delete": {
-        "description": "Remove a member, yourself included. For an admin member with MFA.\n\n``player`` is the member's player OPEN Code; one that is not a member\nof this Organizer gets the same 404 as an unknown code. 409 when it\nwould leave the Organizer with no admin with two-factor\nauthentication.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Remove a member, yourself included. For an admin member with MFA.\n\n``player`` is the member's player OPEN Code; one that is not a member\nof this Organizer gets the same 404 as an unknown code. 409 when it\nwould leave the Organizer with no admin with two-factor\nauthentication.\n\nWhen an admin stops being one, each approved application of this\nOrganizer that they registered is suspended, until a moderator lifts\nit.\nThe invites that person sent stop working, and they cannot\naccept an invite to this Organizer that was open at the removal. A new\ninvite works.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "remove_organizer_member",
         "parameters": [
           {
@@ -31175,7 +31175,7 @@
         ]
       },
       "patch": {
-        "description": "Change a member's role. For an admin member with MFA.\n\n``player`` is the member's player OPEN Code; one that is not a member\nof this Organizer gets the same 404 as an unknown code. 409 when it\nwould leave the Organizer with no admin with two-factor\nauthentication.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Change a member's role. For an admin member with MFA.\n\n``player`` is the member's player OPEN Code; one that is not a member\nof this Organizer gets the same 404 as an unknown code. 409 when it\nwould leave the Organizer with no admin with two-factor\nauthentication.\n\nWhen an admin stops being one, each approved application of this\nOrganizer that they registered is suspended, until a moderator lifts\nit.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "change_organizer_member_role",
         "parameters": [
           {
