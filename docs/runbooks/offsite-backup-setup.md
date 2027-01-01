@@ -77,7 +77,7 @@ Each copy is encrypted to a public key and can only be read with its private key
 
 **The private key lives on two USB sticks, in two places you control, and nowhere else. It never goes on the Droplet, in the repository, in an issue or a chat, on a cloud drive, or in either DigitalOcean team. Whoever holds a stick can read every copy. If both sticks are lost, no copy can ever be restored.** The public key is not secret.
 
-Do steps 3a to 3e in one sitting, on a Linux machine you control, with an encrypted disk. Never use a Droplet. You need two USB sticks.
+Do steps 3a to 3e in one sitting, on a Linux machine you control, with an encrypted disk. Never use a Droplet. You need two USB sticks. If the backup already has a key, start with "Replacing the key" below. Each command can be run again: it does its work, or it refuses and loses nothing.
 
 ### 3a. Install age
 
@@ -95,13 +95,19 @@ age --version && age-keygen --version
 
 ### 3b. Make the key pair
 
-The key is made in `/dev/shm`, which is memory, so it is not saved to the disk. Do not log out or restart until step 3e: that deletes it. If it happens before both sticks pass their check, start again here.
+The key is made in `/dev/shm`, which is memory, not a file on the disk. A computer that is low on memory can still move it to swap, so the encrypted disk must include the swap. Do not log out or restart before step 3e: a restart deletes the key, and logging out usually does. Step 3e is what removes it for sure. If the key is gone before both sticks pass their check, start again here.
 
 ```bash
-mkdir -m 700 /dev/shm/open-backup-key && age-keygen -pq -o /dev/shm/open-backup-key/identity.txt
+mkdir -p -m 700 /dev/shm/open-backup-key && age-keygen -pq -o /dev/shm/open-backup-key/identity.txt
 ```
 
 It prints the public key, which is very long (1,959 characters). It does not print the private key. Never open `identity.txt` or print it.
+
+If it says that the file exists, a key from an earlier try is still there, and nothing was changed. Go on with that key from the check below. To start over with a new key instead, delete it first. **This deletes the key for good: do it only if the backup does not use that key, or if both sticks printed `same key` for it in step 3d.**
+
+```bash
+rm -rf /dev/shm/open-backup-key
+```
 
 Check: this prints `age1pq1`, then `1960` (the key and the end of its line):
 
@@ -114,7 +120,7 @@ age-keygen -y /dev/shm/open-backup-key/identity.txt | cut -c 1-7 && age-keygen -
 Save it in a file, so that no one has to copy it by hand. Step 8 uses this file.
 
 ```bash
-age-keygen -y /dev/shm/open-backup-key/identity.txt > ~/open-backup-recipient.txt
+age-keygen -y /dev/shm/open-backup-key/identity.txt > ~/open-backup-recipient.txt.new && mv ~/open-backup-recipient.txt.new ~/open-backup-recipient.txt
 ```
 
 Check: this encrypts a made-up line to the public key, decrypts it with the private key, and prints `made-up text`:
@@ -128,16 +134,26 @@ echo "made-up text" | age -R ~/open-backup-recipient.txt | age --decrypt -i /dev
 Do this once for each stick. Plug it in and put its name in place of `<usb-name>`. The path is the one Ubuntu and Debian desktops use; if yours differs, use the one your file manager shows.
 
 ```bash
-cp /dev/shm/open-backup-key/identity.txt "/media/$USER/<usb-name>/open-backup-identity.txt" && sync
+if [ -e "/media/$USER/<usb-name>/open-backup-identity.txt" ]; then echo "NOT COPIED: this stick already holds a key"; else cp /dev/shm/open-backup-key/identity.txt "/media/$USER/<usb-name>/open-backup-identity.txt" && sync && echo "copied"; fi
 ```
+
+It prints `copied`. If it prints `NOT COPIED`, the key on the stick was left alone. If the backup uses that key, go to "Replacing the key" below. If it is from a first try that you did not finish, delete it with the `rm` command below, and copy again.
 
 Eject the stick, unplug it, and plug it in again, so that the check reads the stick itself.
 
-Check, for each stick: this prints `same key`. If it prints anything else, copy the key again or use another stick.
+Check, for each stick: this prints `same key`:
 
 ```bash
 age-keygen -y "/media/$USER/<usb-name>/open-backup-identity.txt" | cmp - ~/open-backup-recipient.txt && echo "same key"
 ```
+
+If the stick said `copied` and this prints anything else, the copy is bad. Delete it, then copy again or use another stick:
+
+```bash
+rm -i "/media/$USER/<usb-name>/open-backup-identity.txt"
+```
+
+It asks first. **Answer `y` only for a bad copy you just made, or a key from a first try that no backup ever used.**
 
 ### 3e. Delete the working copy
 
@@ -205,10 +221,10 @@ Check, in this order:
 
 ## 8. The settings files
 
-On the Droplet, make the settings file from its example, readable by root only:
+On the Droplet, make the settings file from its example, readable by root only. If the file is already there, this leaves it alone and says so:
 
 ```bash
-install -m 600 -o root -g root /opt/open-backend/backup/droplet/backup.env.example /etc/open-backup/backup.env
+if [ -e /etc/open-backup/backup.env ]; then echo "KEPT: backup.env is already there"; else install -m 600 -o root -g root /opt/open-backend/backup/droplet/backup.env.example /etc/open-backup/backup.env; fi
 ```
 
 From your own machine, copy the public key file of step 3c to the Droplet. Copy only this file, never the private key:
@@ -217,10 +233,16 @@ From your own machine, copy the public key file of step 3c to the Droplet. Copy 
 scp ~/open-backup-recipient.txt root@<droplet-ip>:/root/open-backup-recipient.txt
 ```
 
-On the Droplet, put the key on its line:
+If you no longer have `~/open-backup-recipient.txt`, or are not sure of it, make it from a stick first, never from the Droplet:
 
 ```bash
-sed -i "s|^BACKUP_AGE_RECIPIENT=.*|BACKUP_AGE_RECIPIENT=$(cat /root/open-backup-recipient.txt)|" /etc/open-backup/backup.env
+age-keygen -y "/media/$USER/<usb-name>/open-backup-identity.txt" > ~/open-backup-recipient.txt.new && mv ~/open-backup-recipient.txt.new ~/open-backup-recipient.txt
+```
+
+On the Droplet, put the key on its line. It prints `key set`. If it does not, nothing was changed: run the `scp` command again.
+
+```bash
+key="$(grep "^age1pq1" /root/open-backup-recipient.txt)" && sed -i "s|^BACKUP_AGE_RECIPIENT=.*|BACKUP_AGE_RECIPIENT=$key|" /etc/open-backup/backup.env && echo "key set"
 ```
 
 Then open `/etc/open-backup/backup.env` in an editor on the Droplet and fill in every other value. Type them there, never on a command line, so none lands in the shell history. `BACKUP_DATABASE_URL` connects as `open_backup` straight to the database on port 25060, never through the pool. The two `BACKUP_HEARTBEAT` lines take the URLs of step 7. One `NAME=value` per line, with no quotes: docker keeps quotes as part of the value.
@@ -315,7 +337,7 @@ The bucket keeps the copies already written until the lifecycle rule deletes the
 When production moves to a new cluster (a restore, a recreation, or a new cluster name), redo for the new cluster:
 
 1. Step 6: `open_backup`, its role settings, its grants, and the Droplet's `ip_addr` rule.
-2. Step 8: `BACKUP_DATABASE_URL` and `ca.pem`, both still root-only, mode 600.
+2. Step 8: change `BACKUP_DATABASE_URL` in the `backup.env` that is there, and replace `ca.pem`, both still root-only, mode 600. The age key does not change. Step 8's first command leaves a `backup.env` that is there alone.
 3. Step 9: `open-backup-run --check`.
 4. Watch for the next scheduled run on Healthchecks.io.
 
@@ -323,25 +345,31 @@ When production moves to a new cluster (a restore, a recreation, or a new cluste
 
 ## Replacing the key
 
-Do this when the private key may have leaked, or when a stick is lost:
+Do this when the private key may have leaked, or when a stick is lost. No command here deletes a key. If you have to start over, start at 1 again.
 
-1. On each old stick you still have, rename the old private key, so that step 3d does not write over it:
+1. On each old stick you still have, set the old private key aside under a name with the date and time. Step 3d needs the usual name to be free.
 
    ```bash
-   mv "/media/$USER/<usb-name>/open-backup-identity.txt" "/media/$USER/<usb-name>/open-backup-identity-old.txt"
+   mv -n "/media/$USER/<usb-name>/open-backup-identity.txt" "/media/$USER/<usb-name>/open-backup-identity-old-$(date +%Y%m%d-%H%M%S).txt"
    ```
 
-2. Do step 3 again. Step 3c replaces `~/open-backup-recipient.txt`.
-3. Open SSH (step 4). Do the `scp` and `sed` commands of step 8 and its key check again. Do not run its `install` command: it would empty the settings file.
-4. Do steps 9 and 10, then close SSH.
+   Check: this lists the old key under its new name, and no `open-backup-identity.txt`:
 
-Keep the old private key until every copy it encrypted is gone, 29 days after the last one was written, then delete it. Until then, whoever has the old key can read those copies. If it leaked, also follow [Incident response](../security/incident-response.md).
+   ```bash
+   ls -l "/media/$USER/<usb-name>/"
+   ```
+
+2. Do step 3 again, from step 3b. Step 3c replaces `~/open-backup-recipient.txt`.
+3. Open SSH (step 4). In step 8, do the `scp` and `sed` commands and the check of the key. Step 8's first command leaves the filled-in settings file alone, so running it again does no harm.
+4. Do steps 9 and 10, then close SSH. Write down the date: from here on, every copy uses the new key.
+
+Keep every `open-backup-identity-old-` file for 30 days after that date. The copies made before it need one of them, and the last of those copies is gone after 29 days. If you replace the key again in that time, the 30 days start again. Then delete those files from each stick. Until then, whoever has an old key can read the copies it encrypted. If a key leaked, also follow [Incident response](../security/incident-response.md).
 
 Check: [Restore](restore.md), section 2, works with the new private key and the copy of step 10.
 
 ## Rebuilding the image
 
-Unattended upgrades patch the Droplet, not the image. After a merged Dependabot update of `backup/Dockerfile`, or any change to `scripts/offsite_backup.py` or `backup/droplet/`, open SSH (step 4), then:
+Unattended upgrades patch the Droplet, not the image. After any merged change to `backup/Dockerfile` (a Dependabot update, or a new age version), `scripts/offsite_backup.py`, or `backup/droplet/`, open SSH (step 4), then:
 
 ```bash
 git -C /opt/open-backend pull && sh /opt/open-backend/backup/droplet/setup.sh && open-backup-run --check
@@ -349,4 +377,4 @@ git -C /opt/open-backend pull && sh /opt/open-backend/backup/droplet/setup.sh &&
 
 Close SSH again when it passes.
 
-Dependabot does not watch age's version. Raise it by hand when age's release page lists a security fix, in one pull request: `AGE_VERSION` and both checksums in `backup/Dockerfile`, and the command in step 3a. A test checks that the two agree.
+Dependabot does not watch age's version. Raise it by hand when age's release page lists a security fix, in one pull request: `AGE_VERSION` and both checksums in `backup/Dockerfile`, and the command in step 3a. A test checks that the two agree. Once it is merged, rebuild the image as above.
