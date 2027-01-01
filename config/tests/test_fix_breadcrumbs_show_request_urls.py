@@ -27,6 +27,8 @@ class _Kept(Transport):
     envelopes: list[Envelope] = []  # noqa: RUF012
 
     def capture_envelope(self, envelope: Envelope) -> None:
+        # As the real transport does.
+        open_sentry.scrub_envelope_headers(envelope)
         self.envelopes.append(envelope)
 
 

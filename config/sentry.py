@@ -27,7 +27,8 @@ turned off by name):
 - the admin's path (``ADMIN_URL``, ADR 0045) is written ``/[admin]``, as in
   the logs, except in the place of an error in the code (a file, module, or
   function name). No hook sees an envelope's headers, so ``OpenTransport``
-  does the same for the transaction name in them;
+  cleans them: a trace header keeps only the names Sentry needs, each value
+  scrubbed or checked for its shape;
 - a log is the message of the record's runtime line, with its request or
   task, its status code, and its exception's class
   (``config.logging.SafeRecordFilter``, ADR 0183), never an extra, a
@@ -204,12 +205,29 @@ def scrub_text(text: str) -> str:
     consent handles, rating card tokens, and the admin's path in text."""
     paths = _admin_paths(text)
     if not paths:
-        return _scrub_secrets(text)
+        # A rule or the cut can still lay one bare, by taking the letters
+        # that stood right before or after it.
+        return without_admin_path(_scrub_secrets(text))
     # The admin's path can stand in an address or a token. Written first, it
     # would break them in parts that no rule knows. Written last, a part of
     # it could be left where a rule took the other part. So the rules see the
     # text as it is, and each character they keep is traced to its place.
-    return _write_admin_paths(text, paths)
+    traced = _Traced(text)
+    for pattern, replace in _PATH_RULES:
+        traced.sub(pattern, replace)
+    traced.cut()
+    for pattern, replace in _RULES:
+        traced.sub(pattern, replace)
+    return _write_admin_paths(traced, paths)
+
+
+def _scrub_path(text: str) -> str:
+    """Only the rules for paths: no token, and the admin's path written
+    ``/[admin]``. For a path or a URL that the other rules do not touch."""
+    traced = _Traced(text)
+    for pattern, replace in _PATH_RULES:
+        traced.sub(pattern, replace)
+    return _write_admin_paths(traced, _admin_paths(text))
 
 
 def _ipv6(match: re.Match[str]) -> str:
@@ -287,15 +305,9 @@ class _Traced:
             self.places += array("q", [-1]) * len(_TRUNCATED)
 
 
-def _write_admin_paths(text: str, paths: list[tuple[int, int]]) -> str:
-    """``_scrub_secrets``, and ``/[admin]`` for each of ``paths``, also where
-    only part of one is left."""
-    traced = _Traced(text)
-    for pattern, replace in _PATH_RULES:
-        traced.sub(pattern, replace)
-    traced.cut()
-    for pattern, replace in _RULES:
-        traced.sub(pattern, replace)
+def _write_admin_paths(traced: _Traced, paths: list[tuple[int, int]]) -> str:
+    """The text with ``/[admin]`` for each of ``paths``, which are places in
+    the first text, also where only part of one is left."""
     # Places only grow, so what is left of the paths comes in their order.
     left: dict[int, list[int]] = {}
     number = 0
@@ -359,9 +371,10 @@ def _scrub(value: Any) -> Any:
 # token in a rating card's address (#717, ADR 0149). Whoever holds a live one
 # can use it, and a client can send it in any path, so it is known by its own
 # shape and not by where it stands. Without the lookbehind, long text would
-# take quadratic time.
+# take quadratic time. It also hides a value right after another one, so a run
+# of them is one match.
 _SIGNED_VALUE: Final = re.compile(
-    r"(?<![\w-])[\w-]{8,}(?::|%3A)[0-9A-Z]{4,10}(?::|%3A)[\w-]{43}",
+    r"(?<![\w-])(?:[\w-]{8,}(?::|%3A)[0-9A-Z]{4,10}(?::|%3A)[\w-]{43})+",
     re.ASCII | re.IGNORECASE,
 )
 # The start of a Log in with OPEN consent path (#75), whose handle is as good
@@ -465,13 +478,14 @@ def without_admin_path(text: str) -> str:
 
 
 def _without_query(url: str) -> str:
+    """The URL with no query. Its path still has to be scrubbed."""
     try:
         parts = urlsplit(url)
     except ValueError:
         return FILTERED
     if not parts.scheme:
-        return without_path_tokens(url)
-    return without_path_tokens(f"{parts.scheme}://{parts.netloc}{parts.path}")
+        return url
+    return f"{parts.scheme}://{parts.netloc}{parts.path}"
 
 
 def _origin(url: object) -> str:
@@ -549,9 +563,9 @@ def _span_attribute(
     if key == "url.full" and isinstance(value, str):
         if str(attributes.get("sentry.op") or "").startswith("http.client"):
             return True, _origin(value)
-        return True, without_admin_path(_without_query(value))
+        return True, _scrub_path(_without_query(value))
     if key == "url.path" and isinstance(value, str):
-        return True, without_admin_path(without_path_tokens(value))
+        return True, _scrub_path(value)
     return True, _scrub_attribute(key, value)
 
 
@@ -703,9 +717,10 @@ def before_send_log(log: Log, hint: Hint) -> Log | None:
     return cast(Log, raw)
 
 
-# What the SDK puts in an envelope's trace header (sentry-sdk 3.1, its
-# Baggage class), and the shape each value has. A client can set them all, and
-# any other name, with its own baggage header.
+# What an envelope's trace header can hold that Sentry needs, and the shape
+# each value has. The SDK sets them (sentry-sdk 3.1, its Baggage class), but
+# replay_id comes only from a client's baggage header. A client can set them
+# all, and any other name, with that header.
 _TRACE_ID: Final = re.compile(r"[0-9a-f]{32}")
 _NUMBER: Final = re.compile(r"[0-9]{1,20}(?:\.[0-9]{1,20})?(?:e-?[0-9]{1,3})?")
 _TRACE_VALUES: Final[Mapping[str, re.Pattern[str]]] = {
@@ -720,7 +735,7 @@ _TRACE_VALUES: Final[Mapping[str, re.Pattern[str]]] = {
 _TRACE_TEXTS: Final = frozenset({"release", "environment", "transaction"})
 # The version after the name of a release, such as open-app@1.2.3, which
 # would otherwise read as an email address.
-_RELEASE_VERSION: Final = re.compile(r"[0-9]+(?:\.[0-9]+){0,2}(?:[-+].*)?")
+_RELEASE: Final = re.compile(r"([^@]+)@([0-9]+(?:\.[0-9]+){0,2})")
 
 
 def _scrub_trace_value(name: str, value: str) -> str | None:
@@ -728,10 +743,11 @@ def _scrub_trace_value(name: str, value: str) -> str | None:
     shape = _TRACE_VALUES.get(name)
     if shape is not None:
         return value if shape.fullmatch(value) else None
-    if name == "release":
-        product, at, version = value.rpartition("@")
-        if at and _RELEASE_VERSION.fullmatch(version):
-            return f"{scrub_text(product)}@{scrub_text(version)}"
+    if name == "release" and "@" in value:
+        release = _RELEASE.fullmatch(value)
+        if release is None:
+            return FILTERED
+        return f"{scrub_text(release.group(1))}@{release.group(2)}"
     return scrub_text(value)
 
 
@@ -744,7 +760,11 @@ def scrub_envelope_headers(envelope: Envelope) -> None:
     value that has the wrong shape or cannot be scrubbed is left out, and the
     envelope is still sent.
     """
-    trace = envelope.headers.get("trace")
+    trace = envelope.headers.pop("trace", None)
+    if isinstance(trace, str):
+        # The SDK sends none of this kind.
+        with suppress(Exception):
+            envelope.headers["trace"] = scrub_text(trace)
     if not isinstance(trace, Mapping):
         return
     # A new one: the SDK can still use the one it gave.
