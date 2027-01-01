@@ -227,3 +227,4 @@ Add each record here when it merges.
 - [0178. Load parameter set v2, and never compare a v1 rating with a v2 one](0178-load-parameter-set-v2.md) (issue #881; built)
 - [0179. Partners and results files may give a start time](0179-optional-start-time.md) (issue #941; built)
 - [0180. AI assistants are their own kind of application](0180-ai-assistants-are-their-own-kind-of-application.md) (issue #942; built)
+- [0182. Email players when their password or sign-in methods change](0182-email-players-when-their-sign-in-methods-change.md) (issue #976; built)

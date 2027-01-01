@@ -364,7 +364,7 @@ account = get_user_model().objects.get_by_natural_key(input("address: "))
 remove_lost_method(account.pk, "webauthn", "Lost phone, checked on a video call")
 ```
 
-It removes every passkey (or the authenticator app), and the recovery codes when no method is left, and ends every session of the Account. If it was the last method, the other admins of the person's organizers and clubs get a security notice. An error means that nothing changed, and says why.
+It removes every passkey (or the authenticator app), and the recovery codes when no method is left, and ends every session of the Account. The person gets an email that says OPEN staff removed it, unless `is_active` is off or their address is not verified. If it was the last method, the other admins of the person's organizers and clubs get a security notice. An error means that nothing changed, and says why.
 
 4. Have the person sign in to the app with their password, set up a new method, and save the new recovery codes. If they lost the password too, they reset it by email first. If you turned off `is_active`, turn it on just before this step.
 5. Check in the audit log that the Account has the `mfa.change` events you expect: `removed` with no actor and your reason, then `added` by the Account a moment later. If someone else added a method first, turn off `is_active` at once and follow [incident response](security/incident-response.md).
