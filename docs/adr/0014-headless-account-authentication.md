@@ -7,7 +7,7 @@
 - Amended by: [ADR 0084](0084-reauthentication-before-changing-the-login-email.md) (adding, marking as primary, or removing an address, and setting a first password, need a recent reauthentication)
 - Amended by: [ADR 0151](0151-social-login-shared-setup.md) (social login on the browser client only; a provider login signs in only to an Account its provider account is connected to)
 - Amended by: issue #978 (the served OpenAPI document no longer describes the phone endpoints, which always answer 404; their schemas remain)
-- Amended by: [ADR 0187](0187-sign-up-and-login-can-tell-if-an-address-has-an-account.md) (sign-up's answer does not say whether an address is taken, but a login after it can, and the time sign-up takes may; accepted)
+- Amended by: [ADR 0187](0187-sign-up-and-login-can-tell-if-an-address-has-an-account.md) (sign-up's answer does not say whether an address is taken, but a login after it can, and the time sign-up takes may; accepted. A sign-up with an address that has no Account creates one and mails it the verification link)
 - Date: 2026-11-17
 
 [ADR 0061](0061-pwa-and-subdomain-layout.md) sets the client and domain choices this record left open: a PWA at `app.openpb.org` is the MVP's only first-party client, using the browser client same-origin, and native apps (Expo) come later on the app client. Where this record names an Expo app, read it as a later native app. This record's decisions stand.

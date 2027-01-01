@@ -15,7 +15,7 @@ Sign-up gives the same answer whether or not an Account has the address (ADR 001
 OPEN accepts this. Nothing in the code changes. The reasons:
 
 - **Only the existence of an Account is learned.** The answers give no name, no rating, and no access to the Account.
-- **Each address costs a sign-up and a login, and both are limited.** One client IP address gets 20 sign-ups and 30 logins a minute, and 10 failed logins a minute (`ACCOUNT_RATE_LIMITS`, ADR 0047).
+- **Each address costs a sign-up, and a login for a sure answer. Both are limited.** One client IP address gets 20 sign-ups and 30 logins a minute, and 10 failed logins a minute (`ACCOUNT_RATE_LIMITS`, ADR 0047).
 - **The owner of a taken address is told.** They get an email that someone tried to sign up with it, at most one every 3 minutes.
 - **Hiding it would confuse new players.** A player who has not verified their address yet, and logs in with the correct password, is told to verify it. To hide the difference, OPEN would have to tell them that the password is wrong.
 
