@@ -9,6 +9,7 @@ from io import StringIO
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from allauth.mfa.models import Authenticator
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -54,9 +55,9 @@ def _run() -> tuple[str, str]:
 def _use(account: "_User", path: str = LOGIN_PATH) -> None:
     """Take the passkey step at ``path`` with a new passkey of ``account``."""
     passkey = stored_passkey(account)
-    session = ready_for(APP, account, passkey, LOGIN_PATH)
-    if path != LOGIN_PATH:
-        session = ready_for(APP, account, passkey, path)
+    session = ready_for(APP, account, passkey, path)
+    # A reauthentication starts from a passkey login, which is a use too.
+    Authenticator.objects.filter(user_id=account.pk).update(last_used_at=None)
     assert send_passkey(session, path, passkey).status_code == 200
 
 
@@ -101,7 +102,7 @@ def test_a_passkey_that_was_never_used_is_not_ready() -> None:
     out, error = _run()
 
     assert error
-    assert f"Account {account.pk}: a passkey, but never used" in out
+    assert f"Account {account.pk}: 1 passkey, never used" in out
 
 
 def test_one_used_passkey_of_two_is_enough() -> None:
@@ -110,6 +111,29 @@ def test_one_used_passkey_of_two_is_enough() -> None:
     stored_passkey(account)
 
     assert _run()[1] == ""
+
+
+def test_it_shows_how_many_passkeys_each_person_has() -> None:
+    """Ready or not, so each person can compare it with their own list: a
+    passkey somebody else added stays trusted."""
+    one, two, unused = (verified_account(is_staff=True) for _ in range(3))
+    without = verified_account(is_superuser=True)
+    enroll_totp(without)
+    _use(one)
+    _use(two)
+    stored_passkey(two)
+    enroll_totp(two)
+    stored_passkey(unused)
+    stored_passkey(unused)
+
+    lines = [line for line in _run()[0].splitlines() if line.startswith("Account ")]
+
+    assert lines == [
+        f"Account {one.pk}: 1 passkey, ready",
+        f"Account {two.pk}: 2 passkeys, ready",
+        f"Account {unused.pk}: 2 passkeys, never used",
+        f"Account {without.pk}: no passkey",
+    ]
 
 
 def test_only_active_staff_and_superusers_count() -> None:
@@ -131,6 +155,15 @@ def test_it_fails_with_nobody_to_open_the_admin() -> None:
     _use(verified_account(is_superuser=True))
 
     assert "no active staff" in _run()[1]
+
+
+def test_it_says_both_when_nobody_is_staff_and_someone_is_not_ready() -> None:
+    verified_account(is_superuser=True)
+
+    error = _run()[1]
+
+    assert "no active staff" in error
+    assert "Not everyone is ready" in error
 
 
 def test_it_shows_no_personal_data() -> None:
