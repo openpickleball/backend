@@ -1113,7 +1113,7 @@ class ApplicationReview(_LinkMessagesModel):
     """A Partner Application approved for direct submission that moderators
     must look at again (#560, ADR 0128): an app review.
 
-    Only ``apps.partners.reviews`` opens one, when the daily task counts
+    Only ``apps.partners.reviews`` opens one, when the flag check counts
     enough unusual submission flags on the application's direct matches.
     A moderator clears it with a reason
     (``apps.partners.approval.clear_application_review``), and the approval
@@ -1131,9 +1131,12 @@ class ApplicationReview(_LinkMessagesModel):
         related_name="app_reviews",
         error_messages=_APPLICATION_MESSAGES,
     )
-    # How many unusual submission flags the daily task counted.
+    # How many unusual submission flags the flag check counted.
     flag_count = models.PositiveIntegerField()
     opened_at = models.DateTimeField(auto_now_add=True)
+    # When OPEN queued the moderators' emails about it (#977, ADR 0184).
+    # Empty: not yet. Only apps.clubs.review_emails sets it.
+    moderators_told_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     # What closed it; empty while open.
     close_rule = models.CharField(
