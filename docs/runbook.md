@@ -132,14 +132,14 @@ Before you turn it on:
 1. The release with #956 is deployed. Earlier releases send logs without a request ID, and with less scrubbing. So before a later rollback past it, read [Roll back a deploy](#roll-back-a-deploy).
 2. In Sentry's organization settings, the Data Processing Addendum is accepted, the pay-as-you-go budget is zero, and the members list names only the people who should read the logs.
 3. The published Privacy Policy says that logs go to Sentry.
-4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. If the two differ, do not use the console. Use the README's "A spec change" ([Releases and deploys](../README.md#releases-and-deploys)) for step 1 below, with the digest from that summary and the variable together. The entry to add to the spec's app-level `envs` is `{"key": "SENTRY_ENABLE_LOGS", "value": "true", "scope": "RUN_TIME"}`.
-5. It is not the backup window (same section).
+4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. If the two differ, a deploy failed: stop, roll back or fix forward first ([Roll back a deploy](#roll-back-a-deploy)), and start this list again.
+5. It is not the backup window (README, [Releases and deploys](../README.md#releases-and-deploys)).
 6. Frontend `main` is fit to ship: the change also rebuilds the PWA from its head.
 7. Save any runtime logs that you still need. The change starts a deployment, and the logs from before it are gone.
 
 To turn it on:
 
-1. In the App Platform console, open `open-backend-production`, Settings, and the app-level environment variables. Add `SENTRY_ENABLE_LOGS` with the value `true` and the scope Run Time. Change nothing else, and save. Never apply `.do/production.yaml` for this: it has no secret values.
+1. In the App Platform console, open `open-backend-production`, Settings, and the app-level environment variables. Add `SENTRY_ENABLE_LOGS`, or change it if it is there, with the value `true` and the scope Run Time. Change nothing else, and save. Never apply `.do/production.yaml` for this: it has no secret values.
 2. When the deployment is live, make a request that fails, and copy its `x-request-id`:
 
 ```bash
@@ -150,11 +150,11 @@ curl -sS -o /dev/null -D - https://api.openpb.org/api/v1/no-such-path
 4. Search for `task_name:config.heartbeat`. The worker logs one "succeeded" line every 5 minutes.
 5. Search for the text `Sending due task`. Those lines come from beat.
 6. After the next deployment, search for the same request ID again. The line is still there. If that deployment is more than 7 days away, make a new request just before it and search for that one.
-7. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the README's table of environment variables, adds it to `LITERALS` in `config/tests/test_app_spec.py`, and updates the sentences that say the logs are off until the pilot opens (README, this runbook, and `.claude/rules/settings.md`).
+7. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the README's table of environment variables, adds it to `LITERALS` in `config/tests/test_app_spec.py`, and updates the sentences that say the logs are off until the pilot opens (README, this runbook, `docs/adr/README.md`, and `.claude/rules/settings.md`).
 
 After a week, open Stats & Usage in Sentry and look at Logs. Multiply the week's volume by 4.3 and compare it with the 5 GB a month that are included. The estimate before real traffic is about 0.4 GB a month. Past the included amount, Sentry drops logs. If the month would be over about 4 GB, turn the logs off and find out which lines are so many.
 
-To turn it off, first save the runtime logs you still need: this starts a deployment too, and the earlier logs are gone. Then set `SENTRY_ENABLE_LOGS` to `false` the same way, through the README's "A spec change" when the digests differ. What was already sent stays in Sentry until its 30 days end. If it stays off for good, undo the changes of step 7 in a pull request, and say in the same places that the logs are off.
+To turn it off, first save the runtime logs you still need: this starts a deployment too, and the earlier logs are gone. Then set `SENTRY_ENABLE_LOGS` to `false` in the console. If the digests of step 4 above differ and it cannot wait, set it through the README's "A spec change" instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": this change also takes production back to that release. What was already sent stays in Sentry until its 30 days end. If it stays off for good, undo the changes of step 7 in a pull request, and say in the same places that the logs are off.
 
 If a log holds something private, save the runtime logs first: they are evidence, and turning the logs off deletes them. Then turn the logs off and follow [incident response](security/incident-response.md).
 
