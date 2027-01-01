@@ -409,8 +409,8 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         password and its Audit Event commit together (#101). A new password
         ends the Account's sessions and their user session rows, or, for
         the staff member's own Account, the other sessions (#100). Only when
-        the stored password hash really changed: Django also answers 302
-        for conflicting form data, which saves nothing. A POST first locks the
+        the stored password hash, read under the lock, really changed: Django
+        also answers 302 for conflicting form data, which saves nothing. A POST first locks the
         staff member's Account and the stored one: Django gives the staff
         member's session a new key, which deletes its row, and the Audit
         Events need their Account at commit (#833). A session that ended
@@ -423,10 +423,17 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         # Django's own lookup: a malformed or unknown id is None here, and
         # Django's view then answers 404.
         stored = self.get_object(request, unquote(id))
-        before = None if stored is None else stored.password
+        before: str | None = None
         with transaction.atomic():
             if request.method == "POST" and stored is not None:
                 lock_accounts([cast("int", request.user.pk), stored.pk])
+                # Read under the lock: the player may have changed it while
+                # this waited, which is not this page's change (#976).
+                before = (
+                    self.model._default_manager.filter(pk=stored.pk)
+                    .values_list("password", flat=True)
+                    .first()
+                )
                 if not old_key or not request.session.exists(old_key):
                     # Nothing may save the ended session: it would be a 400.
                     unread_session(request, old_key)
