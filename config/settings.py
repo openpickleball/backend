@@ -1604,6 +1604,8 @@ CELERY_TASK_ROUTES = {
     # The rating change email (#58, ADR 0145). Celery tries an exact name
     # before any pattern.
     "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
+    # The new sign-in emails that waited (ADR 0047).
+    "apps.accounts.tasks.send_waiting_device_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
     # The community charts (#722), after the replays they follow.
     "apps.insights.tasks.*": {"queue": "ratings"},
@@ -1736,6 +1738,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.matches.tasks.sweep_bulk_void_runs",
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
+    },
+    # Emails each player whose sign-ins from new devices waited for the hour
+    # after the last such email (ADR 0047). A run missed for 10 minutes is
+    # dropped: the next one sends what waits.
+    "send-waiting-device-notices": {
+        "task": "apps.accounts.tasks.send_waiting_device_notices",
+        "schedule": crontab(minute="*/10"),
+        "options": {"expire_seconds": 600},
     },
     # Deletes expired sessions and the user session rows (IP address and
     # user agent) of sessions that ended or expired (#100). A run missed

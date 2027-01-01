@@ -1,0 +1,193 @@
+"""Sign-ins from new devices that wait for the next email (ADR 0047).
+
+At most one new sign-in email an hour goes to an Account, and each sign-in
+is told in one: at once, by ``send_waiting_device_notices``, or with the
+next sign-in. Made-up data only.
+"""
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from celery.schedules import crontab
+from django.conf import settings
+from django.utils import timezone
+
+from apps.accounts import devices
+from apps.accounts.deletion import delete_account
+from apps.accounts.devices import NEW_SIGN_IN, WaitingNoticesFailed, send_sign_in_alert
+from apps.accounts.models import NewDeviceNotice, User
+from apps.accounts.tasks import send_waiting_device_notices
+from apps.accounts.tests.factories import UserFactory
+from apps.emails.models import QueuedEmail
+from apps.emails.rendering import utc_minute
+from apps.emails.services import queue_email
+from apps.emails.tests.hygiene import (
+    assert_clean_message,
+    assert_links_only_to_the_web_app,
+)
+
+pytestmark = pytest.mark.django_db
+
+HOUR = timedelta(hours=1)
+
+
+def _sign_in(account: User, client: Any = "browser", at: Any = None) -> None:
+    send_sign_in_alert(account.pk, client, (at or timezone.now()).isoformat())
+
+
+def _emails() -> list[QueuedEmail]:
+    """The new sign-in emails queued, oldest first (no callback runs here)."""
+    return list(QueuedEmail.objects.filter(template=NEW_SIGN_IN).order_by("pk"))
+
+
+def _an_hour_passes() -> None:
+    for notice in NewDeviceNotice.objects.all():
+        assert notice.last_sent_at is not None
+        notice.last_sent_at -= HOUR
+        notice.save()
+
+
+def test_the_task_sends_one_email_for_every_sign_in_that_waited() -> None:
+    account = UserFactory.create()
+    first_waiting = timezone.now() - timedelta(minutes=50)
+    _sign_in(account)
+    _sign_in(account, "app", first_waiting)
+    for _ in range(3):
+        _sign_in(account)
+    _an_hour_passes()
+
+    assert send_waiting_device_notices() == 1
+
+    _, email = _emails()
+    for part in (email.body, email.html):
+        assert "4 times" in part
+        assert utc_minute(first_waiting) in part
+    notice = NewDeviceNotice.objects.get()
+    assert (notice.waiting, notice.first_waiting_at) == (0, None)
+    assert send_waiting_device_notices() == 0
+    assert len(_emails()) == 2
+
+
+def test_one_sign_in_that_waited_gets_the_usual_email() -> None:
+    account = UserFactory.create()
+    at = timezone.now() - timedelta(minutes=50)
+    _sign_in(account)
+    _sign_in(account, "app", at)
+    _an_hour_passes()
+
+    send_waiting_device_notices()
+
+    _, email = _emails()
+    assert "from the OPEN app" in email.body
+    assert utc_minute(at) in email.body
+    assert "times" not in email.body
+
+
+def test_nothing_goes_out_before_the_hour_is_over() -> None:
+    account = UserFactory.create()
+    _sign_in(account)
+    _sign_in(account)
+
+    assert send_waiting_device_notices() == 0
+    assert len(_emails()) == 1
+    assert NewDeviceNotice.objects.get().waiting == 1
+
+
+def test_the_next_sign_in_tells_the_waiting_ones_when_no_task_ran() -> None:
+    account = UserFactory.create()
+    for _ in range(3):
+        _sign_in(account)
+    _an_hour_passes()
+
+    _sign_in(account)
+
+    _, email = _emails()
+    assert "3 times" in email.body
+    assert NewDeviceNotice.objects.get().waiting == 0
+
+
+def test_an_email_that_cannot_be_queued_waits_for_the_next_run(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    failing, other = UserFactory.create(), UserFactory.create()
+    for account in (failing, other):
+        _sign_in(account)
+        _sign_in(account)
+    _an_hour_passes()
+
+    def refuse(message: Any, **kwargs: Any) -> Any:
+        if message.to == [failing.email]:
+            raise RuntimeError("made-up failure")
+        return queue_email(message, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(devices, "queue_email", refuse)
+        with pytest.raises(WaitingNoticesFailed):
+            send_waiting_device_notices()
+
+    assert NewDeviceNotice.objects.get(account=failing).waiting == 1
+    assert NewDeviceNotice.objects.get(account=other).waiting == 0
+    assert failing.email not in caplog.text
+    assert send_waiting_device_notices() == 1
+
+
+def test_an_inactive_account_gets_nothing() -> None:
+    account = UserFactory.create()
+    _sign_in(account)
+    _sign_in(account)
+    _an_hour_passes()
+    User.objects.filter(pk=account.pk).update(is_active=False)
+
+    _sign_in(account)
+
+    assert send_waiting_device_notices() == 0
+    assert len(_emails()) == 1
+
+
+def test_a_row_goes_a_day_after_its_last_email_unless_something_waits() -> None:
+    idle, recent, waiting = (UserFactory.create() for _ in range(3))
+    for account in (idle, recent, waiting):
+        _sign_in(account)
+    _sign_in(waiting)
+    User.objects.filter(pk=waiting.pk).update(is_active=False)
+    NewDeviceNotice.objects.exclude(account=recent).update(
+        last_sent_at=timezone.now() - timedelta(days=1, minutes=1)
+    )
+
+    send_waiting_device_notices()
+
+    assert set(NewDeviceNotice.objects.values_list("account_id", flat=True)) == {
+        recent.pk,
+        waiting.pk,
+    }
+
+
+def test_account_deletion_deletes_the_row() -> None:
+    account = UserFactory.create()
+    _sign_in(account)
+
+    delete_account(account, actor=account)
+
+    assert not NewDeviceNotice.objects.exists()
+
+
+def test_the_email_about_several_is_clean() -> None:
+    account = UserFactory.create()
+
+    message = devices.render_sign_in_alert(
+        account, client="browser", at=timezone.now(), count=12
+    )
+
+    assert_clean_message(message)
+    assert_links_only_to_the_web_app(str(message.body))
+    assert account.email not in str(message.body)
+
+
+def test_the_task_runs_every_ten_minutes_on_the_email_queue() -> None:
+    entry = settings.CELERY_BEAT_SCHEDULE["send-waiting-device-notices"]
+    name = send_waiting_device_notices.name
+
+    assert entry["task"] == name
+    assert settings.CELERY_TASK_ROUTES[name] == {"queue": "email"}
+    assert entry["schedule"] == crontab(minute="*/10")

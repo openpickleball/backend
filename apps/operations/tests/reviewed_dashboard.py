@@ -16,6 +16,7 @@ from config.request_labels import OPERATION_IDS, PARTNER_CODES, PARTNER_FIELD_CO
 # The names of OPEN's own tasks, from its code. A new task needs its name
 # here: read OD2 and OD26, which let all staff see how often each one ran.
 _TASKS: Final = (
+    "apps.accounts.tasks.send_waiting_device_notices",
     "apps.accounts.tasks.sweep_sessions",
     "apps.clubs.tasks.end_organizer_trials",
     "apps.clubs.tasks.open_unusual_reviews",

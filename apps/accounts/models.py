@@ -292,3 +292,37 @@ class AgreementAcceptance(models.Model):
 
     def __str__(self) -> str:
         return f"{self.agreement} version {self.version}"
+
+
+class NewDeviceNotice(models.Model):
+    """The state of an Account's new sign-in emails (ADR 0047): when the
+    last one was queued, and the sign-ins from new devices since then that
+    no email has told yet.
+
+    Written only by ``apps.accounts.devices``. It holds no IP address, user
+    agent, or device value, and goes a day after the last email.
+    """
+
+    account = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="new_device_notice",
+        error_messages={"invalid": "Choose an existing account."},
+    )
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    waiting = models.PositiveIntegerField(default=0)
+    first_waiting_at = models.DateTimeField(null=True, blank=True)
+    first_waiting_client = models.CharField(max_length=16, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(waiting=0, first_waiting_at__isnull=True)
+                | Q(waiting__gt=0, first_waiting_at__isnull=False),
+                name="accounts_newdevicenotice_first_with_waiting",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: the Account admin's delete page lists it.
+        return f"New device notice {self.pk}"

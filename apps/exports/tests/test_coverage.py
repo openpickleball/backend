@@ -70,6 +70,12 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "already in the export as the voided status of each submitted match; "
         "the run holds only the moderator's note and counts."
     ),
+    ("accounts.NewDeviceNotice", "account"): (
+        "When the last new sign-in email went out and how many sign-ins wait "
+        "for the next one (ADR 0047), deleted a day after the last email: "
+        "passing working state, like a queued email. The sessions are in the "
+        "export."
+    ),
     ("matches.NoticeDigestEntry", "account"): (
         "A match notice waiting for the hourly digest email (#37, ADR 0127), "
         "deleted once sent or stale; like a queued email, passing working "

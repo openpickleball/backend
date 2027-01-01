@@ -11,34 +11,47 @@ never an email address or a row id. Nothing is stored on the server, and
 no user agent, IP address, or session row is read.
 
 When the Account had signed in before (``last_login`` was set before this
-login) and the marker does not hold its tag, one email is queued
-(``queue_email``) from a ``transaction.on_commit`` callback, so nothing
-is sent in the request and a rolled back login queues nothing. An
-Account's first sign-in sends nothing. Either way the marker is written
+login) and the marker does not hold its tag, the sign-in is told from a
+``transaction.on_commit`` callback, so nothing is sent in the request and
+a rolled back login queues nothing. An Account's first sign-in sends
+nothing.
+
+An Account gets at most one new sign-in email an hour
+(``NOTICE_INTERVAL``), kept in its ``NewDeviceNotice`` row. The first is
+queued at once. The ones in the next hour wait in the row, and one email
+tells them all once the hour is over: ``send_waiting_notices``, every 10
+minutes, or the next such sign-in. What waits is in the database, so a
+stopped worker or cache only delays it. No login is ever refused.
+
+Either way the marker is written
 back with this Account's tag first: as the cookie (HttpOnly, SameSite
 Lax, Secure and ``__Host-`` with DEBUG off) for the browser client, or
 in the ``X-Device-Token`` response header for the app client, which
 sends it back with its next login's requests.
 
-The email names the time, in UTC to the minute, and the client type, and
-links to the web app's session list. It holds no IP address, user agent,
+The email names the time, in UTC to the minute, and the client type (for
+several sign-ins, how many and the time of the first), and links to the web app's session list. It holds no IP address, user agent,
 location, request host, or recipient address.
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponseBase
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
+from apps.accounts.locks import hold_active_account
+from apps.accounts.models import NewDeviceNotice
 from apps.emails.rendering import render_email, utc_minute
 from apps.emails.services import queue_email
 
@@ -51,6 +64,10 @@ Client = Literal["browser", "app"]
 
 NEW_SIGN_IN = "accounts/email/new_sign_in"
 DEVICE_TOKEN_HEADER = "X-Device-Token"  # noqa: S105 - a header name
+# At most one new sign-in email an Account in this time.
+NOTICE_INTERVAL: Final = timedelta(hours=1)
+# How long a row with nothing waiting is kept after its last email.
+NOTICE_KEPT: Final = timedelta(days=1)
 _TAG_LENGTH = 32
 _TAG_SALT = "apps.accounts.devices.account_tag"
 _MARKER_SALT = "apps.accounts.devices.marker"
@@ -140,14 +157,16 @@ def write_marker(request: HttpRequest, response: HttpResponseBase) -> None:
 
 
 def render_sign_in_alert(
-    account: "_User", *, client: Client, at: datetime
+    account: "_User", *, client: str, at: datetime, count: int = 1
 ) -> EmailMultiAlternatives:
-    """The new sign-in email to ``account``'s login address."""
+    """The new sign-in email to ``account``'s login address, for one
+    sign-in, or for ``count`` of them with the first at ``at``."""
     return render_email(
         NEW_SIGN_IN,
         str(account.email),
         {
             "client": _CLIENT_NAMES[client],
+            "count": count,
             "signed_in_at": utc_minute(at),
             "sessions_url": f"{settings.FRONTEND_URL}/account/sessions",
         },
@@ -155,19 +174,117 @@ def render_sign_in_alert(
 
 
 def send_sign_in_alert(account_pk: int, client: Client, at: str) -> None:
-    """Queue the new sign-in email (an on_commit callback of the login).
+    """Tell a sign-in from a new device (an on_commit callback of the login).
 
-    It reads the Account again and sends nothing to an inactive one. A
-    failure is logged with the error class only and never fails the
-    login, which has already committed.
+    Queues the email now, with any sign-ins that waited, or leaves this one
+    waiting when an email went out within ``NOTICE_INTERVAL``. It reads the
+    Account again and does nothing for an inactive one. A failure is logged
+    with the error class only and never fails the login, which has already
+    committed.
     """
     try:
-        account = get_user_model()._default_manager.filter(pk=account_pk).first()
-        if account is None or not account.is_active:
-            return
-        message = render_sign_in_alert(
-            account, client=client, at=datetime.fromisoformat(at)
-        )
-        queue_email(message, template=NEW_SIGN_IN)
+        with transaction.atomic():
+            if not hold_active_account(account_pk):
+                return
+            notice = _locked_notice(account_pk)
+            if not notice.waiting:
+                notice.first_waiting_at = datetime.fromisoformat(at)
+                notice.first_waiting_client = client
+            notice.waiting += 1
+            now = timezone.now()
+            if (
+                notice.last_sent_at is None
+                or notice.last_sent_at <= now - NOTICE_INTERVAL
+            ):
+                _send(notice, now)
+            else:
+                notice.save()
     except Exception as error:
         logger.error("Could not queue a new sign-in email (%s).", type(error).__name__)
+
+
+def _locked_notice(account_pk: int) -> NewDeviceNotice:
+    """The Account's row, made when there is none, and locked either way:
+    the upsert locks a row that is there, so the cleanup cannot delete it
+    in between."""
+    NewDeviceNotice.objects.bulk_create(
+        [NewDeviceNotice(account_id=account_pk)],
+        update_conflicts=True,
+        unique_fields=["account"],
+        update_fields=["account"],
+    )
+    return NewDeviceNotice.objects.select_for_update().get(account_id=account_pk)
+
+
+def _send(notice: NewDeviceNotice, now: datetime) -> None:
+    """Queue one email for everything that waits in the locked ``notice``,
+    and empty it."""
+    account = get_user_model()._default_manager.get(pk=notice.account_id)
+    message = render_sign_in_alert(
+        account,
+        client=notice.first_waiting_client,
+        at=notice.first_waiting_at or now,
+        count=notice.waiting,
+    )
+    queue_email(message, template=NEW_SIGN_IN)
+    notice.last_sent_at = now
+    notice.waiting = 0
+    notice.first_waiting_at = None
+    notice.first_waiting_client = ""
+    notice.save()
+
+
+class WaitingNoticesFailed(Exception):
+    """Some waiting new sign-in emails could not be queued."""
+
+
+def _due() -> QuerySet[NewDeviceNotice]:
+    return NewDeviceNotice.objects.filter(
+        waiting__gt=0,
+        last_sent_at__lte=timezone.now() - NOTICE_INTERVAL,
+        account__is_active=True,
+    )
+
+
+def send_waiting_notices() -> int:
+    """Queue one email for each Account whose sign-ins waited for an hour
+    to pass, and delete the rows nothing has used for ``NOTICE_KEPT``.
+
+    Each Account in its own transaction: its row is held as Account
+    deletion takes them, the Account first, and a row another run holds is
+    skipped. A failure is logged by row id and error class, and the next
+    run tries it again. Safe to run twice. Returns how many emails it
+    queued.
+    """
+    sent = failed = 0
+    due: list[Any] = list(_due().order_by("pk").values_list("pk", "account_id"))
+    for pk, account_pk in due:
+        try:
+            with transaction.atomic():
+                if not hold_active_account(account_pk):
+                    continue
+                notice = (
+                    _due()
+                    .select_for_update(of=("self",), skip_locked=True)
+                    .filter(pk=pk)
+                    .first()
+                )
+                if notice is None:
+                    continue
+                _send(notice, timezone.now())
+                sent += 1
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception as error:
+            failed += 1
+            logger.error(
+                "Could not queue the new sign-in email of notice %s (%s).",
+                pk,
+                type(error).__name__,
+            )
+    NewDeviceNotice.objects.filter(
+        waiting=0, last_sent_at__lt=timezone.now() - NOTICE_KEPT
+    ).delete()
+    if failed:
+        raise WaitingNoticesFailed(f"{failed} new sign-in emails were not queued.")
+    return sent

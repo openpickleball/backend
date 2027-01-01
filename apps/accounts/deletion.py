@@ -147,7 +147,7 @@ from apps.accounts.deleted import DELETED_EMAIL_DOMAIN as DELETED_EMAIL_DOMAIN
 from apps.accounts.deleted import DELETED_EMAIL_PREFIX as DELETED_EMAIL_PREFIX
 from apps.accounts.deleted import DELETED_PLAYER_NAME as DELETED_PLAYER_NAME
 from apps.accounts.deleted import is_deleted_email as is_deleted_email
-from apps.accounts.models import AgreementAcceptance
+from apps.accounts.models import AgreementAcceptance, NewDeviceNotice
 from apps.audit.access import (
     delete_access_row,
     record_cascaded_removals,
@@ -321,6 +321,9 @@ def delete_account(
         # too, so a kept Account never signs in through a provider again.
         SocialAccount.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
+        # Its new sign-in emails' state (ADR 0047). What tells a sign-in
+        # holds the Account before this row too.
+        NewDeviceNotice.objects.filter(account_id=locked.pk).delete()
         # The details kept from signup until the Player exists (#476,
         # ADR 0094), on the kept-Account path too.
         SignupHold.objects.filter(account_id=locked.pk).delete()
