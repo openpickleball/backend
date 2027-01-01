@@ -52,7 +52,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 
 from apps.partners import linking, oauth
 from apps.partners.models import PartnerApplication
-from apps.partners.scopes import linking_scopes_for
+from apps.partners.scopes import ASSISTANT_RESOURCE, linking_scopes_for
 from config import security_counts
 from config.auth import AgreementsRequired, MFARequired, require_mfa
 from config.security_counts import Kind
@@ -209,7 +209,9 @@ class AuthorizeView(_Throttled, View):
        linking-approved client that is confidential or an AI assistant
        (``apps.partners.oauth``, #942), a redirect URI given and
        registered as that exact string, response type ``code``, a PKCE
-       challenge, and only scopes it may hold for a player. A request
+       challenge, and only scopes it may hold for a player. An AI
+       assistant also names OPEN's MCP server as its one ``resource``
+       and sends a ``state`` (#943). A request
        that cannot be sent back gets a fixed 400 page and is never
        redirected: no or an unknown client; a public one that is not an
        approved assistant; a missing, repeated, or unregistered redirect
@@ -229,7 +231,8 @@ class AuthorizeView(_Throttled, View):
     4. The request is stored (``apps.partners.linking``). When the
        Account's Link Consent for the application covers it (#76, ADR
        0116: every requested scope allowed since the current linking
-       approval), it is approved here through ``linking.
+       approval; never an AI assistant's, which asks every time), it is
+       approved here through ``linking.
        approve_remembered_link_request``, which checks the consent again
        under the locks, runs the same Account and Player checks as the
        consent page, and records ``oauth_link.authorize``; the browser
@@ -303,6 +306,9 @@ class AuthorizeView(_Throttled, View):
             scopes=scopes,
             state=state or "",
             code_challenge=credentials["code_challenge"],
+            # The validator checked that an assistant named it, and nothing
+            # else. A platform's is ignored here.
+            resource=ASSISTANT_RESOURCE if application.is_assistant else "",
         )
         if linking.consent_covers(account, application, scopes):
             remembered = linking.approve_remembered_link_request(

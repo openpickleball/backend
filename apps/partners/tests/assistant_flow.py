@@ -1,6 +1,7 @@
 """Helpers for an AI assistant's requests to the token and revoke
-endpoints (issue #942): a client id and no secret. The browser steps are
-``linking_flow``'s. Made-up data only.
+endpoints (issue #942): a client id and no secret. An assistant also names
+OPEN's MCP server as its ``resource``, and its codes and tokens carry it
+(#943). The browser steps are ``linking_flow``'s. Made-up data only.
 """
 
 import base64
@@ -20,6 +21,7 @@ from oauth2_provider.models import (
 
 from apps.accounts.tests.factories import UserFactory
 from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.partners.tests.factories import LINKING_REDIRECT_URI
 from apps.partners.tests.linking_flow import TOKEN_URL
 
@@ -34,12 +36,30 @@ RefreshToken = get_refresh_token_model()
 Grant = get_grant_model()
 
 
+def _own_resource(application: PartnerApplication) -> list[str]:
+    """What the application's codes and tokens carry."""
+    return [ASSISTANT_RESOURCE] if application.is_assistant else []
+
+
+def _named_resource(
+    application: PartnerApplication, extra: dict[str, Any]
+) -> dict[str, Any]:
+    """``extra``, with the resource an assistant names unless it gives one.
+    A ``resource`` of None is left out."""
+    named = {"resource": ASSISTANT_RESOURCE} if application.is_assistant else {}
+    return {
+        name: value
+        for name, value in {**named, **extra}.items()
+        if value is not None or name != "resource"
+    }
+
+
 def post(
     application: PartnerApplication,
     url: str = TOKEN_URL,
     *,
     authorization: str | None = None,
-    **data: str,
+    **data: Any,
 ) -> Any:
     """A form with the client's id and no secret, unless ``data`` or
     ``authorization`` adds one."""
@@ -55,6 +75,7 @@ def stored_code(
     *,
     account: "_User | None" = None,
     method: str = "S256",
+    resource: list[str] | None = None,
 ) -> tuple[str, str]:
     """A code as the consent step stores one, and its PKCE verifier."""
     verifier = secrets.token_urlsafe(48)
@@ -70,6 +91,7 @@ def stored_code(
         scope=scope,
         code_challenge=s256 if method == "S256" else verifier if method else "",
         code_challenge_method=method,
+        resource=_own_resource(application) if resource is None else resource,
     )
     return code, verifier
 
@@ -81,7 +103,7 @@ def exchange(
         "grant_type": "authorization_code",
         "code": code,
         "redirect_uri": LINKING_REDIRECT_URI,
-        **extra,
+        **_named_resource(application, extra),
     }
     if verifier is not None:
         data["code_verifier"] = verifier
@@ -89,28 +111,32 @@ def exchange(
 
 
 def refresh(application: PartnerApplication, token: str, **extra: Any) -> Any:
-    return post(application, grant_type="refresh_token", refresh_token=token, **extra)
+    data = _named_resource(application, extra)
+    return post(application, grant_type="refresh_token", refresh_token=token, **data)
 
 
 def stored_tokens(
     application: PartnerApplication,
     scope: str = SCOPE,
     account: "_User | None" = None,
+    resource: list[str] | None = None,
 ) -> tuple[str, str]:
     """A player's live access and refresh token, stored as
     django-oauth-toolkit stores them, whatever the application may hold."""
     owner = account or UserFactory.create()
+    carried = _own_resource(application) if resource is None else resource
     access, raw = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     token = AccessToken(
         application=application,
         user=owner,
         scope=scope,
         expires=timezone.now() + timedelta(hours=1),
+        resource=carried,
     )
     set_token_value(token, access)
     token.save()
     refresh_token = RefreshToken(
-        application=application, user=owner, access_token=token
+        application=application, user=owner, access_token=token, resource=carried
     )
     set_token_value(refresh_token, raw)
     refresh_token.save()

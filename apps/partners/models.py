@@ -586,7 +586,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         """Whether ``uri`` is, as the exact string, one of the registered
         redirect URIs, and django-oauth-toolkit allows it too. Its own
         match (``redirect_uri_allowed``) folds the scheme's and host's
-        case, so Log in with OPEN (#75) checks with this instead."""
+        case, so Log in with OPEN (#75) checks with this instead. An AI
+        assistant's must use https too (#943), as its approval required."""
+        if self.is_assistant and not uri.startswith("https://"):
+            return False
         return uri in self.redirect_uris.split() and bool(
             self.redirect_uri_allowed(uri)
         )
@@ -1203,6 +1206,9 @@ class LinkRequest(models.Model):
     redirect_uri = models.TextField(editable=False)
     # Space separated, as django-oauth-toolkit stores a grant's scopes.
     scope = models.TextField(editable=False)
+    # The resource the code is for (RFC 8707, #943): an AI assistant's
+    # always names OPEN's MCP server. Empty for a platform.
+    resource = models.TextField(blank=True, default="", db_default="", editable=False)
     state = models.CharField(max_length=500, blank=True, editable=False)
     code_challenge = models.CharField(max_length=128, editable=False)
     code_challenge_method = models.CharField(

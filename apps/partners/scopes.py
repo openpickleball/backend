@@ -45,7 +45,7 @@ This module imports no models: settings import it.
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from django.db.models import TextChoices
 
@@ -96,6 +96,11 @@ LINKING_SCOPES: frozenset[Scope] = frozenset(
 # The only scopes an AI assistant may hold, always for a player (#942, ADR
 # 0159). In no Scope Set, and never a linking scope: a platform holds none.
 ASSISTANT_SCOPES: frozenset[Scope] = frozenset({Scope.PLAYERS_READ})
+
+# OPEN's MCP server, the only ``resource`` (RFC 8707) an AI assistant may
+# name, and what its codes and tokens carry (#943, ADR 0159). Compared as
+# the whole string. A constant, never a setting.
+ASSISTANT_RESOURCE: Final = "https://mcp.openpb.org/mcp"
 
 # What the player sees on the consent screen, for each scope a player may
 # grant: the linking scopes and the assistant scopes.
