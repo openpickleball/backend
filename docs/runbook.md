@@ -658,9 +658,9 @@ A gap means that OPEN has no count of that hour: the API or Valkey was down for 
 
 If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOcean. It runs the cluster, so OPEN cannot renew the certificate itself. Nobody has checked when DigitalOcean renews it. OPEN cannot connect to Valkey once it has ended.
 
-### Failed token exchanges jumped
+### The MCP server's exchange fails
 
-An error "Failed token exchanges jumped" (#945, ADR 0189) says that OPEN refused at least 30 token exchanges in one hour, and more than 3 times what is usual at that hour of the day. Only OPEN's own MCP server may call `/oauth/exchange/`. There is one error for each hour. It holds counts and reasons only.
+An error "The MCP server's exchange fails far more often than usual" (#945, ADR 0189) says that OPEN refused at least 30 token exchanges in one hour, and more than 3 times what is usual at that hour of the day. Only OPEN's own MCP server may call `/oauth/exchange/`. There is one error for each hour. It holds counts and reasons only.
 
 The most common reason comes first in the message:
 

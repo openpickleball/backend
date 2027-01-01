@@ -9,7 +9,8 @@ times the top of what is usual at that hour of the day. ``docs/runbook.md``
 says what to do.
 
 It knows counts and fixed reasons only, so the message names no player, token,
-or address.
+or address. It never says "token" before another word: the log would hide that
+word (``config.sentry``).
 """
 
 import logging
@@ -64,7 +65,8 @@ def _check_hour(start: datetime, now: datetime) -> None:
     with sentry_sdk.new_scope() as scope:
         scope.fingerprint = [FINGERPRINT, start.isoformat()]
         logger.error(
-            "Failed token exchanges jumped: %d in the hour from %s UTC, %s (%s).",
+            "The MCP server's exchange fails far more often than usual: %d failures "
+            "in the hour from %s UTC, %s (%s).",
             total,
             start.strftime("%Y-%m-%d %H:%M"),
             "with no usual range yet"
