@@ -10,7 +10,10 @@ reauthentication, and passkey login.
 Audit. Each MFA change records one ``mfa.change`` Audit Event in the
 change's own transaction (``apps.accounts.mfa.record_mfa_change``), so
 the change and its event commit together or not at all. allauth's own
-signals for these changes run after commit, which is too late.
+signals for these changes run after commit, which is too late. Each one
+also sends ``sign_in_method_changed`` in that transaction
+(``apps.accounts.sign_in_methods``, #976): adding TOTP and making new codes
+report it here, the others through allauth's signals.
 
 - ``ManageTOTPView``: adding TOTP records ``added totp``, and
   ``added recovery_codes`` when the first method made the codes.
@@ -192,6 +195,7 @@ from apps.accounts.passkeys import (
     request_options,
 )
 from apps.accounts.sessions import end_other_sessions, signed_in_account
+from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
 from apps.accounts.stages import AuthenticateStage
 from config.security_counts import Kind
 
@@ -493,6 +497,8 @@ class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
         totp, recovery_codes = totp_flows.activate_totp(request, self.input)
         account = _account(request.user)
         record_mfa_change(account, "added", Authenticator.Type.TOTP)
+        # allauth's own signal comes after the commit (#976).
+        report_sign_in_change(account.pk, SignInMethodChange.TOTP_ADDED)
         if recovery_codes is not None:
             record_mfa_change(account, "added", Authenticator.Type.RECOVERY_CODES)
         # The enrolling session has passed the second factor it just set up.
@@ -559,9 +565,10 @@ class ManageRecoveryCodesView(_GuardsMFAChanges, BaseManageRecoveryCodesView):
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         response: HttpResponse = super().post(request, *args, **kwargs)
-        record_mfa_change(
-            _account(request.user), "regenerated", Authenticator.Type.RECOVERY_CODES
-        )
+        account = _account(request.user)
+        record_mfa_change(account, "regenerated", Authenticator.Type.RECOVERY_CODES)
+        # allauth's own signal comes after the commit (#976).
+        report_sign_in_change(account.pk, SignInMethodChange.RECOVERY_CODES_MADE)
         return response
 
 

@@ -24,6 +24,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 
 from apps.accounts.sessions import signed_in_account
+from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
 from apps.accounts.validators import normalize_email_address
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
@@ -247,7 +248,8 @@ def disconnect_providers_after_reset(
 ) -> None:
     """Disconnect the provider accounts of ``account`` in a password reset
     from a key (decision 3, ADR 0151), recording one ``social.disconnect``
-    event per provider account before its delete. Call it before allauth's
+    event and sending one ``sign_in_method_changed`` (#976) per provider
+    account before its delete. Call it before allauth's
     own reset, which deletes some of them with no event (#974).
 
     Someone who knew the password could have connected their own provider
@@ -270,6 +272,11 @@ def disconnect_providers_after_reset(
         if (social.provider, social.uid) == keep:
             continue
         record_social_change(AuditAction.SOCIAL_DISCONNECT, account, social)
+        report_sign_in_change(
+            account.pk,
+            SignInMethodChange.PROVIDER_DISCONNECTED,
+            provider=social.provider,
+        )
         social.delete()
 
 

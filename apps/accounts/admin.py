@@ -51,6 +51,7 @@ from apps.accounts.forms import (
 from apps.accounts.mfa import has_admin_method
 from apps.accounts.models import User
 from apps.accounts.sessions import end_sessions_after_password_change
+from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
 from apps.accounts.social_adapter import lock_accounts
 from apps.accounts.social_callback import unread_session
 from apps.accounts.validators import normalize_email_address
@@ -416,7 +417,8 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         before the lock is refused, so it gets no new key. It then checks
         that the stored Account may still be changed (#344). Its
         ``admin.change`` compares with the Account as the save writes it,
-        under the row lock (#630)."""
+        under the row lock (#630). The same change sends
+        ``sign_in_method_changed`` (#976)."""
         old_key = request.session.session_key
         # Django's own lookup: a malformed or unknown id is None here, and
         # Django's view then answers 404.
@@ -439,6 +441,13 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
             if request.method == "POST" and response.status_code == 302:
                 account = self.get_object(request, unquote(id))
                 if account is not None and account.password != before:
+                    report_sign_in_change(
+                        account.pk,
+                        SignInMethodChange.PASSWORD_CHANGED
+                        if account.has_usable_password()
+                        else SignInMethodChange.PASSWORD_TURNED_OFF,
+                        by_staff=account.pk != request.user.pk,
+                    )
                     end_sessions_after_password_change(request, account, old_key)
             return response
 

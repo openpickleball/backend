@@ -19,6 +19,7 @@ class AccountsConfig(AppConfig):
             forget_session_on_logout,
             lift_add_email_block,
         )
+        from apps.accounts.sign_in_methods import connect_receivers
         from apps.accounts.social_adapter import (
             clear_extra_data,
             install_frontend_callback_urls,
@@ -63,3 +64,5 @@ class AccountsConfig(AppConfig):
         account_signals._add_email.connect(
             lift_add_email_block, dispatch_uid="apps.accounts.lift_add_email_block"
         )
+        # One OPEN signal for every change to how an Account signs in (#976).
+        connect_receivers()
