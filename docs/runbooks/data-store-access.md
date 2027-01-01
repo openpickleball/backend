@@ -16,7 +16,7 @@ doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
 doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<droplet-ip>
 ```
 
-Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address in the backup team (the Droplet's page, or `doctl compute droplet get <droplet-id> --format PublicIPv4`). A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
+Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address on the Droplet's page in the backup team's control panel. A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
 
 Check them:
 

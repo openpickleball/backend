@@ -30,6 +30,8 @@ RUN apt-get update \
 # Dependabot does not watch this version. To raise it, change AGE_VERSION
 # and both checksums by hand: download the two files from the release page
 # (https://github.com/FiloSottile/age/releases) and run sha256sum on them.
+# Change step 3a of docs/runbooks/offsite-backup-setup.md too. Once merged,
+# rebuild the image on the Droplet ("Rebuilding the image" there).
 #
 # Keep this file plain. The Droplet's docker has no buildx, so it builds
 # with the legacy builder, which knows no ADD --checksum, no RUN --mount,

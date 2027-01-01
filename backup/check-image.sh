@@ -59,9 +59,10 @@ run_wrapper_check() {
 }
 
 # Make a key pair with the image's age-keygen, given its option $1, in
-# $work/$2.identity and $work/$2.recipient.
+# $work/$2.identity and $work/$2.recipient. No log driver: docker's log
+# would hold the private key on the disk until the container is removed.
 make_key() {
-    docker run --rm --pull never --entrypoint age-keygen "$image" "$1" \
+    docker run --rm --pull never --log-driver none --entrypoint age-keygen "$image" "$1" \
         > "$work/$2.identity" 2> /dev/null || fail "age-keygen $1"
     docker run --rm --pull never -i --entrypoint age-keygen "$image" -y \
         < "$work/$2.identity" > "$work/$2.recipient" 2> /dev/null \
