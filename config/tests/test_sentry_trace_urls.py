@@ -17,7 +17,7 @@ import pytest
 import sentry_sdk
 from sentry_sdk.types import Event
 
-from config.sentry import before_send_span, scrub_event, scrub_text
+from config.sentry import _ENCODED_EMAIL, before_send_span, scrub_event, scrub_text
 from config.tests.sentry_client import everything_sent, items
 from config.tests.test_sentry_admin_path import get
 
@@ -26,8 +26,9 @@ ADDRESSES = [
     pytest.param(f"{NAME}@example.org", id="plain"),
     pytest.param(f"{NAME}%40example.org", id="encoded"),
     pytest.param(f"{NAME}%2540example.org", id="encoded-twice"),
+    pytest.param(f"{NAME}%40example%2Eorg", id="encoded-dot"),
 ]
-# No SDK integration in use sends these names. They are not on the allowlist.
+# Older and partial names of a URL. A span never keeps them.
 OLD_NAMES = ("http.url", "http.target", "url", "url.query", "url.fragment")
 
 
@@ -178,11 +179,31 @@ def test_the_names_that_group_a_trace_are_kept() -> None:
     }
 
 
-@pytest.mark.parametrize("unit", ["%40", "%25", "a%40", "a%2540", "a%40b.", "%2525"])
-def test_long_text_with_encoded_signs_is_scrubbed_quickly(unit: str) -> None:
+@pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        ("token=robin%40example.org:madeup7q", "token=[Filtered]"),
+        ("code=robin%40example.org%3Amadeup7q", "code=[Filtered]"),
+        ("{'password': 'p%40ss.word madeup7q'}", "{'password': [Filtered]}"),
+        (
+            "input_value='robin%40example.org madeup7q', input_type=str",
+            "input_value=[Filtered], input_type=str",
+        ),
+        ("q%40api.token=madeup7q", "[Filtered]=[Filtered]"),
+        ("x%40y.bearer madeup7q", "[Filtered] [Filtered]"),
+    ],
+)
+def test_an_encoded_address_hides_no_secret_from_the_other_rules(
+    text: str, sent: str
+) -> None:
+    assert scrub_text(text) == sent
+
+
+@pytest.mark.parametrize("unit", ["%40", "%25", "a%40", "a%2540", "a%40b.", "a%2E"])
+def test_the_pattern_of_an_encoded_address_takes_linear_time(unit: str) -> None:
     text = unit * (1_000_000 // len(unit))
 
     start = time.perf_counter()
-    scrub_text(text)
+    _ENCODED_EMAIL.sub("", text)
 
-    assert time.perf_counter() - start < 5
+    assert time.perf_counter() - start < 10

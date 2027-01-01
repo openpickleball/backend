@@ -166,10 +166,15 @@ _SENSITIVE_KEYS: Final = frozenset(
     {"code", "keys", "args", "kwargs", "user", "auth", "endpoint"}
 )
 
-# The at sign can be URL-encoded, once or more.
 _EMAIL: Final = re.compile(
-    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}(?:@|%(?:25){0,8}40)[A-Za-z0-9-]{1,63}"
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}"
     r"(?:\.[A-Za-z0-9-]{1,63}){1,8}"
+)
+# An address in a URL, whose at sign and dots can be encoded once or more.
+_ENCODED_EMAIL: Final = re.compile(
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}(?:@|%(?:25){0,8}40)[A-Za-z0-9-]{1,63}"
+    r"(?:(?:\.|%(?:25){0,8}2E)[A-Za-z0-9-]{1,63}){1,8}",
+    re.IGNORECASE,
 )
 # A VAPID Authorization value is "vapid t=<JWT>, k=<public key>".
 _BEARER: Final = re.compile(r"(?i)\b(bearer|basic|token|vapid)\s+[A-Za-z0-9._~+/=-]+")
@@ -242,6 +247,9 @@ _RULES: Final[tuple[tuple[re.Pattern[str], _Replace], ...]] = (
     (_INPUT_VALUE, lambda match: f"input_value={FILTERED}"),
     (_KEY_DETAIL, lambda match: f"{match.group(1)}=({FILTERED})"),
     (_IPV6, _ipv6),
+    # Last: it can take the name of a secret, such as in "q%40api.token=x",
+    # which the rules above need to find the value.
+    (_ENCODED_EMAIL, lambda match: FILTERED),
 )
 
 
