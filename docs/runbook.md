@@ -27,6 +27,8 @@ To follow one request: every API response carries an `X-Request-ID` header. Ask 
 doctl apps logs <app-id> web --type run | grep '"request_id": "<the id>"'
 ```
 
+When the runtime logs are gone, search Sentry's logs for the same ID (step 3), if they are on.
+
 To follow one task, search the worker logs for its `task_id` the same way. To find failures, search for `"level": "ERROR"` or for an `exc_type`.
 
 ### 3. Sentry
@@ -34,7 +36,7 @@ To follow one task, search the worker logs for its `task_id` the same way. To fi
 Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
 
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). An issue does not show the request ID, so match an issue to log lines by its time and path.
-- Logs: once `SENTRY_ENABLE_LOGS` is on, Explore, Logs holds a copy of the app's log lines, which outlives a deployment (ADR 0183). It is off until the pilot opens. Search for `request_id:<the id>`, `task_id:<the id>`, `task_name:<the name>`, or `exc_type:<the class>`. A log has the same message as the runtime line, but no stack. Only lines logged inside a task have its name and id. The worker's "received" line and beat's "Sending due task" line do not, so search their text. See [Turn on Sentry logs](#turn-on-sentry-logs) for what these logs leave out.
+- Logs: once `SENTRY_ENABLE_LOGS` is on, Explore, Logs holds a copy of the app's log lines, which outlives a deployment (ADR 0183). It is off until the pilot opens. Search for `request_id:<the id>`, `task_id:<the id>`, `task_name:<the name>`, or `exc_type:<the class>`. A log has the same message as the runtime line, but not its `stack` field. Only lines logged inside a task have its name and id. The worker's "received" line and beat's "Sending due task" line do not, so search their text. See [Turn on Sentry logs](#turn-on-sentry-logs) for what these logs leave out.
 - Email limits: an issue whose text starts with "Email:" and that has the tag `limit_alert` says that the email provider's limit is near or used up. See [Email limit alerts](#email-limit-alerts).
 - Crons: one monitor, `worker-heartbeat`, which runs every 5 minutes (ADR 0169). A missed or failed check-in means that beat is down, or that no worker ran the task. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker. One long task (a rating replay, for example) that holds the one worker can also delay a check-in or drop it. That is harmless if it ends with the long task. No other beat entry has a monitor: Sentry's free plan includes one. A single job that is late or keeps failing is an issue instead: see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing).
 
@@ -123,15 +125,17 @@ Once it is on, Sentry keeps a copy of the app's log lines for 30 days, the limit
 
 ### Turn on Sentry logs
 
-Do this once, when the pilot opens (#956, [ADR 0183](adr/0183-application-logs-go-to-sentry-from-the-pilot.md)). Sentry then gets a copy of the log lines of `web`, `worker`, and `beat`.
+Do this once, when the pilot opens (#956, [ADR 0183](adr/0183-application-logs-go-to-sentry-from-the-pilot.md)). Sentry then gets a copy of the log lines of `web`, `worker`, and `beat`. The `migrate` job and `manage.py` commands run in a console send theirs too.
 
 Before you turn it on:
 
-1. The release with #956 is deployed. Earlier releases send logs without a request ID, and with less scrubbing.
+1. The release with #956 is deployed. Earlier releases send logs without a request ID, and with less scrubbing. So before a later rollback past it, read [Roll back a deploy](#roll-back-a-deploy).
 2. In Sentry's organization settings, the Data Processing Addendum is accepted, the pay-as-you-go budget is zero, and the members list names only the people who should read the logs.
 3. The published Privacy Policy says that logs go to Sentry.
-4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. It is not the backup window (README, [Releases and deploys](../README.md#releases-and-deploys)).
-5. Save any runtime logs that you still need. The change starts a deployment, and the logs from before it are gone.
+4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. If the two differ, do not use the console. Use the README's "A spec change" ([Releases and deploys](../README.md#releases-and-deploys)) for step 1 below, with the digest from that summary and the variable together.
+5. It is not the backup window (same section).
+6. Frontend `main` is fit to ship: the change also rebuilds the PWA from its head.
+7. Save any runtime logs that you still need. The change starts a deployment, and the logs from before it are gone.
 
 To turn it on:
 
@@ -145,20 +149,21 @@ curl -sS -o /dev/null -D - https://api.openpb.org/api/v1/no-such-path
 3. In Sentry, open Explore, Logs, and search for `request_id:<the id>`. Within about a minute there is one warning, "Not Found: /api/v1/no-such-path".
 4. Search for `task_name:config.heartbeat`. The worker logs one "succeeded" line every 5 minutes.
 5. Search for the text `Sending due task`. Those lines come from beat.
-6. After the next deployment, search for the same request ID again. The line is still there.
+6. After the next deployment, search for the same request ID again. The line is still there. If that deployment is more than 7 days away, make a new request just before it and search for that one.
+7. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the README's table of environment variables, adds it to `LITERALS` in `config/tests/test_app_spec.py`, and updates the sentences that say the logs are off until the pilot opens (README, this runbook, and `.claude/rules/settings.md`).
 
 After a week, open Stats & Usage in Sentry and look at Logs. Multiply the week's volume by 4.3 and compare it with the 5 GB a month that are included. The estimate before real traffic is about 0.4 GB a month. Past the included amount, Sentry drops logs. If the month would be over about 4 GB, turn the logs off and find out which lines are so many.
 
-To turn it off, set `SENTRY_ENABLE_LOGS` to `false` the same way. It starts a deployment too. What was already sent stays in Sentry until its 30 days end.
+To turn it off, first save the runtime logs you still need: this starts a deployment too, and the earlier logs are gone. Then set `SENTRY_ENABLE_LOGS` to `false` the same way, through the README's "A spec change" when the digests differ. What was already sent stays in Sentry until its 30 days end. If it stays off for good, undo the first three changes of step 7 in a pull request.
 
-If a log holds something private, turn the logs off and follow [incident response](security/incident-response.md).
+If a log holds something private, save the runtime logs first: they are evidence, and turning the logs off deletes them. Then turn the logs off and follow [incident response](security/incident-response.md).
 
 Sentry's copy is not complete. It does not hold:
 
 - App Platform's own messages (deploys, failed health checks, restarts), and build and deploy logs;
 - output from before Sentry starts, such as a settings error that stops startup, and the lines of gunicorn's master process, such as "Worker failed to boot";
 - Celery's startup banner, and other output that is not a log record;
-- stacks;
+- the `stack` field;
 - lines about a host outside `DJANGO_ALLOWED_HOSTS`, and lines from `urllib3`, `boto3`, `botocore`, and `s3transfer`;
 - lines from the last seconds before a process was killed, lines over the quota, and lines from a time when Sentry could not be reached.
 
@@ -183,6 +188,8 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 - The readiness check failed, or the wait timed out: the new version may be live. Check the Activity tab and the runtime logs, and roll back if needed.
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
+
+A rollback to a release before #956 (ADR 0183), v0.3.0 included, sends logs to Sentry with less scrubbing while `SENTRY_ENABLE_LOGS` is on. So set it to `false` first, and turn it on again after rolling forward ([Turn on Sentry logs](#turn-on-sentry-logs)). Changing it starts its own deployment, of the image that the live spec names. After a failed deploy, that can be the failed image. Then use the README's "A spec change" instead, with the digest to go back to and the variable set to `false` in one change.
 
 A rollback to a release before #674 (ADR 0064) breaks Organizer verification requests until a release with #674 runs again. The old release still expects a column that migration `clubs.0017` dropped, so every query that loads or adds a request fails:
 
