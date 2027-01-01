@@ -1888,6 +1888,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=20),
         "options": {"expire_seconds": 3600},
     },
+    # An error when failed token exchanges of the MCP server jump (#945). Its
+    # minutes are not those of take-operations-samples. A missed run is
+    # dropped: the next one reads the hour before too.
+    "check-token-exchange-failures": {
+        "task": "apps.partners.tasks.check_token_exchange_failures",
+        "schedule": crontab(minute="9-59/15"),
+        "options": {"expire_seconds": 900},
+    },
     # Stores the time a worker last ran a task, for the staff Operations
     # page (#66). It is the only entry that is also a Sentry cron monitor
     # (#142, config/sentry.py). A run missed for 5 minutes is dropped.

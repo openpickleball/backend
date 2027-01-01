@@ -46,6 +46,7 @@ _TASKS: Final = (
     "apps.notifications.tasks.sweep_notifications",
     "apps.operations.tasks.roll_up_samples",
     "apps.operations.tasks.take_samples",
+    "apps.partners.tasks.check_token_exchange_failures",
     "apps.partners.tasks.clear_expired_tokens",
     "apps.partners.tasks.end_direct_trials",
     "apps.players.tasks.delete_removed_pictures",

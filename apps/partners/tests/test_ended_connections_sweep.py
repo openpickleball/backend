@@ -62,6 +62,7 @@ def test_a_platforms_old_consent_stays() -> None:
 @pytest.mark.parametrize(
     "broken",
     [
+        "delete_expired_api_tokens",
         "clear_expired",
         "delete_expired_link_requests",
         "delete_ended_connections",
@@ -80,6 +81,7 @@ def test_one_failed_step_does_not_stop_the_others(
         return lambda: ran.append(name)
 
     steps = {
+        "delete_expired_api_tokens",
         "clear_expired",
         "delete_expired_link_requests",
         "delete_ended_connections",

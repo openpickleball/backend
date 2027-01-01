@@ -1,17 +1,20 @@
-"""Partner application tasks (#52, #557), on the default queue."""
+"""Partner application tasks (#52, #557, #945), on the default queue."""
 
 import logging
 
 from celery import shared_task
+from django.utils import timezone
 from oauth2_provider.models import clear_expired
 
 from apps.partners.assistant_connections import (
     delete_ended as delete_ended_connections,
 )
+from apps.partners.exchange_alert import check_failed_exchanges
 from apps.partners.linking import (
     delete_ended_assistant_consents,
     delete_expired_link_requests,
 )
+from apps.partners.token_exchange import delete_expired_api_tokens
 from apps.partners.trials import end_direct_trials as end_trials
 
 logger = logging.getLogger(__name__)
@@ -45,15 +48,17 @@ def clear_expired_tokens() -> None:
     tokens while ``REFRESH_TOKEN_REUSE_PROTECTION`` is on and no refresh
     token lifetime is set, since they let a reused token revoke its
     family. It also deletes expired Log in with OPEN link requests
-    (``apps.partners.linking``, #75), and the connections and consents of AI
-    assistants past their 90 days (#944, ADR 0191), each even when another
-    step failed. Beat runs it daily. Takes no arguments and returns nothing,
-    so nothing personal reaches the worker log. Safe to
+    (``apps.partners.linking``, #75), the connections and consents of AI
+    assistants past their 90 days (#944, ADR 0191), and the MCP server's
+    expired API tokens (``apps.partners.token_exchange``, #945), each even
+    when another step failed. Beat runs it daily. Takes no arguments and
+    returns nothing, so nothing personal reaches the worker log. Safe to
     run twice. An error is logged by class only and replaced by a
     fixed-text ``ClearTokensFailed``; the next daily run tries again.
     """
     failed: str | None = None
     for step in (
+        delete_expired_api_tokens,
         clear_expired,
         delete_expired_link_requests,
         delete_ended_connections,
@@ -82,3 +87,14 @@ def end_direct_trials() -> int:
     application's row lock.
     """
     return end_trials()
+
+
+@shared_task(
+    name="apps.partners.tasks.check_token_exchange_failures",
+    soft_time_limit=50,
+    time_limit=60,
+)
+def check_token_exchange_failures() -> None:
+    """Log an error when failed token exchanges jump (#945,
+    ``apps.partners.exchange_alert``). Beat runs it every 15 minutes."""
+    check_failed_exchanges(timezone.now())
