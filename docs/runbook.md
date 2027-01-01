@@ -33,7 +33,8 @@ To follow one task, search the worker logs for its `task_id` the same way. To fi
 
 Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
 
-- Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
+- Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). An issue does not show the request ID, so match an issue to log lines by its time and path.
+- Logs: once `SENTRY_ENABLE_LOGS` is on, Explore, Logs holds a copy of the app's log lines, which outlives a deployment (ADR 0183). It is off until the pilot opens. Search for `request_id:<the id>`, `task_id:<the id>`, `task_name:<the name>`, or `exc_type:<the class>`. A log has the same message as the runtime line, but no stack. Only lines logged inside a task have its name and id. The worker's "received" line and beat's "Sending due task" line do not, so search their text. See [Turn on Sentry logs](#turn-on-sentry-logs) for what these logs leave out.
 - Email limits: an issue whose text starts with "Email:" and that has the tag `limit_alert` says that the email provider's limit is near or used up. See [Email limit alerts](#email-limit-alerts).
 - Crons: one monitor, `worker-heartbeat`, which runs every 5 minutes (ADR 0169). A missed or failed check-in means that beat is down, or that no worker ran the task. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker. One long task (a rating replay, for example) that holds the one worker can also delay a check-in or drop it. That is harmless if it ends with the long task. No other beat entry has a monitor: Sentry's free plan includes one. A single job that is late or keeps failing is an issue instead: see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing).
 
@@ -114,9 +115,54 @@ A cluster created again (after a restore into a new cluster, for example) has a 
 
 ### Log retention
 
-ADR 0009 keeps runtime logs at most 30 days, and OPEN does not forward them to an outside provider. So App Platform keeps a component's runtime logs only until the next deployment: a deploy, a rollback, or a spec or environment variable change that redeploys starts a new one, and the earlier logs are gone. Build and deploy logs, on the Activity tab, are kept 90 days (DigitalOcean's retention). Logs hold no personal data either way (ADR 0009, step 2).
+App Platform keeps a component's runtime logs only until the next deployment. A deploy, a rollback, or a spec or environment variable change that redeploys starts a new one, and the earlier logs are gone. Build and deploy logs, on the Activity tab, are kept 90 days (DigitalOcean's retention). Logs hold no personal data either way (ADR 0009, step 2).
 
-For an incident, the evidence beyond the current deployment's runtime logs is the audit log (staff admin) and Sentry's issues (step 3). Forwarding logs would need a processor review first (ADR 0009); revisit it only if real traffic or an incident shows the need.
+Until the pilot opens, `SENTRY_ENABLE_LOGS` is off and no copy of the runtime logs exists. For an incident, the evidence beyond the current deployment's logs is then the audit log (staff admin) and Sentry's issues (step 3).
+
+Once it is on, Sentry keeps a copy of the app's log lines for 30 days, the limit in ADR 0009. Plan on searching only the last 7 days, and export what you need for longer before then ([ADR 0183](adr/0183-application-logs-go-to-sentry-from-the-pilot.md)).
+
+### Turn on Sentry logs
+
+Do this once, when the pilot opens (#956, [ADR 0183](adr/0183-application-logs-go-to-sentry-from-the-pilot.md)). Sentry then gets a copy of the log lines of `web`, `worker`, and `beat`.
+
+Before you turn it on:
+
+1. The release with #956 is deployed. Earlier releases send logs without a request ID, and with less scrubbing.
+2. In Sentry's organization settings, the Data Processing Addendum is accepted, the pay-as-you-go budget is zero, and the members list names only the people who should read the logs.
+3. The published Privacy Policy says that logs go to Sentry.
+4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. It is not the backup window (README, [Releases and deploys](../README.md#releases-and-deploys)).
+5. Save any runtime logs that you still need. The change starts a deployment, and the logs from before it are gone.
+
+To turn it on:
+
+1. In the App Platform console, open `open-backend-production`, Settings, and the app-level environment variables. Add `SENTRY_ENABLE_LOGS` with the value `true` and the scope Run Time. Change nothing else, and save. Never apply `.do/production.yaml` for this: it has no secret values.
+2. When the deployment is live, make a request that fails, and copy its `x-request-id`:
+
+```bash
+curl -sS -o /dev/null -D - https://api.openpb.org/api/v1/no-such-path
+```
+
+3. In Sentry, open Explore, Logs, and search for `request_id:<the id>`. Within about a minute there is one warning, "Not Found: /api/v1/no-such-path".
+4. Search for `task_name:config.heartbeat`. The worker logs one "succeeded" line every 5 minutes.
+5. Search for the text `Sending due task`. Those lines come from beat.
+6. After the next deployment, search for the same request ID again. The line is still there.
+
+After a week, open Stats & Usage in Sentry and look at Logs. Multiply the week's volume by 4.3 and compare it with the 5 GB a month that are included. The estimate before real traffic is about 0.4 GB a month. Past the included amount, Sentry drops logs. If the month would be over about 4 GB, turn the logs off and find out which lines are so many.
+
+To turn it off, set `SENTRY_ENABLE_LOGS` to `false` the same way. It starts a deployment too. What was already sent stays in Sentry until its 30 days end.
+
+If a log holds something private, turn the logs off and follow [incident response](security/incident-response.md).
+
+Sentry's copy is not complete. It does not hold:
+
+- App Platform's own messages (deploys, failed health checks, restarts), and build and deploy logs;
+- output from before Sentry starts, such as a settings error that stops startup, and the lines of gunicorn's master process, such as "Worker failed to boot";
+- Celery's startup banner, and other output that is not a log record;
+- stacks;
+- lines about a host outside `DJANGO_ALLOWED_HOSTS`, and lines from `urllib3`, `boto3`, `botocore`, and `s3transfer`;
+- lines from the last seconds before a process was killed, lines over the quota, and lines from a time when Sentry could not be reached.
+
+For those, use the runtime logs and the Activity tab (step 2).
 
 ### Data store access
 
