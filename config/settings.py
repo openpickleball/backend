@@ -1238,6 +1238,8 @@ OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
 # /oauth/authorize/ together (apps.partners.views), read on each request. A
 # live code or refresh token of an AI assistant is counted by player instead.
+# Also, in a count of its own, to /oauth/exchange/ without the MCP server's
+# secret (apps.partners.exchange_view).
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 # Tokens one AI assistant may get for all its players together (#943,

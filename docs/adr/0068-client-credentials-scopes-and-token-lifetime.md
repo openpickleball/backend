@@ -4,6 +4,7 @@
 - Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: the authorization code and refresh token grants, for applications with the Log in with OPEN approval)
 - Amended by: [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) (#942: an approved AI assistant uses those two grants with no client secret, for `players:read` only, and a refresh token is refused from any application but its own)
 - Amended by: [ADR 0188](0188-sign-in-rules-for-ai-assistants.md) (#943: at the token endpoint, an AI assistant's live code or refresh token is counted by player, not by IP address first, the assistant has a limit of its own, and the endpoint now reads the form before it counts)
+- Amended by: [ADR 0189](0189-the-mcp-server-exchanges-a-players-token.md) (#945: a fourth endpoint, `/oauth/exchange/`, for OPEN's own MCP server only, with limits of its own)
 - Amended: 2026-12-18, by issue #678 (the `results_only` Scope Set, and `submitter` names its scopes; see Scope Sets)
 - Date: 2026-11-28
 - Amended: 2026-12-18, by issue #677 (no absolute limit on a linked app's sign-in; see Lifetimes)

@@ -22,7 +22,7 @@ An AI assistant holds a player's token that is good for OPEN's MCP server only. 
 
 **The API token has a table of its own** (`partners.AssistantApiToken`), not the toolkit's. So no code that takes a player's token can take one of these by mistake: not a partner operation, a refresh, the linked apps page, or the exchange itself. The row holds the token's SHA-256, never the token.
 
-**It lives 60 seconds, or until the player's token ends.** The 60 is a constant, and the database refuses a longer row. No setting changes it.
+**It lives 60 seconds, or until the player's token or the server's secret ends, if that is sooner.** The 60 is a constant, and the database refuses a longer row. No setting changes it.
 
 **It is alive only while what it came from is.** Each lookup (`find_api_token`) reads the player's token, the application, the Account, and the server's secret again. So whatever ends one of them ends the API token at that moment, also an end that somebody adds later.
 
@@ -43,15 +43,26 @@ An AI assistant holds a player's token that is good for OPEN's MCP server only. 
 
 The last one is on purpose. A stranger can send junk to the MCP server, and the server asks OPEN about it. One shared limit would then lock every player out. The server limits failures by source (#251).
 
+A 429 says `temporarily_unavailable` with the reason `throttled` and a `Retry-After`. It is not the body of the other OAuth endpoints, whose `code` all staff see as a refused partner request.
+
 **The server's secret** is 256 random bits, and OPEN stores only its SHA-256 (`partners.McpServerSecret`). Nobody chose it, so it needs no slow password hash, and it is checked on each request. `manage.py mcp_server_secret` manages it:
 
-- `rotate` shows a new secret once. The old one works for one more hour. With `--no-overlap` it ends at once.
+- `rotate` shows a new secret once. The old one works for one more hour. With `--no-overlap` it ends at once. At most two work at a time: a second rotation within the hour ends the oldest at once, and the command says so, because the MCP server may still use that one.
 - `revoke` ends every secret at once, and every API token with them. It waits for no exchange.
 - `status` shows times only.
 
 There is no admin page: a page would show the secret in a browser. Each change is an Audit Event with no actor, because a command has no Account.
 
-**Counts and an alert.** The Security tab counts failed exchanges by reason. A hold or a limit is no failure. A task looks every 15 minutes, and logs an error once for an hour with at least 30 failures and more than 3 times the usual number, the rule of that tab. It names counts and reasons only. The answers hold `reason`, not `code`, because all staff see the codes of `/oauth/`, and refused tokens are for superusers.
+**Counts and an alert.** The Security tab counts two kinds, each with its own usual range:
+
+- **Failed token exchanges**, by reason: the caller had the server's secret. These are the serious ones.
+- **Token exchanges without the server's secret.** Any stranger can send those. If the two shared a count, junk would hide a real failure.
+
+A hold or a limit is no failure. Neither is a player's token that only expired: each one does, every hour, and its next use comes here. Its answer is that of any bad token.
+
+A task looks every 15 minutes, and logs an error once for each kind and hour with at least 30 and more than 3 times the usual number, the rule of that tab. It names counts and reasons only.
+
+The answers hold `reason`, not `code`, because all staff see the codes of `/oauth/`, and refused tokens are for superusers.
 
 ## Consequences
 

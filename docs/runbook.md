@@ -632,7 +632,8 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
 | Failed two-factor codes | A wrong code or passkey in the second step of a sign-in, or when somebody signed in confirms a code or a passkey again, as staff do in the admin | Few |
 | Requests over a limit | A client sent more than OPEN allows | Few. One partner app or one shared network can cause many |
 | Refused partner tokens | An app used a token or a secret that is wrong, expired, or without the scope | Few. An expired token in each hour is normal for some apps |
-| Failed token exchanges | OPEN's MCP server sent a wrong secret, a player's token that does not work, or a request that is not valid | Few. An assistant's expired token counts once, before it gets a new one |
+| Failed token exchanges | A caller with the MCP server's secret sent a player's token that does not work, or a request that is not valid. A token that only expired does not count | Few |
+| Token exchanges without the server's secret | Somebody called `/oauth/exchange/` without the MCP server's secret, or with a wrong one. Any stranger can do that | Few, or the steady noise of scanners |
 | Refused outbound requests | OPEN was given a URL that it must not call, mostly for a webhook endpoint, or it did not find the host name | None or very few. A receiver that is gone counts again at each retry |
 | Refused admin visits | Somebody signed in without the right to it opened an admin page | None or very few |
 
@@ -660,17 +661,31 @@ If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOce
 
 ### The MCP server's exchange fails
 
-An error "The MCP server's exchange fails far more often than usual" (#945, ADR 0189) says that OPEN refused at least 30 token exchanges in one hour, and more than 3 times what is usual at that hour of the day. Only OPEN's own MCP server may call `/oauth/exchange/`. There is one error for each hour. It holds counts and reasons only.
+Only OPEN's own MCP server may call `/oauth/exchange/` (#945, ADR 0189). Two errors can come from it. Each means at least 30 in one hour, and more than 3 times what is usual at that hour of the day. There is one error for each hour, and each holds counts only. One never hides the other.
 
-The most common reason comes first in the message:
+**"The MCP server's exchange fails far more often than usual."** This is the serious one: the caller had the server's secret. The most common reason comes first in the message:
 
-- **`invalid_client`:** somebody called without the server's secret, or with a wrong one. If assistants stopped working at the same time, the MCP server has an old secret: see below to make a new one. If they work, a stranger is calling. The limit by IP address holds them, and there is nothing to do.
-- **`invalid_subject_token`:** the server sent tokens that do not work. If you suspended an assistant just before, this is its players' tokens. Otherwise somebody may be sending junk to the MCP server, whose own limits should stop it.
-- **`invalid_request` or `unsupported_grant_type`:** a caller with the right secret sends a request that OPEN does not know. Roll back the MCP server's last release. If it had none, somebody else has the secret: revoke it.
+- **`invalid_subject_token`:** the server sent players' tokens that do not work. Look for the cause in this order:
+  1. Did you suspend an assistant, or withdraw an approval, just before? Then these are its players' tokens, and they stop by themselves.
+  2. Is somebody sending junk to the MCP server? It asks OPEN about each token it gets. Look at the server's own log and request counts: many refused requests from a few addresses at the same time mean junk. Its own limits should stop that. No player is affected.
+  3. Does the MCP server's log show far fewer exchanges than OPEN counted? Then somebody else has the secret and tries tokens with it. Revoke it: see below.
+- **`invalid_request` or `unsupported_grant_type`:** a caller with the secret sends a request that OPEN does not know. Junk cannot cause this. Roll back the MCP server's last release. If it had none, somebody else has the secret: revoke it.
+
+**"Calls to the MCP server's exchange without its secret are far more frequent than usual."** Any stranger can cause this one. Check if an assistant still works:
+
+- It does not: the MCP server has an old or a wrong secret. Change it, see below.
+- It does: a stranger is calling. The limit by IP address holds them, and there is nothing to do.
 
 **Change the secret.** In a console on production, run `python manage.py mcp_server_secret rotate`. It shows the new secret once. Put it in the MCP server's settings within an hour, when the old one stops. `python manage.py mcp_server_secret status` shows the times. Never paste the secret into an issue, a chat, or a log.
 
-**Somebody else has the secret.** Run `python manage.py mcp_server_secret revoke`. It ends every secret and every token made with them at once, and no assistant works until you run `rotate` and give the server the new secret. Alone, the secret opens no player's data. Then follow [incident response](security/incident-response.md).
+Do not run `rotate` again within that hour, unless the server already has the newest secret. At most two secrets work at a time, so a second rotation ends the oldest at once, and that may be the one the server still uses. The command says when this happened. Then give the server the newest secret at once.
+
+**Somebody else has the secret.** Alone, it opens no player's data. Do all of this:
+
+1. Run `python manage.py mcp_server_secret revoke`. It ends every secret and every token made with them at once, and no assistant works after it.
+2. Suspend each approved AI assistant: in the list of Partner applications in the admin, select them, type a reason, and run "Suspend selected (ends their tokens)". This ends the tokens that the players' assistants hold. `revoke` alone does not.
+3. Follow [incident response](security/incident-response.md), which says when and how to tell players.
+4. When the cause is fixed, run `rotate`, give the server the new secret, and unsuspend the assistants. Each player then has to connect theirs again.
 
 ### The status page checks stopped
 
