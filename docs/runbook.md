@@ -386,9 +386,9 @@ Before you turn it on:
 2. Each staff member has added a passkey in the OPEN app, and has opened the production admin with it. Two passkeys on different devices are best, so a lost one locks nobody out.
 3. "Staff without a passkey" on the Security tab of the Operations page is 0.
 4. In a console on the `web` component, run `python manage.py check_staff_passkeys`. It changes nothing. It lists the active staff and superusers with the number of passkeys each has, and ends with an error when one of them has none or never used one. Do not go on until it ends without an error. A use that it counts may have been in the app, or a touch without a PIN from before the person was staff, which the admin refuses. So opening the production admin with the passkey (step 2) is the real check: ask each person.
-5. Right before you turn it on, each staff member opens the passkey list in the OPEN app, removes any passkey they do not recognize, and compares the number with the command's line for them. Somebody with a phished password and code could have added one while a code was enough, and it stays trusted afterwards. If there was one, follow [incident response](security/incident-response.md).
+5. Right before you turn it on, each staff member opens the passkey list in the OPEN app, removes any passkey they do not recognize, and compares the number with the command's line for them. Somebody with a phished password and code could have added one while a code was enough, and it stays trusted afterwards. If there was one, follow [incident response](security/incident-response.md). After any removal, do step 4 again: the passkey that is left may never have been used.
 
-Do the check of step 5 also before you make somebody staff, at any time: that person's passkeys open the admin from then on.
+Before you make somebody staff, at any time, ask them to look through their own passkey list in the same way: their passkeys open the admin from then on. The command does not list them yet, so there is no number to compare.
 
 The command names an Account only by a number. It is the number in the address of the Account's page in the admin: `<ADMIN_URL>accounts/user/<number>/change/`.
 
@@ -402,7 +402,7 @@ To turn it on:
 
 To turn it off, for example when nobody can open the admin, the quickest way is the App Platform console. It needs only access to the hosting account. The README's way also needs `doctl`, a checkout, and the image digest from the last successful Deploy run's summary.
 
-1. Look at the app's Activity tab. The last deployment must have succeeded. A change in the console deploys the live spec as it is, and after a failed deployment that spec may name a release that failed or that nobody approved. In that case, [roll back](#roll-back-a-deploy) first.
+1. Look at the app's Activity tab. The last deployment must have succeeded. A change in the console deploys the live spec as it is, and after a failed deployment that spec may name a release that failed or that nobody approved. In that case, [roll back](#roll-back-a-deploy) first. The one exception is a deployment that failed only because somebody changed these two variables, with no new release in it: a rollback keeps the variables and fails the same way, so go on with step 2, which is the fix. If a new release was in it too, use the README's way, with the digest of the last successful Deploy run and the corrected variable together.
 2. Edit the app's environment variables: set `ADMIN_REQUIRE_PASSKEY` to `false`, or remove it. Change nothing else. Saving starts a deployment.
 3. When the deployment is live, a code opens the admin again for staff with an authenticator app.
 4. If the variable is in `.do/production.yaml`, take it out again in a pull request, with the README row and `LITERALS`.
