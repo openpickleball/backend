@@ -33,7 +33,7 @@ the client authenticates, then the grant type is refused.
 import json
 import math
 from typing import Any, Final
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
@@ -54,6 +54,7 @@ from django.views.decorators.csrf import csrf_exempt
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 from oauth2_provider.views import RevokeTokenView as BaseRevokeTokenView
 from oauth2_provider.views import TokenView as BaseTokenView
+from oauthlib.common import urldecode  # type: ignore[import-untyped]
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     FatalClientError,
     InvalidRequestError,
@@ -132,6 +133,30 @@ class _Throttled:
             request, *args, **kwargs
         )
         return response
+
+
+def _query_is_readable(request: HttpRequest) -> bool:
+    """Whether oauthlib can read the query, by its own rule on the address
+    django-oauth-toolkit gives it. It raises ``ValueError``, not an OAuth
+    error, for a percent escape that is not two hex digits."""
+    core: Any = get_oauthlib_core()
+    address = core._get_escaped_full_path(request)
+    try:
+        urldecode(urlsplit(address).query)
+    except ValueError:
+        return False
+    return True
+
+
+def _unreadable_query() -> HttpResponse:
+    """What the token and revoke endpoints answer to any other query, for
+    one that oauthlib cannot read."""
+    error = InvalidRequestError(description="URL query parameters are not allowed")
+    response = HttpResponse(
+        error.json, status=error.status_code, content_type="application/json"
+    )
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 def _count_refusal(response: HttpResponseBase) -> None:
@@ -273,6 +298,8 @@ class TokenView(_CountsRefusals, _AssistantThrottled, BaseTokenView):
         return url, {"Content-Type": "application/json", **headers}, body, status
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if not _query_is_readable(request):
+            return _unreadable_query()
         with transaction.atomic():
             grant_type = request.POST.get("grant_type")
             if (
@@ -289,6 +316,12 @@ class TokenView(_CountsRefusals, _AssistantThrottled, BaseTokenView):
 @method_decorator(login_not_required, name="dispatch")
 class RevokeTokenView(_CountsRefusals, _Throttled, BaseRevokeTokenView):
     """The revoke endpoint, ``/oauth/revoke_token/``."""
+
+    def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if not _query_is_readable(request):
+            return _unreadable_query()
+        response: HttpResponse = super().post(request, *args, **kwargs)
+        return response
 
 
 # The query parameters of the PWA routes the authorize view sends the
@@ -328,7 +361,7 @@ class AuthorizeView(_Throttled, View):
        assistant also names OPEN's MCP server as its one ``resource``
        and sends a ``state`` (#943). A request
        that cannot be sent back gets a fixed 400 page and is never
-       redirected: no or an unknown client; a public one that is not an
+       redirected: a query oauthlib cannot read; no or an unknown client; a public one that is not an
        approved assistant; a missing, repeated, or unregistered redirect
        URI; and any error for a client that may not link now
        (``linking_scopes_for`` is empty), whose redirect URIs no linking
@@ -373,7 +406,7 @@ class AuthorizeView(_Throttled, View):
         return response
 
     def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if not request.GET.get("redirect_uri"):
+        if not request.GET.get("redirect_uri") or not _query_is_readable(request):
             return _refused()
         core: Any = get_oauthlib_core()
         iss = linking.issuer(request)
