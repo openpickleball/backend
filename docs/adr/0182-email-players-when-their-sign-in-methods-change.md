@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2027-01-01
-- Amends: [ADR 0081](0081-tell-the-old-address-when-the-login-email-changes.md), decision 1 (OPEN sent only the email change notice), and [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a change of two-factor method sent no email), [ADR 0047](0047-account-security-limits-and-sessions.md) (a password change was limited by the minute only), and [ADR 0158](0158-passkeys-in-the-admin.md) (a change of a staff member's two-factor methods emailed nobody)
+- Amends: [ADR 0081](0081-tell-the-old-address-when-the-login-email-changes.md), decision 1 (OPEN sent only the email change notice), [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a change of two-factor method sent no email), [ADR 0047](0047-account-security-limits-and-sessions.md) (a password change was limited by the minute only), and [ADR 0158](0158-passkeys-in-the-admin.md) (a change of a staff member's two-factor methods emailed nobody)
 
 This answers issue #976.
 
