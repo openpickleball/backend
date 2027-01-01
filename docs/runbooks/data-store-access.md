@@ -16,7 +16,7 @@ doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
 doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<droplet-ip>
 ```
 
-Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address in the backup account (the Droplet's page, or `doctl compute droplet get <droplet-id> --format PublicIPv4`). A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
+Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address in the backup team (the Droplet's page, or `doctl compute droplet get <droplet-id> --format PublicIPv4`). A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
 
 Check them:
 
@@ -55,7 +55,7 @@ Three database users, none a superuser:
 
 - `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`), set on the `migrate` job alone, so web, worker, and beat never hold its credentials.
 - `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, README, "Before the first deploy") connects as `open_app`.
-- `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup account's job connects as it, straight to the database, never through the pool.
+- `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup team's job connects as it, straight to the database, never through the pool.
 
 Set them up once, in this order:
 
