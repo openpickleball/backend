@@ -43,7 +43,9 @@ def everything_sent() -> str:
 
 
 @contextmanager
-def captured_sentry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def captured_sentry(
+    monkeypatch: pytest.MonkeyPatch, *, enable_logs: bool = True
+) -> Iterator[None]:
     """Start Sentry with OPEN's init_sentry() and an in-memory transport."""
     real_init = sentry_sdk.init
     Captured.envelopes = []
@@ -57,7 +59,7 @@ def captured_sentry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         environment="test",
         release=None,
         traces_sample_rate=1.0,
-        enable_logs=True,
+        enable_logs=enable_logs,
     )
     yield
     client = sentry_sdk.get_client()

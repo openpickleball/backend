@@ -24,6 +24,10 @@ turned off by name):
   ``[Filtered]``;
 - in every remaining string, email addresses, bearer tokens,
   ``name=value`` secrets, and IPv4 addresses are replaced;
+- a log is the message of the record's runtime line, with its request or
+  task, its status code, and its exception's class
+  (``config.logging.SafeRecordFilter``, ADR 0183), never an extra, a
+  parameter, or the line's ``stack`` field;
 - Valkey spans and breadcrumbs keep only the command name, never the
   key, and outgoing HTTP spans and breadcrumbs keep only the method,
   scheme, and host.
@@ -80,6 +84,11 @@ _KEPT_LOG_ATTRIBUTE_PREFIXES: Final = (
     "server.",
     "thread.",
     "process.",
+)
+# The fields of a runtime line that config.logging.context_fields adds to a
+# Sentry log (#956, ADR 0183). A field added to one is added to both.
+_KEPT_LOG_ATTRIBUTES: Final = frozenset(
+    {"request_id", "task_name", "task_id", "queue", "status_code", "exc_type"}
 )
 # Span attributes kept (sentry-sdk 3 sends spans on their own). Everything
 # else goes: the user agent, the command line, the URL's query, cache and
@@ -440,22 +449,32 @@ def before_send_check_in(event: Event, hint: Hint) -> Event | None:
 
 
 def before_send_log(log: Log, hint: Hint) -> Log | None:
-    """Sentry's ``before_send_log``: scrub every log record's text and attributes."""
+    """Sentry's ``before_send_log``: scrub every log record's text and attributes.
+
+    ``config.logging.SafeRecordFilter`` has already taken out an exception's
+    text and the admin path, which this hook cannot tell apart from other
+    text. It leaves ``scrub_text`` to this hook, so a log is safe only after
+    both. The SDK drops a log when this hook raises.
+    """
     raw = cast(dict[str, Any], log)
     if isinstance(raw.get("body"), str):
         raw["body"] = scrub_text(raw["body"])
     attributes = raw.get("attributes")
     if isinstance(attributes, Mapping):
-        # Only the SDK's own attributes and the logger's place in the code
-        # are kept. A record's extras (Django passes the request) and the
-        # request's attributes (the user agent, the URL) all go. The body
-        # is the formatted message, so the separate parameters go too: a
-        # parameter alone cannot be told apart from a secret.
+        # Only the SDK's own attributes, the logger's place in the code, and
+        # the context fields of the runtime line are kept. A record's extras
+        # (Django passes the request) and the request's attributes (the user
+        # agent, the URL) all go. The body is the formatted message, so the
+        # separate parameters go too: a parameter alone cannot be told apart
+        # from a secret.
         raw["attributes"] = {
             key: _scrub(value)
             for key, value in attributes.items()
-            if str(key).startswith(_KEPT_LOG_ATTRIBUTE_PREFIXES)
-            and not str(key).startswith("sentry.message.parameter")
+            if key in _KEPT_LOG_ATTRIBUTES
+            or (
+                str(key).startswith(_KEPT_LOG_ATTRIBUTE_PREFIXES)
+                and not str(key).startswith("sentry.message.parameter")
+            )
         }
     return cast(Log, raw)
 
@@ -469,6 +488,23 @@ def init_sentry(
     enable_logs: bool,
 ) -> None:
     """Start the Sentry SDK. Settings call this only when ``SENTRY_DSN`` is set."""
+    # sentry-sdk 3 no longer turns this on by itself. Error records become
+    # events, as before; records become Sentry logs only with
+    # SENTRY_ENABLE_LOGS.
+    log_integration = LoggingIntegration(
+        level=logging.INFO if enable_logs else None,
+        event_level=logging.ERROR,
+    )
+    if enable_logs:
+        # Imported here, because config.logging imports this module.
+        from config.logging import SafeRecordFilter
+
+        # The handler is private to the SDK, and before_send_log gets no
+        # record, so this is the one place to make the record safe. If an
+        # upgrade renames the handler, this line must stop startup: without
+        # the filter, logs would go out unfiltered.
+        handler: logging.Handler = log_integration._logs_handler  # type: ignore[assignment]
+        handler.addFilter(SafeRecordFilter())
     sentry_sdk.init(
         dsn=dsn,
         environment=environment,
@@ -515,13 +551,7 @@ def init_sentry(
                 monitor_beat_tasks=True,
                 exclude_beat_tasks=[OTHER_BEAT_ENTRIES],
             ),
-            # sentry-sdk 3 no longer turns this on by itself. Error records
-            # become events, as before; records become Sentry logs only
-            # with SENTRY_ENABLE_LOGS.
-            LoggingIntegration(
-                level=logging.INFO if enable_logs else None,
-                event_level=logging.ERROR,
-            ),
+            log_integration,
         ],
     )
     # Django logs every request for a host outside ALLOWED_HOSTS at error

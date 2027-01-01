@@ -1307,6 +1307,9 @@ LOGGING: dict[str, Any] = {
             "filters": ["query_strings"],
             "propagate": True,
         },
+        # "Referer checking failed" quotes the Referer a client sent, whose
+        # query string can hold anything from the page it came from (#956).
+        "django.security.csrf": {"filters": ["query_strings"]},
         "oauthlib": {"level": "INFO"},
         # The profile picture storage's client (#169): its records can name
         # request URLs and object keys, so they stay at WARNING whatever the
