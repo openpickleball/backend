@@ -1,7 +1,6 @@
-"""The daily review task opens app reviews too (#560).
+"""The 15 minute flag check opens app reviews too (#560, #977).
 
-``review_organizer_verifications`` runs the app review count as its third
-step. One step's failure never skips another, and the soft time limit
+``open_unusual_reviews`` runs the app review count as its second step. One step's failure never skips another, and the soft time limit
 stops the task at once. Made-up data only.
 """
 
@@ -35,13 +34,13 @@ def _flagged_application() -> None:
 
 
 def test_the_task_opens_app_reviews_and_counts_them() -> None:
-    assert tasks.review_organizer_verifications() == 1
-    assert tasks.review_organizer_verifications() == 0
+    assert tasks.open_unusual_reviews() == 1
+    assert tasks.open_unusual_reviews() == 0
 
     assert ApplicationReview.objects.count() == 1
 
 
-@pytest.mark.parametrize("step", ["close_stale_requests", "open_flag_rereviews"])
+@pytest.mark.parametrize("step", ["open_flag_rereviews"])
 def test_an_earlier_steps_failure_never_skips_it(
     monkeypatch: pytest.MonkeyPatch, step: str
 ) -> None:
@@ -51,7 +50,7 @@ def test_an_earlier_steps_failure_never_skips_it(
     monkeypatch.setattr(tasks, step, broken)
 
     with pytest.raises(RereviewOpenFailed):
-        tasks.review_organizer_verifications()
+        tasks.open_unusual_reviews()
 
     assert ApplicationReview.objects.count() == 1
 
@@ -71,14 +70,14 @@ def test_its_own_failure_is_raised_after_the_others_ran(
 
         return run
 
-    for step in ("close_stale_requests", "open_flag_rereviews"):
+    for step in ("open_flag_rereviews", "tell_moderators"):
         monkeypatch.setattr(tasks, step, recorded(step))
     monkeypatch.setattr(tasks, "open_flag_reviews", broken)
 
     with pytest.raises(ReviewOpenFailed):
-        tasks.review_organizer_verifications()
+        tasks.open_unusual_reviews()
 
-    assert ran == ["close_stale_requests", "open_flag_rereviews"]
+    assert ran == ["open_flag_rereviews", "tell_moderators"]
 
 
 def test_the_soft_time_limit_stops_before_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -88,6 +87,6 @@ def test_the_soft_time_limit_stops_before_it(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(tasks, "open_flag_rereviews", out_of_time)
 
     with pytest.raises(SoftTimeLimitExceeded):
-        tasks.review_organizer_verifications()
+        tasks.open_unusual_reviews()
 
     assert not ApplicationReview.objects.exists()

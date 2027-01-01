@@ -1,0 +1,1 @@
+{% autoescape off %}{% if organizer_code %}Review needed: organizer {{ organizer_code }}{% else %}Review needed: a partner application{% endif %}{% endautoescape %}

@@ -18,6 +18,7 @@ from config.request_labels import OPERATION_IDS, PARTNER_CODES, PARTNER_FIELD_CO
 _TASKS: Final = (
     "apps.accounts.tasks.sweep_sessions",
     "apps.clubs.tasks.end_organizer_trials",
+    "apps.clubs.tasks.open_unusual_reviews",
     "apps.clubs.tasks.review_organizer_verifications",
     "apps.clubs.tasks.run_verification_checks",
     "apps.clubs.tasks.sweep_club_invites",
@@ -156,7 +157,8 @@ _AUDIT_ACTIONS: Final = (
     *("webhook.secret_rotate", "organizer.verify", "organizer.unverify"),
     *("organizer_verification_request.close", "organizer_verification_request.check"),
     *("organizer_verification_request.question", "organizer_rereview.open"),
-    *("organizer_rereview.close", "organizer_report.create", "organizer_report.close"),
+    *("organizer_rereview.flags", "organizer_rereview.close"),
+    *("organizer_report.create", "organizer_report.close"),
     *("player.picture_block", "picture_report.create", "picture_report.close"),
     *("club.rename", "club.take_down", "club.put_back", "club_report.create"),
     *("club_report.close", "club.picture_block", "club_picture_report.create"),

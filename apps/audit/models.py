@@ -168,6 +168,10 @@ class AuditAction(models.TextChoices):
         "Organizer verification request changed",
     )
     ORGANIZER_REREVIEW_OPEN = "organizer_rereview.open", "Organizer re-review opened"
+    ORGANIZER_REREVIEW_FLAGS = (
+        "organizer_rereview.flags",
+        "Unusual flags found on an open organizer re-review",
+    )
     ORGANIZER_REREVIEW_CLOSE = (
         "organizer_rereview.close",
         "Organizer re-review closed",

@@ -1,6 +1,6 @@
 """App reviews opened and closed at the same time (#560, ADR 0128).
 
-The daily count and every close take the application row ``FOR UPDATE``
+The flag check and every close take the application row ``FOR UPDATE``
 first, so each waits for the other (seen in ``pg_stat_activity``) and then
 sees what it committed. Runs in real transactions with the Audit Events
 switched off, so no audit row is left for the teardown's flush. Every wait

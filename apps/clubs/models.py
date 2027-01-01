@@ -1560,7 +1560,7 @@ class OrganizerRereview(_LinkMessagesModel):
     ADR 0064 as amended): a Re-review.
 
     Open it only through ``apps.clubs.rereviews`` (an admin member added
-    through self-service, or the daily flag count), and close it only
+    through self-service, or the flag count), and close it only
     there: a moderator clears it with a reason, or an unverify closes it.
     At most one open re-review per Organizer (a partial unique
     constraint). A re-review changes nothing else: no Organizer, Match,
@@ -1576,9 +1576,17 @@ class OrganizerRereview(_LinkMessagesModel):
     trigger = models.CharField(
         max_length=20, choices=RereviewTrigger, error_messages=_CHOICE_MESSAGES
     )
-    # How many signal flags the daily task counted, for unusual_flags only.
+    # How many signal flags the flag check counted when they reached the
+    # threshold: as it opened this, or later on one an added admin opened.
     flag_count = models.PositiveIntegerField(null=True, blank=True)
     opened_at = models.DateTimeField(auto_now_add=True)
+    # When OPEN queued the moderators' first emails about it (#977, ADR
+    # 0184). Empty: not yet. Only apps.clubs.review_emails sets it.
+    moderators_told_at = models.DateTimeField(null=True, blank=True)
+    # When OPEN told them of the flags on one an added admin opened: the
+    # same time when the first emails named both causes, else later. Always
+    # empty for unusual_flags. Set there too.
+    flags_told_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     # moderator or organizer_unverified; empty while open.
     close_rule = models.CharField(max_length=32, blank=True)

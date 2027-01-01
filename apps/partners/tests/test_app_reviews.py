@@ -1,4 +1,4 @@
-"""The daily count that opens an app review (#560, ADR 0128).
+"""The flag check that opens an app review (#560, ADR 0128).
 
 An application with direct authority whose direct matches carry
 ``PARTNER_REVIEW_FLAG_COUNT`` unusual submission flags gets one open

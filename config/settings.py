@@ -1772,13 +1772,22 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Closes verification requests whose moderator question went
-    # unanswered, then opens re-reviews of verified Organizers past the
-    # unusual flag count (#394, ADR 0064) and app reviews of applications
-    # past theirs (#560, ADR 0128). A run missed for an hour is dropped.
+    # unanswered (#394, ADR 0064). A run missed for an hour is dropped.
     "review-organizer-verifications": {
         "task": "apps.clubs.tasks.review_organizer_verifications",
         "schedule": crontab(hour=4, minute=25),
         "options": {"expire_seconds": 3600},
+    },
+    # Opens re-reviews of verified Organizers past the unusual flag count
+    # (#394, ADR 0064) and app reviews of applications past theirs (#560,
+    # ADR 0128), then emails moderators about each open review, and once
+    # more when flags follow an added admin (#977, ADR 0184). Two minutes
+    # past each quarter hour, away from the entries that start on it and
+    # from the sampling minutes. A run missed for 15 minutes is dropped.
+    "open-unusual-reviews": {
+        "task": "apps.clubs.tasks.open_unusual_reviews",
+        "schedule": crontab(minute="2-59/15"),
+        "options": {"expire_seconds": 900},
     },
     # Deletes notifications 90 days old or beyond each Account's newest
     # 500, and push subscriptions not registered again in 60 days (#369,
@@ -1998,8 +2007,8 @@ PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
 # Signal flags (unusual submission, ADR 0049) on an application's direct
 # matches, within ORGANIZER_REVIEW_WINDOW_DAYS, since its direct submission
 # approval, and since its last app review closed, that open an app review
-# (#560). The daily task counts them, leaving out first_matches flags,
-# which the trial already covers. Unset or empty gives 3.
+# (#560). A check every 15 minutes counts them, leaving out first_matches
+# flags, which the trial already covers. Unset or empty gives 3.
 PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
 
 
@@ -2021,8 +2030,9 @@ ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
 # Signal flags (unusual submission, ADR 0049) on a verified Organizer's
 # Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
-# verification, that put it back into review. The daily task counts them,
-# leaving out first_matches flags, which the trial already covers.
+# verification, that put it back into review. A check every 15 minutes
+# counts them, leaving out first_matches flags, which the trial already
+# covers.
 # Unset or empty gives 3.
 ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 

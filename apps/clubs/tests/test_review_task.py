@@ -1,9 +1,10 @@
-"""The daily verification review task (#394). Made-up data only.
+"""The daily verification review task and the 15 minute flag check (#394,
+#977). Made-up data only.
 
-``review_organizer_verifications`` closes stale verification requests,
-opens re-reviews on unusual flags, then opens app reviews (#560, tested in
-``apps/partners/tests/test_app_review_task.py``), and returns the total
-count. One step's failure never skips another; the task raises after all
+``review_organizer_verifications`` closes stale verification requests.
+``open_unusual_reviews`` opens re-reviews on unusual flags, then opens app
+reviews (#560, tested in ``apps/partners/tests/test_app_review_task.py``).
+Each returns its count. One step's failure never skips another; the task raises after all
 ran. Safe to run twice.
 """
 
@@ -64,12 +65,14 @@ def test_the_task_and_its_beat_entry() -> None:
     assert entry["schedule"] == crontab(hour=4, minute=25)
 
 
-def test_both_steps_run_and_a_second_run_does_nothing() -> None:
+def test_both_tasks_run_and_a_second_run_does_nothing() -> None:
     _stale_request()
     _flagged_organizer()
 
-    assert tasks.review_organizer_verifications() == 2
+    assert tasks.review_organizer_verifications() == 1
+    assert tasks.open_unusual_reviews() == 1
     assert tasks.review_organizer_verifications() == 0
+    assert tasks.open_unusual_reviews() == 0
 
     assert OrganizerRereview.objects.count() == 1
 
@@ -82,9 +85,9 @@ def test_a_failed_step_never_skips_the_other(
     def broken(now: object = None) -> int:
         raise verification_questions.StaleCloseFailed(1)
 
-    monkeypatch.setattr(tasks, "close_stale_requests", broken)
+    monkeypatch.setattr(tasks, "open_flag_reviews", broken)
 
     with pytest.raises(verification_questions.StaleCloseFailed):
-        tasks.review_organizer_verifications()
+        tasks.open_unusual_reviews()
 
     assert OrganizerRereview.objects.count() == 1

@@ -1106,8 +1106,9 @@ class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
     the viewer is a member of, are left out of the list, the change page,
     and the clear action (``get_queryset``). A moderator clears one with a
     typed reason (``apps.partners.approval.clear_application_review``), or
-    suspends, withdraws, or revokes the application from its own page. A
-    review changes nothing on its own.
+    suspends it, withdraws its direct submission, or revokes it with the
+    actions of the Partner applications list. A review changes nothing on
+    its own.
     """
 
     # The first column links the row's own page, so it must not be the
