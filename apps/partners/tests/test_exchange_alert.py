@@ -2,6 +2,7 @@
 Made-up data only.
 """
 
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -15,6 +16,7 @@ from apps.operations.models import Sample
 from apps.partners import tasks
 from apps.partners.exchange_alert import check_failed_exchanges
 from config import security_counts
+from config.logging import JsonFormatter
 from config.security_counts import Kind
 from config.tests.sentry_client import items
 
@@ -62,9 +64,27 @@ def test_a_jump_is_one_error_with_counts_and_reasons_only(
     check_failed_exchanges(NOW)
 
     assert _alerts(caplog) == [
-        "Failed token exchanges jumped: 30 in the hour from 2026-03-09 12:00 UTC, "
-        "with no usual range yet (invalid_subject_token 25, invalid_client 5)."
+        "The MCP server's exchange fails far more often than usual: 30 failures in "
+        "the hour from 2026-03-09 12:00 UTC, with no usual range yet "
+        "(invalid_subject_token 25, invalid_client 5)."
     ]
+
+
+def test_the_production_log_shows_the_whole_message(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log's scrubbing hides the word after "token", as it must."""
+    _usual(TWELVE, 5)
+    _failed(NOW, 30, monkeypatch)
+
+    check_failed_exchanges(NOW)
+
+    [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert json.loads(JsonFormatter().format(record))["message"] == (
+        "The MCP server's exchange fails far more often than usual: 30 failures in "
+        "the hour from 2026-03-09 12:00 UTC, usually up to 5 "
+        "(invalid_subject_token 30)."
+    )
 
 
 def test_fewer_than_30_is_no_jump(
