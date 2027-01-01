@@ -128,6 +128,14 @@ _Avoid_: client, app (alone), integration.
 A Partner Application that is an AI assistant a player connects to OPEN (ADR 0180). A moderator says so before any approval. It cannot change while a first approval is pending, or once the application is approved or revoked. It is a public client: it signs in with no client secret. It has no Scope Set and may hold only `players:read`, always for a player who allowed it. It needs both approvals, production and Log in with OPEN, like any other application. No other application can hold `players:read`. Its tokens are for OPEN's MCP server only, and it asks the player every time it connects (ADR 0188). Its client id may be a web address, whose document a moderator reads. Backend: `partners.PartnerApplication.is_assistant`.
 _Avoid_: bot, agent, AI app.
 
+**Assistant API Token**:
+What OPEN's MCP server gets for a player's token, so that it can read OPEN as that player (ADR 0189). It lives 60 seconds at most and ends with the player's token it came from, or with the MCP Server Secret that was used. An Assistant never sees it, and no operation accepts it yet. Backend: `partners.AssistantApiToken`.
+_Avoid_: access token (that is the player's token, which the Assistant holds), session.
+
+**MCP Server Secret**:
+What OPEN's own MCP server proves itself with when it asks for an Assistant API Token (ADR 0189). One is current, and the one before it can work for another hour. Alone it opens no player's data. Backend: `partners.McpServerSecret`.
+_Avoid_: client secret (that belongs to a Partner Application).
+
 **Scope Set**:
 The named set of OAuth scopes an approved Partner Application may hold: read only (`ratings:read`, `webhooks:manage`), results only (`matches:write`, `matches:read`), or submitter (each scope it names in `SCOPE_SETS`, today every one but `players:read`, which no set holds). A new scope joins a set only when the set names it (#678). An application has none until it is approved, and approval sets it to the set the application requested or a narrower one (#29). Widening it goes back to review (two moderators for a platform); a moderator narrows it, with a reason, by setting the Scope Set. Revocation clears it. A token request may name only scopes in the set, and each partner operation checks the set again (ADR 0068). Backend: `partners.PartnerApplication.scope_set`, `apps.partners.scopes.ScopeSet`.
 _Avoid_: access level, plan, tier.

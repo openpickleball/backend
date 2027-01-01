@@ -166,6 +166,7 @@ The tab (#816) shows how often OPEN refused something, for superusers only. It n
 | Failed two-factor codes | `apps/accounts/lockout.py` | None |
 | Requests over a limit | `config/throttling.py`, the middleware in `config/security_counts.py` for allauth's limits, `lockout.py`, and `social_urls.py` | The name of the limit |
 | Refused partner tokens | `apps/partners/auth.py`, `apps/partners/views.py` for the token and the revoke endpoint, and `apps/webhooks/api.py` | Four of our own, and the errors of OAuth |
+| Failed token exchanges | `apps/partners/exchange_view.py`, for OPEN's own MCP server (#945) | Four of our own. A player who has to do something in OPEN first, and a limit, are no failure |
 | Refused outbound requests | `apps/outbound_http/client.py`: `request()` and `validate_destination()`. `count_refusal()` is for a caller that gives up a send or a registration on its own `validate_url()` | `RefusalReason` |
 | Refused admin visits | `config/admin.py` | Not staff, no method that the admin takes, or no permission |
 
