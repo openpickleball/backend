@@ -5260,7 +5260,7 @@
         "type": "object"
       },
       "LinkRequestOut": {
-        "description": "A pending Log in with OPEN request, as the consent page shows it.",
+        "description": "A pending Log in with OPEN request, as the consent page shows it.\n\n- ``is_assistant``: whether the application is an AI assistant, which\n  reads for the player in its own conversations.\n- ``redirect_uri``: the application's address that the browser goes back\n  to, one of those registered for it.",
         "properties": {
           "application": {
             "title": "Application",
@@ -5271,8 +5271,16 @@
             "title": "Expires At",
             "type": "string"
           },
+          "is_assistant": {
+            "title": "Is Assistant",
+            "type": "boolean"
+          },
           "owner": {
             "$ref": "#/components/schemas/LinkOwnerOut"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
           },
           "scopes": {
             "items": {
@@ -5284,6 +5292,8 @@
         },
         "required": [
           "application",
+          "is_assistant",
+          "redirect_uri",
           "owner",
           "scopes",
           "expires_at"
@@ -23181,7 +23191,7 @@
     },
     "/api/v1/me/link-requests/{handle}": {
       "get": {
-        "description": "A pending Log in with OPEN request of yours, by its handle: the\napplication, its owner, and the scopes it asks for. Another Account's,\nan expired, or an unknown handle is a 404.",
+        "description": "A pending Log in with OPEN request of yours, by its handle: the\napplication and its owner, whether it is an AI assistant, the address\nyour browser goes back to, and the scopes it asks for. Another\nAccount's, an expired, or an unknown handle is a 404.",
         "operationId": "get_link_request",
         "parameters": [
           {
@@ -23302,7 +23312,7 @@
     },
     "/api/v1/me/link-requests/{handle}/approve": {
       "post": {
-        "description": "Approve a pending Log in with OPEN request of yours. Returns the URL\nto send the browser to, with the authorization code. Also stores your\nconsent to the app, so its later requests for scopes you have allowed\nit skip this page. An Account without a Player, or whose player\nprofile cannot be shared with partners, gets 403 ``link_not_allowed``\nand may deny instead. Works once; then, or\nfor another Account's, an expired, or an unknown handle, a 404.",
+        "description": "Approve a pending Log in with OPEN request of yours. Returns the URL\nto send the browser to, with the authorization code. Also stores your\nconsent to the app, so its later requests for scopes you have allowed\nit skip this page; an AI assistant asks every time. An Account without\na Player, or whose player profile cannot be shared with partners, gets\n403 ``link_not_allowed`` and may deny instead. Works once; then, or for\nanother Account's, an expired, or an unknown handle, a 404.",
         "operationId": "approve_link_request",
         "parameters": [
           {

@@ -91,9 +91,17 @@ class LinkOwnerOut(Schema):
 
 
 class LinkRequestOut(Schema):
-    """A pending Log in with OPEN request, as the consent page shows it."""
+    """A pending Log in with OPEN request, as the consent page shows it.
+
+    - ``is_assistant``: whether the application is an AI assistant, which
+      reads for the player in its own conversations.
+    - ``redirect_uri``: the application's address that the browser goes back
+      to, one of those registered for it.
+    """
 
     application: str
+    is_assistant: bool
+    redirect_uri: str
     owner: LinkOwnerOut
     scopes: list[LinkScopeOut]
     expires_at: datetime
@@ -118,8 +126,9 @@ def _not_found() -> Http404:
 @decorate_view(never_cache)
 def get_link_request(request: HttpRequest, handle: Handle) -> LinkRequestOut:
     """A pending Log in with OPEN request of yours, by its handle: the
-    application, its owner, and the scopes it asks for. Another Account's,
-    an expired, or an unknown handle is a 404."""
+    application and its owner, whether it is an AI assistant, the address
+    your browser goes back to, and the scopes it asks for. Another
+    Account's, an expired, or an unknown handle is a 404."""
     link = linking.live_link_request(request_account(request), handle)
     if link is None:
         raise _not_found()
@@ -134,6 +143,8 @@ def get_link_request(request: HttpRequest, handle: Handle) -> LinkRequestOut:
     )
     return LinkRequestOut(
         application=application.name,
+        is_assistant=application.is_assistant,
+        redirect_uri=link.redirect_uri,
         owner=owner,
         scopes=[
             LinkScopeOut(scope=name, description=CONSENT_DESCRIPTIONS[Scope(name)])
@@ -153,10 +164,10 @@ def approve_link_request(request: HttpRequest, handle: Handle) -> LinkRedirectOu
     """Approve a pending Log in with OPEN request of yours. Returns the URL
     to send the browser to, with the authorization code. Also stores your
     consent to the app, so its later requests for scopes you have allowed
-    it skip this page. An Account without a Player, or whose player
-    profile cannot be shared with partners, gets 403 ``link_not_allowed``
-    and may deny instead. Works once; then, or
-    for another Account's, an expired, or an unknown handle, a 404."""
+    it skip this page; an AI assistant asks every time. An Account without
+    a Player, or whose player profile cannot be shared with partners, gets
+    403 ``link_not_allowed`` and may deny instead. Works once; then, or for
+    another Account's, an expired, or an unknown handle, a 404."""
     try:
         redirect_to = linking.approve_link_request(
             request, request_account(request), handle

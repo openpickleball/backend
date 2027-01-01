@@ -28,6 +28,7 @@ from apps.partners.tests.linking_flow import (
     authorize_url,
     base,
     consent_handle,
+    link_request,
     pkce,
     signed_in,
 )
@@ -100,3 +101,33 @@ def test_the_remembered_approval_refuses_an_assistant_by_itself() -> None:
     assert not Grant.objects.exists()
     # The request stays for the consent page.
     assert LinkRequest.objects.count() == 1
+
+
+# What the consent page shows (openpickleball/frontend#1031).
+
+
+@pytest.mark.parametrize("assistant", [True, False])
+def test_the_consent_page_is_told_the_kind_and_the_return_address(
+    assistant: bool,
+) -> None:
+    """Of the one address in this request, not of every registered one."""
+    used = "https://assistant.example.com/used?made=up"
+    addresses = f"{LINKING_REDIRECT_URI} {used}"
+    application = (
+        assistant_application(redirect_uris=addresses)
+        if assistant
+        else linking_application(redirect_uris=addresses)
+    )
+    browser = signed_in(PlayerFactory.create().account)
+    page = browser.get(
+        authorize_url(
+            application,
+            scope=SCOPE if assistant else "profile:read",
+            redirect_uri=used,
+        )
+    )
+
+    body = link_request(browser, consent_handle(page)).json()
+
+    assert body["is_assistant"] is assistant
+    assert body["redirect_uri"] == used
