@@ -17,7 +17,7 @@ An Organizer's admins decide who acts for it. So an application acts for the Org
 - **The application is suspended when its owner stops being an admin** of the Organizer that owns it. Every way counts: removed or demoted by another admin, leaving, a staff change in the admin, and Account deletion. It is the suspension a moderator makes: every token ends, the remembered consents of players go, and a pending first approval is cleared.
 - **In the same transaction as the membership change.** If the suspension fails, the membership does not change either. So no moment exists in which one is done and the other is not.
 - **One Audit Event for each application** (`oauth_app.suspend`), with the person who changed the membership as actor and a fixed reason. Account deletion by the person themselves has no actor.
-- **The Organizer's admins are told,** the one who made the change included, and the former admin. The email names no application.
+- **The Organizer's admins are told,** the one who made the change included. So is the former admin, unless they made the change or their Account is not active. The email names no application.
 - **A moderator lifts it.** That needs the same rules as an approval, so the owner must be an admin of the Organizer again. An Organizer that has nobody to take the application back registers a new one and asks for approval.
 - **The owner changes nothing meanwhile.** Rotating the secret, ending the previous one, and changing the card origins answer 409 `not_organizer_admin` while the owner is not an admin of the owning Organizer, whatever the application's state. A revoked application keeps its own 409.
 - **A migration does the same for applications whose owner stopped before this.** It sends no email.

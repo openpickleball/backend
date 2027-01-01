@@ -745,7 +745,8 @@ def suspend_for_former_admin(
     that ends the admin role, with the actor of that change. It checks no
     moderator (see the module docstring). Each suspension is recorded like
     a moderator's, with ``FORMER_ADMIN_REASON``, and tells the
-    Organizer's admins, the actor included, and the former one.
+    Organizer's admins, the actor included, and the former one unless they
+    are the actor or their Account is not active.
 
     Every application of the pair is locked, in id order, whatever its
     state: a moderator's call that holds one is waited for, and the state

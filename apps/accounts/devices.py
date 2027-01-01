@@ -17,8 +17,8 @@ a rolled back login queues nothing. An Account's first sign-in sends
 nothing.
 
 An Account gets at most one new sign-in email an hour
-(``NOTICE_INTERVAL``), kept in its ``NewDeviceNotice`` row. The first is
-queued at once. The ones in the next hour wait in the row, and one email
+(``NOTICE_INTERVAL``), except when its login address changes (below). Its
+``NewDeviceNotice`` row keeps the time. The first is queued at once. The ones in the next hour wait in the row, and one email
 tells them all once the hour is over: ``send_waiting_notices``, every 10
 minutes, or the next such sign-in. What waits is in the database, so a
 stopped worker or cache, or an email that cannot be queued, only delays
@@ -27,8 +27,9 @@ it. No login is ever refused.
 What waits belongs to the login address the sign-ins were made with. When
 that address changes, ``tell_old_address`` queues it to the old one in the
 change's transaction and empties the row. A sign-in whose callback runs
-after such a change gets its own email to the address it was made with, and
-the row stays as it is. The task writes only to a login address the Account
+after such a change gets its own email to the address it was made with, which
+is not tried again if it cannot be queued, and the row stays as it is.
+Neither waits for the hour. The task writes only to a login address the Account
 has verified (ADR 0182).
 
 Either way the marker is written back with this Account's tag first: as
@@ -221,7 +222,8 @@ def send_sign_in_alert(
             if not hold_active_account(account_pk):
                 return
             notice = _locked_notice(account_pk)
-            # Read under the notice's lock, which a change of address takes.
+            # A change of address waits for the hold on the Account, so the
+            # address read here stays the login address until this commits.
             account = get_user_model()._default_manager.get(pk=account_pk)
             if is_deleted_email(account.email):
                 return
