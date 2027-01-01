@@ -37,7 +37,7 @@ Checking the code turned up three facts that matter once a passkey opens the adm
 - **Who gets in.** With the setting on, the admin's rule, the set-up page, and the rule for granting staff or superuser status accept TOTP or a passkey (amended below). Recovery codes alone still never count as a method. The messages name both methods.
 - **Login page.** It offers "Sign in with a passkey" (`auth/webauthn/login`), and after a password a passkey (`auth/webauthn/authenticate`) or a code (amended below). The second path matters: a passkey added without the passwordless option may not be found by the browser for passkey login, but works after a password. The script stays a static file, with no change to the Content Security Policy.
 - **Writes.** The page offers a passkey (`auth/webauthn/reauthenticate`) or a code, whichever the Account has (amended below). A write without a recent step still runs nothing.
-- **User verification.** For an Account with `is_staff` or `is_superuser`, every passkey step needs it, in the PWA too: passkey login as today, and also the step after a password, reauthentication, and adding a passkey, which counts as an MFA step too. The server asks for it as required and refuses an answer without it. A touch alone then does not open the admin or allow a write. The one remainder is a touch from before the Account became staff, or before the release: it counts until the time limits above pass. Players' passkey steps do not change. Staff whose security key has no PIN must set one, or use a code.
+- **User verification.** For an Account with `is_staff` or `is_superuser`, every passkey step needs it, in the PWA too: passkey login as today, and also the step after a password, reauthentication, and adding a passkey, which counts as an MFA step too. The server asks for it as required and refuses an answer without it. A touch alone then does not open the admin or allow a write. The one remainder is a touch from before the Account became staff, or before the release: it counts until the time limits above pass. Players' passkey steps do not change. Staff whose security key has no PIN must set one, or use a code (amended below).
 - **Password reset.** A reset by email keeps the passkeys of an Account with `is_staff` or `is_superuser`, as it keeps TOTP for everyone. The mailbox alone then never replaces a staff member's second factor. Every session still ends. Other Accounts keep ADR 0056's rule. This rule and the one above do not depend on the setting.
 - **Audit.** Admin changes are recorded as before. A passkey login or reauthentication still records no event of its own.
 
@@ -71,7 +71,7 @@ This table is for an admin that also takes codes. The amendment below says what 
 | Reset the password by email | Keeps the passkey, and signs in with it. |
 
 - For the third row, a person with production console access would remove the lost method after checking who is asking. No command or runbook covers that today. The build adds a runbook section, and that removal must be recorded as `mfa.change`.
-- Staff are advised, not required, to have two passkeys on different devices, or a passkey and TOTP, and to save the recovery codes.
+- Staff are advised, not required, to have two passkeys on different devices, or a passkey and TOTP (amended below), and to save the recovery codes.
 - OPEN has no rule that protects the last superuser: one can lose every method or be deactivated. This record adds none. Two superusers, each with a way back in, is the advice.
 - When `SECRET_KEY` is rotated and the old key is dropped, older passkeys stop working for passkey login (ADR 0056). They still work after a password, so the admin's second path covers this. An Account with no password needs a reset first.
 
@@ -112,7 +112,8 @@ Players and Organizer members see no change. The Organizer step-up still takes a
 
 **What stays open:**
 
-- A staff member with no passkey yet. A phished password and code can still add the first passkey, and then open the admin. That is why everyone adds theirs before the setting is turned on, and why a grant needs one.
+- A staff member with no passkey yet. A phished password and code can still add the first passkey, and then open the admin. That is why everyone adds theirs before the setting is turned on, and why a grant needs one. Adding a passkey counts as a passkey step for that session, as adding any method does, so a first passkey opens the admin at once, with no second step.
+- A passkey that somebody planted with a phished password and code before the setting is on, or before the Account is staff. It stays trusted. The command shows how many passkeys each staff member has, and the runbook has each person check their own list, right before the setting is turned on and before somebody is made staff.
 - TOTP and recovery codes of staff still change after a code. They no longer open the admin.
 - The API still takes a code for staff, a moderator's operations included.
 - Fact 2 above, malware on a staff member's device, and someone who can unlock their passkeys.

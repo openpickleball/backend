@@ -960,7 +960,7 @@ ALLOWED_HOSTS = _list("DJANGO_ALLOWED_HOSTS")
 # ADMIN_SESSION_SECONDS after its latest MFA step, and a write needs an
 # MFA step within ADMIN_REAUTHENTICATION_SECONDS (config/admin.py).
 ADMIN_URL = _admin_url("ADMIN_URL", debug=DEBUG)
-# Both at least 30: less would send nearly every write back for a code.
+# Both at least 30: less would send nearly every write back to the login page.
 # Unset or empty, reauthentication is min(300, the session), so a short
 # session needs no second variable.
 ADMIN_SESSION_SECONDS = _seconds("ADMIN_SESSION_SECONDS", 3600, minimum=30)
@@ -2664,7 +2664,7 @@ if ADMIN_REQUIRE_PASSKEY and not ADMIN_WEBAUTHN_ORIGIN:
         "ADMIN_WEBAUTHN_ORIGIN, or turn ADMIN_REQUIRE_PASSKEY off (see "
         ".env.example)."
     )
-# No "trust this browser": every login with a method asks for a code.
+# No "trust this browser": every login with a method needs its step.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
 # made again.

@@ -20,8 +20,8 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
 - Every unsafe request (anything but GET, HEAD, OPTIONS), logout aside,
   needs an MFA step within ``ADMIN_REAUTHENTICATION_SECONDS``. Otherwise
   nothing runs and it is redirected to the login page, which then asks
-  for a code. A redirected form's data is lost: the admin enters it
-  again.
+  for a code or a passkey. A redirected form's data is lost: the admin
+  enters it again.
 - Every add, change, delete, and custom action made through it records
   an Audit Event (``register`` adds ``apps.audit.admin_audit``'s mixin
   to every admin).
@@ -148,7 +148,7 @@ def _mfa_within(request: HttpRequest, account: "_User", seconds: int) -> bool:
 
 
 class OpenAdminSite(admin.AdminSite):
-    """Django's admin site, open only to active staff with a recent code.
+    """Django's admin site, open only to active staff with a recent step.
 
     A visit that is refused for good is counted by its reason (#816). The
     redirect to the login page and the 403 of a refresh are not: they are

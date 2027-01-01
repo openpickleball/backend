@@ -6,7 +6,7 @@ A row's name is one of these:
 
 - An operation ID, such as `get_match`: an operation of the API at `/api/v1/`. The API's own document and its docs pages have no row.
 - A method and a path, such as `GET /oauth/authorize/`: any other route. `{client}` stands for both of allauth's clients, `browser` and `app`. `ANY` stands for every method, and is the name of a route whose view is a function, which does not list its methods.
-- `admin:app.Model`: the admin pages of a model. `admin:name`: another admin page, by its URL name.
+- `admin:app.Model`: the admin pages of a model. `admin:name`: another admin page, by its URL name. In the admin's rows, a second factor means a passkey only while `ADMIN_REQUIRE_PASSKEY` is on, and a code or a passkey otherwise.
 
 A row gives the rule about the caller. It does not list every other reason an operation refuses a request, such as a trial, a time limit, or a Club that does not allow the Organizer or the application. Look for those in the operation's description in the API document and in the rules of its area.
 
