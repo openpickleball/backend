@@ -126,7 +126,11 @@ function showSecondStep(types) {
     return;
   }
   mode = "mfa";
-  for (const id of ["open-admin-credentials", "open-admin-password-row"]) {
+  for (const id of [
+    "open-admin-passkey-help",
+    "open-admin-credentials",
+    "open-admin-password-row",
+  ]) {
     const row = document.getElementById(id);
     if (row) {
       row.hidden = true;

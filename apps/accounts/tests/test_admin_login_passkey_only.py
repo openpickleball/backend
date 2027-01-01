@@ -126,4 +126,6 @@ def test_the_script_never_shows_the_code_row_then() -> None:
     assert "form.dataset.passkeyOnly" in source
     # It answers before it changes anything on the page.
     assert step.index('showError("needed")') < step.index("mode =")
+    # The help about the password step goes with that step.
+    assert '"open-admin-passkey-help"' in step
     assert re.search(r"const takesCode =\s*!passkeyOnly &&", step)
