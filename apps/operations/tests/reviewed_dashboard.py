@@ -103,6 +103,7 @@ _LIMITS: Final = (
     *("change_sign_in_method",),
     *("provider_callback", "webauthn_login", "account", "partner", "oauth"),
     *("oauth_assistant", "oauth_assistant_player"),
+    *("token_exchange", "token_exchange_client"),
     *("embed_card", "status_email", "status_webhooks", "status_network"),
     *("status_ratings", "list_listed_organizers", "player_search", "rankings"),
     *("linked_apps", "linked_app_removal"),
@@ -118,6 +119,10 @@ _TOKEN_REASONS: Final = (
     *("invalid_token", "not_approved", "account_or_client", "insufficient_scope"),
     *("invalid_client", "invalid_grant", "invalid_request", "invalid_scope"),
     *("invalid_target", "unauthorized_client", "unsupported_grant_type", "other"),
+)
+_EXCHANGE_REASONS: Final = (
+    *("invalid_client", "invalid_request", "invalid_subject_token"),
+    *("unsupported_grant_type", "other"),
 )
 # What was wrong with a URL, never the URL.
 _URL_REASONS: Final = (
@@ -154,6 +159,7 @@ _AUDIT_ACTIONS: Final = (
     *("oauth_link.authorize", "oauth_link.revoke", "oauth_link.end"),
     "oauth_app.secret_rotate",
     *("oauth_app.secret_revoke", "oauth_app.card_origins"),
+    *("mcp_secret.rotate", "mcp_secret.revoke"),
     *("organizer_application_grant.add", "organizer_application_grant.change"),
     *("organizer_application_grant.remove", "club_application_grant.add"),
     *("club_application_grant.change", "club_application_grant.remove"),
@@ -317,6 +323,7 @@ REVIEWED_METRICS: Final = {
             "failed_second_factors": "One total, never by method or Account.",
             "rate_limited": "One total of all limits, never who went over one.",
             "partner_tokens": "One total of all apps, never which one.",
+            "token_exchanges": "One total of OPEN's own server, never whose token.",
             "outbound": "One total, never the URL, its host, or who gave it.",
             "admin_visits": "One total, never the page or the Account.",
         }.items()
@@ -328,6 +335,11 @@ REVIEWED_METRICS: Final = {
         seen_by=SUPERUSERS,
         why="Fixed reasons, most of them from OAuth, never which app.",
         labels=_TOKEN_REASONS,
+    ),
+    "security_token_exchanges_by_reason": ReviewedMetric(
+        seen_by=SUPERUSERS,
+        why="What was wrong with the request, never whose token it had.",
+        labels=_EXCHANGE_REASONS,
     ),
     "security_outbound_by_reason": ReviewedMetric(
         seen_by=SUPERUSERS,

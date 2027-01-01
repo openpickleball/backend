@@ -105,6 +105,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `OAUTH_ASSISTANT_THROTTLE_PER_DAY` | Tokens one AI assistant may get per day, for all its players together. Default 100000. | no | no | `100000` | default |
 | `OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE` | Token requests one player may make per minute through one AI assistant. Default 10. | no | no | `10` | default |
 | `OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY` | Token requests one player may make per day through one AI assistant. Default 100. | no | no | `100` | default |
+| `TOKEN_EXCHANGE_THROTTLE_PER_MINUTE` | Token exchanges of OPEN's MCP server for one player per minute, over all of the player's assistants (#945, ADR 0189). Default 60. | no | no | `60` | default |
+| `TOKEN_EXCHANGE_THROTTLE_PER_DAY` | The same per day. Default 3000. | no | no | `3000` | default |
 | `PASSWORD_MIN_LENGTH` | The shortest password allowed, 8 to 128 (ADR 0047). Default 8. | no | no | `8` | default |
 | `PASSWORD_BREACH_TIMEOUT_SECONDS` | The longest wait on the breached password check, 1 to 10. Default 3. | no | no | `3` | default |
 | `SESSION_MAX_AGE_DAYS` | A signed-in session's lifetime. Default 30. | no | no | `30` | default |

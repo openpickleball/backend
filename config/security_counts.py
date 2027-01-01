@@ -44,6 +44,7 @@ class Kind(StrEnum):
     FAILED_SECOND_FACTORS = "failed_second_factors"
     RATE_LIMITED = "rate_limited"
     PARTNER_TOKENS = "partner_tokens"
+    TOKEN_EXCHANGES = "token_exchanges"  # noqa: S105 - a count's name
     OUTBOUND = "outbound"
     ADMIN_VISITS = "admin_visits"
 
@@ -73,6 +74,8 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "oauth",
         "oauth_assistant",
         "oauth_assistant_player",
+        "token_exchange",
+        "token_exchange_client",
         "embed_card",
         "status_email",
         "status_webhooks",
@@ -115,6 +118,15 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "invalid_scope",
         "invalid_target",
         "unauthorized_client",
+        "unsupported_grant_type",
+        OTHER,
+    ),
+    # The MCP server's token exchange (apps/partners/exchange_view.py, #945).
+    # A hold and a limit are no failure.
+    Kind.TOKEN_EXCHANGES: (
+        "invalid_client",
+        "invalid_request",
+        "invalid_subject_token",
         "unsupported_grant_type",
         OTHER,
     ),

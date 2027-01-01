@@ -164,6 +164,7 @@ def test_each_split_kind_ends_in_other() -> None:
     assert set(split) == {
         Kind.RATE_LIMITED,
         Kind.PARTNER_TOKENS,
+        Kind.TOKEN_EXCHANGES,
         Kind.OUTBOUND,
         Kind.ADMIN_VISITS,
     }

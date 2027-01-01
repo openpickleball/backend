@@ -207,6 +207,7 @@ SECURITY_TITLES: Final = {
     Kind.FAILED_SECOND_FACTORS: "Failed two-factor codes",
     Kind.RATE_LIMITED: "Requests over a limit",
     Kind.PARTNER_TOKENS: "Refused partner tokens",
+    Kind.TOKEN_EXCHANGES: "Failed token exchanges",
     Kind.OUTBOUND: "Refused outbound requests",
     Kind.ADMIN_VISITS: "Refused admin visits",
 }

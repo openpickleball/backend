@@ -3,8 +3,10 @@
 ``OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS`` is whole seconds from 60 to 3600
 (default 3600). ``OAUTH_REFRESH_TOKEN_EXPIRE_DAYS`` is whole days from 1
 to 36500 (default 30). ``OAUTH_TOKEN_THROTTLE_PER_MINUTE`` (default 30)
-and ``OAUTH_TOKEN_THROTTLE_PER_DAY`` (default 1000) are whole numbers from
-1 to 1000000. The refresh token grace period is fixed at 0, never read
+and ``OAUTH_TOKEN_THROTTLE_PER_DAY`` (default 1000), and
+``TOKEN_EXCHANGE_THROTTLE_PER_MINUTE`` (default 60) and
+``TOKEN_EXCHANGE_THROTTLE_PER_DAY`` (default 3000, #945), are whole numbers
+from 1 to 1000000. The refresh token grace period is fixed at 0, never read
 from the environment: django-oauth-toolkit refuses any other value with
 hashed token storage. A bad value stops startup, naming the variable and
 never echoing the value. Settings are read once at import, so each case
@@ -28,6 +30,8 @@ DEFAULTS = {
     "OAUTH_ASSISTANT_THROTTLE_PER_DAY": 100_000,
     "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE": 10,
     "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY": 100,
+    "TOKEN_EXCHANGE_THROTTLE_PER_MINUTE": 60,
+    "TOKEN_EXCHANGE_THROTTLE_PER_DAY": 3000,
 }
 # Set in a case to show it is never read.
 GRACE = "OAUTH_REFRESH_TOKEN_GRACE_PERIOD_SECONDS"
@@ -139,6 +143,8 @@ def test_whole_numbers_are_read_into_the_provider_settings() -> None:
         ("OAUTH_ASSISTANT_THROTTLE_PER_DAY", "1000000"),
         ("OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE", "1"),
         ("OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY", "1000000"),
+        ("TOKEN_EXCHANGE_THROTTLE_PER_MINUTE", "1"),
+        ("TOKEN_EXCHANGE_THROTTLE_PER_DAY", "1000000"),
     ],
 )
 def test_the_bounds_are_accepted(name: str, value: str) -> None:
@@ -154,6 +160,9 @@ def test_the_bounds_are_accepted(name: str, value: str) -> None:
         ("OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", "0"),
         ("OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", "1h-MARKER"),
         ("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", "0"),
+        ("TOKEN_EXCHANGE_THROTTLE_PER_MINUTE", "0"),
+        ("TOKEN_EXCHANGE_THROTTLE_PER_DAY", "1000001"),
+        ("TOKEN_EXCHANGE_THROTTLE_PER_DAY", "many-MARKER"),
         ("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", "36501"),
         ("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", "-1"),
         ("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", "30d-MARKER"),

@@ -48,6 +48,7 @@ NOTHING = {
         "failed_second_factors",
         "rate_limited",
         "partner_tokens",
+        "token_exchanges",
         "outbound",
         "admin_visits",
     )
@@ -159,7 +160,7 @@ def test_only_superusers_may_see_the_metrics() -> None:
         metric for metric in registry.metrics() if metric.name.startswith("security_")
     ]
 
-    assert len(metrics) == 10
+    assert len(metrics) == 12
     assert {(m.seen_by, m.cadence, m.combine, m.finished) for m in metrics} == {
         (SUPERUSERS, Cadence.HOUR, Combine.TOTAL, True)
     }
@@ -626,6 +627,7 @@ def test_the_reasons_of_each_kind_highest_first(
             ("Sign-in", "1,200"),
         ],
         "Refused partner tokens": [],
+        "Failed token exchanges": [],
         "Refused outbound requests": [],
         "Refused admin visits": [("Not a staff Account", "7")],
     }
