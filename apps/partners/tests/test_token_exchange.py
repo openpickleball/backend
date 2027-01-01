@@ -254,6 +254,20 @@ def test_it_never_outlives_the_players_token(
     assert find_api_token(exchanged.access_token) is None
 
 
+def test_the_lookup_checks_the_players_tokens_own_end(
+    secret: McpServerSecret, clock: dict[str, datetime]
+) -> None:
+    raw, stored = player_token()
+    exchanged = _exchange(raw, secret)
+    stored.expires = clock["now"] + timedelta(seconds=10)
+    stored.save(update_fields=["expires"])
+
+    clock["now"] += timedelta(seconds=9)
+    assert find_api_token(exchanged.access_token) is not None
+    clock["now"] += timedelta(seconds=1)
+    assert find_api_token(exchanged.access_token) is None
+
+
 def test_it_never_outlives_the_servers_secret(
     secret: McpServerSecret, clock: dict[str, datetime]
 ) -> None:

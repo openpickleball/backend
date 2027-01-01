@@ -34,7 +34,7 @@ from apps.partners.tests.exchange_flow import (
     player_token,
     send,
 )
-from apps.partners.tests.factories import assistant_application
+from apps.partners.tests.factories import assistant_application, linking_application
 from apps.partners.tests.linking_flow import TOKEN_URL
 from apps.partners.token_exchange import find_api_token, revoke_secrets, rotate_secret
 from config import request_counters
@@ -553,6 +553,37 @@ def test_every_other_bad_token_is_counted(
         counter_store.hashes.clear()
         assert exchange(raw, secret).status_code == 400
         assert counter_store.refusals() == {"token_exchanges:invalid_subject_token": 1}
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    ["platform", "no account", "scope", "resource", "no resource", "suspended"],
+)
+def test_an_expired_token_with_anything_else_wrong_is_counted(
+    wrong: str, secret: str, counter_store: CounterStore
+) -> None:
+    """Only the secret and a token from elsewhere give these, never an
+    assistant whose hour is over."""
+    application = (
+        linking_application() if wrong == "platform" else assistant_application()
+    )
+    resources = {"resource": ["https://elsewhere.example.com/mcp"], "no resource": []}
+    raw, token = player_token(
+        application,
+        scope="profile:read" if wrong == "scope" else "players:read",
+        resource=resources.get(wrong),
+        expires_in=-timedelta(seconds=1),
+    )
+    if wrong == "no account":
+        token.user = None
+        token.save(update_fields=["user"])
+    if wrong == "suspended":
+        application.suspended_at = timezone.now()
+        application.save(update_fields=["suspended_at"])
+
+    _assert_answer(exchange(raw, secret), 400, BAD_TOKEN)
+
+    assert counter_store.refusals() == {"token_exchanges:invalid_subject_token": 1}
 
 
 def test_a_limit_is_no_refused_partner_request(secret: str, settings: Any) -> None:
