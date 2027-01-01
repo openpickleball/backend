@@ -1,9 +1,10 @@
 """The email to moderators when a review opens (#977, ADR 0184).
 
 ``tell_moderators`` queues one email to each moderator who may act on an
-open Re-review or app review, once for each review. Who may act is the
-services' own rule. At most ``REVIEWS_TOLD_A_DAY`` reviews are told on a
-UTC day, and the rest wait for a later one. Made-up data only.
+open Re-review or app review, and once more when flags follow an added
+admin (``test_rereview_later_flags.py``). Who may act is the services' own
+rule. Moderators are told at most ``REVIEWS_TOLD_A_DAY`` times on a UTC
+day, and the rest waits for a later one. Made-up data only.
 """
 
 import logging

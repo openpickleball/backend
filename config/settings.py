@@ -1780,10 +1780,10 @@ CELERY_BEAT_SCHEDULE = {
     },
     # Opens re-reviews of verified Organizers past the unusual flag count
     # (#394, ADR 0064) and app reviews of applications past theirs (#560,
-    # ADR 0128), then emails moderators about each open review once (#977,
-    # ADR 0184). Two minutes past each quarter hour, away from the entries
-    # that start on it and from the sampling minutes. A run missed for 15
-    # minutes is dropped.
+    # ADR 0128), then emails moderators about each open review, and once
+    # more when flags follow an added admin (#977, ADR 0184). Two minutes
+    # past each quarter hour, away from the entries that start on it and
+    # from the sampling minutes. A run missed for 15 minutes is dropped.
     "open-unusual-reviews": {
         "task": "apps.clubs.tasks.open_unusual_reviews",
         "schedule": crontab(minute="2-59/15"),

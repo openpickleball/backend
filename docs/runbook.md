@@ -249,10 +249,16 @@ Each moderator who may act on the review gets the email. A member of the organiz
 | "Teams" in several matches | Many different players, each in a few matches | The same few players win again and again |
 | "Scores" | Varied | The same score many times, or nearly all one-sided |
 | Disputes and open reports on the organizer's page | Few | Several since the matches came |
-| Who sent the matches: "Actor user" of the match's "Match confirmed" event in Audit events (see below the table) | It is who always sends them | It is another member, or one who never did it before |
+| Who sent the matches: "Actor user" of the match's first event in Audit events (which event: see below the table) | It is who always sends them | It is another member, or one who never did it before |
 | Audit events of that Account: "Password change", "MFA change", "Organizer member added" | Nothing new | A change shortly before the matches came |
 
-   To see who sent a match, take the number in the address of its page, open Audit events, filter by the action "Match confirmed", and search for the number. This needs the permission to view audit events, which the Moderator group does not have. The search also finds longer numbers that contain it, so look for the row whose target is exactly that number. If there are two, take the oldest. Its "Actor user" sent the match, whether by a results file or one at a time. For an organizer on trial, filter by "Trial match recorded" instead. For an application, open the event: "Actor application" names it.
+   To see who sent a match, take the number in the address of its page, and look at "Organizer trial" and "Application trial" on that page. Open Audit events, filter by the action below, and search for the number. This needs the permission to view audit events, which the Moderator group does not have. The search also finds longer numbers that contain it, so look for the row whose target is exactly that number.
+
+   - **Neither is ticked:** filter by "Match confirmed", and take the oldest.
+   - **One is ticked:** filter by "Trial match recorded". Do not use "Match confirmed" for such a match: it names somebody else, the player who confirmed it or the moderator who released it. This depends on the match, not on whether the organizer is on trial now.
+   - **"Corrects" names another match, whatever is ticked:** a correction has neither event from its sender. Search for the number of the match it corrects, with the action "Manual match edit".
+
+   The "Actor user" of that event sent the match, or the correction, whether by a results file or one at a time. For an application, open the event: "Actor application" names it.
 
    A flag only says that a number is high: more than 100 matches in one upload, more than 200 from one sender in a day, more than 30 for one player in a day, or the same scores sent twice. A large event does all of these. One sign from the right column proves nothing. If you are not sure, ask the organizer's admins about the event through a contact you already trust, such as the phone number on their own site. Do not use an address that changed lately.
 
@@ -265,9 +271,9 @@ Each moderator who may act on the review gets the email. A member of the organiz
 **If someone took over an account,** work in this order. Stop new matches first, then close the way in, then repair.
 
 1. **Remove the verification.** In Organizers, select the organizer, type a reason, and run "Remove verification from selected". From then on nobody can record matches for its events, and an application that acts for it cannot either. It also closes the review and the organizer's open reports, and its admins get an email that the verification was removed. The matches that already count stay. A member of the organizer cannot do this.
-2. **Close the account.** First find the Account that sent the matches, as below the table in step 4 above. A superuser then opens it in Users and does both of these, in this order:
+2. **Close the account.** First find the Account that sent the matches, as the text below the table in step 4 above says: the event to use depends on the match. A superuser then opens it in Users and does both of these, in this order:
    1. Turn off "Active", and save. That refuses every session, the password, and every passkey at once. It ends nothing: turning "Active" on again would bring the old sessions and the old password back.
-   2. Open the Account again, click "Reset password" by its password, and set a new random password that you do not keep. That ends every session, in the browser and in the apps, for good.
+   2. Open the Account again, click "Reset password" by its password ("Set password" for an Account that has none, because its owner signed up with Google or Facebook), and set a new random password that you do not keep. That ends every session, in the browser and in the apps, for good.
 
    Leave "Active" off. That page removes no passkey, no authenticator app, and no connected Google or Facebook account, so these would work again once "Active" is on. Step 4 takes care of them.
 
