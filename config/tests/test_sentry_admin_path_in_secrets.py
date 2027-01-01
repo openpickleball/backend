@@ -37,6 +37,7 @@ STEMS = (
     "input_value",
 )
 F = "[Filtered]"
+MAX_TEXT = 16384
 
 
 def _message(text: str) -> str:
@@ -185,6 +186,93 @@ def test_a_request_url_keeps_no_part_of_an_address() -> None:
     assert PRIVATE not in json.dumps(sent)
 
 
+SIGNATURE = "k" * 43
+SIGNED = f"abcdefgh12:1tABcd:{SIGNATURE}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "text", "expected"),
+    [
+        (
+            PRIVATE,
+            f"zqword123:1abcDE:{SIGNATURE}{PRIVATE}/login/",
+            f"{F}/[admin]/login/",
+        ),
+        (
+            PRIVATE,
+            f"robin@example.{'e' * 63}{PRIVATE}/login/",
+            f"{F}/[admin]/login/",
+        ),
+        (
+            "x-1",
+            "y " * (MAX_TEXT // 2 - 2) + "/x-1_",
+            "y " * (MAX_TEXT // 2 - 2) + "/[admin] [truncated]",
+        ),
+    ],
+    ids=["a signed value", "an address", "the cut"],
+)
+def test_a_path_that_a_rule_or_the_cut_lays_bare_is_written_too(
+    stem: str, text: str, expected: str
+) -> None:
+    with override_settings(ADMIN_URL=f"{stem}/"):
+        assert scrub_text(text) == expected
+        assert _message(text) == expected
+
+
+@pytest.mark.parametrize("count", [1, 2, 3, 10])
+def test_signed_values_with_nothing_between_them_all_go(count: int) -> None:
+    text = f"at {SIGNED * count}- done"
+
+    assert scrub_text(text) == f"at {F}- done"
+    assert _message(text) == f"at {F}- done"
+
+
+@pytest.mark.parametrize(
+    "unit", [SIGNED, SIGNED[:-1], "abcdefgh12:1tABcd:", "abcdefgh", f"{SIGNED}:"]
+)
+def test_a_long_run_of_signed_values_is_scrubbed_quickly(unit: str) -> None:
+    text = unit * (1_000_000 // len(unit))
+    started = time.monotonic()
+
+    scrub_text(text)
+
+    assert time.monotonic() - started < 10
+
+
+@override_settings(ADMIN_URL="input_value/")
+def test_a_name_that_a_rule_keeps_is_one_path() -> None:
+    sent = scrub_text(".example%252Finput_value=//zq")
+
+    assert sent == f".example/[admin]={F}"
+
+
+@override_settings(ADMIN_URL=f"{PRIVATE}/")
+def test_long_text_that_holds_a_path_is_cut() -> None:
+    sent = scrub_text(f"at /{PRIVATE}/ " + "y " * MAX_TEXT)
+
+    assert sent.startswith("at /[admin]/ y ")
+    assert sent.endswith(" [truncated]")
+    assert len(sent) < MAX_TEXT + 20
+
+
+@override_settings(ADMIN_URL="team/staff-x7k2/")
+def test_an_address_of_a_request_keeps_no_part_of_a_longer_path() -> None:
+    path = f"/team/{PRIVATE}:1abcDE:{SIGNATURE}"
+    url = f"https://h.example{path}"
+    attributes = {"url.path": path, "url.full": f"{url}?q=1"}
+    span: Any = open_sentry.before_send_span(
+        {"name": "x", "attributes": attributes},  # type: ignore[typeddict-item]
+        {},
+    )
+    event: Any = open_sentry.before_send({"request": {"url": url}}, {})
+
+    assert span["attributes"] == {
+        "url.path": f"/[admin]{F}",
+        "url.full": f"https://h.example/[admin]{F}",
+    }
+    assert event["request"]["url"] == f"https://h.example/[admin]{F}"
+
+
 # The trace header
 
 
@@ -233,6 +321,50 @@ def test_no_value_of_the_trace_header_can_hold_private_text(
 
     for private in ("robin", "203.0.113.77", PRIVATE):
         assert private not in text
+
+
+@pytest.mark.parametrize(
+    "release",
+    [
+        "jane.doe@123-reg.co.uk",
+        "jane.doe@1-800-flowers.example",
+        "jane@1.2.3-mail.example.org",
+        "jane@4+x.example.org",
+        "a@b@1.2.3",
+    ],
+)
+def test_an_address_is_no_release(sentry_on: None, release: str) -> None:
+    assert _trace_sent({"release": release}) == {"release": F}
+
+
+@pytest.mark.parametrize(
+    "release", ["open-app@1.2.3", "0123456789abcdef" * 2 + "01234567", "v1.2.3"]
+)
+def test_a_release_stays(sentry_on: None, release: str) -> None:
+    assert _trace_sent({"release": release}) == {"release": release}
+
+
+def test_a_release_named_by_its_date_stays(sentry_on: None) -> None:
+    assert _trace_sent({"release": "2027.1.1"}) == {"release": "2027.1.1"}
+
+
+@override_settings(ADMIN_URL=f"{PRIVATE}/")
+@pytest.mark.parametrize(
+    "trace", [f"at /{PRIVATE}/", "robin@example.org", ["robin"], 7, None]
+)
+def test_a_trace_header_of_another_kind_brings_no_private_text(
+    sentry_on: None, trace: object
+) -> None:
+    transport = sentry_sdk.get_client().transport
+    assert transport is not None
+    before = len(Captured.envelopes)
+    transport.capture_envelope(Envelope(headers={"event_id": "e1", "trace": trace}))
+
+    assert len(Captured.envelopes) == before + 1
+    sent = json.dumps(Captured.envelopes[-1].headers)
+    assert "e1" in sent
+    for private in ("robin", PRIVATE, "7"):
+        assert private not in sent
 
 
 def test_a_value_that_cannot_be_scrubbed_goes_alone(
