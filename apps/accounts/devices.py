@@ -26,8 +26,10 @@ it. No login is ever refused.
 
 What waits belongs to the login address the sign-ins were made with. When
 that address changes, ``tell_old_address`` queues it to the old one in the
-change's transaction and empties the row. The task writes only to a login
-address the Account has verified (ADR 0182).
+change's transaction and empties the row. A sign-in whose callback runs
+after such a change gets its own email to the address it was made with, and
+the row stays as it is. The task writes only to a login address the Account
+has verified (ADR 0182).
 
 Either way the marker is written back with this Account's tag first: as
 the cookie (HttpOnly, SameSite Lax, Secure and ``__Host-`` with DEBUG
@@ -58,6 +60,7 @@ from django.http import HttpRequest, HttpResponseBase
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
+from apps.accounts.deleted import is_deleted_email
 from apps.accounts.locks import hold_active_account
 from apps.accounts.models import NewDeviceNotice
 from apps.emails.rendering import render_email, utc_minute
@@ -138,7 +141,13 @@ def note_sign_in(
     tag = account_tag(account)
     if signed_in_before and tag not in tags:
         transaction.on_commit(
-            partial(send_sign_in_alert, account.pk, client, timezone.now().isoformat())
+            partial(
+                send_sign_in_alert,
+                account.pk,
+                client,
+                timezone.now().isoformat(),
+                address=account.email,
+            )
         )
     marked = [tag, *(other for other in tags if other != tag)]
     setattr(request, _MARKER_ATTRIBUTE, (client, _marker(marked)))
@@ -187,21 +196,44 @@ def render_sign_in_alert(
     )
 
 
-def send_sign_in_alert(account_pk: int, client: Client, at: str) -> None:
+def send_sign_in_alert(
+    account_pk: int, client: Client, at: str, *, address: str | None = None
+) -> None:
     """Tell a sign-in from a new device (an on_commit callback of the login).
 
     Counts the sign-in, then queues the email now, with any sign-ins that
     waited, or leaves it waiting when an email went out within
     ``NOTICE_INTERVAL``. An email that cannot be queued leaves it waiting
-    too, for the task's next run. It reads the Account again and does
-    nothing for an inactive one. A failure is logged with the error class
-    only and never fails the login, which has already committed.
+    too, for the task's next run.
+
+    ``address`` is the login address the sign-in was made with. When the
+    Account has another one by now (more than a change of case), this
+    sign-in alone is told to ``address``, at once, and the row stays as it
+    is; if that email cannot be queued, it is not tried again, since the row
+    belongs to the new address.
+
+    It reads the Account again and does nothing for an inactive or deleted
+    one. A failure is logged with the error class only and never fails the
+    login, which has already committed.
     """
     try:
         with transaction.atomic():
             if not hold_active_account(account_pk):
                 return
             notice = _locked_notice(account_pk)
+            # Read under the notice's lock, which a change of address takes.
+            account = get_user_model()._default_manager.get(pk=account_pk)
+            if is_deleted_email(account.email):
+                return
+            if address and address.lower() != account.email.lower():
+                message = render_sign_in_alert(
+                    account,
+                    client=client,
+                    at=datetime.fromisoformat(at),
+                    address=address,
+                )
+                queue_email(message, template=NEW_SIGN_IN)
+                return
             if not notice.waiting:
                 notice.first_waiting_at = datetime.fromisoformat(at)
                 notice.first_waiting_client = client
@@ -247,7 +279,8 @@ def tell_old_address(
     and empty the row, when that address changes.
 
     ``User.save()`` calls it in the change's transaction, once the Account's
-    row is written and so locked; the notice's row is locked here. An
+    row is written and so locked; the notice's row is locked here, before
+    its count is read, so a sign-in being counted is waited for. An
     address that was not ``verified``, and an inactive Account, get no
     email, and nothing waits for the next address. A failure is logged with
     the error class only and never fails the change; what waits then stays,
@@ -259,10 +292,10 @@ def tell_old_address(
                 NewDeviceNotice.objects.using(using)
                 .select_for_update(of=("self",))
                 .select_related("account")
-                .filter(account_id=account_pk, waiting__gt=0)
+                .filter(account_id=account_pk)
                 .first()
             )
-            if notice is None:
+            if notice is None or not notice.waiting:
                 return
             if verified and notice.account.is_active:
                 _send(notice, timezone.now(), address=old_address)

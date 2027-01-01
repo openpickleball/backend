@@ -15,6 +15,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.accounts import devices
+from apps.accounts.deleted import DELETED_EMAIL_DOMAIN, DELETED_EMAIL_PREFIX
 from apps.accounts.deletion import delete_account
 from apps.accounts.devices import NEW_SIGN_IN, WaitingNoticesFailed, send_sign_in_alert
 from apps.accounts.models import NewDeviceNotice, User
@@ -232,6 +233,58 @@ def test_an_email_that_cannot_be_queued_never_stops_a_change_of_address(
     assert NewDeviceNotice.objects.get().waiting == 1
     assert "(RuntimeError)" in caplog.text
     assert old not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("values", "told"),
+    [
+        ({}, 1),
+        ({"is_active": False}, 0),
+        ({"email": f"{DELETED_EMAIL_PREFIX}1@{DELETED_EMAIL_DOMAIN}"}, 0),
+    ],
+    ids=["active", "inactive", "deleted"],
+)
+def test_a_late_sign_in_is_told_only_for_an_account_in_use(
+    values: dict[str, Any], told: int
+) -> None:
+    account = _player()
+    old = account.email
+    User.objects.filter(pk=account.pk).update(
+        **{"email": "new.address@example.org", **values}
+    )
+
+    send_sign_in_alert(account.pk, "browser", timezone.now().isoformat(), address=old)
+
+    assert [email.to for email in _emails()] == [old] * told
+
+
+def test_a_sign_in_typed_in_another_case_is_counted() -> None:
+    account = _player()
+    at = timezone.now().isoformat()
+
+    for _ in range(2):
+        send_sign_in_alert(account.pk, "browser", at, address=account.email.upper())
+
+    assert len(_emails()) == 1
+    assert NewDeviceNotice.objects.get().waiting == 1
+
+
+def test_a_late_sign_in_that_cannot_be_queued_logs_no_address(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    account = _player()
+    old = account.email
+    _change_address(account)
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(f"made-up failure for {old}")
+
+    monkeypatch.setattr(devices, "queue_email", refuse)
+    send_sign_in_alert(account.pk, "browser", timezone.now().isoformat(), address=old)
+
+    assert "(RuntimeError)" in caplog.text
+    assert old not in caplog.text
+    assert not NewDeviceNotice.objects.filter(waiting__gt=0).exists()
 
 
 def test_a_row_that_never_had_an_email_goes_once_nothing_waits() -> None:
