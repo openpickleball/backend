@@ -6,17 +6,22 @@ the document is one of:
 
 - ``operation_id``: an operation of the NinjaAPI, hidden ones included,
 - ``METHOD /path``: any other route outside the admin. ``{client}`` stands
-  for both of allauth's headless clients, and ``ANY`` for every method,
+  for both of allauth's headless clients, and ``ANY`` for every method. A
+  route whose view is a function is always ``ANY``,
 - ``admin:app.Model``: every page Django makes for a registered model,
 - ``admin:name``: another admin URL, by its URL name.
 """
 
 import ast
+import inspect
 import re
-from collections.abc import Iterable, Iterator
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from types import FunctionType
+from typing import Any
 
 from allauth.headless.constants import Client
 from django.conf import settings
@@ -96,27 +101,48 @@ def expand(name: str) -> tuple[str, ...]:
 def unlisted(names: Iterable[str], live: Iterable[str]) -> list[str]:
     """The live routes that no name covers."""
     covered = {route for name in names for route in expand(name)}
-    paths = {route.partition(" ")[2] for route in covered if " " in route}
-    return sorted(
-        route
-        for route in live
-        if route not in covered
-        and not (route.startswith(f"{ANY} ") and route.partition(" ")[2] in paths)
-    )
+    return sorted(set(live) - covered)
 
 
 def not_live(names: Iterable[str], live: Iterable[str]) -> list[str]:
     """The names that cover a route which is not live."""
     routes = set(live)
-    any_method = {r.partition(" ")[2] for r in routes if r.startswith(f"{ANY} ")}
-    return sorted(
-        name
-        for name in names
-        if any(
-            route not in routes and route.partition(" ")[2] not in any_method
-            for route in expand(name)
-        )
+    return sorted(name for name in names if not routes.issuperset(expand(name)))
+
+
+def repeated(names: Iterable[str]) -> list[str]:
+    """The routes that more than one name covers."""
+    counts = Counter(route for name in names for route in expand(name))
+    return sorted(route for route, count in counts.items() if count > 1)
+
+
+def says_recent_step(row: Row) -> bool:
+    """Whether the row says that the caller needs a recent two-factor step."""
+    return (
+        re.search(r"\brecent (two-factor )?step\b", f"{row.who} {row.tie}") is not None
     )
+
+
+def calls(view: Callable[..., Any], name: str) -> bool:
+    """Whether a view calls ``name``, itself or in a helper of its own module.
+
+    Read from the names in the compiled code, so a comment or a docstring
+    that mentions ``name`` is not a call.
+    """
+    found: list[FunctionType] = [inspect.unwrap(view)]
+    for function in found:
+        names = function.__code__.co_names
+        if name in names:
+            return True
+        for other in names:
+            helper = function.__globals__.get(other)
+            if (
+                isinstance(helper, FunctionType)
+                and helper.__module__ == function.__module__
+                and helper not in found
+            ):
+                found.append(helper)
+    return False
 
 
 def _test_names(body: list[ast.stmt]) -> set[str]:
@@ -160,14 +186,26 @@ class ApiOperation:
 def api_operations() -> dict[str, ApiOperation]:
     """Every operation of the API by its ID, the ones hidden from its document
     included."""
-    return {
-        str(operation.operation_id): ApiOperation(
-            operation, _joined(API_ROOT, bound_router.prefix, path)
-        )
+    return by_id(
+        ApiOperation(operation, _joined(API_ROOT, bound_router.prefix, path))
         for bound_router in api._get_bound_routers()
         for path, path_view in bound_router.path_operations.items()
         for operation in path_view.operations
-    }
+    )
+
+
+def by_id(operations: Iterable[ApiOperation]) -> dict[str, ApiOperation]:
+    """The operations by their IDs. Two with one ID are an error: the second
+    would hide the first."""
+    found: dict[str, ApiOperation] = {}
+    for operation in operations:
+        operation_id = str(operation.operation.operation_id)
+        if operation_id in found:
+            raise ValueError(
+                f"{operation_id} names {found[operation_id].path} and {operation.path}"
+            )
+        found[operation_id] = operation
+    return found
 
 
 def _joined(*parts: str) -> str:

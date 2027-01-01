@@ -24,7 +24,7 @@ from oauth2_provider.models import (
     set_token_value,
 )
 
-from apps.accounts.tests.factories import UserFactory
+from apps.accounts.tests.factories import DEFAULT_PASSWORD, UserFactory
 from apps.clubs.tests.factories import ClubOrganizerGrantFactory
 from apps.events.tests.factories import EventFactory
 from apps.partners.tests.factories import (
@@ -258,3 +258,34 @@ def test_staff_cannot_set_the_password_of_staff() -> None:
     assert client.post(url, data).status_code == 302
     player.refresh_from_db()
     assert player.check_password(NEW_PASSWORD)
+
+
+def test_the_password_page_changes_only_the_viewers_own() -> None:
+    staff = UserFactory.create(is_staff=True)
+    others = [UserFactory.create(is_staff=True), UserFactory.create()]
+    before = [other.password for other in others]
+    url = reverse("admin:password_change")
+    data = {
+        "old_password": DEFAULT_PASSWORD,
+        "new_password1": NEW_PASSWORD,
+        "new_password2": NEW_PASSWORD,
+        # The page has no such fields: the Account comes from the session.
+        "id": others[0].pk,
+        "user": others[0].pk,
+        "email": others[0].email,
+    }
+
+    assert _signed_in(others[1]).post(url, data).status_code == 404
+    signed_out = Client().post(url, data)
+    assert signed_out.status_code == 302
+    assert signed_out["Location"].startswith(reverse("admin:login"))
+    staff.refresh_from_db()
+    assert staff.check_password(DEFAULT_PASSWORD)
+
+    assert _signed_in(staff).post(url, data).status_code == 302
+
+    staff.refresh_from_db()
+    assert staff.check_password(NEW_PASSWORD)
+    for other, password in zip(others, before, strict=True):
+        other.refresh_from_db()
+        assert other.password == password

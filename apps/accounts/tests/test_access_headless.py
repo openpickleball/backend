@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from allauth.account import app_settings as account_settings
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.usersessions.models import UserSession
@@ -27,6 +28,7 @@ from apps.accounts.tests.headless import (
     HeadlessSession,
     key_from_link,
     link_in_last_mail,
+    run_on_commit_after_each_request,
 )
 from apps.accounts.tests.passkey_flows import (
     AUTHENTICATE_PATH,
@@ -361,25 +363,63 @@ def test_the_passkey_login_challenge_names_no_passkey(base: str, other: Person) 
 # Steps OPEN has turned off.
 
 
-@pytest.mark.parametrize(
-    ("endpoint", "body"),
-    [
-        ("auth/email/verify/resend", {}),
-        ("auth/code/confirm", {"code": "ABC123"}),
-        ("auth/reauthenticate/code/resend", {}),
-    ],
-)
-def test_the_emailed_code_steps_are_refused(
-    base: str, endpoint: str, body: dict[str, Any]
-) -> None:
-    account = verified_account()
-    signed_out, session = HeadlessSession(base), signed_in(base, account)
+# Each test brings the caller to the point where the step would act if its
+# setting were on, and then checks the exact answer and that nothing is mailed.
+
+
+@pytest.fixture
+def _mail_on_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    run_on_commit_after_each_request(monkeypatch)
+
+
+@pytest.mark.usefixtures("_mail_on_commit")
+def test_a_waiting_signup_gets_no_verification_code(base: str) -> None:
+    session = HeadlessSession(base)
+    assert session.signup().status_code == 401
+    # The signup itself mails a link.
+    link_in_last_mail(VERIFY_PREFIX)
     mail.outbox.clear()
 
-    assert signed_out.post(endpoint, body).status_code in {401, 403, 409}
-    assert session.post(endpoint, body).status_code in {403, 409}
+    assert session.post("auth/email/verify/resend", {}).status_code == 409
 
+    assert mail.outbox == []
+    assert session.get("auth/session").status_code == 401
+
+
+@pytest.mark.usefixtures("_mail_on_commit")
+def test_a_login_asks_for_no_emailed_code(base: str) -> None:
+    account = verified_account()
+    signed_out, session = HeadlessSession(base), HeadlessSession(base)
+
+    asked = Client().post(
+        f"{base}/auth/code/request",
+        {"email": account.email},
+        content_type="application/json",
+    )
+    assert asked.status_code == 404
+    # No code is asked for after the password either.
+    assert session.login(account.email).status_code == 200
+
+    for caller in (signed_out, session):
+        response = caller.post("auth/code/confirm", {"code": "ABC123"})
+        assert response.status_code == 409
     assert signed_out.get("auth/session").status_code == 401
+    assert mail.outbox == []
+    assert not account_settings.LOGIN_BY_CODE_ENABLED
+
+
+@pytest.mark.usefixtures("_mail_on_commit")
+def test_a_reauthentication_sends_no_code(base: str) -> None:
+    account = verified_account()
+    session = HeadlessSession(base)
+    assert session.login(account.email).status_code == 200
+
+    for step, body in (("request", {"email": account.email}), ("resend", {})):
+        response = session.post(f"auth/reauthenticate/code/{step}", body)
+        assert response.status_code == 403
+
+    signed_out = HeadlessSession(base).post("auth/reauthenticate/code/resend", {})
+    assert signed_out.status_code == 401
     assert mail.outbox == []
 
 
