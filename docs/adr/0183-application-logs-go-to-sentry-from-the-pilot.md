@@ -19,7 +19,7 @@ OPEN already uses Sentry (#65), and `SENTRY_ENABLE_LOGS` already sends log recor
 - **A Sentry log is made from the same functions as the runtime line.** They are in `config/logging.py`. `SafeRecordFilter` gives Sentry's logs handler a new record with only the message, the context fields, and where and when the record was made. The message's last scrubbing step, `scrub_text`, runs in `before_send_log`, so it runs once. Other handlers still get the first record, unchanged.
 - **Startup stops when the filter cannot be added.** Sentry's logs handler is private to its SDK. If an SDK upgrade renames it, the app refuses to start with logs on, and sends nothing unfiltered.
 - **A record that cannot be read is sent with a fixed text.** The code that logged it never gets an error.
-- **Two library lines lose what a client sent, on stdout too.** gunicorn's line about a request it cannot parse names only the exception's class, with no IP address. Django's line about a refused Referer loses the query string. The rest of that address stays.
+- **Two library lines lose what a client sent, on stdout too.** gunicorn's line about a request it cannot parse names only the exception's class, with no IP address. Django's line about a refused Referer or Origin loses the query string, up to the first space. A browser encodes a space, so only a hand-made request can have text after one. The rest of that address stays, and is scrubbed like any message.
 
 ## What Sentry gets
 
