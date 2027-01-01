@@ -239,10 +239,10 @@ If you no longer have `~/open-backup-recipient.txt`, or are not sure of it, make
 age-keygen -y "/media/$USER/<usb-name>/open-backup-identity.txt" > ~/open-backup-recipient.txt.new && mv ~/open-backup-recipient.txt.new ~/open-backup-recipient.txt
 ```
 
-On the Droplet, put the key on its line. It prints `key set`. If it does not, nothing was changed: run the `scp` command again.
+On the Droplet, put the key on its line. It prints `key set`. If it does not, the key is not in the file. Run the `scp` command again, and check that the file has a line that starts with `BACKUP_AGE_RECIPIENT=`. If that line is missing, add it in an editor, then run this again.
 
 ```bash
-key="$(grep "^age1pq1" /root/open-backup-recipient.txt)" && sed -i "s|^BACKUP_AGE_RECIPIENT=.*|BACKUP_AGE_RECIPIENT=$key|" /etc/open-backup/backup.env && echo "key set"
+key="$(grep "^age1pq1" /root/open-backup-recipient.txt)" && sed -i "s|^BACKUP_AGE_RECIPIENT=.*|BACKUP_AGE_RECIPIENT=$key|" /etc/open-backup/backup.env && grep -qxF "BACKUP_AGE_RECIPIENT=$key" /etc/open-backup/backup.env && echo "key set"
 ```
 
 Then open `/etc/open-backup/backup.env` in an editor on the Droplet and fill in every other value. Type them there, never on a command line, so none lands in the shell history. `BACKUP_DATABASE_URL` connects as `open_backup` straight to the database on port 25060, never through the pool. The two `BACKUP_HEARTBEAT` lines take the URLs of step 7. One `NAME=value` per line, with no quotes: docker keeps quotes as part of the value.
@@ -345,7 +345,7 @@ When production moves to a new cluster (a restore, a recreation, or a new cluste
 
 ## Replacing the key
 
-Do this when the private key may have leaked, or when a stick is lost. No command here deletes a key. If you have to start over, start at 1 again.
+Do this when the private key may have leaked, or when a stick is lost. Old keys are set aside on the sticks, and no command here deletes one from a stick. If you have to start over, start at 1 again.
 
 1. On each old stick you still have, set the old private key aside under a name with the date and time. Step 3d needs the usual name to be free.
 
@@ -359,9 +359,22 @@ Do this when the private key may have leaked, or when a stick is lost. No comman
    ls -l "/media/$USER/<usb-name>/"
    ```
 
-2. Do step 3 again, from step 3b. Step 3c replaces `~/open-backup-recipient.txt`.
-3. Open SSH (step 4). In step 8, do the `scp` and `sed` commands and the check of the key. Step 8's first command leaves the filled-in settings file alone, so running it again does no harm.
-4. Do steps 9 and 10, then close SSH. Write down the date: from here on, every copy uses the new key.
+2. Only after that check, delete any working copy left in memory. If step 3e was missed, the old key is still there, and step 3b would go on with it instead of making a new one.
+
+   ```bash
+   rm -rf /dev/shm/open-backup-key
+   ```
+
+3. Do step 3 again, from step 3b. Step 3c replaces `~/open-backup-recipient.txt`.
+
+   Check, for each old key file on a stick: this prints `new key`. If it prints `SAME KEY`, the old key would stay in use: stop, and start at 1 again.
+
+   ```bash
+   old="$(age-keygen -y "/media/$USER/<usb-name>/<old-key-file>")" && if [ "$old" = "$(cat ~/open-backup-recipient.txt)" ]; then echo "SAME KEY"; else echo "new key"; fi
+   ```
+
+4. Open SSH (step 4). In step 8, do the `scp` and `sed` commands and the check of the key. Step 8's first command leaves the filled-in settings file alone, so running it again does no harm.
+5. Do steps 9 and 10, then close SSH. Write down the date: from here on, every copy uses the new key.
 
 Keep every `open-backup-identity-old-` file for 30 days after that date. The copies made before it need one of them, and the last of those copies is gone after 29 days. If you replace the key again in that time, the 30 days start again. Then delete those files from each stick. Until then, whoever has an old key can read the copies it encrypted. If a key leaked, also follow [Incident response](../security/incident-response.md).
 
