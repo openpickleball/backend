@@ -92,9 +92,11 @@ def over_change_limit(
     ``ACCOUNT_RATE_LIMITS``. What ``adds`` (an authenticator app, a passkey,
     or new recovery codes) counts for the whole Account
     (``add_sign_in_method``). Every change also counts in its own session
-    (``change_sign_in_method``), and a removal counts only there: someone
-    else in the Account can never use up the player's removals. Removals need
-    no limit for the Account, since each needs a method that was added.
+    (``change_sign_in_method``), and a removal counts only there:
+    another session can never use up the player's removals. Someone who copied
+    the player's own session shares its count, and signing in again starts a
+    new one. Removals need no limit for the Account, since each needs a method
+    that was added.
 
     The Account's limit comes first, so an addition it refuses takes nothing
     from the session's. allauth hashes the session's key before it goes into

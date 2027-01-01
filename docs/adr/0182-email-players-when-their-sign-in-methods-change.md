@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2027-01-01
-- Amends: [ADR 0081](0081-tell-the-old-address-when-the-login-email-changes.md), decision 1 (OPEN sent only the email change notice), and [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a change of two-factor method sent no email), and [ADR 0047](0047-account-security-limits-and-sessions.md) (a password change was limited by the minute only)
+- Amends: [ADR 0081](0081-tell-the-old-address-when-the-login-email-changes.md), decision 1 (OPEN sent only the email change notice), and [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a change of two-factor method sent no email), and [ADR 0047](0047-account-security-limits-and-sessions.md) (a password change was limited by the minute only), and [ADR 0158](0158-passkeys-in-the-admin.md) (a change of a staff member's two-factor methods emailed nobody)
 
 This answers issue #976.
 
@@ -25,10 +25,12 @@ Issue #944 will end an AI assistant's access on some of the same events, so the 
 4. **One action sends one email.** A reset that also removes passkeys and provider accounts sends one email that names all of them. So does one request that removes several passkeys. The recovery codes made with a first method, or removed with the last one, are part of that change and get no line of their own.
 5. **The email says what changed and when, and nothing else.** It gives the time in UTC to the minute, that nothing is needed if the player made the change, and OPEN's security contact as plain text. It has no link, and no IP address, user agent, address, secret, code, or passkey name. It names the provider (such as Google), never the provider account.
 6. **Staff changes are covered.** When staff set a new password for another Account or turn its password off, or a method is removed from the console (`remove_lost_method`), the player gets the notice, which says that OPEN staff did it. Staff who change their own password get the same notice as a player.
-7. **These changes have a limit, which nobody else can use up for the player's repairs.** Each change now sends an email, and the provider's plan limits how many OPEN can send in a day. These limits are in `ACCOUNT_RATE_LIMITS`, and a request over one changes nothing and answers 429:
+7. **Most of these changes have an hourly limit, which another session cannot use up for the player's repairs.** Each change now sends an email, and the provider's plan limits how many OPEN can send in a day. The limits are in `ACCOUNT_RATE_LIMITS`, and a request over one changes nothing and answers 429:
    - An Account can add authenticator apps and passkeys and make new recovery codes 20 times an hour, together (`add_sign_in_method`).
-   - One session can make 20 of these changes an hour, removals and provider disconnects included (`change_sign_in_method`). A removal counts only against its own session: if it counted against the Account, someone with a stolen session could use up the limit and stop the player removing a method they planted.
-   - An Account can change its password 20 times an hour (`password_changed`), beside the 5 requests a minute it had. Only a change that is accepted counts, so wrong passwords sent from a stolen session do not use it up.
+   - One session can make 20 changes an hour to authenticator apps, passkeys, recovery codes, and provider disconnects, removals included (`change_sign_in_method`). A removal counts only in its own session. If it counted for the Account, someone signed in elsewhere could use up the limit and stop the player removing a method they planted. Someone who copied the player's own session shares its count, and the player signs in again to get a new one.
+   - An Account can change its password in the app 20 times an hour (`password_changed`), beside the 5 requests a minute it had. Only an accepted change counts, so wrong passwords do not use it up.
+
+   Connecting a provider account, a password reset, and the admin's password pages keep the limits they had.
 8. **There is no setting to turn these emails off, and no in-app copy.** Someone with a stolen session could turn one off or dismiss the other (ADR 0075).
 
 The notice is queued on commit, so a change that is rolled back sends nothing. A failure to queue it is logged with the error class only and never fails the change. An inactive Account gets none. Nor does a login address the Account has not verified, such as one staff just typed, because an address never shown to belong to the player is never mailed (ADR 0081). A reset is the exception: its key was mailed to that address.

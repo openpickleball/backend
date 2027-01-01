@@ -2464,7 +2464,7 @@ ACCOUNT_RATE_LIMITS = {
     # recovery codes.
     "add_sign_in_method": "20/h/user",
     # Those, each removal, and each provider disconnect, for the session that
-    # makes it: nobody else in the Account can use up the player's removals.
+    # makes it: another session can never use up the player's removals.
     # The key is the session's key, which allauth hashes.
     "change_sign_in_method": "20/h/key",
 }
