@@ -52,8 +52,9 @@ Neither gives production access: only the approval service
   schema, both services, and the card's ``frame-ancestors``. A change
   records one ``oauth_app.card_origins`` Audit Event with the number of
   origins before and after, never an origin; the same list again writes
-  nothing. A revoked application gets ``Conflict``; an unapproved or
-  suspended one may change its list.
+  nothing. A revoked application gets ``Conflict``, and so does one whose
+  owning Organizer the owner is not an admin of now (ADR 0185); an
+  unapproved or suspended one may change its list.
 
 Every message is fixed text that never repeats an input.
 
@@ -66,7 +67,10 @@ UPDATE``), then the application row ``FOR UPDATE``: the same order as
 Account deletion, which takes the Account, then its Organizers (ADR 0048).
 ``lock_own_application`` (the card origins, and ``apps.partners.secrets``)
 takes the Account and the application, and no Organizer: neither changes
-who acts for one.
+who acts for one. It reads the owner's admin role under the application's
+lock, which the end of that role takes too
+(``apps.partners.approval.suspend_for_former_admin``), so a change that
+waited for it is refused.
 """
 
 import re
@@ -167,6 +171,10 @@ NO_SCOPE_SET: Final = "Choose a Scope Set: read only, results only, or submitter
 NOT_ORGANIZER_ADMIN: Final = (
     "You are no longer an admin of this application's organizer, so it "
     "cannot ask for production access."
+)
+NOT_ADMIN_TO_CHANGE: Final = (
+    "You are no longer an admin of this application's organizer, so you "
+    "cannot change it."
 )
 ORGANIZER_CHANGED: Final = (
     "The application's organizer changed while you asked. Try again."
@@ -414,8 +422,9 @@ def request_production_access(
 
 def lock_own_application(actor: "_User", client_id: str) -> PartnerApplication:
     """``actor``'s application ``client_id``, locked ``FOR UPDATE`` after
-    the Account is held, refused when revoked. Call inside the write
-    transaction."""
+    the Account is held, refused when revoked, and when an Organizer owns
+    it that ``actor`` is not an admin of now (ADR 0185). Call inside the
+    write transaction."""
     if not has_mfa(actor):
         raise MFANeeded
     if not is_client_id(client_id):
@@ -431,6 +440,8 @@ def lock_own_application(actor: "_User", client_id: str) -> PartnerApplication:
         raise NotFound
     if locked.revoked_at is not None:
         raise Conflict(ConflictCode.APPLICATION_REVOKED, REVOKED_MESSAGE)
+    if locked.organizer_id is not None and not _is_admin(actor.pk, locked.organizer_id):
+        raise Conflict(ConflictCode.NOT_ORGANIZER_ADMIN, NOT_ADMIN_TO_CHANGE)
     return locked
 
 

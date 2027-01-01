@@ -8,7 +8,7 @@ are in ``apps.matches.permissions``.
 
 import unicodedata
 from collections.abc import Collection
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -693,6 +693,7 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
     AUDIT_RELATED = ("organizer",)
     # save() locks the Organizer first, and so does the Organizer's delete.
     AUDIT_LOCK_FIRST = ("organizer",)
+    AUDIT_LOCK_STORED = True
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -750,6 +751,29 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
         if self.hold_ends_at is not None:
             values["hold_ends_at"] = self.hold_ends_at.isoformat()
         return values
+
+    @classmethod
+    def access_changed(
+        cls, before: Self | None, after: Self | None, *, actor: Actor
+    ) -> None:
+        """Suspend the applications the Organizer owns that an admin who
+        stopped being one registered (ADR 0185)."""
+        # Imported here: apps.partners imports this module.
+        from apps.partners.approval import suspend_for_former_admin
+
+        if before is None:
+            return
+        left = (
+            after is None
+            or after.account_id != before.account_id
+            or after.organizer_id != before.organizer_id
+        )
+        if before.role == MemberRole.ADMIN and (
+            left or (after is not None and after.role != MemberRole.ADMIN)
+        ):
+            suspend_for_former_admin(
+                before.organizer_id, before.account_id, actor=actor
+            )
 
     def access_notice(
         self,

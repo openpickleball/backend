@@ -27,7 +27,9 @@
   check results, and the notes of their Moderator Questions) is
   blanked. An Organizer it leaves with no admin member (the only-member
   case included) leaves the public Organizer listing (``listed``
-  cleared, with an ``organizer.change`` event, #539);
+  cleared, with an ``organizer.change`` event, #539). The approved
+  Partner Applications it registered for an Organizer it was an admin of
+  are suspended with the membership (ADR 0185);
 - its Player's Club memberships (#884, ADR 0173), with no event of their
   own;
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
@@ -86,7 +88,9 @@ application's trial match, which takes the acting Account the same way,
 #559), then every Organizer of its memberships and of its reports by id
 (``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
 take an Organizer before its report or membership rows), then the
-membership and report rows (Club Reports and then Club Picture Reports
+membership rows, each followed by the Account's Partner Applications that
+its Organizer owns when it was an admin there (by id, ADR 0185), then the
+report rows (Club Reports and then Club Picture Reports
 last, never their Club, #888, #885),
 then the Account's Partner Applications by
 id (``FOR UPDATE``). The Player's rating percentiles are deleted under

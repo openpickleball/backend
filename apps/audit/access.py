@@ -19,6 +19,13 @@ acting Account explicitly:
   before the delete.
 
 After recording an add, a change, or a removal, ``save_access_row`` and
+``delete_access_row`` call the model's ``access_changed``, which carries
+out what the change means for other rows (an application is suspended when
+its owner stops being an admin, ADR 0185). It is part of the change: if it
+fails, the change fails too. ``record_cascaded_removals`` does not call
+it.
+
+Then ``save_access_row`` and
 ``delete_access_row`` call the row's ``access_notice``, which schedules
 the security notice to the other admins (#232, ``apps.clubs.notices``).
 A caller that tells them itself about all it removes (a close of an
@@ -34,7 +41,7 @@ name.
 
 import logging
 from collections.abc import Iterable
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Self
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.base_user import AbstractBaseUser
@@ -57,9 +64,13 @@ class AuditedAccessModel(models.Model):
     AUDIT_REMOVE: ClassVar[AuditAction]
     # Passed to select_related when the stored row is read.
     AUDIT_RELATED: ClassVar[tuple[str, ...]] = ()
-    # Foreign keys whose rows a save locks before the row itself, in the
-    # order the model's own save and the parent's delete lock them.
+    # Foreign keys whose rows a save or a delete locks before the row
+    # itself, in the order the model's own save and the parent's delete
+    # lock them.
     AUDIT_LOCK_FIRST: ClassVar[tuple[str, ...]] = ()
+    # Whether a save that moves the row to another parent locks the stored
+    # one too, for a model whose access_changed locks rows of that parent.
+    AUDIT_LOCK_STORED: ClassVar[bool] = False
 
     class Meta:
         abstract = True
@@ -69,6 +80,19 @@ class AuditedAccessModel(models.Model):
         personal data field's value (ADR 0009).
         """
         raise NotImplementedError
+
+    @classmethod
+    def access_changed(
+        cls, before: Self | None, after: Self | None, *, actor: "Actor"
+    ) -> None:
+        """Carry out what a recorded add, change, or removal means for
+        other rows (ADR 0185). Nothing by default.
+
+        ``before`` is the stored row as it was, None for an add, and
+        ``after`` as it is now, None for a removal. Called inside the
+        change's transaction, after its Audit Event and before its notice.
+        An error here fails the change.
+        """
 
     def access_notice(
         self,
@@ -88,16 +112,7 @@ def save_access_row(row: AuditedAccessModel, *, actor: Actor, reason: str = "") 
     """Save ``row`` and record its add or change with ``actor``, and
     ``reason`` when given (a moderator's, #232)."""
     with transaction.atomic():
-        for name in row.AUDIT_LOCK_FIRST:
-            field = row._meta.get_field(name)
-            assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: AUDIT_LOCK_FIRST names foreign keys
-            parent_pk = getattr(row, field.attname)
-            if parent_pk is not None:
-                list(
-                    field.related_model._base_manager.select_for_update()
-                    .filter(pk=parent_pk)
-                    .values_list("pk", flat=True)
-                )
+        _lock_parents(row)
         stored = _stored(row, lock=True)
         before = None if stored is None else stored.audit_values()
         row.save()
@@ -109,6 +124,7 @@ def save_access_row(row: AuditedAccessModel, *, actor: Actor, reason: str = "") 
             _record(
                 saved, saved.AUDIT_ADD, actor, before=None, after=after, reason=reason
             )
+            type(saved).access_changed(None, saved, actor=actor)
             _notify(saved, "add", actor, before=None, after=after)
         elif before != after:
             _record(
@@ -119,6 +135,7 @@ def save_access_row(row: AuditedAccessModel, *, actor: Actor, reason: str = "") 
                 after=after,
                 reason=reason,
             )
+            type(saved).access_changed(stored, saved, actor=actor)
             _notify(saved, "change", actor, before=before, after=after)
 
 
@@ -132,10 +149,12 @@ def delete_access_row(
     for a caller that sends one notice for all it removes.
     """
     with transaction.atomic():
+        _lock_parents(row)
         stored = _stored(row, lock=True)
         if stored is None:
             return
         _record_removal(stored, actor)
+        type(stored).access_changed(stored, None, actor=actor)
         if notify:
             _notify(stored, "remove", actor, before=stored.audit_values(), after=None)
         row.delete()
@@ -225,6 +244,28 @@ def _actor_unless_deleted(actor: Actor, collector: Collector) -> Actor:
     account_model = get_user_model()
     deleted = {i.pk for i in collector.data.get(account_model, ())}
     return None if actor.pk in deleted else actor
+
+
+def _lock_parents(row: AuditedAccessModel) -> None:
+    """Lock the rows ``AUDIT_LOCK_FIRST`` names before ``row`` itself: the
+    ones ``row`` names now and, with ``AUDIT_LOCK_STORED``, the ones its
+    stored row names. One kind at a time, by id."""
+    for name in row.AUDIT_LOCK_FIRST:
+        field = row._meta.get_field(name)
+        assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: AUDIT_LOCK_FIRST names foreign keys
+        parents = {getattr(row, field.attname)}
+        if row.AUDIT_LOCK_STORED and row.pk is not None:
+            parents.update(
+                type(row)
+                ._base_manager.filter(pk=row.pk)
+                .values_list(field.attname, flat=True)
+            )
+        list(
+            field.related_model._base_manager.select_for_update()
+            .filter(pk__in=parents - {None})
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
 
 
 def _stored[M: AuditedAccessModel](row: M, *, lock: bool) -> M | None:

@@ -30,10 +30,15 @@ email, so a takeover of one admin's Account is seen by the rest:
 - A Partner Application registered with the Organizer as its owner, by
   one of its admins (``apps.partners.registration``, #430): to the other
   admins, with the Organizer's OPEN Code only.
+- A Partner Application the Organizer owns, suspended because the admin
+  who registered it is no longer one (``apps.partners.approval``, ADR
+  0185): one for each application, to every admin, the acting one
+  included, and to the former admin unless they made the change.
 
 Recipients are every active admin of the Organizer (members with role
 admin) or the Club (admin Club Roles) when the change commits, except
-the acting Account and the Account the change is about. On a removal, a
+the acting Account (but for the suspension above) and the Account the
+change is about. On a removal, a
 role change away from admin, or a staff move of its admin row to
 another Account, that Account is told too when it is active and is not
 the actor, since at commit it is no longer an admin. Each gets one
@@ -85,6 +90,7 @@ class NoticeKind(StrEnum):
     CLUB_APPLICATION_GRANT_ADDED = "club_application_grant_added"
     CLUB_APPLICATION_GRANT_REMOVED = "club_application_grant_removed"
     APPLICATION_REGISTERED = "application_registered"
+    APPLICATION_SUSPENDED = "application_suspended"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
     ORGANIZER_CLOSED = "organizer_closed"
@@ -130,6 +136,11 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
     NoticeKind.APPLICATION_REGISTERED: (
         "An admin registered a partner application owned by organizer {code}. "
         "It gets no access until an OPEN moderator approves it."
+    ),
+    NoticeKind.APPLICATION_SUSPENDED: (
+        "A partner application owned by organizer {code} was suspended, because "
+        "the person who registered it is no longer an admin of the organizer. "
+        "It has no access now. Matches it already sent stay as they are."
     ),
     NoticeKind.ORGANIZER_VERIFIED: (
         "Organizer {code} was verified by an OPEN moderator. Matches its "
@@ -178,6 +189,13 @@ _FOLLOW_UP: Final = (
     "If you did not expect this change, sign in to OPEN and check who can act "
     "for the {scope}, and change your password if you think someone else used "
     "your account."
+)
+# What the admins do about a suspended application (ADR 0185).
+_SUSPENDED_FOLLOW_UP: Final = (
+    "If the organizer still needs the application, one of its admins can "
+    "register a new one. If the person who registered it becomes an admin "
+    "again, write to OPEN at {contact} to ask for it back, and name the "
+    "organizer's OPEN Code."
 )
 # After a close nobody can act for the Organizer, so there is nothing to
 # check there (#889).
@@ -246,6 +264,8 @@ class SecurityNotice:
     def follow_up(self) -> str:
         if self.kind == NoticeKind.ORGANIZER_CLOSED:
             return _CLOSED_FOLLOW_UP
+        if self.kind == NoticeKind.APPLICATION_SUSPENDED:
+            return _SUSPENDED_FOLLOW_UP.format(contact=security_contact())
         if self.kind in _MODERATED:
             return _MODERATED_FOLLOW_UP.format(contact=security_contact())
         return _FOLLOW_UP.format(scope=self.scope)
