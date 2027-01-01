@@ -1,6 +1,6 @@
 #!/bin/sh
 # Set up the off-platform backup Droplet (#67, ADR 0089). Run it as root
-# on a fresh Debian 13 Droplet in the backup account, from a checkout of
+# on a fresh Debian 13 Droplet in the backup team, from a checkout of
 # this repository:
 #
 #   apt-get update && apt-get install -y git
@@ -97,8 +97,10 @@ install -m 700 -o root -g root "$here/run-backup.sh" /usr/local/sbin/open-backup
 install -m 644 -o root -g root "$here/open-backup.service" /etc/systemd/system/
 install -m 644 -o root -g root "$here/open-backup.timer" /etc/systemd/system/
 
-# --no-cache: a rerun installs the image's packages (age, python3,
-# ca-certificates) again, at their current versions.
+# --no-cache: a rerun installs the image's packages (python3,
+# ca-certificates) again, at their current versions. age is not one of
+# them: backup/Dockerfile pins its version. docker here has no buildx, so
+# this is the legacy builder.
 docker build --no-cache -f "$repo/backup/Dockerfile" -t open-backup:current "$repo"
 # Remove the image this build replaced, and the build cache, so rebuilds
 # do not fill the 10 GiB disk. The cache prune never stops the script.
