@@ -230,3 +230,5 @@ Add each record here when it merges.
 - [0182. Email players when their password or sign-in methods change](0182-email-players-when-their-sign-in-methods-change.md) (issue #976; built)
 - [0183. Application logs go to Sentry from the pilot](0183-application-logs-go-to-sentry-from-the-pilot.md) (issue #956; built, off until the pilot opens)
 - [0184. Email moderators when a review opens](0184-email-moderators-when-a-review-opens.md) (issue #977; built)
+- [0185. Suspend an application when its owner stops being an admin](0185-suspend-an-application-when-its-owner-stops-being-an-admin.md) (issue #978; built)
+- [0186. Admins list and cancel open invites](0186-admins-list-and-cancel-open-invites.md) (issue #978; built)
