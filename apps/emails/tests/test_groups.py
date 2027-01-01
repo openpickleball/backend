@@ -18,6 +18,7 @@ GROUPS = {
     "accounts/email/new_sign_in": EmailGroup.ACCOUNT,
     "clubs/email/club_invite": EmailGroup.ORGANIZER,
     "clubs/email/organizer_invite": EmailGroup.ORGANIZER,
+    "clubs/email/review_opened": EmailGroup.ORGANIZER,
     "clubs/email/security_notice": EmailGroup.ORGANIZER,
     "clubs/email/verification_request_notice": EmailGroup.ORGANIZER,
     "exports/email/data_export_ready": EmailGroup.ACCOUNT,

@@ -1,0 +1,270 @@
+"""The email to moderators when a review opens (#977, ADR 0184).
+
+A review here is an Organizer's Re-review (``apps.clubs.rereviews``) or a
+Partner Application's app review (``apps.partners.reviews``). Opening one
+sends nothing. ``tell_moderators``, the last step of the 15 minute
+``open_unusual_reviews`` task, queues the emails of each open review that
+has none yet, whatever opened it, and sets ``moderators_told_at`` on the
+review in the same transaction. So a failure is tried again at the next
+check, a killed worker loses nothing, a review closed before the check
+sends nothing, and one that stays open is told once, however many flags
+come later.
+
+Who gets it: each active staff Account that can sign in to the admin
+(``has_admin_method``), may open the list the review is in, has a verified
+login address, and may act on this review by the services' own rules
+(``may_close``, ``may_review_application``), which leave out the members of
+the Organizer under review, the application's owner, and the members of its
+owning Organizer. Nobody else is told: no Organizer, no partner, no
+notification, and no webhook event.
+
+At most ``REVIEWS_TOLD_A_DAY`` reviews are told on a UTC day. The others
+wait for a later day and are never dropped. Reviews that flags opened go
+before those an added admin opened, each kind oldest first. The emails
+count toward the daily email budget and never wait for it. Two runs at once
+can pass the bound by a few, and never tell of one review twice.
+
+A review that no moderator can be emailed about stays as it is, does not
+use the bound, and does not stop the others. That, and reviews past the
+bound, each log one ERROR on a UTC day, with the count only.
+
+Locks: one review row at a time, and nothing else, as ``clear_rereview``
+does. The Organizer, the application, and the Accounts are read without a
+lock: someone added to the Organizer in the same moment can still be told.
+
+The email holds the Organizer's OPEN Code, or "a partner application", why
+the review opened, the flag count, and the time. It never holds a name, a
+``client_id``, or a link, and never says where the admin is. A log line
+holds a row id, an error class, or a count, never an address, a name, or a
+code.
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from enum import Enum, auto
+from typing import TYPE_CHECKING, Final
+
+from celery.exceptions import SoftTimeLimitExceeded
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
+from django.utils import timezone
+from redis.exceptions import RedisError
+
+from apps.accounts.addresses import has_verified_login_address
+from apps.accounts.deleted import is_deleted_email
+from apps.accounts.mfa import has_admin_method
+from apps.clubs.models import OrganizerRereview, RereviewTrigger
+from apps.clubs.reports import may_close
+from apps.emails.rendering import render_email, utc_minute
+from apps.emails.services import queue_email
+from apps.partners.approval import may_review_application
+from apps.partners.models import ApplicationReview
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+logger = logging.getLogger(__name__)
+
+REVIEW_OPENED: Final = "clubs/email/review_opened"
+
+# How many reviews moderators are told of on one UTC day, so a day's emails
+# are at most this many for each moderator (ADR 0184).
+REVIEWS_TOLD_A_DAY: Final = 10
+
+_VIEW_REREVIEW: Final = "clubs.view_organizerrereview"
+_VIEW_APPLICATION_REVIEW: Final = "partners.view_applicationreview"
+
+_DAY: Final = timedelta(days=1)
+# Two days, so a flag outlives its UTC day.
+_FLAG_TTL_SECONDS: Final = 2 * 24 * 60 * 60
+
+type _Review = OrganizerRereview | ApplicationReview
+
+
+class ReviewEmailsFailed(RuntimeError):
+    """The emails of some open reviews could not be queued. The message
+    gives only the count."""
+
+    def __init__(self, failed: int) -> None:
+        self.failed = failed
+        super().__init__(f"The emails of {failed} open reviews could not be queued.")
+
+
+class _Outcome(Enum):
+    TOLD = auto()
+    # Closed, or told by another run, after the list was read.
+    SKIPPED = auto()
+    NOBODY = auto()
+
+
+def render_review_email(
+    to: str,
+    *,
+    organizer_code: str | None,
+    flag_count: int | None,
+    opened_at: datetime,
+) -> EmailMultiAlternatives:
+    """The email to ``to`` about one open review.
+
+    ``organizer_code`` is the Organizer's OPEN Code for a Re-review, and
+    None for an app review. ``flag_count`` is None when an added admin
+    opened the Re-review.
+    """
+    return render_email(
+        REVIEW_OPENED,
+        to,
+        {
+            "organizer_code": organizer_code,
+            "flag_count": flag_count,
+            "opened_at": utc_minute(opened_at),
+        },
+    )
+
+
+def tell_moderators(now: datetime | None = None) -> int:
+    """Queue the emails of each open review that moderators were not told
+    of; return how many reviews were told.
+
+    One transaction for each review. Safe to run twice. A failure on one
+    review queues nothing for it, is logged by row id and class, and the
+    run goes on, then raises ``ReviewEmailsFailed`` with how many failed.
+    The soft time limit is raised at once.
+    """
+    now = now or timezone.now()
+    left = REVIEWS_TOLD_A_DAY - _told_on_day_of(now)
+    told = nobody = waiting = failed = 0
+    for kind, pk in _untold():
+        if left <= 0:
+            waiting += 1
+            continue
+        try:
+            outcome = _tell(kind, pk, now)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception as exc:
+            failed += 1
+            logger.error(
+                "Could not queue the emails of %s %s (%s).",
+                kind._meta.label,
+                pk,
+                type(exc).__name__,
+            )
+            continue
+        if outcome is _Outcome.TOLD:
+            told += 1
+            left -= 1
+        elif outcome is _Outcome.NOBODY:
+            nobody += 1
+    if nobody and _first_today("nobody", now):
+        logger.error("Open reviews with no moderator who can be emailed: %d.", nobody)
+    if waiting and _first_today("waiting", now):
+        logger.error(
+            "Open reviews waiting for a later day: %d (moderators are told of "
+            "at most %d a day).",
+            waiting,
+            REVIEWS_TOLD_A_DAY,
+        )
+    if failed:
+        raise ReviewEmailsFailed(failed)
+    return told
+
+
+def _untold() -> list[tuple[type[_Review], int]]:
+    """Each open review nobody was told of, in the order to tell them:
+    those that flags opened first, then the oldest first."""
+    found: list[tuple[bool, datetime, int, type[_Review]]] = [
+        (trigger == RereviewTrigger.ADMIN_ADDED, opened_at, pk, OrganizerRereview)
+        for trigger, opened_at, pk in OrganizerRereview.objects.filter(
+            closed_at__isnull=True, moderators_told_at__isnull=True
+        ).values_list("trigger", "opened_at", "pk")
+    ]
+    found += [
+        (False, opened_at, pk, ApplicationReview)
+        for opened_at, pk in ApplicationReview.objects.filter(
+            closed_at__isnull=True, moderators_told_at__isnull=True
+        ).values_list("opened_at", "pk")
+    ]
+    found.sort(key=lambda row: row[:3])
+    return [(kind, pk) for _later, _opened_at, pk, kind in found]
+
+
+def _told_on_day_of(now: datetime) -> int:
+    """How many reviews were told on the UTC day of ``now``, closed ones
+    included."""
+    start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return sum(
+        kind.objects.filter(
+            moderators_told_at__gte=start, moderators_told_at__lt=start + _DAY
+        ).count()
+        for kind in (OrganizerRereview, ApplicationReview)
+    )
+
+
+def _tell(kind: type[_Review], pk: int, now: datetime) -> _Outcome:
+    with transaction.atomic():
+        # Read again under the lock: a run or a moderator can have been first.
+        review: _Review | None = (
+            kind.objects.select_for_update()
+            .filter(pk=pk, closed_at__isnull=True, moderators_told_at__isnull=True)
+            .first()
+        )
+        if review is None:
+            return _Outcome.SKIPPED
+        recipients = _recipients(review)
+        if not recipients:
+            return _Outcome.NOBODY
+        code = (
+            review.organizer.public_code
+            if isinstance(review, OrganizerRereview)
+            else None
+        )
+        for account in recipients:
+            message = render_review_email(
+                account.email,
+                organizer_code=code,
+                flag_count=review.flag_count,
+                opened_at=review.opened_at,
+            )
+            queue_email(message, template=REVIEW_OPENED)
+        review.moderators_told_at = now
+        review.save(update_fields=["moderators_told_at"])
+    return _Outcome.TOLD
+
+
+def _recipients(review: _Review) -> "list[_User]":
+    """Each Account to email about ``review``. Loaded again for each review,
+    so a permission taken away meanwhile counts."""
+    staff = get_user_model().objects.filter(is_active=True, is_staff=True)
+    return [
+        account
+        for account in staff.order_by("pk")
+        if _may_act(account, review)
+        and has_admin_method(account)
+        and has_verified_login_address(account)
+        and not is_deleted_email(account.email)
+    ]
+
+
+def _may_act(account: "_User", review: _Review) -> bool:
+    """Whether ``account`` may open the review's list in the admin and act
+    on it, by the rules of the services that close it."""
+    if isinstance(review, OrganizerRereview):
+        return account.has_perm(_VIEW_REREVIEW) and may_close(
+            account, review.organizer_id
+        )
+    return account.has_perm(_VIEW_APPLICATION_REVIEW) and may_review_application(
+        account, review.application
+    )
+
+
+def _first_today(name: str, now: datetime) -> bool:
+    """True the first time on the UTC day of ``now``, and when the cache
+    cannot say: a repeated line is better than none."""
+    day = now.astimezone(UTC).date().isoformat()
+    try:
+        return bool(cache.add(f"review-emails-{name}:{day}", 1, _FLAG_TTL_SECONDS))
+    except (RedisError, OSError) as exc:
+        logger.warning("Could not read a review email flag (%s).", type(exc).__name__)
+        return True
