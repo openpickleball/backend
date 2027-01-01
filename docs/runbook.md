@@ -366,6 +366,10 @@ Each moderator who may act on the review gets the email. A member of the organiz
 - The provider refused the email, for example because its limit is used up. OPEN does not send it again. See [Email limit alerts](#email-limit-alerts) and [Emails are late](#emails-are-late).
 - The task does not run. See [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing), for `open-unusual-reviews`.
 
+### Someone says a club is theirs
+
+Anyone can create a club with any name, so a club's real owner may find that somebody else made it. Follow [Hand a club over to its real owner](runbooks/club-handover.md): it says what proof to ask for, what to write to each side, and how to change the admins. Until you have read it, do not tell the person who the club's admins are, and do not say whether anybody reported the club.
+
 ### An app review is open
 
 A check that runs every 15 minutes opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Moderators got an email about it: see [Unusual submissions opened a review](#unusual-submissions-opened-a-review). Nothing has changed for the application or its matches.
