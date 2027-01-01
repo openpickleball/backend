@@ -1,15 +1,16 @@
 """Only a Club's or an Organizer's own people act for it (#978).
 
-Each operation is called by people with every standing but the right one: an
+Each operation is called by people of several standings that are not enough: an
 outsider, people who hold roles elsewhere, a member without two-factor
 authentication, and one still in a New Member Hold. None reads or changes
-anything, and the right person's same request goes through. The operations
-come from the live API: a new one fails ``test_every_operation_is_listed``
-until it is added here. Made-up data only.
+anything, and the right person's same request goes through. A new
+operation under ``/api/v1/organizer/organizers/{code}`` or
+``/api/v1/clubs/{code}`` fails ``test_every_operation_is_listed`` until it is
+added here. Made-up data only.
 """
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -17,7 +18,6 @@ from typing import Any
 import pytest
 from allauth.account.models import EmailAddress
 from django.apps import apps
-from django.core.cache import cache
 from django.test import Client
 from django.utils import timezone
 
@@ -64,13 +64,6 @@ PLATFORM_ID = "made-up-platform-7731"
 # What a refused request could have changed.
 WATCHED_APPS = {"clubs", "events", "platform_links", "emails"}
 WATCHED_MODELS = {"OrganizerApplicationGrant", "ClubApplicationGrant"}
-
-
-@pytest.fixture(autouse=True)
-def _clear_throttles() -> Iterator[None]:
-    cache.clear()
-    yield
-    cache.clear()
 
 
 def _account(*, mfa: bool = True) -> User:

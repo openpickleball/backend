@@ -7,25 +7,25 @@ caller, and a session whose Account is no longer active.
 
 Each request sends no body and made-up path values. A 401 therefore comes from
 authentication, before the path and body are checked, which would be a 404 or
-a 422. Made-up data only.
+a 422. A partner token is sent both ways: the application's own, and one it
+holds for a player who uses Log in with OPEN. Made-up data only.
 """
 
 import re
 import secrets
-from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.test import Client
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.partners.auth import PartnerAuth
-from apps.partners.scopes import Scope
-from apps.partners.tests.factories import approved_application
+from apps.partners.scopes import LINKING_SCOPES, Scope
+from apps.partners.tests.assistant_flow import stored_tokens
+from apps.partners.tests.factories import approved_application, linking_application
 from apps.players.tests.factories import PlayerFactory
 from config.auth import SessionAuth, SessionTokenAuth
 from config.tests.endpoint_access import api_operations
@@ -77,14 +77,6 @@ def _assert_unauthorized(response: Any) -> None:
     assert (response.status_code, response.json()) == (401, UNAUTHORIZED)
 
 
-@pytest.fixture(autouse=True)
-def _clear_throttles() -> Iterator[None]:
-    """The throttles count in the cache: start each test empty."""
-    cache.clear()
-    yield
-    cache.clear()
-
-
 @pytest.fixture
 def signed_in() -> Client:
     """A browser session of an active Account with a Player."""
@@ -104,6 +96,15 @@ def bearer() -> dict[str, str]:
     )
     set_token_value(token, raw)
     token.save()
+    return {"Authorization": f"Bearer {raw}"}
+
+
+@pytest.fixture
+def player_bearer() -> dict[str, str]:
+    """A live Log in with OPEN token of a player, with every linking scope."""
+    account = PlayerFactory.create().account
+    scope = " ".join(sorted(LINKING_SCOPES))
+    raw, _ = stored_tokens(linking_application(), scope, account)
     return {"Authorization": f"Bearer {raw}"}
 
 
@@ -127,9 +128,18 @@ def test_a_session_operation_refuses_a_signed_out_caller(operation_id: str) -> N
 
 @pytest.mark.parametrize("operation_id", SESSION)
 def test_a_session_operation_refuses_a_partner_token(
-    operation_id: str, bearer: dict[str, str]
+    operation_id: str, bearer: dict[str, str], player_bearer: dict[str, str]
 ) -> None:
     _assert_unauthorized(_call(Client(), operation_id, bearer))
+    _assert_unauthorized(_call(Client(), operation_id, player_bearer))
+
+
+def test_the_player_token_is_accepted_where_it_should_be(
+    player_bearer: dict[str, str],
+) -> None:
+    response = _call(Client(), "get_linked_player", player_bearer)
+
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize("operation_id", SESSION)

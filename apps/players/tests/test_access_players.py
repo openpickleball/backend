@@ -2,12 +2,10 @@
 details (#978). Made-up data only.
 """
 
-from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 import pytest
 from allauth.account.models import EmailAddress
-from django.core.cache import cache
 from django.core.files.storage import InMemoryStorage
 from django.test import Client
 
@@ -34,13 +32,6 @@ pytestmark = [
 
 PICTURE = "/api/v1/me/player/picture"
 SIGNUP_DETAILS = "/api/v1/me/signup-details"
-
-
-@pytest.fixture(autouse=True)
-def _clear_throttles() -> Iterator[None]:
-    cache.clear()
-    yield
-    cache.clear()
 
 
 def _client(account: "_User") -> Client:
