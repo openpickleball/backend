@@ -50,14 +50,14 @@ registration and changes it through ``apps.partners.registration``.
 """
 
 from collections.abc import Collection
-from datetime import datetime
-from typing import Any, ClassVar, NoReturn
+from datetime import datetime, timedelta
+from typing import Any, ClassVar, Final, NoReturn
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, identify_hasher
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 from oauth2_provider.models import AbstractApplication
 
@@ -1305,3 +1305,86 @@ class AssistantConnection(models.Model):
 
     def __str__(self) -> str:
         return f"Assistant connection {self.pk}"
+
+
+# The longest an API token from the exchange may live (#945, ADR 0189).
+# Fixed: no setting changes it, and the database refuses a longer row.
+API_TOKEN_SECONDS: Final = 60
+
+
+class McpServerSecret(models.Model):
+    """A secret OPEN's own MCP server proves itself with at the token
+    exchange (#945, ADR 0159, ADR 0189).
+
+    Only its SHA-256 is stored: it is 256 random bits that nobody chose. At
+    most one is current (``ends_at`` is null). A rotation gives the one
+    before a time to end, and a revocation ends each at once. A row that
+    ended works nowhere, and neither does an API token made with it. Create
+    and change rows only through ``apps.partners.token_exchange``. No admin.
+    """
+
+    secret_hash = models.CharField(max_length=64, unique=True, editable=False)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    ends_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["ends_at"],
+                condition=Q(ends_at__isnull=True),
+                # Without this, Postgres lets any number of rows be null.
+                nulls_distinct=False,
+                name="partners_mcpserversecret_one_current",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"MCP server secret {self.pk}"
+
+
+class AssistantApiToken(models.Model):
+    """A token that OPEN's MCP server got for one player's token (#945, ADR
+    0159, ADR 0189). It lives ``API_TOKEN_SECONDS`` at most.
+
+    Its own table, and not django-oauth-toolkit's ``AccessToken``, so nothing
+    that takes a player's token can take one of these. Only its SHA-256 is
+    stored. Who it is for comes from ``player_token`` alone.
+
+    ``player_token`` has no constraint in the database: a removal that read
+    the token's rows here just before an exchange committed one would
+    otherwise fail. The row it leaves is dead, because
+    ``apps.partners.token_exchange.find_api_token``, the only way to read a
+    row, joins the player's token. The daily token cleanup deletes it. No
+    admin.
+    """
+
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    player_token = models.ForeignKey(
+        settings.OAUTH2_PROVIDER_ACCESS_TOKEN_MODEL,
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        related_name="+",
+        editable=False,
+    )
+    server_secret = models.ForeignKey(
+        McpServerSecret,
+        on_delete=models.PROTECT,
+        related_name="+",
+        editable=False,
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    expires_at = models.DateTimeField(db_index=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(
+                    expires_at__lte=F("created_at")
+                    + timedelta(seconds=API_TOKEN_SECONDS)
+                ),
+                name="partners_assistantapitoken_60_seconds",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Assistant API token {self.pk}"

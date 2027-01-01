@@ -1211,6 +1211,9 @@ SIGNUP_HOLD_DAYS = 30
 # django-oauth-toolkit's Application, swapped for the OPEN one (decision
 # Q3). Fixed once migrations exist, like AUTH_USER_MODEL.
 OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
+# django-oauth-toolkit's own model and its default, named so that OPEN's
+# foreign keys to it and their migrations can use the setting (#945).
+OAUTH2_PROVIDER_ACCESS_TOKEN_MODEL = "oauth2_provider.AccessToken"  # noqa: S105 - a model's name
 
 # django-oauth-toolkit adopts every RFC 9700 (OAuth 2.0 Security BCP)
 # behavior now, ahead of its 4.0 defaults: tokens hashed at rest, no
@@ -1251,6 +1254,11 @@ OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE = _rate(
 OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY = _rate(
     "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY", 100
 )
+# Token exchanges of OPEN's MCP server for one player, over all of the
+# player's assistants (#945, ADR 0189), read on each request. How long the
+# token it gives lives is fixed in apps.partners.models, never a setting.
+TOKEN_EXCHANGE_THROTTLE_PER_MINUTE = _rate("TOKEN_EXCHANGE_THROTTLE_PER_MINUTE", 60)
+TOKEN_EXCHANGE_THROTTLE_PER_DAY = _rate("TOKEN_EXCHANGE_THROTTLE_PER_DAY", 3000)
 # Seconds a pending Log in with OPEN request lives between the authorize
 # step and the player's approval or denial on the consent page (#75,
 # apps.partners.linking). Fixed here, never read from the environment.

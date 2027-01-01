@@ -1520,7 +1520,11 @@ def _end_tokens(
             token.updated = token.revoked
             token.save(update_fields=["revoked", "updated"])
             ended += 1
-    ended += get_access_token_model().objects.filter(**owned).delete()[0]
+    access_model = get_access_token_model()
+    _, deleted = access_model.objects.filter(**owned).delete()
+    # Not the API tokens deleted with them (#945): expired ones stay until the
+    # daily cleanup, so they would tell how often an assistant was used.
+    ended += deleted.get(access_model._meta.label, 0)
     ended += get_id_token_model().objects.filter(**owned).delete()[0]
     ended += get_grant_model().objects.filter(**owned).delete()[0]
     devices = get_device_grant_model().objects.filter(client_id=application.client_id)
