@@ -73,7 +73,7 @@ Decided by the maintainer with issue #927. The steps and the emails are in [`doc
 
 - Only staff decide. The change is made by staff in the admin, or in the app by a current admin who agrees. A Club made to mislead people is taken down, and one made in good faith is handed over.
 - Proof is an email from an address at the club's own domain, or a code from OPEN that the Club itself posts on its website or official social account. For a club with neither, it is a document that names both the club and the person, with everything else blacked out. Without proof, nothing changes unless the current admin agrees.
-- The current admin has 14 days from OPEN's email. After that, staff decide on the proof.
+- The current admin has 14 days from OPEN's email. After that, staff decide on the proof. An admin added after that email gets no new period when there is proof.
 - If the current admin objects, staff ask them for the same proof and decide. If neither side can prove it, nothing changes.
 - The current admin stays an admin only if the owner agrees. Their membership stays either way.
 - Clubs are not merged (ADR 0055). An owner who already made a second Club picks one.

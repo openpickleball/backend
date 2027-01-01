@@ -115,18 +115,19 @@ An answer counts as "agrees" only when it has the code from your email in it. An
 Send **email 6**. It asks:
 
 1. **Is two-factor on?** The admin does not show it, so you have to ask. Without it, the new admin cannot do anything for the club. **Step 7 waits until they say it is on.**
-2. **May the current admins stay?** They stay an admin only if the owner agrees. Their membership of the club stays either way. Leave this question out when the club has no admin.
-3. **Which club, if they made a second one?** OPEN cannot merge clubs, so they pick one. The OPEN Code, members, home club choices, picture, admins, permissions for organizers and apps, events, and matches of each club stay with that club.
+2. **Do they agree that the current admins can see their name and OPEN Code in the app?** One who stays sees it from then on, and one who goes may see it between the two saves in step 7. If the owner does not agree, nothing changes.
+3. **May the current admins stay?** They stay an admin only if the owner agrees. Their membership of the club stays either way. Leave this question and the one before out when the club has no admin.
+4. **Which club, if they made a second one?** OPEN cannot merge clubs, so they pick one. The OPEN Code, members, home club choices, picture, admins, permissions for organizers and apps, events, and matches of each club stay with that club.
    - Before you ask, open the second club in the admin. The owner's login address must be under its "Club roles", or it is not theirs to give up: leave the question out and go on. If it has other admins too, ask the maintainer.
    - If they keep the second one, there is no handover. Write the decision in the note, send email 9 to the admins of the other club, and go to step 9.
 
-**Check:** the owner wrote that two-factor is on, and answered every question you asked.
+**Check:** the owner wrote that two-factor is on, agreed that the current admins can see their name and OPEN Code, and answered every question you asked.
 
 ### 7. Change the admins
 
 If a current admin objects after the decision and before the change, handle that first, as in step 5, unless they already failed to prove it and send no new proof.
 
-Add the new admin first. The new admin can see the name and OPEN Code of every other admin in the app, so when the old admin goes, do both saves right after each other.
+Add the new admin first. In the app, the new admin and the other admins can see each other's name and OPEN Code, so when the old admin goes, do both saves right after each other.
 
 1. In the admin, open the club. Compare "Club roles" with the admins you wrote to. Did somebody become an admin since then? With proof, go on: they get no time of their own, and are treated like the other current admins. Without proof, stop and send them email 4 first, because every admin must agree.
 2. Under "Club roles", click "Add another Club role".
@@ -194,7 +195,7 @@ Replace every `{placeholder}`. `{code}` is the club's OPEN Code, and `{check}` i
 >    - The club's website or its official social account. We will send you a code that the club posts there.
 >    - Only if the club has neither: a document that names both the club and you, such as a lease, a court permit, or a registration. Black out everything else before you send it.
 > 3. Did you create another club on OPEN for the same club? If so, send us its OPEN Code.
-> 4. May we tell the club's current admins your name and your sign-in address? You can say no, and that does not change what we decide.
+> 4. May we tell the club's current admins your name and your sign-in address? You can say no, and that does not change what we decide. If you become an admin, the club's other admins can see your name and OPEN Code in the app, whatever you answer here.
 >
 > We may also write to the club's current admins. We cannot tell you who they are. We have not decided anything yet.
 >
@@ -224,7 +225,7 @@ Do not write who asked, even when you are asked.
 >
 > Hello,
 >
-> Somebody told us that they run club {code} on OPEN, the Open Pickleball Evaluation Network, and gave this address as the club's own. They want to manage the club there as its admin. An admin can change the club's page, and decides who else manages it and which organizers can use its name.
+> Somebody told us that they run club {code} on OPEN, the Open Pickleball Evaluation Network, and gave this address as the club's own. They ask to be the one who manages it there. An admin can change the club's page, and decides who else manages it and which organizers can use its name.
 >
 > If the club wants this, answer from this address by {date} with both of these:
 >
@@ -326,6 +327,7 @@ Use only one of the two paragraphs about who wrote.
 > We can make you an admin of club {code}. Please answer these by {date}. If we do not hear from you, or two-factor authentication is not on by then, nothing changes.
 >
 > - Is two-factor authentication on for your OPEN account? Without it, you cannot manage the club. It is in the app under Settings, Password and security.
+> - [In the app, all admins of a club see each other's name and OPEN Code. An admin who stays can see yours from then on, and one who goes may see it for a moment during the change. Do you agree to that? If not, tell us, and nothing changes.]
 > - [May the club's current admins stay admins next to you? If you say no, they stop being admins. If they are members of the club, they stay members.]
 > - [You also created club {second code}. We cannot merge two clubs, so please choose one. Each club keeps its own OPEN Code, members, picture, admins, events, and matches, and players who chose it as their home club do not move. If you choose {code}, we take the page of {second code} down: other players can no longer open it or choose it, and organizers and apps can no longer name it on new events and matches. If you choose {second code}, we do not change {code}.]
 >
