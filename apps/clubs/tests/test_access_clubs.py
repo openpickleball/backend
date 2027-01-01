@@ -23,6 +23,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
+from apps.clubs.invites import invite_handle
 from apps.clubs.models import (
     Club,
     MemberRole,
@@ -31,9 +32,11 @@ from apps.clubs.models import (
 )
 from apps.clubs.tests.factories import (
     ClubFactory,
+    ClubInviteFactory,
     ClubOrganizerGrantFactory,
     ClubRoleFactory,
     OrganizerFactory,
+    OrganizerInviteFactory,
     OrganizerMemberFactory,
     request_form_body,
     verification_request,
@@ -153,6 +156,8 @@ ORGANIZER_CALLS = {
     "invite_organizer_member": Call(
         lambda v: {"email": "invited.player@example.org", "role": "admin"}
     ),
+    "list_organizer_invites": Call(),
+    "cancel_organizer_invite": Call(),
     "list_organizer_members": Call(),
     "change_organizer_member_role": Call(lambda v: {"role": "match_manager"}),
     "remove_organizer_member": Call(),
@@ -230,6 +235,7 @@ def _organizer_values(organizer: Organizer, operation_id: str) -> dict[str, str]
         "application": application.client_id,
         "new_application": approved_application().client_id,
         "new_player": PlayerFactory.create().public_code,
+        "invite": invite_handle(OrganizerInviteFactory.create(organizer=organizer)),
     }
 
 
@@ -270,6 +276,8 @@ def test_only_the_organizers_own_members_act_for_it(operation_id: str) -> None:
 CLUB_CALLS = {
     "update_club": Call(lambda v: {"name": "Made-up Taken Name"}),
     "invite_club_admin": Call(lambda v: {"email": "invited.player@example.org"}),
+    "list_club_invites": Call(),
+    "cancel_club_invite": Call(),
     "list_club_admins": Call(),
     "remove_club_admin": Call(),
     "list_club_organizer_grants": Call(),
@@ -311,6 +319,7 @@ def test_only_the_clubs_own_admins_act_for_it(operation_id: str) -> None:
         "application": grant.application.client_id,
         "new_organizer": str(OrganizerFactory.create().public_code),
         "new_application": direct_application().client_id,
+        "invite": invite_handle(ClubInviteFactory.create(club=club)),
     }
     a_player = _account()
     joined = Client()
@@ -350,12 +359,14 @@ def test_every_operation_is_listed() -> None:
 
 # The lists an admin reads, and the key that names each row.
 ORGANIZER_LISTS = {
+    "list_organizer_invites": "invite",
     "list_organizer_members": "player",
     "list_organizer_club_grants": "club",
     "list_organizer_partner_applications": "application",
     "list_platform_player_links": "player",
 }
 CLUB_LISTS = {
+    "list_club_invites": "invite",
     "list_club_admins": "player",
     "list_club_organizer_grants": "organizer",
     "list_club_application_grants": "application",
@@ -396,6 +407,7 @@ def test_each_clubs_list_holds_only_its_own_rows(operation_id: str) -> None:
         club = ClubFactory.create()
         ClubOrganizerGrantFactory.create(club=club, organizer=OrganizerFactory.create())
         ClubApplicationGrantFactory.create(club=club)
+        ClubInviteFactory.create(club=club)
         worlds.append((club, _club_admin(club)))
     lists = [
         _listed(admin, operation_id, club.public_code, CLUB_LISTS[operation_id])

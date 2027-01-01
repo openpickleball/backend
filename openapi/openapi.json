@@ -582,6 +582,61 @@
         "title": "ClubInviteIn",
         "type": "object"
       },
+      "ClubInviteOut": {
+        "description": "One open invite to be an admin of a Club, as its admins see it.\n\n``invite`` names it for ``cancel_club_invite``. ``invited_by`` is the\nsender's Player's OPEN Code and ``invited_by_name`` that Player's\ndisplay name; each is null when there is none, and the name also when\nthe Account is inactive. ``you`` marks an invite you sent. Never the\ninvited address.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invite": {
+            "title": "Invite",
+            "type": "string"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "invited_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By Name"
+          },
+          "you": {
+            "title": "You",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invite",
+          "invited_by",
+          "invited_by_name",
+          "you",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "ClubInviteOut",
+        "type": "object"
+      },
       "ClubInviteSentOut": {
         "description": "The same answer for every accepted Club invite request: it never\nsays whether the address has an Account, is an admin, or was\ninvited.",
         "properties": {
@@ -8152,6 +8207,65 @@
           "role"
         ],
         "title": "OrganizerInviteIn",
+        "type": "object"
+      },
+      "OrganizerInviteOut": {
+        "description": "One open invite to an Organizer, as its admins see it.\n\n``invite`` names it for ``cancel_organizer_invite``. ``invited_by`` is\nthe sender's Player's OPEN Code and ``invited_by_name`` that Player's\ndisplay name; each is null when there is none, and the name also when\nthe Account is inactive. ``you`` marks an invite you sent. Never the\ninvited address.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invite": {
+            "title": "Invite",
+            "type": "string"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "invited_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          },
+          "you": {
+            "title": "You",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invite",
+          "role",
+          "invited_by",
+          "invited_by_name",
+          "you",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "OrganizerInviteOut",
         "type": "object"
       },
       "OrganizerInviteSentOut": {
@@ -16946,6 +17060,137 @@
       }
     },
     "/api/v1/clubs/{code}/invites": {
+      "get": {
+        "description": "The Club's open invites, newest first. For a Club admin with MFA.\n\nEach with who sent it and when it expires, whoever sent it. It never\nshows the invited address. An invite to an address that is already an\nadmin's is listed like any other. An invite that was accepted, was\ncanceled, or has expired is not listed.",
+        "operationId": "list_club_invites",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClubInviteOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Club Invites",
+        "tags": [
+          "clubs"
+        ]
+      },
       "post": {
         "description": "Invite an email address to be an admin of the Club. For a Club\nadmin with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already an admin, or was invited before: an invite email\nwith a link that works once goes to any address that is not an\nadmin's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_club_invite`). 409 when\nthe Club has too many open invites, or OPEN moderators took it down.\nLimited per Account to a number\nof invites a day; past that the answer is 429 with a Retry-After\nheader.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "invite_club_admin",
@@ -17093,6 +17338,137 @@
           }
         ],
         "summary": "Invite Club Admin",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/invites/{invite}": {
+      "delete": {
+        "description": "Cancel an open invite, whoever sent it. For a Club admin with MFA.\n\n``invite`` is the value `list_club_invites` gives. The link in its\nemail stops working at once. An invite that is unknown, expired,\nalready used, or another Club's gets the same 404 as an unknown code.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "cancel_club_invite",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite",
+            "required": true,
+            "schema": {
+              "title": "Invite",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Cancel Club Invite",
         "tags": [
           "clubs"
         ]
@@ -29946,6 +30322,137 @@
       }
     },
     "/api/v1/organizer/organizers/{code}/invites": {
+      "get": {
+        "description": "The Organizer's open invites, newest first. For an admin member\nwith MFA.\n\nEach with the role it gives, who sent it, and when it expires, whoever\nsent it. It never shows the invited address. An invite to an address\nthat is already a member's is listed like any other. An invite that\nwas accepted, was canceled, or has expired is not listed.",
+        "operationId": "list_organizer_invites",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrganizerInviteOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Organizer Invites",
+        "tags": [
+          "organizers"
+        ]
+      },
       "post": {
         "description": "Invite an email address to act for the Organizer, as admin or\nmatch manager. For an admin member with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already a member, or was invited before: an invite email\nwith a link that works once goes to any address that is not a\nmember's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_organizer_invite`). 409\nwhen the Organizer has too many open invites. Limited per Account to\na number of invites a day; past that the answer is 429 with a\nRetry-After header.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "invite_organizer_member",
@@ -30092,6 +30599,137 @@
           }
         ],
         "summary": "Invite Organizer Member",
+        "tags": [
+          "organizers"
+        ]
+      }
+    },
+    "/api/v1/organizer/organizers/{code}/invites/{invite}": {
+      "delete": {
+        "description": "Cancel an open invite, whoever sent it. For an admin member with\nMFA.\n\n``invite`` is the value `list_organizer_invites` gives. The link in\nits email stops working at once. An invite that is unknown, expired,\nalready used, or another Organizer's gets the same 404 as an unknown\ncode.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "cancel_organizer_invite",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite",
+            "required": true,
+            "schema": {
+              "title": "Invite",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Cancel Organizer Invite",
         "tags": [
           "organizers"
         ]

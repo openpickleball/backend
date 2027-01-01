@@ -136,6 +136,7 @@ from apps.clubs.schemas import (
     OrganizerCreateIn,
     OrganizerInviteAcceptIn,
     OrganizerInviteIn,
+    OrganizerInviteOut,
     OrganizerInviteSentOut,
     OrganizerListingIn,
     OrganizerMemberOut,
@@ -528,6 +529,73 @@ def invite_organizer_member(
     except self_service.Conflict as error:
         raise Conflict(error.code, str(error)) from None
     return Status(202, OrganizerInviteSentOut(message=INVITE_SENT_MESSAGE))
+
+
+@organizer_router.get(
+    "/organizers/{code}/invites",
+    response={200: list[OrganizerInviteOut], 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="list_organizer_invites",
+)
+def list_organizer_invites(
+    request: HttpRequest, code: OrganizerCode
+) -> list[OrganizerInviteOut]:
+    """The Organizer's open invites, newest first. For an admin member
+    with MFA.
+
+    Each with the role it gives, who sent it, and when it expires, whoever
+    sent it. It never shows the invited address. An invite to an address
+    that is already a member's is listed like any other. An invite that
+    was accepted, was canceled, or has expired is not listed.
+    """
+    account = _mfa_admin(request)
+    organizer_id = _organizer_id(code)
+    try:
+        invites = self_service.list_invites(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    return [
+        OrganizerInviteOut(
+            invite=invite.invite,
+            role=invite.role,
+            invited_by=invite.invited_by,
+            invited_by_name=invite.invited_by_name,
+            you=invite.you,
+            created_at=invite.created_at,
+            expires_at=invite.expires_at,
+        )
+        for invite in invites
+    ]
+
+
+@organizer_router.delete(
+    "/organizers/{code}/invites/{invite}",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="cancel_organizer_invite",
+)
+def cancel_organizer_invite(
+    request: HttpRequest, code: OrganizerCode, invite: str
+) -> Status[None]:
+    """Cancel an open invite, whoever sent it. For an admin member with
+    MFA.
+
+    ``invite`` is the value `list_organizer_invites` gives. The link in
+    its email stops working at once. An invite that is unknown, expired,
+    already used, or another Organizer's gets the same 404 as an unknown
+    code.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again
+    (`auth/2fa/reauthenticate` with a code, or
+    `auth/webauthn/reauthenticate` with a passkey), then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.cancel_invite(organizer_id, invite, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    return Status(204, None)
 
 
 @organizer_router.post(

@@ -14,7 +14,8 @@ Organizer made here stays unverified until a moderator verifies it.
   MFA (ADR 0043) whose membership of that Organizer is admin, read from
   the database. Anyone else gets ``NotFound``, the same as an unknown
   Organizer, so the answer never says who is a member.
-- ``rename_organizer``, ``invite_member``, ``list_members``,
+- ``rename_organizer``, ``invite_member``, ``list_invites``,
+  ``cancel_invite`` (ADR 0186), ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
   ``check_can_request`` (whether a request could be made, without locks,
   #687),
@@ -37,7 +38,9 @@ Organizer made here stays unverified until a moderator verifies it.
   (active, admin, with MFA, no New Member Hold). Joining a verified
   Organizer starts a New Member Hold of
   ``ORGANIZER_NEW_MEMBER_HOLD_HOURS`` (#232, ADR 0057): until it ends the
-  member has no Organizer or admin authority. Demoting or removing an admin deletes the invites it
+  member has no Organizer or admin authority. An Account removed from the
+  Organizer cannot accept an invite that was open then (ADR 0186).
+  Demoting or removing an admin deletes the invites it
   sent there in the same transaction. Every refusal is ``NotFound``.
 
 On these paths an open Organizer always keeps one active admin with MFA
@@ -105,11 +108,15 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.emails import ORGANIZER_INVITE, render_organizer_invite
 from apps.clubs.invites import (
+    InviteModel,
     find_open_invite,
     hash_invite_key,
+    invite_by_handle,
+    invite_handle,
     invite_matches_account,
     new_invite_key,
     normalized_invite_email,
+    refuses_account,
 )
 from apps.clubs.models import (
     ADMIN_ACCOUNT_MESSAGE,
@@ -275,6 +282,21 @@ class MemberView:
     display_name: str | None
     role: MemberRole
     you: bool
+
+
+@dataclass(frozen=True)
+class InviteView:
+    """One open invite to an Organizer or a Club as an admin sees it (ADR
+    0186): never the invited address or a row id. A Club's all give the
+    admin role."""
+
+    invite: str
+    role: MemberRole
+    invited_by: str | None
+    invited_by_name: str | None
+    you: bool
+    created_at: datetime
+    expires_at: datetime
 
 
 @dataclass(frozen=True)
@@ -590,14 +612,76 @@ def _member_address(organizer_id: int, address: str) -> bool:
     )
 
 
+def list_invites(organizer_id: int, *, actor: "_User") -> list[InviteView]:
+    """The Organizer's open invites, newest first (ADR 0186): who sent
+    each, its role, and when it ends. Never the invited address."""
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        invites = (
+            OrganizerInvite.objects.filter(
+                organizer_id=organizer.pk, expires_at__gt=timezone.now()
+            )
+            .select_related("invited_by__player")
+            .order_by("-created_at", "-pk")
+        )
+        return [
+            invite_view(invite, actor, role=MemberRole(invite.role))
+            for invite in invites
+        ]
+
+
+def invite_view(
+    invite: InviteModel, actor: "_User", *, role: MemberRole = MemberRole.ADMIN
+) -> InviteView:
+    """``invite`` as an admin sees it. Load it with ``invited_by__player``.
+    The sender reads as a member does in ``list_members``."""
+    sender = invite.invited_by
+    player = getattr(sender, "player", None)
+    return InviteView(
+        invite=invite_handle(invite),
+        role=role,
+        invited_by=player.public_code if player is not None else None,
+        invited_by_name=(
+            player.display_name if player is not None and sender.is_active else None
+        ),
+        you=invite.invited_by_id == actor.pk,
+        created_at=invite.created_at,
+        expires_at=invite.expires_at,
+    )
+
+
+def cancel_invite(organizer_id: int, handle: str, *, actor: "_User") -> None:
+    """End the open invite ``handle`` names, whoever sent it (ADR 0186).
+
+    ``NotFound`` when no open invite to this Organizer has that handle.
+    Records one ``organizer_invite.cancel`` event with the OPEN Code and
+    the role, never the address.
+    """
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        invite = invite_by_handle(
+            OrganizerInvite.objects.filter(organizer_id=organizer.pk), handle
+        )
+        if invite is None:
+            raise NotFound
+        record_event(
+            action=AuditAction.ORGANIZER_INVITE_CANCEL,
+            target=invite,
+            actor=actor,
+            before={"organizer": organizer.public_code, "role": invite.role},
+        )
+        invite.delete()
+
+
 def accept_invite(key: str, *, actor: "_User") -> OrganizerMember:
     """Make ``actor`` a member with the invite's role; delete the invite.
 
     ``NotFound`` for an unknown, malformed, or expired key, another
     address, an unverified login address, an Account with no Player, and
-    the verifier of a verified Organizer (``OrganizerMember.save``), and an
+    the verifier of a verified Organizer (``OrganizerMember.save``), an
     invite whose sender no longer has admin authority there (active,
-    admin, with MFA).
+    admin, with MFA), and an Account removed from the Organizer while the
+    invite was open (ADR 0186).
     ``Conflict`` when ``actor`` is already a member; the invite is
     deleted then too.
     """
@@ -617,6 +701,8 @@ def accept_invite(key: str, *, actor: "_User") -> OrganizerMember:
         if organizer is None or invite is None:
             raise NotFound
         if not invite_matches_account(invite, actor):
+            raise NotFound
+        if refuses_account(invite, actor):
             raise NotFound
         if not _sender_still_admin(invite):
             # The invite gives no more authority than its sender holds now.

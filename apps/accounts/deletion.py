@@ -88,6 +88,8 @@ application's trial match, which takes the acting Account the same way,
 #559), then every Organizer of its memberships and of its reports by id
 (``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
 take an Organizer before its report or membership rows), then the
+Account's Club Roles and every Organizer Invite and then Club Invite the
+deletion writes, each by id (ADR 0186; never their Club), then the
 membership rows, each followed by the Account's Partner Applications that
 its Organizer owns when it was an admin there (by id, ADR 0185), then the
 report rows (Club Reports and then Club Picture Reports
@@ -299,6 +301,7 @@ def delete_account(
         _lock_organizers(locked)
         log_targets = _log_targets(locked, player)
         addresses = _addresses(locked)
+        _lock_invites(locked, addresses)
 
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
@@ -415,6 +418,23 @@ def _lock_organizers(account: "_User") -> None:
         .order_by("pk")
         .values_list("pk", flat=True)
     )
+
+
+def _lock_invites(account: "_User", addresses: set[str]) -> None:
+    """Lock the Account's Club Roles and then every invite the deletion
+    writes, each kind by id: those it sent, those to one of ``addresses``,
+    and those to an Organizer or a Club it is removed from (ADR 0186)."""
+    roles = ClubRole.objects.filter(account_id=account.pk)
+    list(roles.select_for_update(of=("self",)).order_by("pk").values_list("pk"))
+    owned = Q(email__in=sorted(addresses)) | Q(invited_by_id=account.pk)
+    organizers = OrganizerMember.objects.filter(account_id=account.pk)
+    for invites in (
+        OrganizerInvite.objects.filter(
+            owned | Q(organizer_id__in=organizers.values("organizer_id"))
+        ),
+        ClubInvite.objects.filter(owned | Q(club_id__in=roles.values("club_id"))),
+    ):
+        list(invites.select_for_update(of=("self",)).order_by("pk").values_list("pk"))
 
 
 def _deletable(obj: models.Model) -> bool:

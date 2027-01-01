@@ -136,6 +136,7 @@ _AUDIT_ACTIONS: Final = (
     *("event.create", "event.change", "event.delete", "organizer.trial_end"),
     *("organizer.create", "organizer.change"),
     *("organizer.close", "organizer_invite.create"),
+    *("organizer_invite.cancel", "club_invite.cancel"),
     *("organizer_verification_request.create", "organizer_verification_request.change"),
     *("organizer_member.add", "organizer_member.change", "organizer_member.remove"),
     *("club.create", "club.change", "club.picture_set", "club.picture_remove"),

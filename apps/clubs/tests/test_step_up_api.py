@@ -1,7 +1,7 @@
 """Step-up for Organizer and Club admin changes, results uploads, and their
 previews (#232, #760).
 
-The thirteen operations need a second factor step within
+The operations in ``CASES`` need a second factor step within
 ``ORGANIZER_STEP_UP_SECONDS`` in the session behind the request. A
 session whose latest step is older gets 403 ``reauthentication_required``
 with fixed text, before any lookup of the path's records, so an unknown
@@ -32,6 +32,7 @@ from apps.accounts.tests.factories import (
     totp_secret,
 )
 from apps.accounts.tests.headless import APP, PASSWORD, HeadlessSession
+from apps.clubs.invites import invite_handle
 from apps.clubs.models import (
     Club,
     ClubRole,
@@ -41,9 +42,11 @@ from apps.clubs.models import (
 )
 from apps.clubs.tests.factories import (
     ClubFactory,
+    ClubInviteFactory,
     ClubOrganizerGrantFactory,
     ClubRoleFactory,
     OrganizerFactory,
+    OrganizerInviteFactory,
     OrganizerMemberFactory,
     request_form_body,
     verification_request,
@@ -129,7 +132,8 @@ def _organizer_setup() -> dict[str, Any]:
     )
     other = _account()
     OrganizerMemberFactory.create(organizer=organizer, account=other)
-    return {"actor": admin, "organizer": organizer, "other": other}
+    invite = invite_handle(OrganizerInviteFactory.create(organizer=organizer))
+    return {"actor": admin, "organizer": organizer, "other": other, "invite": invite}
 
 
 def _question_setup() -> dict[str, Any]:
@@ -161,6 +165,7 @@ def _club_setup() -> dict[str, Any]:
         "other": other,
         "granted": granted,
         "new_organizer": OrganizerFactory.create(),
+        "invite": invite_handle(ClubInviteFactory.create(club=club)),
     }
 
 
@@ -251,6 +256,22 @@ CASES = [
         204,
     ),
     Case(
+        "cancel_organizer_invite",
+        "delete",
+        lambda s: f"{ORG}/{s['organizer'].public_code}/invites/{s['invite']}",
+        lambda s: f"{ORG}/{_unknown(CodeType.ORGANIZER)}/invites/{s['invite']}",
+        lambda s: None,
+        204,
+    ),
+    Case(
+        "cancel_club_invite",
+        "delete",
+        lambda s: f"/clubs/{s['club'].public_code}/invites/{s['invite']}",
+        lambda s: f"/clubs/{_unknown(CodeType.CLUB)}/invites/{s['invite']}",
+        lambda s: None,
+        204,
+    ),
+    Case(
         "invite_club_admin",
         "post",
         lambda s: f"/clubs/{s['club'].public_code}/invites",
@@ -319,6 +340,8 @@ SETUPS: dict[str, Callable[[], dict[str, Any]]] = {
     "update_organizer_verification_request": _question_setup,
     "withdraw_organizer_verification_request": _question_setup,
     "close_organizer": _organizer_setup,
+    "cancel_organizer_invite": _organizer_setup,
+    "cancel_club_invite": _club_setup,
     "invite_club_admin": _club_setup,
     "remove_club_admin": _club_setup,
     "grant_club_organizer": _club_setup,
