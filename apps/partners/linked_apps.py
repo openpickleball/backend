@@ -69,19 +69,21 @@ code exchange, a refresh, or an approval, so one could store new tokens after
 the ending read them. It does so whatever the Account holds: a first assistant
 could be allowed while the change runs.
 
-Some rare cycles are left. In the first two, one request ends an assistant's
-tokens while another removes that assistant or changes the player's password
-or first two-factor method, and so holds the Account ``FOR UPDATE``:
+Some rare cycles are left. In the first two, one request holds the Account
+``FOR UPDATE`` and then needs that Account's token rows or the application:
+a removal, a change of password or of a first two-factor method, or Account
+deletion, for example. The other ends tokens, and wants the Account only at
+commit:
 
-- No staff needed: a refresh token or an access token revoked at
-  ``/oauth/revoke_token/`` or in the admin, or a used refresh token sent
-  again, which ends its family. It updates a refresh token's row twice, so
-  Postgres checks that row's foreign keys again at commit and wants the
-  Account ``FOR KEY SHARE``, while the other request waits for the row.
-- A moderator suspends or revokes an assistant or withdraws its linking, and
-  so holds the application ``FOR UPDATE``. At commit it wants the Account of
-  every player whose tokens it ended the same way, while the other request, of
-  any one of those players, waits for the application.
+- No staff needed: a token revoked at ``/oauth/revoke_token/`` or in the
+  admin, or a used refresh token sent again, which ends its family. It updates
+  a refresh token's row twice, so Postgres checks that row's foreign keys
+  again at commit and wants the Account ``FOR KEY SHARE``.
+- A moderator suspends or revokes an assistant or withdraws its linking. At
+  commit it wants the Account of every player whose tokens it ended, the same
+  way. It also wants the moderator's own, for the Audit Event, so their own
+  Account can be the one held when it has only a consent or an unexchanged
+  code from that assistant.
 - Staff set a moderator's password, and so hold their own Account too, while
   that moderator tries to remove those staff's own Player
   (``apps.players.underage.remove_underage_player``, always refused).
