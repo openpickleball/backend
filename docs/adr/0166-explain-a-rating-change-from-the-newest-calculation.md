@@ -4,6 +4,7 @@
 - Date: 2026-12-26
 - Amends: [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), and [ADR 0156](0156-rating-change-on-a-players-match-list.md) (where the change on a player's own matches comes from, and what the match page returns)
 - Settles: what [ADR 0162](0162-store-what-the-engine-reports-for-each-match.md) left to #702
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a change on a rating from parameter set `v2` on is the difference of two shown ratings, not the engine's `delta`)
 
 This answers issues #501 and #702. The project owner chose it on #501, with the wording below.
 

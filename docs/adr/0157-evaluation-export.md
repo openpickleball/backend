@@ -6,6 +6,10 @@
 
 This answers the privacy review that issue #789 asks for. It records the project owner's answers of 2026-12-24 and nothing more. The export is built (`manage.py export_evaluation_data`), and the Privacy Policy version of answer 1 is 29, published on 2026-12-24 (`MIN_PRIVACY_VERSION`). No export may run yet: the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever) lists what is still open.
 
+Amended in place on 2026-12-29, by the owner's decision on #711: the pilot reset is withdrawn ([ADR 0152](0152-pilot-reset-recreates-the-database.md)) and Accounts stay. The order of the steps for question 9 counted on it, so an Account can now be older than the policy version. The refusal in that answer still holds, but only for Accounts that are not deleted: the export does not run while such a player or submitter in it has not accepted the version. A deleted Account's acceptance is gone, so it cannot be checked. What to do about those matches is an open question, tracked in condition 4 of the [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever).
+
+Amended in place on 2026-12-31, by the owner's decision on #862: a scoring export also writes `estimates.csv`, the players' own estimated ratings (answer 21).
+
 ## Context
 
 The evaluation in `openpickleball/evaluation` checks how well OPEN's ratings predict real matches. Its METHOD.md needs an export of every counted match with codes and dates that do not change. ADR 0144 covers only the de-identified copies for volunteers. Its command removes what the evaluation needs, and the published Privacy Policy describes only those copies.
@@ -14,7 +18,7 @@ The [privacy review](../privacy/evaluation-export-review.md) lists each field, 2
 
 ## Decision
 
-The numbers are the review's questions. Each row is a short form: the full text of the chosen option in the review applies.
+The numbers are the review's questions. Question 21 came later than the other 20. Each row is a short form: the full text of the chosen option in the review applies.
 
 | # | Subject | Answer |
 | --- | --- | --- |
@@ -38,6 +42,7 @@ The numbers are the review's questions. Each row is a short form: the full text 
 | 18 | Published table by club | B: a club also needs at least 20 different players, and so do the pooled groups |
 | 19 | `withheld.csv` | B: no rows, only the number of chains by state |
 | 20 | Smallest number of players | A: none |
+| 21 | Players' own estimated ratings (#862, decided 2026-12-31) | A: a scoring export has them in a file of their own, by OPEN Code, once Privacy Policy version 32 or later is accepted. Weekly counts and locks do not |
 
 The handling rules under question 15 of the review apply too.
 
@@ -50,7 +55,7 @@ The handling rules under question 15 of the review apply too.
 - The export is a new command. `export_engine_dataset` and ADR 0144 stay as they are.
 - METHOD.md changes for answers 4, 5, 6, 11, 15, 16, 18, and 19, and for the game rules, before cycle 1 locks. The review has the wording.
 - Nothing is exported before the new Privacy Policy version is published and the backend asks for it. The command does not check every condition for the first export. The [runbook](../runbooks/evaluation-export.md#before-the-first-export-ever) has the full list, and what is still open.
-- An Account deletion or an under-13 removal does not reach a file made before it. The time limits bound that.
+- An Account deletion, an under-13 removal, or the removal of an estimated rating does not reach a file made before it. The time limits bound that.
 - The evaluation cannot score the category stats, or test an engine that uses the time of play.
 
 ## Alternatives considered

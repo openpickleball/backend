@@ -35,9 +35,12 @@ from apps.accounts.tests.headless import (
 )
 from apps.accounts.tests.social_overlap import (
     OtherRequest,
+    assert_admin_set_password_recorded,
+    either_session_order,
     is_signed_in,
     other_session_id,
     remove_audit_rows,
+    save_session_after,
     verified_player,
 )
 from apps.accounts.tests.test_fix_end_session_deadlock import EndsASession
@@ -124,18 +127,28 @@ def _end_acting(staff: Staff) -> Callable[[], int]:
     )
 
 
+@either_session_order
 def test_a_method_removal_waits_for_a_set_password(
-    monkeypatch: pytest.MonkeyPatch, staff: Staff
+    monkeypatch: pytest.MonkeyPatch,
+    staff: Staff,
+    ended_first: bool,
+    answers: tuple[int, ...],
 ) -> None:
     removal = OtherRequest(lambda: staff.other_device.delete(TOTP_PATH).status_code)
     _run_before_the_admin_commits(monkeypatch, removal)
+    if ended_first:
+        save_session_after(monkeypatch, removal)
 
     status = staff.set_password()
 
     assert removal.result() == 200
     assert removal.waited
-    assert status == 302
+    assert status in answers
     assert staff.target_has(NEW_PASSWORD)
+    assert_admin_set_password_recorded(staff.target)
+    assert not Authenticator.objects.filter(
+        user_id=staff.account.pk, type=Authenticator.Type.TOTP
+    ).exists()
     _assert_only_the_other_device_is_left(staff)
 
 
@@ -161,18 +174,25 @@ def test_a_set_password_that_waited_for_a_method_removal_is_refused(
     _assert_only_the_other_device_is_left(staff)
 
 
+@either_session_order
 def test_a_session_ended_during_its_set_password_does_not_survive(
-    monkeypatch: pytest.MonkeyPatch, staff: Staff
+    monkeypatch: pytest.MonkeyPatch,
+    staff: Staff,
+    ended_first: bool,
+    answers: tuple[int, ...],
 ) -> None:
     end = OtherRequest(_end_acting(staff))
     _run_before_the_admin_commits(monkeypatch, end)
+    if ended_first:
+        save_session_after(monkeypatch, end)
 
     status = staff.set_password()
 
     assert end.result() == 200
     assert end.waited
-    assert status == 302
+    assert status in answers
     assert staff.target_has(NEW_PASSWORD)
+    assert_admin_set_password_recorded(staff.target)
     assert _ends_recorded() == 1
     _assert_only_the_other_device_is_left(staff)
 

@@ -1,0 +1,11 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}The way you sign in to your OPEN account changed on {{ changed_at }}.
+{% for change in changes %}
+{{ change }}
+{% endfor %}
+{% if by_staff %}If you asked OPEN for this change, there is nothing to do.
+
+If you did not ask for it, contact OPEN at {{ contact }} right away.{% else %}If you made this change, there is nothing to do.
+
+If you did not make this change, contact OPEN at {{ contact }} right away.{% endif %}{% endblock content %}
+{% block reason %}You received this email because the way you sign in to your OPEN account changed.{% endblock reason %}

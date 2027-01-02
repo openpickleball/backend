@@ -1,5 +1,6 @@
 """Only the token and revoke views and OPEN's own authorize view (#75)
-are routed under /oauth/."""
+are routed under /oauth/. The server metadata is at the root
+(test_server_metadata.py)."""
 
 import base64
 
@@ -104,7 +105,6 @@ def test_revoke_token_is_routed(client: Client) -> None:
         "/oauth/.well-known/jwks.json",
         "/oauth/register/",
         "/oauth/logout/",
-        "/.well-known/oauth-authorization-server",
     ],
 )
 def test_other_oauth_paths_are_not_routed(client: Client, path: str) -> None:

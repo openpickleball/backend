@@ -28,8 +28,11 @@ Organizer memberships (/api/v1/organizer/organizers), and at
 self-service (`apps.clubs.club_api.club_router`, #230): creating and
 reading a Club, reporting one to OPEN Moderators (#888), its profile, admins, invites,
 and Club Organizer Grants, the Club's application grants
-(`apps.partners.club_api.club_router`, #556), and the Club's Events
-(`apps.events.club_api.club_events_router`, #260). The
+(`apps.partners.club_api.club_router`, #556), the Club's Events
+(`apps.events.club_api.club_events_router`, #260), and joining a Club and
+its member list (`apps.players.club_api.club_router`, #884), the
+Club's ranking of its members (`apps.ratings.club_api.club_router`, #886), and
+its matches (`apps.matches.club_api.club_router`, #887). The
 public rating status (`apps.ratings.api.status_router`, #140) is at
 /api/v1/status/ratings, and the public email and webhook status
 (`config.status.status_router`, #605) at /api/v1/status/email and
@@ -109,7 +112,8 @@ monthly community charts (#722, #723, #733) are at /api/v1/insights/community.
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
 signed-in player's own match lists and is mounted at `me/`.
-`apps.players.api.me_router`, the Account's own Player, is mounted at
+`apps.players.api.me_router`, the Account's own Player, and
+`apps.players.club_api.me_router`, the player's own Clubs, are mounted at
 `me/` too: ninja accepts several routers under one prefix. `players/` is
 shared the same way, by the players router and the ratings router
 (`apps.ratings.api.router`), and `organizer/` by the events router,
@@ -164,7 +168,9 @@ Throttles (ADR 0030): a router whose operations need sign-in passes
 share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer or a Club only its `OrganizerReportThrottle` or
-`ClubReportThrottle`, and so do the picture uploads and reports. A public
+`ClubReportThrottle`, and so do the picture uploads and reports, and a
+Club's member list, its ranking, and its matches only the one
+`ClubMembersThrottle` they share. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
@@ -172,12 +178,16 @@ budget per Partner Application, never `account_throttle`, which would key
 on the token (#119). The health
 checks are never throttled. Every operation with a throttle documents a
 429 response with `ErrorResponse` and a `Retry-After` header, and may not
-declare a different 429 schema. A test walks every operation to pin this.
+declare a different 429 schema. It documents a 503 the same way, code
+`unavailable`, for a throttle that cannot count because the cache does not
+answer (`config/unavailable.py`, #933). It may declare a 503 of its own only
+with `ErrorResponse`. A test walks every operation to pin this.
 Two kinds of error never reach these handlers: a known path called with the
 wrong method gets ninja's plain-text 405, and a path under /api/v1/ that
 matches no operation gets Django's own 404 page.
 """
 
+import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -203,6 +213,7 @@ from apps.matches.api import me_router
 from apps.matches.api import organizer_router as matches_organizer_router
 from apps.matches.api import partner_router as matches_partner_router
 from apps.matches.api import router as matches_router
+from apps.matches.club_api import club_router as matches_club_router
 from apps.matches.submission_format import (
     MatchSubmissionIn,
     SubmissionFailureOut,
@@ -224,11 +235,14 @@ from apps.platform_links.api import organizer_router as platform_links_router
 from apps.platform_links.player_api import linked_player_router
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
+from apps.players.club_api import club_router as players_club_router
+from apps.players.club_api import me_router as players_me_clubs_router
 from apps.ratings.api import me_router as ratings_me_router
 from apps.ratings.api import partner_router as ratings_partner_router
 from apps.ratings.api import rankings_router
 from apps.ratings.api import router as ratings_router
 from apps.ratings.api import status_router as ratings_status_router
+from apps.ratings.club_api import club_router as ratings_club_router
 from apps.webhooks.api import partner_router as webhooks_partner_router
 from config.api_docs import (
     API_CONTACT,
@@ -255,6 +269,7 @@ from config.conflicts import (
 )
 from config.health import router as health_router
 from config.status import status_router as service_status_router
+from config.unavailable import UNAVAILABLE_STATUS
 
 _SCHEMA_REF = "#/components/schemas/{model}"
 
@@ -503,6 +518,53 @@ def _document_throttled(
         responses[THROTTLED_STATUS] = response
 
 
+_UNAVAILABLE_DESCRIPTION = (
+    "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds "
+    "in Retry-After."
+)
+
+# Follows an operation's own description of its 503.
+_OWN_UNAVAILABLE_DESCRIPTION = (
+    "Code `error`: the case that the operation's description names, with no "
+    "Retry-After."
+)
+
+
+def _document_unavailable(
+    operation: dict[str, Any], error_ref: dict[str, str], response: dict[str, Any]
+) -> None:
+    """Document the 503 a throttled operation returns when the cache does
+    not answer (#933), with `Retry-After`.
+
+    An operation may declare its own 503 only with `ErrorResponse`. It
+    keeps its description, with this case added.
+    """
+    responses = operation.setdefault("responses", {})
+    # ninja keys responses by int status; JSON rendering makes them strings.
+    declared = [code for code in responses if str(code) == str(UNAVAILABLE_STATUS)]
+    for code in declared:
+        content = responses[code].get("content", {}).get("application/json", {})
+        if content.get("schema") != error_ref:
+            raise ImproperlyConfigured(
+                f"API operation {operation.get('operationId')} declares its own "
+                f"{UNAVAILABLE_STATUS} response, but a throttled operation's "
+                f"{UNAVAILABLE_STATUS} always returns {ErrorResponse.__name__}. "
+                f"Declare {ErrorResponse.__name__}."
+            )
+        own = responses[code].get("description", "").rstrip()
+        if own and not own.endswith("."):
+            own = f"{own}."
+        responses[code] = {
+            **responses[code],
+            "description": (
+                f"{own} {_OWN_UNAVAILABLE_DESCRIPTION} {_UNAVAILABLE_DESCRIPTION}"
+            ).strip(),
+            "headers": {**responses[code].get("headers", {}), **response["headers"]},
+        }
+    if not declared:
+        responses[UNAVAILABLE_STATUS] = response
+
+
 _MFA_REQUIRED_DESCRIPTION = (
     "Code `mfa_required`: an Account that must have two-factor "
     "authentication (staff, superusers, moderators, and owners of a "
@@ -730,7 +792,8 @@ def _document_errors(
 ) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
     401 and a 403 response to every operation that takes auth, and a 429
-    response to every operation in `throttled`.
+    and a 503 response to every operation in `throttled` (the 503 is for a
+    throttle that cannot count, #933).
 
     The 403 is `mfa_required` (ADR 0043), or `reauthentication_required`
     on the operations that need a recent reauthentication or step-up
@@ -766,11 +829,22 @@ def _document_errors(
         },
         "content": {"application/json": {"schema": error_ref}},
     }
+    unavailable = {
+        "description": _UNAVAILABLE_DESCRIPTION,
+        "headers": {
+            "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {"type": "integer", "minimum": 1},
+            }
+        },
+        "content": {"application/json": {"schema": error_ref}},
+    }
     for path_item in schema.get("paths", {}).values():
         for operation in path_item.values():
             _document_conflicts(operation, error_ref)
             if operation.get("operationId") in throttled:
                 _document_throttled(operation, error_ref, too_many)
+                _document_unavailable(operation, error_ref, unavailable)
             if operation.get("security"):
                 _document_security(
                     operation,
@@ -802,9 +876,17 @@ def _document_errors(
                 )
 
 
+# The release version, the tag without its "v" (#914). It is written once, in
+# pyproject.toml, and raised only for a release (docs/deployment.md, "Releases and
+# deploys"). The project is never installed as a package, so there is no
+# package metadata to read. A missing version stops the app from starting.
+RELEASE_VERSION: str = tomllib.loads(
+    (settings.BASE_DIR / "pyproject.toml").read_text(encoding="utf-8")
+)["project"]["version"]
+
 api = OpenNinjaAPI(
     title="OPEN API",
-    version="0.1.0",
+    version=RELEASE_VERSION,
     description=API_DESCRIPTION,
     openapi_extra={
         "info": {"contact": API_CONTACT, "license": API_LICENSE},
@@ -826,6 +908,7 @@ api.add_router("players/", players_router)
 api.add_router("players/", ratings_router)
 api.add_router("me/", me_router)
 api.add_router("me/", players_me_router)
+api.add_router("me/", players_me_clubs_router)
 api.add_router("me/", exports_me_router)
 api.add_router("me/", notifications_me_router)
 api.add_router("me/", partners_me_router)
@@ -850,6 +933,9 @@ api.add_router("partner/", webhooks_partner_router)
 api.add_router("clubs", club_router)
 api.add_router("clubs", partners_club_router)
 api.add_router("clubs", club_events_router)
+api.add_router("clubs", players_club_router)
+api.add_router("clubs", ratings_club_router)
+api.add_router("clubs", matches_club_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
 api.add_router("rating-cards", rating_cards_router)

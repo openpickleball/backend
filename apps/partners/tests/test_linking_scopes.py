@@ -13,8 +13,11 @@ import pytest
 from django.utils import timezone
 
 from apps.partners.scopes import (
+    ASSISTANT_SCOPES,
     CONSENT_DESCRIPTIONS,
     LINKING_SCOPES,
+    SCOPE_DESCRIPTIONS,
+    SCOPE_SETS,
     Scope,
     ScopeSet,
     linking_scopes_for,
@@ -30,6 +33,7 @@ def _application(
     scope_set: str = ScopeSet.NONE,
     suspended: bool = False,
     revoked: bool = False,
+    is_assistant: bool = False,
 ) -> SimpleNamespace:
     now = timezone.now()
     return SimpleNamespace(
@@ -39,6 +43,7 @@ def _application(
         linking_approved_at=now if linking else None,
         client_type=client_type,
         scope_set=scope_set,
+        is_assistant=is_assistant,
         is_approved=approved and not suspended and not revoked,
     )
 
@@ -80,8 +85,8 @@ def test_no_write_or_webhook_scope_is_a_linking_scope() -> None:
     )
 
 
-def test_every_linking_scope_has_a_consent_description() -> None:
-    assert set(CONSENT_DESCRIPTIONS) == LINKING_SCOPES
+def test_every_scope_a_player_may_grant_has_a_consent_description() -> None:
+    assert set(CONSENT_DESCRIPTIONS) == LINKING_SCOPES | ASSISTANT_SCOPES
     for description in CONSENT_DESCRIPTIONS.values():
         assert description.strip()
         assert description.endswith(".")
@@ -118,3 +123,61 @@ def test_otherwise_it_holds_no_linking_scope(values: dict[str, object]) -> None:
 
 def test_no_application_holds_no_linking_scope() -> None:
     assert linking_scopes_for(None) == frozenset()
+
+
+# An AI assistant (issue #942, ADR 0159): players:read, and nothing else.
+
+
+def test_an_assistant_may_hold_players_read_only() -> None:
+    assert {Scope.PLAYERS_READ} == ASSISTANT_SCOPES
+    assert not ASSISTANT_SCOPES & LINKING_SCOPES
+
+
+def test_the_text_for_players_read() -> None:
+    assert SCOPE_DESCRIPTIONS[Scope.PLAYERS_READ] == (
+        "Read OPEN as the signed-in player sees it: players, ratings, matches, "
+        "stats, rankings, clubs, events, and match predictions."
+    )
+    assert CONSENT_DESCRIPTIONS[Scope.PLAYERS_READ] == (
+        "Read OPEN as you see it when you are signed in: players, ratings, "
+        "matches, stats, rankings, clubs, events, and match predictions."
+    )
+
+
+def test_no_scope_set_names_players_read() -> None:
+    for scopes in SCOPE_SETS.values():
+        assert Scope.PLAYERS_READ not in scopes
+
+
+def test_an_approved_assistant_holds_the_assistant_scopes() -> None:
+    application = _application(is_assistant=True, client_type="public")
+
+    assert linking_scopes_for(application) == ASSISTANT_SCOPES  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("scope_set", [ScopeSet.NONE, *SCOPE_SETS])
+def test_an_assistant_never_holds_a_scope_set(scope_set: ScopeSet) -> None:
+    application = _application(
+        is_assistant=True, client_type="public", scope_set=scope_set
+    )
+
+    assert scopes_for(application) == frozenset()  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"approved": False, "linking": False},
+        {"linking": False},
+        {"suspended": True},
+        {"revoked": True, "approved": False, "linking": False},
+        {"client_type": "confidential"},
+        {"client_type": ""},
+    ],
+)
+def test_otherwise_an_assistant_holds_nothing(values: dict[str, object]) -> None:
+    application = _application(
+        **{"client_type": "public", "is_assistant": True, **values}  # type: ignore[arg-type]
+    )
+
+    assert linking_scopes_for(application) == frozenset()  # type: ignore[arg-type]

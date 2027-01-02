@@ -21,6 +21,7 @@ from django.urls import include, path
 
 from apps.accounts.headless_views import headless_urlpatterns
 from apps.accounts.social_urls import provider_callback_urlpatterns
+from apps.partners.server_metadata import oauth_server_metadata
 from config.api import api
 from config.security_txt import security_txt
 
@@ -31,11 +32,20 @@ urlpatterns = [
     # How to report a security problem (RFC 9116, #105). Its path is
     # SECURITY_TXT_PATH in settings, without the leading slash.
     path(".well-known/security.txt", security_txt, name="security_txt"),
+    # What an AI assistant may do at /oauth/ (RFC 8414, #947, ADR 0190).
+    # Never mount it in the oauth2_provider namespace: under the name
+    # oauth-server-metadata there, django-oauth-toolkit would take the
+    # ``iss`` of every sign-in answer from its path.
+    path(
+        ".well-known/oauth-authorization-server",
+        oauth_server_metadata,
+        name="oauth_server_metadata",
+    ),
     # The rating card on the sites of an app the player linked (#717, ADR
     # 0149), and the first version, which shows no rating (#96, ADR 0140).
     path("embed/v1/", include("apps.embed.urls")),
     path("embed/v2/", include("apps.embed.urls_v2")),
-    # Only the token and revoke views (apps/partners/urls.py).
+    # Only the authorize, token, and revoke views (apps/partners/urls.py).
     path("oauth/", include("apps.partners.urls")),
     # OPEN's replacements for some allauth headless views, at allauth's own
     # paths, so they must come first (apps/accounts/headless_views.py).

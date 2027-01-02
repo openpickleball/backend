@@ -1,0 +1,4 @@
+{% load charts %}{% if section.chart.events %}{% timeline section.chart %}
+{% if section.more_than %}<p>Only the newest {{ section.more_than }} show.</p>
+{% endif %}{% else %}<p>Nothing in this time range.</p>
+{% endif %}<p>Whole days in UTC, from {{ section.first }} on.{% if section.first_is_cut %} Releases from early on that day may be gone.{% endif %} A day's replays are one line, at the time of the last one.{% if section.audited %} Bulk voids and webhook endpoints that OPEN turned off show without a time, once their day was counted. {% if section.counted_to %}They are counted up to {{ section.counted_to }}.{% else %}None of these days is counted yet.{% endif %}{% endif %}</p>

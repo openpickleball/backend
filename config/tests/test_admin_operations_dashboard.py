@@ -23,7 +23,10 @@ from apps.devdata.operations import seed_operations
 from apps.operations.models import Sample
 from apps.operations.services import TimeRange
 from apps.operations.tabs import TABS
-from config import operations
+from apps.operations.tests.match_samples import store_no_matches
+from apps.operations.tests.queue_records import store_empty_queues
+from apps.ratings.services import recompute_ratings
+from config import data_stores, operations
 from config.celery import HEARTBEAT_CACHE_KEY
 
 if TYPE_CHECKING:
@@ -39,19 +42,26 @@ FRAGMENT = {"HX-Request": "true"}
 REFRESH = {**FRAGMENT, "X-Operations-Refresh": "true"}
 # Each part that not all staff may see, by its tab and its title.
 GUARDED = [
-    ("matches", "Disputed or held matches", "matches.view_match"),
+    ("matches", "Open disputes", "matches.view_match"),
+    ("matches", "Matches by state", "matches.view_match"),
+    ("matches", "How matches ended", "audit.view_auditevent"),
+    ("activity", "Moderator Questions", "clubs.view_organizerverificationrequest"),
     (
         "activity",
-        "Open moderator questions",
+        "Overdue Moderator Questions",
         "clubs.view_organizerverificationrequest",
     ),
-    (
-        "activity",
-        "Overdue moderator questions",
-        "clubs.view_organizerverificationrequest",
-    ),
-    ("activity", "Open re-reviews", "clubs.view_organizerrereview"),
-    ("activity", "Open app reviews", "partners.view_applicationreview"),
+    ("activity", "Re-reviews", "clubs.view_organizerrereview"),
+    ("activity", "App reviews", "partners.view_applicationreview"),
+    ("activity", "Picture reports", "players.view_picturereport"),
+    ("activity", "Audit Events by action", "audit.view_auditevent"),
+    ("totals", "New Accounts", "accounts.view_user"),
+    ("totals", "Data export builds", "accounts.view_user"),
+    ("totals", "Profile pictures", "players.view_player"),
+    ("totals", "Rated players", "players.view_player"),
+    ("totals", "Organizers", "clubs.view_organizer"),
+    ("totals", "Linked apps", "partners.view_partnerapplication"),
+    ("totals", "Webhook endpoints", "webhooks.view_webhookendpoint"),
 ]
 SECRET = "made-up host and port"
 
@@ -65,12 +75,13 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         calls.append("sizes")
         return dict.fromkeys(QUEUES, 0)
 
-    def consuming() -> frozenset[str]:
+    def workers() -> tuple[tuple[str, ...], ...]:
         calls.append("inspection")
-        return frozenset(QUEUES)
+        return (tuple(QUEUES),)
 
     monkeypatch.setattr(operations, "broker_queue_sizes", sizes)
-    monkeypatch.setattr(operations, "_consuming_queues", consuming)
+    monkeypatch.setattr(operations, "_worker_queues", workers)
+    monkeypatch.setattr(operations, "valkey_version", lambda: "8.1.4")
     return calls
 
 
@@ -141,17 +152,24 @@ def test_od26_staff_see_no_tab_tile_or_page_they_may_not(
 
     assert list(_nav(overview, "tabs")) == [
         "Overview",
+        "Requests",
         "Tasks",
         "Data stores",
+        "Release",
         "Delivery",
+        "Services",
         "Ratings",
+        "Activity",
     ]
-    for slug in ("matches", "activity"):
-        assert f"tile-{slug}" not in overview
-        assert _url(slug) not in overview
-        for headers in ({}, FRAGMENT, REFRESH):
-            response = client.get(_url(slug), headers=headers)
-            assert response.status_code == 403
+    assert "tile-matches" not in overview
+    assert _url("matches") not in overview
+    for headers in ({}, FRAGMENT, REFRESH):
+        assert client.get(_url("matches"), headers=headers).status_code == 403
+    # Of Activity they see the system's own events alone.
+    shown = _html(client, _url("activity")) + _html(client, _url("activity"), REFRESH)
+    assert ">System events<" in shown
+    for _, title, _ in GUARDED:
+        assert title not in shown
 
 
 @pytest.mark.parametrize(("slug", "title", "permission"), GUARDED)
@@ -172,9 +190,10 @@ def test_od26_one_permission_opens_only_its_own_parts(
     for _, other, needed in GUARDED:
         if needed != permission:
             assert f">{other}<" not in shown
-    [closed] = {"matches", "activity"} - {slug}
-    assert f"tile-{closed}" not in overview
-    assert client.get(_url(closed)).status_code == 403
+    # Activity has a part for all staff. Matches has none.
+    opens = "matches" in {tab for tab, _, needed in GUARDED if needed == permission}
+    assert ("tile-matches" in overview) is opens
+    assert client.get(_url("matches")).status_code == (200 if opens else 403)
 
 
 # Addresses
@@ -199,7 +218,7 @@ def test_the_range_is_in_every_address(superuser_client: Client) -> None:
 
 
 def test_a_tab_without_a_chart_has_no_ranges(superuser_client: Client) -> None:
-    html = _html(superuser_client, _url("matches", "7d"))
+    html = _html(superuser_client, _url("release", "7d"))
 
     assert "operations-ranges" not in html
     # It keeps the range for the next tab.
@@ -231,6 +250,14 @@ def test_a_fragment_is_the_panel_of_the_page(
 ) -> None:
     now = timezone.now()
     monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    # What the sessions of the server do changes from one page to the next.
+    sessions = data_stores.PostgresSessions(4, 1, 2, 1, 0, 3, 22)
+    monkeypatch.setattr(data_stores, "postgres_sessions", lambda: sessions)
+    monkeypatch.setattr(data_stores, "waiting_locks", lambda: 0)
+    relations = (data_stores.Relation("made_up", 1000),)
+    sizes = data_stores.RelationSizes(tables=relations, indexes=relations)
+    monkeypatch.setattr(data_stores, "relation_sizes", lambda: sizes)
+    monkeypatch.setattr(data_stores, "database_size", lambda: 5_000_000)
 
     page = _html(superuser_client, _url(name))
     fragment = _html(superuser_client, _url(name), FRAGMENT)
@@ -270,36 +297,54 @@ def test_only_a_page_load_of_tasks_asks_the_workers(
         assert "default 0 yes" in text
 
 
-def test_od19_only_a_page_load_of_ratings_loads_the_snapshot(
+def test_od19_no_page_and_no_refresh_loads_the_snapshot(
+    superuser_client: Client,
+) -> None:
+    """Only the sampling task does. The status of the ratings reads the row of
+    the snapshot, but never the column that holds it."""
+    recompute_ratings()
+
+    for name in PAGES:
+        for time_range in RANGES:
+            for headers in ({}, REFRESH):
+                with CaptureQueriesContext(connection) as queries:
+                    _html(superuser_client, _url(name, time_range), headers)
+                sql = [query["sql"] for query in queries]
+                if name in ("", "ratings"):
+                    assert any("ratings_enginesnapshot" in one for one in sql)
+                assert not [
+                    one
+                    for one in sql
+                    if '"ratings_enginesnapshot"."snapshot"' in one
+                    or ('FROM "ratings_enginesnapshot"' in one and "*" in one)
+                ], (name, time_range)
+
+
+@pytest.mark.operations_history
+def test_a_page_runs_the_same_number_of_queries_with_a_full_history(
     superuser_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls: list[int] = []
-    monkeypatch.setattr(operations, "_oldest_unrated_match", lambda: calls.append(1))
+    # On a loaded machine a history may take longer than the 2 seconds of a
+    # check. The page then rolls back, which is more queries.
+    monkeypatch.setattr("config.operations.OPERATIONS_CHECK_TIMEOUT_MS", 0)
 
-    _html(superuser_client, _url())
-    first = _html(superuser_client, _url("ratings"), REFRESH)
-    assert not calls
-    assert "Load the page again to check" in first
-    _html(superuser_client, _url("ratings"))
-    again = _html(superuser_client, _url("ratings"), REFRESH)
+    def counts() -> dict[tuple[str, str], int]:
+        found = {}
+        for time_range in RANGES:
+            for name in PAGES:
+                with CaptureQueriesContext(connection) as queries:
+                    _html(superuser_client, _url(name, time_range))
+                found[time_range, name] = len(queries)
+        return found
 
-    assert len(calls) == 1
-    assert re.search(r"none, checked \d\d:\d\d UTC", again)
-
-
-@pytest.mark.parametrize("time_range", RANGES)
-def test_a_page_runs_the_same_number_of_queries_with_a_full_history(
-    superuser_client: Client, time_range: str
-) -> None:
-    def count(name: str) -> int:
-        with CaptureQueriesContext(connection) as queries:
-            _html(superuser_client, _url(name, time_range))
-        return len(queries)
-
-    empty = [count(name) for name in PAGES]
+    empty = counts()
+    with connection.cursor() as cursor:
+        # The release markers set a limit of their own for the rest of this
+        # transaction, and the history may take longer to make.
+        cursor.execute("SET LOCAL statement_timeout = 0")
     seed_operations(timezone.now(), random.Random(1))  # noqa: S311 - made-up data
 
-    assert [count(name) for name in PAGES] == empty
+    assert counts() == empty
 
 
 # A failure stays inside its part
@@ -314,9 +359,11 @@ def test_with_valkey_down_the_pages_load_and_say_so(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    store_empty_queues(timezone.now())
+    store_no_matches(timezone.now())
     for name in ("get", "set"):
         monkeypatch.setattr(cache, name, _down)
-    for name in ("broker_queue_sizes", "_consuming_queues"):
+    for name in ("broker_queue_sizes", "_worker_queues"):
         monkeypatch.setattr(operations, name, _down)
 
     with caplog.at_level(logging.WARNING):
@@ -333,33 +380,32 @@ def test_with_valkey_down_the_pages_load_and_say_so(
 
 
 @pytest.mark.parametrize(
-    ("target", "slug"),
+    ("target", "slugs"),
     [
-        ("apps.operations.tabs.email_status", "delivery"),
-        ("apps.operations.tabs.webhook_status", "delivery"),
+        ("apps.operations.delivery_health.email_status", "delivery"),
+        ("apps.operations.delivery_health.webhook_status", "delivery"),
         ("apps.operations.tabs.rating_freshness", "ratings"),
-        ("config.operations._disputed_or_held_count", "matches"),
-        ("config.operations._overdue_question_count", "activity"),
-        ("config.operations._open_app_review_count", "activity"),
         ("config.operations.parse_heartbeat", "tasks"),
-        ("apps.operations.services.read_latest", "tasks"),
+        ("apps.operations.services.read_latest", "tasks matches activity"),
     ],
 )
-def test_one_failing_check_makes_only_its_tile_unavailable(
+def test_one_failing_check_makes_only_its_tiles_unavailable(
     superuser_client: Client,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     target: str,
-    slug: str,
+    slugs: str,
 ) -> None:
     cache.set(HEARTBEAT_CACHE_KEY, timezone.now())
+    store_empty_queues(timezone.now())
+    store_no_matches(timezone.now())
     monkeypatch.setattr(target, _down)
 
     with caplog.at_level(logging.WARNING):
         html = _html(superuser_client, _url())
 
     for name in SLUGS:
-        assert ("Unavailable" in _tile(html, name)) is (name == slug), name
+        assert ("Unavailable" in _tile(html, name)) is (name in slugs.split()), name
     assert SECRET not in html
     assert SECRET not in caplog.text
     assert "ConnectionError" in caplog.text

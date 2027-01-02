@@ -41,10 +41,11 @@ Draw it in the template. Include `charts/head.html` on pages that show charts, o
 | `time_chart` | `TimeChart` | Lines, areas that lie over each other, or stacked bars, for 1 to 6 series |
 | `ranking_chart` | `RankingChart` with `RankingRow` | Horizontal bars, highest first |
 | `number_tile` | `NumberTile` | A number, its change from the period before, and a sparkline when it has points |
-| `status_tile` | `StatusTile` | OK, Warning, Problem, or Unavailable, with a reason and an optional link |
+| `status_tile` | `StatusTile` | OK, Warning, Problem, Unavailable, Off, or No recent calls, with a reason and an optional link |
 | `meter` | `Meter` | A value against its limit, such as disk used |
 | `heatmap` | `Heatmap` | Hourly points, with a row for each UTC day |
-| `timeline` | `Timeline` with `TimelineEvent` | Events, newest first |
+| `category_heatmap` | `CategoryHeatmap` with `ChartSeries` | Daily points of several series: a row for each, a column for each UTC day |
+| `timeline` | `Timeline` with `TimelineEvent` | Events, newest first. `whole_day=True` shows the date alone, for an event whose time is not known or must not show |
 
 Put tiles in a `<div class="chart-tiles">` to lay them side by side.
 
@@ -76,8 +77,10 @@ Rules that hold for all of them:
 - `available=False` shows "unavailable". A chart without a value shows "No data yet".
 - The caller decides the status of a tile or meter. No limit is set here.
 - The link of a status tile is a path, a fragment, or https, with no backslash, space, or control character.
+- A `CategoryHeatmap` has one scale for all its rows, and shows every row it gets, in the same order. The caller picks them: about 10 to 30 names and 30 days read well.
+- The key of a heatmap of counts (`Unit.COUNT`) that are all whole numbers has whole numbers, and leaves out a level that no whole number falls in.
 - A very small part of a stacked bar may be too thin to see. Give failures that matter a chart of their own.
-- A bar is centered on the start of its step, and a marker such as a deploy is drawn in the space of its step, which can be wider than the bar. The summary has its exact time.
+- A bar is centered on the start of its step, and a marker such as a deploy is drawn in the space of its step, which can be wider than the bar. The summary has its exact time. `docs/operations-dashboard.md` says how to get the releases.
 - An id is lowercase words joined by single hyphens, and is used once on a page. The parts of a component use `<id>--<part>`.
 
 Each chart has a summary and a "Show as table" view with the same text as its hover values. The canvas is hidden from screen readers. Without JavaScript the summaries, tables, tiles, and heatmaps still work.

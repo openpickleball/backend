@@ -8,6 +8,7 @@
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: the category entries of the ratings and stats are category stats, not official OPEN ratings)
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; partner sharing of stats still needs its own decision)
 - Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: each match on a player's match list shows every signed-in Account the change it made to that player's rating, doubles included, so a viewer can tie a doubles change to its match and work out the match's category, and with it its players' gender divisions; the history's own match codes do not change)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a change on a rating from parameter set `v2` on is the difference of two shown ratings, not the engine's `delta`, and the mean ratings are means of shown ratings)
 
 This answers issue #359.
 

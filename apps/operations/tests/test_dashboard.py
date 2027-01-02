@@ -14,7 +14,7 @@ from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
-from apps.charts.components import Status, Threshold
+from apps.charts.components import Marker, Status, Threshold
 from apps.operations.dashboard import (
     Fact,
     Finding,
@@ -24,12 +24,13 @@ from apps.operations.dashboard import (
     Unavailable,
     Value,
     View,
+    build_page,
     draw_charts,
     kept_check,
     may_see,
 )
-from apps.operations.models import Sample
-from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from apps.operations.models import DailySample, ReleaseKind, ReleaseMarker, Sample
+from apps.operations.registry import ALL_STAFF, SUPERUSERS, Cadence
 from apps.operations.services import TimeRange
 from apps.operations.tests.registering import make_metric, register
 from config import operations
@@ -134,6 +135,75 @@ def test_od26_a_chart_is_seen_by_who_may_see_its_metric(staff: User) -> None:
 
     assert not tab.visible_to(_view(staff))
     assert tab.visible_to(_view(_granted(staff, VIEW_MATCH)))
+
+
+VIEW_CLUB = "clubs.view_club"
+
+
+def _shared_chart(**changes: Any) -> HistoryChart:
+    """One chart of two metrics, each with a permission of its own."""
+    register(make_metric("one", seen_by=VIEW_MATCH, cadence=Cadence.HOUR))
+    register(make_metric("two", seen_by=VIEW_CLUB, cadence=Cadence.HOUR))
+    for metric, value in (("one", 3), ("two", 4)):
+        at = NOW.replace(minute=0, second=0)
+        Sample.objects.create(metric=metric, at=at, value=value)
+    values: dict[str, Any] = {"series_label": "First", "also": (("two", "Second"),)}
+    return HistoryChart("both", "Both", "one", "Things", **(values | changes))
+
+
+@pytest.mark.parametrize(
+    ("permissions", "lines"),
+    [
+        ((), None),
+        ((VIEW_MATCH,), {"First": 3}),
+        ((VIEW_CLUB,), {"Second": 4}),
+        ((VIEW_MATCH, VIEW_CLUB), {"First": 3, "Second": 4}),
+    ],
+)
+def test_od26_a_chart_shows_only_the_lines_a_person_may_see(
+    staff: User, permissions: tuple[str, ...], lines: dict[str, float] | None
+) -> None:
+    tab = _tab(charts=(_shared_chart(),))
+    for permission in permissions:
+        staff = _granted(staff, permission)
+    view = _view(staff)
+
+    assert tab.visible_to(view) is (lines is not None)
+    with CaptureQueriesContext(connection) as queries:
+        drawn = draw_charts(tab.for_viewer(view).charts, view)
+
+    if lines is None:
+        assert drawn == []
+        return
+    [chart] = drawn
+    assert {one.label: one.points[-1].value for one in chart.series} == lines
+    # What a person may not see is not even read.
+    [read] = [q["sql"] for q in queries if "FROM operations_sample" in q["sql"]]
+    assert ("one" in read, "two" in read) == ("First" in lines, "Second" in lines)
+
+
+def test_od26_no_chart_draws_a_line_that_was_not_filtered(staff: User) -> None:
+    """Also for a caller that forgot ``for_viewer``."""
+    chart = _shared_chart()
+
+    assert draw_charts([chart], _view(staff)) == []
+
+
+def _ranged(uses_range: bool) -> Section:
+    return Section(
+        "Made up", ALL_STAFF, "x.html", lambda view: {}, uses_range=uses_range
+    )
+
+
+@pytest.mark.parametrize("uses_range", [True, False])
+def test_a_section_can_ask_for_the_time_ranges(staff: User, uses_range: bool) -> None:
+    tab = _tab(sections=(_ranged(uses_range),))
+
+    page = build_page(_view(staff), (tab,), "made-up")
+
+    assert bool(page.ranges) is uses_range
+    # The overview shows no section.
+    assert not build_page(_view(staff), (tab,)).ranges
 
 
 # A failure stays inside its part
@@ -274,6 +344,62 @@ def test_a_chart_line_is_read_when_the_page_is(staff: User) -> None:
     [drawn] = draw_charts([chart], _view(staff))
 
     assert drawn.threshold == Threshold(5, "Limit")
+
+
+def _release(at: datetime, value: str = "1.2.3") -> None:
+    ReleaseMarker.objects.create(kind=ReleaseKind.WEB, value=value, at=at)
+
+
+@pytest.mark.parametrize("time_range", TimeRange)
+def test_od12_every_chart_shows_the_releases_of_its_range(
+    staff: User, time_range: TimeRange
+) -> None:
+    register(make_metric("one"), make_metric("two"))
+    inside = NOW - time_range.length + 2 * time_range.step
+    _release(inside)
+    _release(NOW - time_range.length - 2 * time_range.step, "1.0.0")
+    view = _view(staff, time_range=time_range)
+
+    with CaptureQueriesContext(connection) as queries:
+        charts = draw_charts(_charts("one", "two"), view)
+
+    for chart in charts:
+        assert chart.markers == (Marker(inside, "Release 1.2.3"),)
+    assert len([q for q in queries if "releasemarker" in q["sql"]]) == 1
+
+
+def test_a_step_longer_than_the_range_shows_its_releases_too(staff: User) -> None:
+    """A weekly metric has one step in 24 hours, from Monday on."""
+    register(make_metric("weekly", cadence=Cadence.WEEK))
+    DailySample.objects.create(
+        metric="weekly",
+        day=NOW.date(),
+        minimum=1,
+        average=1,
+        maximum=1,
+        last=1,
+        samples=1,
+    )
+    wednesday = NOW + timedelta(days=2)
+    _release(NOW)
+
+    [chart] = draw_charts(_charts("weekly"), _view(staff, now=wednesday))
+
+    assert [marker.at for marker in chart.markers] == [NOW]
+
+
+def test_charts_are_drawn_without_markers_when_those_cannot_be_read(
+    staff: User, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    register(make_metric("one"))
+    Sample.objects.create(metric="one", at=NOW.replace(minute=0, second=0), value=3)
+    monkeypatch.setattr("apps.operations.releases.release_markers", _broken)
+
+    [chart] = draw_charts(_charts("one"), _view(staff))
+
+    assert chart.has_plot
+    assert chart.markers == ()
+    assert SECRET not in caplog.text
 
 
 # The time of the last sample (OD25)

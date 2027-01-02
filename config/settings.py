@@ -133,7 +133,7 @@ def _version(name: str, default: int) -> int:
 
     Used for agreement versions, the unusual submission counts (#206),
     the Organizer and application trial and re-review counts, and the
-    daily email budget (#37). Only ASCII digits are accepted, at most 7 of
+    daily and monthly email budgets (#37, #955). Only ASCII digits are accepted, at most 7 of
     them, checked before the conversion. The error names the variable and the range and never
     echoes the value.
     """
@@ -188,6 +188,26 @@ def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
     if not re.fullmatch(r"[0-9]{1,7}", value) or not minimum <= int(value) <= maximum:
         raise ImproperlyConfigured(
             f"Set {name} to a whole number from {minimum} to {maximum}, or "
+            "leave it empty (see .env.example)."
+        )
+    return int(value)
+
+
+_MAX_GIB = 100_000
+
+
+def _gib(name: str) -> int | None:
+    """A size in whole GiB from 1 to 100000, or None when unset or empty.
+
+    Only ASCII digits, at most 6, checked before the conversion. The error
+    names the variable and the range and never echoes the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9]{1,6}", value) or not 1 <= int(value) <= _MAX_GIB:
+        raise ImproperlyConfigured(
+            f"Set {name} to a whole number of GiB from 1 to {_MAX_GIB}, or "
             "leave it empty (see .env.example)."
         )
     return int(value)
@@ -347,10 +367,10 @@ def _database(url: str, name: str = "DATABASE_URL") -> dict[str, object]:
             f"{name} is not a database URL. Use the form "
             "postgres://USER:PASSWORD@HOST:PORT/NAME (see .env.example)."
         )
-    # Give up on a connect after 5 seconds, like the cache. Without it, a
-    # Postgres that drops packets holds a request (a readiness probe
-    # included) for psycopg's own default of 130 seconds, and gunicorn
-    # kills the worker first. A connect_timeout in the URL's query wins.
+    # Give up on a connect after 5 seconds. Without it, a Postgres that
+    # drops packets holds a request (a readiness probe included) for
+    # psycopg's own default of 130 seconds, and gunicorn kills the worker
+    # first. A connect_timeout in the URL's query wins.
     # It bounds only the connect, not a query on an open connection.
     options = config.setdefault("OPTIONS", {})
     if isinstance(options, dict):
@@ -940,7 +960,7 @@ ALLOWED_HOSTS = _list("DJANGO_ALLOWED_HOSTS")
 # ADMIN_SESSION_SECONDS after its latest MFA step, and a write needs an
 # MFA step within ADMIN_REAUTHENTICATION_SECONDS (config/admin.py).
 ADMIN_URL = _admin_url("ADMIN_URL", debug=DEBUG)
-# Both at least 30: less would send nearly every write back for a code.
+# Both at least 30: less would send nearly every write back to the login page.
 # Unset or empty, reauthentication is min(300, the session), so a short
 # session needs no second variable.
 ADMIN_SESSION_SECONDS = _seconds("ADMIN_SESSION_SECONDS", 3600, minimum=30)
@@ -1201,7 +1221,7 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # Scopes, lifetimes, and grant types (#28, ADR 0068): client credentials
 # tokens, each with scopes from its application's Scope Set, and, for Log
 # in with OPEN (#75), authorization code and refresh tokens for a player,
-# with the linking scopes only (apps.partners.oauth.ISSUED_GRANT_TYPES).
+# with the linking scopes only, or an AI assistant's own (apps.partners.oauth.ISSUED_GRANT_TYPES).
 # An access token lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600,
 # default 3600). A refresh token lives
 # OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
@@ -1213,9 +1233,24 @@ OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
 )
 OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
-# /oauth/authorize/ together (apps.partners.views), read on each request.
+# /oauth/authorize/ together (apps.partners.views), read on each request. A
+# live code or refresh token of an AI assistant is counted by player instead.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Tokens one AI assistant may get for all its players together (#943,
+# apps.partners.throttles), read on each request.
+OAUTH_ASSISTANT_THROTTLE_PER_MINUTE = _rate("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", 600)
+OAUTH_ASSISTANT_THROTTLE_PER_DAY = _rate("OAUTH_ASSISTANT_THROTTLE_PER_DAY", 100_000)
+# Token requests one player may make through one AI assistant. Its players
+# share a few addresses, so a request with a live code or refresh token is
+# counted here and not by client IP. Far below the assistant's own numbers,
+# so a few Accounts cannot use those up.
+OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE = _rate(
+    "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE", 10
+)
+OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY = _rate(
+    "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY", 100
+)
 # Seconds a pending Log in with OPEN request lives between the authorize
 # step and the player's approval or denial on the consent page (#75,
 # apps.partners.linking). Fixed here, never read from the environment.
@@ -1287,6 +1322,9 @@ LOGGING: dict[str, Any] = {
             "filters": ["query_strings"],
             "propagate": True,
         },
+        # "Referer checking failed" quotes the Referer a client sent, whose
+        # query string can hold anything from the page it came from (#956).
+        "django.security.csrf": {"filters": ["query_strings"]},
         "oauthlib": {"level": "INFO"},
         # The profile picture storage's client (#169): its records can name
         # request URLs and object keys, so they stay at WARNING whatever the
@@ -1330,6 +1368,11 @@ OAUTH2_PROVIDER = {
     # fixed here, never read from the environment.
     "PKCE_REQUIRED": True,
     "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
+    # Never: with it, a sign-in request with a web address as its client id
+    # would make the library fetch that address and create an application
+    # (#943, ADR 0159). A moderator reads a document instead
+    # (apps.partners.client_documents).
+    "CIMD_ENABLED": False,
 }
 
 MIDDLEWARE = [
@@ -1337,9 +1380,12 @@ MIDDLEWARE = [
     # is handled and in the X-Request-ID header (#66, ADR 0076). First, so
     # it covers every other middleware and every response.
     "config.request_id.RequestIdMiddleware",
+    # Counts the requests for the Operations dashboard (#808, ADR 0165). As
+    # early as it can be, so it sees every answer and nearly all of its time.
+    "config.request_counters.RequestCountersMiddleware",
     # The Content Security Policy, Permissions-Policy, and X-Frame-Options
-    # headers (ADR 0040). Right after the request ID, which returns no
-    # response of its own, so every response gets them: static files,
+    # headers (ADR 0040). After the request ID and the counters, which return
+    # no response of their own, so every response gets them: static files,
     # redirects, CORS preflights, health probe answers, and the 413s below
     # included.
     "csp.middleware.CSPMiddleware",
@@ -1390,6 +1436,13 @@ MIDDLEWARE = [
     # Writes the device marker a completed login leaves (#100).
     "apps.accounts.middleware.DeviceMarkerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Answers 503, not 500, when Valkey does not answer the cache (#933). It
+    # acts only on that error, raised by a view.
+    "config.unavailable.CacheUnavailableMiddleware",
+    # Counts a 429 of allauth's own limits by the limit's name, for the
+    # Security tab (#816, ADR 0165). It changes no answer. Last, so it sees
+    # the answer of allauth's views.
+    "config.security_counts.SecurityCountsMiddleware",
 ]
 if OPEN_SANDBOX:
     # Records the partner API's 409 duplicate_match and 429 answers per
@@ -1515,9 +1568,13 @@ CACHES = {
         "KEY_PREFIX": "open",
         "TIMEOUT": 300,
         "OPTIONS": {
-            # Fail fast instead of hanging a request when Valkey is unreachable.
-            "socket_connect_timeout": 5,
-            "socket_timeout": 5,
+            # How long a request may wait for a Valkey that does not answer,
+            # before its 503 (config/unavailable.py). Production has two web
+            # workers, so two such requests hold the whole API that long. Two
+            # seconds still survive one lost connection packet, which TCP
+            # sends again after one second (#933, ADR 0030).
+            "socket_connect_timeout": 2,
+            "socket_timeout": 2,
             # See VALKEY_HEALTH_CHECK_INTERVAL. A failed PING raises unless
             # the connection has a retry, so the check alone does not help.
             # The retry is once, at once, on a connection error only, the
@@ -1567,6 +1624,8 @@ CELERY_TASK_ROUTES = {
     # The rating change email (#58, ADR 0145). Celery tries an exact name
     # before any pattern.
     "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
+    # The new sign-in emails that waited (ADR 0047).
+    "apps.accounts.tasks.send_waiting_device_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
     # The community charts (#722), after the replays they follow.
     "apps.insights.tasks.*": {"queue": "ratings"},
@@ -1593,8 +1652,8 @@ CELERY_TASK_SOFT_TIME_LIMIT = 300
 CELERY_TASK_TIME_LIMIT = 360
 # Valkey redelivers a task not acknowledged within the visibility timeout.
 # With late acks, every time limit (and every countdown or ETA) must stay
-# below it, or a task is delivered twice. Connecting fails after 5 seconds,
-# like the cache, so a .delay() cannot hang on an unreachable broker. The
+# below it, or a task is delivered twice. Connecting fails after 5 seconds
+# (the cache waits 2), so a .delay() cannot hang on an unreachable broker. The
 # redis transport reads the connect timeout only from these options. The
 # health check is kombu's default, set here so it stays equal to the
 # cache's (see VALKEY_HEALTH_CHECK_INTERVAL). Never set retry_on_timeout
@@ -1700,6 +1759,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
     },
+    # Emails each player whose sign-ins from new devices waited for the hour
+    # after the last such email (ADR 0047). A run missed for 10 minutes is
+    # dropped: the next one sends what waits.
+    "send-waiting-device-notices": {
+        "task": "apps.accounts.tasks.send_waiting_device_notices",
+        "schedule": crontab(minute="*/10"),
+        "options": {"expire_seconds": 600},
+    },
     # Deletes expired sessions and the user session rows (IP address and
     # user agent) of sessions that ended or expired (#100). A run missed
     # for 15 minutes is dropped.
@@ -1738,13 +1805,22 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Closes verification requests whose moderator question went
-    # unanswered, then opens re-reviews of verified Organizers past the
-    # unusual flag count (#394, ADR 0064) and app reviews of applications
-    # past theirs (#560, ADR 0128). A run missed for an hour is dropped.
+    # unanswered (#394, ADR 0064). A run missed for an hour is dropped.
     "review-organizer-verifications": {
         "task": "apps.clubs.tasks.review_organizer_verifications",
         "schedule": crontab(hour=4, minute=25),
         "options": {"expire_seconds": 3600},
+    },
+    # Opens re-reviews of verified Organizers past the unusual flag count
+    # (#394, ADR 0064) and app reviews of applications past theirs (#560,
+    # ADR 0128), then emails moderators about each open review, and once
+    # more when flags follow an added admin (#977, ADR 0184). Two minutes
+    # past each quarter hour, away from the entries that start on it and
+    # from the sampling minutes. A run missed for 15 minutes is dropped.
+    "open-unusual-reviews": {
+        "task": "apps.clubs.tasks.open_unusual_reviews",
+        "schedule": crontab(minute="2-59/15"),
+        "options": {"expire_seconds": 900},
     },
     # Deletes notifications 90 days old or beyond each Account's newest
     # 500, and push subscriptions not registered again in 60 days (#369,
@@ -1964,8 +2040,8 @@ PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
 # Signal flags (unusual submission, ADR 0049) on an application's direct
 # matches, within ORGANIZER_REVIEW_WINDOW_DAYS, since its direct submission
 # approval, and since its last app review closed, that open an app review
-# (#560). The daily task counts them, leaving out first_matches flags,
-# which the trial already covers. Unset or empty gives 3.
+# (#560). A check every 15 minutes counts them, leaving out first_matches
+# flags, which the trial already covers. Unset or empty gives 3.
 PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
 
 
@@ -1987,8 +2063,9 @@ ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
 # Signal flags (unusual submission, ADR 0049) on a verified Organizer's
 # Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
-# verification, that put it back into review. The daily task counts them,
-# leaving out first_matches flags, which the trial already covers.
+# verification, that put it back into review. A check every 15 minutes
+# counts them, leaving out first_matches flags, which the trial already
+# covers.
 # Unset or empty gives 3.
 ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 
@@ -2062,6 +2139,11 @@ API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY = _rate(
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
+# Reads of a player's linked apps, and removals of one, per session, each
+# counted apart from the other and from the Account throttle (#944, ADR
+# 0191): a player can always remove an app.
+API_LINKED_APPS_THROTTLE_PER_MINUTE = _rate("API_LINKED_APPS_THROTTLE_PER_MINUTE", 30)
+API_LINKED_APPS_THROTTLE_PER_DAY = _rate("API_LINKED_APPS_THROTTLE_PER_DAY", 500)
 # Profile picture uploads per Account per day (#169, ADR 0107), the upload
 # operation's own throttle, apart from the Account throttle: each upload
 # decodes an image on web.
@@ -2117,10 +2199,12 @@ API_RATING_SIMULATION_THROTTLE_PER_MINUTE = _rate(
 API_RATING_SIMULATION_THROTTLE_PER_DAY = _rate(
     "API_RATING_SIMULATION_THROTTLE_PER_DAY", 100
 )
-# Player rankings (#259, ADR 0074): requests per Account to the ranking
-# operation, its own throttle in place of the Account throttle; the
+# Player rankings (#259, ADR 0074): requests per Account to
+# ``list_rankings``, its own throttle in place of the Account throttle; the
 # largest page; how deep any ranking goes (offset plus limit); and the
-# fewest entries an area ranking needs before it lists anyone.
+# fewest entries an area ranking needs before it lists anyone. The page and
+# the depth cover a Club's ranking too, which counts in the member list's
+# fixed limits instead of these (#886, ADR 0175).
 API_RANKING_THROTTLE_PER_MINUTE = _rate("API_RANKING_THROTTLE_PER_MINUTE", 30)
 API_RANKING_THROTTLE_PER_DAY = _rate("API_RANKING_THROTTLE_PER_DAY", 300)
 RANKING_PAGE_SIZE = _version("RANKING_PAGE_SIZE", 25)
@@ -2139,8 +2223,10 @@ CLIENT_IP_HEADER = _client_ip_header("CLIENT_IP_HEADER", "do-connecting-ip")
 
 # The engine's published parameter set that ratings use (#44). Fixed here,
 # never read from the environment: changing it needs a check of the engine
-# release and a full replay, so it is a reviewed code change.
-OPEN_ENGINE_PARAMETER_SET = "v1"
+# release and a full replay, so it is a reviewed code change. v2 has other
+# units than v1, so a rating from one is never compared with the other's
+# (#881, ADR 0178).
+OPEN_ENGINE_PARAMETER_SET = "v2"
 
 # Seconds a queued replay waits before it runs (#47): the debounce that
 # lets quick successive changes share one replay. Keep it well below the
@@ -2179,11 +2265,13 @@ OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS = _seconds(
 )
 
 # The rating spec version stored with every rating change (#45, decision Q7
-# in #1): the openpickleball/rating-spec version the ratings follow. rating-spec
-# has no tag or release yet, so 1.0.0rc1 is a placeholder label the project
-# owner chose. Change it when rating-spec publishes its first tag, then run
-# recompute_ratings (#48).
-OPEN_RATING_SPEC_VERSION = "1.0.0rc1"
+# in #1): the openpickleball/rating-spec tag the ratings follow. pilot-1 is a
+# pilot spec, not an official version, which only the governing board can
+# approve (ADR 0181). Name only a tag that exists. A new engine version, a
+# new parameter set, or a change to which matches count or to the shown
+# rating needs a new spec: change this with it, then run recompute_ratings
+# (#48).
+OPEN_RATING_SPEC_VERSION = "pilot-1"
 
 # Where a player's public profile lives (#53): the rating lookup's
 # profile_url is this followed by the player's OPEN Code. An absolute URL
@@ -2207,8 +2295,9 @@ OPEN_PEAK_RATING_WINDOW_DAYS = _days("OPEN_PEAK_RATING_WINDOW_DAYS", 365)
 
 # The security contact the organization security policy (SECURITY.md)
 # names. SECURITY_TXT_CONTACT overrides it in an environment. The email
-# change notice shows this address when SECURITY_TXT_CONTACT is an https
-# URL (apps/accounts/email_change.py, ADR 0081).
+# change notice and the sign-in change notice show this address when
+# SECURITY_TXT_CONTACT is an https URL (security_contact in
+# apps/accounts/email_change.py, ADR 0081, ADR 0182).
 SECURITY_TXT_CONTACT_DEFAULT = "mailto:security@openpb.org"
 
 # A security.txt value: printable ASCII with no space, so it cannot break
@@ -2224,8 +2313,8 @@ def _security_txt_contact(name: str, *, require_https: bool) -> str:
 
     A ``mailto:`` address or an ``https://`` URL (``http://`` only with
     DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT. The
-    email change notice also shows it as plain text, falling back to the
-    default's address when it is an https URL.
+    email change notice and the sign-in change notice also show it as plain
+    text, falling back to the default's address when it is an https URL.
     """
     value = _raw(name).strip()
     if not value:
@@ -2407,12 +2496,27 @@ ACCOUNT_RATE_LIMITS = {
     # Resending the verification email, once per 3 minutes per address.
     "confirm_email": "1/3m/key",
     "reauthenticate": "10/m/user",
+    # Every password change request, wrong ones too: allauth counts it before
+    # it reads the input. So the hourly limit is password_changed, below.
     "change_password": "5/m/user",
     "manage_email": "10/m/user",
     # OPEN's own action, not allauth's: every provider login callback, per
     # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
     # ask the provider for a token.
     "provider_callback": "30/m/ip",
+    # Also OPEN's own: each accepted password change or first password, since
+    # it sends an email (#976, ChangePasswordView in
+    # apps/accounts/session_views.py). Wrong requests never count here.
+    "password_changed": "20/h/user",
+    # Also OPEN's own (#976, over_change_limit in
+    # apps/accounts/sign_in_methods.py). Each of these changes sends an email.
+    # What adds, for the Account: an authenticator app, a passkey, or new
+    # recovery codes.
+    "add_sign_in_method": "20/h/user",
+    # Those, each removal, and each provider disconnect, for the session that
+    # makes it: another session can never use up the player's removals.
+    # The key is the session's key, which allauth hashes.
+    "change_sign_in_method": "20/h/key",
 }
 
 # A password change keeps the session that made it (allauth's default, set
@@ -2421,7 +2525,9 @@ ACCOUNT_RATE_LIMITS = {
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
 # allauth's security notification emails (password changed, email added,
 # provider account connected or removed) stay off (allauth's default, set
-# explicitly): OPEN has no templates for them (see Email).
+# explicitly). OPEN sends its own instead, one per action, with no IP address
+# or user agent: apps/accounts/sign_in_notice.py (#976, ADR 0182) and
+# apps/accounts/email_change.py (#420, ADR 0081).
 ACCOUNT_EMAIL_NOTIFICATIONS = False
 
 # Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes
@@ -2498,7 +2604,8 @@ SESSION_COOKIE_AGE = 14 * 86400
 # request rarely writes.
 SESSION_SEEN_REFRESH_SECONDS = 3600
 # New device detection (#100, ADR 0047): a completed login from a browser
-# or app whose signed marker does not show the Account sends one email.
+# or app whose signed marker does not show the Account is told by email. An
+# Account gets one such email an hour: later sign-ins are told together.
 # The browser keeps the marker in this cookie, the app in its
 # X-Device-Token header, each refused after SIGN_IN_DEVICE_COOKIE_DAYS
 # (unset or empty gives 365). HttpOnly and SameSite Lax; with DEBUG off,
@@ -2614,7 +2721,19 @@ WEBAUTHN_ALLOWED_ORIGINS = _origins(
 ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
     "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG
 )
-# No "trust this browser": every login with a method asks for a code.
+# On: the admin takes only a passkey, never a code, and staff with a passkey
+# need it to add or remove one (#979, ADR 0158). Off by default, so nobody is
+# locked out: run check_staff_passkeys first (docs/runbook.md). A code is then
+# no way in, so without the admin's origin nothing would be.
+ADMIN_REQUIRE_PASSKEY = _flag("ADMIN_REQUIRE_PASSKEY", False)
+if ADMIN_REQUIRE_PASSKEY and not ADMIN_WEBAUTHN_ORIGIN:
+    raise ImproperlyConfigured(
+        "ADMIN_REQUIRE_PASSKEY needs ADMIN_WEBAUTHN_ORIGIN: without it the admin "
+        "takes no passkey and would be closed to everyone. Set "
+        "ADMIN_WEBAUTHN_ORIGIN, or turn ADMIN_REQUIRE_PASSKEY off (see "
+        ".env.example)."
+    )
+# No "trust this browser": every login with a method needs its step.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
 # made again.
@@ -2806,41 +2925,43 @@ STORAGES = {
     },
 }
 
-# Player profile pictures (#169, ADR 0107). Unset means on with DEBUG on
-# (#840) and off otherwise: while off, no picture is shown and none can be uploaded or
-# reported, but every removal still works. The pictures live in their own
-# storage alias: a private S3 bucket (a DigitalOcean Space, no public
-# URL, no versioning) when PROFILE_PICTURES_BUCKET is set, local files
-# under var/profile-pictures otherwise (development). Tests use memory
-# storage (config/test_runner.py). A bucket needs its own endpoint and
-# keys, so boto3 never falls back to AWS variables or files on the host.
-# With DEBUG off and a setting on, a bucket is required. Errors name the
-# variable, never a value.
-PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", DEBUG)
-# Club pictures (#885, ADR 0172) are kept in the same storage and turned on
-# apart, so profile pictures that are on do not turn them on.
-CLUB_PICTURES_ENABLED = _flag("CLUB_PICTURES_ENABLED", DEBUG)
 
-
-def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]:
-    """The storage of every picture. ``enabled_by`` names a switch that is
-    on, or is empty."""
+# Player profile pictures (#169, ADR 0107) and Club pictures (#885, ADR 0172)
+# live in one storage alias of their own: a private S3 bucket (a
+# DigitalOcean Space, no public URL, no versioning) when
+# PROFILE_PICTURES_BUCKET is set. Without one, local files under
+# var/profile-pictures with DEBUG on (development), and with DEBUG off a
+# storage that refuses every call, so the app starts and never keeps a
+# picture on its own disk (ADR 0174). Tests use memory storage
+# (config/test_runner.py). A bucket needs its own endpoint and keys, so
+# boto3 never falls back to AWS variables or files on the host. Errors name
+# the variable, never a value.
+def _profile_pictures_storage(*, debug: bool) -> dict[str, Any]:
+    """The storage of every picture."""
     bucket = _raw("PROFILE_PICTURES_BUCKET").strip()
     if not bucket:
-        if enabled_by and not debug:
-            raise ImproperlyConfigured(
-                f"Set PROFILE_PICTURES_BUCKET when {enabled_by} is on "
-                "and DJANGO_DEBUG is off (see .env.example)."
-            )
-        if not debug:
-            # Pictures may have been on once: refuse every call, so the
-            # queued deletions stay until the bucket variables are back,
-            # instead of "succeeding" against an empty local folder.
-            return {"BACKEND": "apps.players.storage.UnavailableStorage"}
-        return {
-            "BACKEND": "django.core.files.storage.FileSystemStorage",
-            "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
+        if debug:
+            return {
+                "BACKEND": "django.core.files.storage.FileSystemStorage",
+                "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
+            }
+        others = {
+            "PROFILE_PICTURES_REGION": _raw("PROFILE_PICTURES_REGION"),
+            "PROFILE_PICTURES_ENDPOINT_URL": _raw("PROFILE_PICTURES_ENDPOINT_URL"),
+            "PROFILE_PICTURES_ACCESS_KEY_ID": _raw("PROFILE_PICTURES_ACCESS_KEY_ID"),
+            "PROFILE_PICTURES_SECRET_ACCESS_KEY": _raw(
+                "PROFILE_PICTURES_SECRET_ACCESS_KEY"
+            ),
         }
+        if named := [name for name, value in others.items() if value.strip()]:
+            # One lost variable would otherwise turn every picture off.
+            raise ImproperlyConfigured(
+                f"Set PROFILE_PICTURES_BUCKET when {', '.join(named)} is set "
+                "and DJANGO_DEBUG is off, or set none of them (see .env.example)."
+            )
+        # Refuse every call, so queued deletions wait for the bucket instead
+        # of "succeeding" against an empty local folder.
+        return {"BACKEND": "apps.players.storage.UnavailableStorage"}
     endpoint = _required("PROFILE_PICTURES_ENDPOINT_URL")
     if not _is_origin(endpoint) or (not debug and not endpoint.startswith("https://")):
         raise ImproperlyConfigured(
@@ -2848,6 +2969,10 @@ def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]
             "only with DJANGO_DEBUG on), a host, and an optional port, with no "
             "path, query, or user info (see .env.example)."
         )
+    # Only a bucket needs them, and they are slow to import.
+    from boto3.s3.transfer import TransferConfig
+    from botocore.config import Config
+
     return {
         "BACKEND": "storages.backends.s3.S3Storage",
         "OPTIONS": {
@@ -2861,16 +2986,26 @@ def _profile_pictures_storage(*, debug: bool, enabled_by: str) -> dict[str, Any]
             "querystring_auth": True,
             "file_overwrite": False,
             "location": "",
+            # Gunicorn kills a worker whose request takes 30 seconds, and
+            # then nobody answers the player or counts the failure (#820).
+            # So a call to a Space that hangs, with its one retry, ends in
+            # about 10 seconds, and a whole failed upload in about 20.
+            # Without these, botocore waits 60 seconds, several times.
+            "client_config": Config(
+                connect_timeout=3,
+                read_timeout=5,
+                retries={"total_max_attempts": 2, "mode": "standard"},
+            ),
+            # A download that stalls is not started again: that would be on
+            # top of the retry above.
+            "transfer_config": TransferConfig(
+                num_download_attempts=1, use_threads=True
+            ),
         },
     }
 
 
-STORAGES["profile_pictures"] = _profile_pictures_storage(
-    debug=DEBUG,
-    enabled_by=(PROFILE_PICTURES_ENABLED and "PROFILE_PICTURES_ENABLED")
-    or (CLUB_PICTURES_ENABLED and "CLUB_PICTURES_ENABLED")
-    or "",
-)
+STORAGES["profile_pictures"] = _profile_pictures_storage(debug=DEBUG)
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no
@@ -2976,28 +3111,10 @@ EMAIL_DIGEST_RESERVE = _whole_number(
     "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
 )
 EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
-
-# The daily rating change email (#58, ADR 0145). Unset means on with DEBUG
-# on (#840), where email prints to the console unless EMAIL_BACKEND is set,
-# and off otherwise. While off nothing is stored or sent. Turn it on in
-# production only once the published Privacy Policy lists this email.
-RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", DEBUG)
-
-# Match predictions (#261, ADR 0146). Unset means on with DEBUG on (#840)
-# and off otherwise. While off the operation answers every request with the
-# same 404. Turn it on in production only once a published Privacy Policy describes predictions.
-MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", DEBUG)
-
-# Score simulations (#736, ADR 0160). Unset means on with DEBUG on and off
-# otherwise. While off the operation answers every request with the same 404.
-# Turn it on in production only after match predictions are on and once a
-# published Privacy Policy describes simulations.
-RATING_SIMULATIONS_ENABLED = _flag("RATING_SIMULATIONS_ENABLED", DEBUG)
-
-# Ratings on the rating card (#717, ADR 0149). Off unless set, in every
-# environment, and while off every card says "Rating not available". Turn it
-# on only once a published Privacy Policy describes the card.
-RATING_CARDS_ENABLED = _flag("RATING_CARDS_ENABLED", False)
+# The emails that the provider's plan allows in a month (#955). It only sends
+# alerts, at the same percent and at the budget: no email waits for it. The
+# default is the provider's free monthly cap (apps/emails/provider_limits.py).
+EMAIL_MONTHLY_BUDGET = _version("EMAIL_MONTHLY_BUDGET", 3000)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -3189,6 +3306,11 @@ OPERATIONS_APP_PLATFORM_URL = _link_url("OPERATIONS_APP_PLATFORM_URL")
 OPERATIONS_SENTRY_URL = _link_url("OPERATIONS_SENTRY_URL")
 OPERATIONS_STATUS_URL = _link_url("OPERATIONS_STATUS_URL")
 OPERATIONS_RUNBOOK_URL = _link_url("OPERATIONS_RUNBOOK_URL")
+# The disk of the Postgres cluster and the memory of the Valkey cluster, for
+# the Data stores tab (#809). None means not known: no database can tell the
+# size of its disk. Valkey's own limit wins when it gives one.
+OPERATIONS_POSTGRES_DISK_GIB = _gib("OPERATIONS_POSTGRES_DISK_GIB")
+OPERATIONS_VALKEY_MEMORY_GIB = _gib("OPERATIONS_VALKEY_MEMORY_GIB")
 
 if SENTRY_DSN:
     from config.sentry import init_sentry

@@ -15,7 +15,6 @@ from django.core import mail
 from apps.accounts.mfa import has_mfa
 from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
 from apps.accounts.tests.headless import APP, BROWSER, PASSWORD, HeadlessSession
-from apps.emails.models import QueuedEmail
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -252,7 +251,9 @@ def test_reauthenticating_with_a_code(
     assert response.status_code == 200
 
 
-def test_mfa_changes_send_no_email(session: HeadlessSession, account: "_User") -> None:
+def test_each_mfa_change_sends_one_email(
+    session: HeadlessSession, account: "_User"
+) -> None:
     session.login(account.email)
     session.reauthenticate()
     secret = _setup_secret(session)
@@ -263,8 +264,9 @@ def test_mfa_changes_send_no_email(session: HeadlessSession, account: "_User") -
     session.delete(TOTP_PATH)
 
     assert not Authenticator.objects.filter(user=account).exists()
-    assert mail.outbox == []
-    assert not QueuedEmail.objects.exists()
+    # TOTP added (its first codes with it), new codes, TOTP removed (#976).
+    sent = [(message.to, message.subject) for message in mail.outbox]
+    assert sent == [([account.email], "Your OPEN sign-in details changed")] * 3
 
 
 def test_adding_an_address_with_mfa_on_needs_an_mfa_reauthentication(

@@ -14,6 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from apps.operations import registry
 from apps.operations.models import DailySample, Sample
 from apps.operations.registry import Cadence, Combine, Reading
+from apps.operations.review_queues import QUEUES
 from apps.operations.services import take_samples
 from apps.operations.tests.registering import make_metric, register
 from config import operations
@@ -25,6 +26,11 @@ NOW = datetime(2026, 12, 27, 12, 2, 30, tzinfo=UTC)
 SLOT = datetime(2026, 12, 27, 12, tzinfo=UTC)
 SECRET = "made-up secret detail"
 LOGGER = "apps.operations.services"
+QUEUE_NAMES = tuple(f"{queue.slug}_" for queue in QUEUES)
+MATCH_NAMES = (
+    *("matches_", "held_matches", "open_disputes", "open_void_disputes"),
+    *("oldest_dispute", "oldest_hold", "oldest_void_dispute", "bulk_voids_open"),
+)
 
 
 class MadeUpError(Exception):
@@ -56,14 +62,44 @@ def working_services(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def test_one_sample_is_stored_for_each_registered_series() -> None:
     take_samples(NOW)
 
-    assert _stored() == {
+    stored = _stored()
+    data_stores = {row for row in stored if row[0].startswith(("postgres_", "valkey_"))}
+    queues = {row for row in stored if row[0].startswith(QUEUE_NAMES)}
+    assert {row[1:] for row in queues} == {("", SLOT, 0)}
+    assert len(queues) == 2 * len(QUEUES) + 1
+    matches = {row for row in stored if row[0].startswith(MATCH_NAMES)}
+    assert {row[3] for row in matches} == {0}
+    assert len({row[:2] for row in matches}) == 12
+    webhooks = {row for row in stored if "webhook_" in row[0]}
+    assert {row[3] for row in webhooks} == {0}
+    # What is so now, and the counts of the five whole hours of the last six.
+    assert len({row[:2] for row in webhooks}) == 5 + 25
+    assert len(webhooks) == 5 + 25 * 5
+    assert stored - data_stores - queues - matches - webhooks == {
         *(
             ("queue_length", queue.name, SLOT, 4)
             for queue in settings.CELERY_TASK_QUEUES
         ),
         ("emails_waiting", "", SLOT, 0),
         ("oldest_email_age", "", SLOT, 0),
+        ("emails_counted_today", "", SLOT, 0),
         ("worker_heartbeat_age", "", SLOT, 120),
+        ("rating_delay", "", SLOT, 0),
+        ("replay_requests_waiting", "", SLOT, 0),
+        ("unrated_matches", "", SLOT, 0),
+        ("oldest_unrated_age", "", SLOT, 0),
+        ("engine_snapshot_size", "", SLOT, 0),
+        ("data_exports_waiting", "", SLOT, 0),
+        ("oldest_data_export_age", "", SLOT, 0),
+    }
+    # A rate needs a second run, so a first one leaves a gap (OD21).
+    assert {name for name, *_ in data_stores} == {
+        "postgres_size",
+        "postgres_connections",
+        "postgres_oldest_transaction",
+        "postgres_round_trip",
+        "valkey_memory",
+        "valkey_round_trip",
     }
 
 

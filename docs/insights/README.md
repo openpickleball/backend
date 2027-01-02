@@ -36,7 +36,7 @@ Every operation needs a signed-in, active Account and shares the per-Account thr
 
 ## Your own insights
 
-These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show stored ratings. The highlights show the chances and ratings the engine stored for each match. The match map shows only the other team's stored ratings. The group standing compares your stored rating with a community chart, and has a `reason` in place of the states below. The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
+These are plain counts of stored results and scores, worked out on request and never stored. The recaps also show your ratings from that time. The highlights show each match's chance to win and the other team's rating then. The match map shows only the other team's ratings. The group standing compares your rating with a community chart, and has a `reason` in place of the states below. Every rating sent is a shown rating, never below 2.0 ([ADR 0170](../adr/0170-shown-ratings-never-below-2.md)). The backend does no rating math. An Account with no Player gets an empty answer, not an error. Only `get_my_event_recap` differs: it gives 404 for an event with no counted match of yours.
 
 | Part | Minimum | What it counts |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Each part has a `state`:
 `get_my_season_recap` takes a `year` and covers singles and doubles together, by the date played. It gives matches, days played, the longest run of wins within the year, and close games won and lost.
 
 - `partner` holds two numbers and never says who: `matches_together`, the doubles matches you played with your most frequent partner, and `doubles_matches`, all your doubles matches that year. It is null when you played no doubles.
-- `ratings` is empty until the year is ready. Then it holds your stored ratings before and after the year, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year.
+- `ratings` is empty until the year is ready. Then it holds your ratings before and after the year, as shown ratings, for singles and for doubles. OPEN gives no difference between the two. `first_rated` is true when you had no rating before the year that still counts. `before` is then the first rating of the year that rests only on matches that still count, or null when that is also the last one of the year. `before` is also null when it is from another parameter set than `after`, because the two are in different units ([ADR 0178](../adr/0178-load-parameter-set-v2.md)). `first_rated` then still says whether you had a rating before the year.
 - A format is left out when you were not rated in it that year, or when a stored rating it needs was removed or rests on a match that no longer counts. The docstring of `apps/ratings/year_ratings.py` has the full rule.
 
 ### Month recap
@@ -152,13 +152,13 @@ An opponent whose Account is inactive or deleted is hidden: no name and no code 
 
 ### Highlights
 
-`get_my_highlights` takes a `format` and covers all your counted matches in it, with no dates. It shows what the engine stored for each match (`ratings.MatchUpdate`, [ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)). The backend works out no chance and no rating. It only takes 1 minus a chance for the other team, the plain mean of two partners' ratings, which is what the engine itself compares, the difference between two teams, and the share of matches won.
+`get_my_highlights` takes a `format` and covers all your counted matches in it, with no dates. It shows what the engine stored for each match (`ratings.MatchUpdate`, [ADR 0162](../adr/0162-store-what-the-engine-reports-for-each-match.md)). The backend works out no chance and no rating. It only takes 1 minus a chance for the other team, the plain mean of two partners' ratings, the difference between two teams, and the share of matches won.
 
 - **Upsets.** A match won by a team with under a 40 percent chance. `won` holds those your team won, and `lost` those it lost. Exactly 40 percent is not an upset, and neither is a match with the result `neither`. The newest 10 each way are listed. The counts hold them all.
-- **Best wins.** Your 5 wins against the teams with the highest rating just before the match. For equal ratings, the newest comes first. The list is empty until you have 3 wins.
-- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. All five are always in the answer.
+- **Best wins.** Your 5 wins against the teams with the highest `opponent_rating`. For equal ratings, the newest comes first. The list is empty until you have 3 wins.
+- **Rating gaps.** Five fixed groups by the other team's rating minus your team's, both just before the match. It uses the stored ratings, whose mean is what the engine compares, not the shown ones. Shown ratings below 2.5 are closer together, so a match can be in a group with a wider gap than the numbers you see. All five are always in the answer.
 - **`win_chance`** is your own team's, from 0 to 1. The engine gives none for a few matches. Such a match is not looked at for upsets, and `matches_left_out` inside `upsets` counts it. The other two parts still use it.
-- **`opponent_rating`** always comes with `opponent_reliability`. The reliability is from just after the match, because the one before it is not stored.
+- **`opponent_rating`** is the other team's shown rating just before the match, in doubles the plain mean of its two players'. It always comes with `opponent_reliability`. The reliability is from just after the match, because the one before it is not stored.
 - **Values can change.** Every replay rates every match again. A value from a live update is marked `provisional` until the next replay, and so is a rating gap group that holds one.
 - **Before the first replay**, only matches a live update has rated have stored values. The others are only counted, in `matches_left_out`.
 - **Doubles** uses the overall doubles values for every doubles match. The answer never says which kind of doubles it was, because that would tell a player's gender division.
@@ -168,13 +168,13 @@ The groups:
 
 | Group | The other team's rating minus yours |
 | --- | --- |
-| `much_lower` | -0.3 or lower |
-| `lower` | Above -0.3, up to and including -0.1 |
-| `even` | Above -0.1 and under 0.1 |
-| `higher` | From 0.1, under 0.3 |
-| `much_higher` | 0.3 or more |
+| `much_lower` | -0.7 or lower |
+| `lower` | Above -0.7, up to and including -0.25 |
+| `even` | Above -0.25 and under 0.25 |
+| `higher` | From 0.25, under 0.7 |
+| `much_higher` | 0.7 or more |
 
-The steps are small because a small gap already matters. With the engine settings OPEN uses, in a side-out game to 11, a team rated 0.1 lower wins about 39 percent of the time, one rated 0.3 lower about 20 percent, and one rated 0.5 lower about 6 percent. So `even` is close to a coin toss, and a win in `higher` is about where upsets begin. With wider steps, most matches would fall into one group. The groups are the same for both teams: your `higher` match is in `lower` for the other team. They only sort matches, and no chance is worked out from them.
+The steps are small because a small gap already matters. With the engine settings OPEN uses, in a side-out game to 11, a team rated 0.25 lower wins about 38 percent of the time, one rated 0.7 lower about 19 percent, and one rated 1.14 lower about 6 percent. So `even` is close to a coin toss, and a win in `higher` is about where upsets begin. With wider steps, most matches would fall into one group. The groups are the same for both teams: your `higher` match is in `lower` for the other team. They only sort matches, and no chance is worked out from them. The steps are in the units of parameter set `v2`. They were 0.1 and 0.3 under `v1`, and mean about the same ([ADR 0178](../adr/0178-load-parameter-set-v2.md)).
 
 **Hidden players.** A match with a partner or an opponent whose Account is inactive or deleted is in no list, count, or group. The stored values would let you work out a rating you may not look up. `matches_left_out` counts it together with the matches that have no stored values, and never says which is which.
 
@@ -182,9 +182,9 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 ### Match map
 
-`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating the engine stored for the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean, in doubles, of the two opponents' ratings, and of their reliabilities.
+`get_my_match_map` is for a chart with a dot for each match: when it was played, how the other team was rated at the time, and whether you won. It takes a `format`. It shows the rating from just before the match (`ratings.MatchUpdate`), never a current one. The backend's only arithmetic is the plain mean, in doubles, of the two opponents' ratings, and of their reliabilities.
 
-- **`opponent_rating`** is the other team's, just before the match. In doubles it is the plain mean of its two players'.
+- **`opponent_rating`** is the other team's shown rating, just before the match. In doubles it is the plain mean of its two players'.
 - **`opponent_reliability`** always comes with it. It is from just after the match, because the one before it is not stored.
 - **Your own ratings are not in it.** Those around a left-out match would give back directly what it changed. In singles they can still be worked out from `opponent_rating` and `get_player_performance`, so this is less data shown, not a full protection. A chart takes its line from `list_player_rating_history`. Its rows are dated by when they were recorded (`recorded_at`), not by the date played.
 - **What is listed.** The newest 200 matches with stored ratings, in the order of play, oldest first. There are no pages, because the chart is one picture and `list_my_matches` has every match. The list is empty until you have 5.
@@ -196,7 +196,7 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 ### Group standing
 
-`get_my_group_standing` takes a `rating_format`, `singles` or `doubles`. It compares your current rating with your group in the last monthly charts `ratings_by_age` and `ratings_by_division`, each on its own. [ADR 0168](../adr/0168-where-a-player-stands-in-their-group.md) has the rule and the reasons for it.
+`get_my_group_standing` takes a `rating_format`, `singles` or `doubles`. It compares your current shown rating with your group in the last monthly charts `ratings_by_age` and `ratings_by_division`, each on its own. [ADR 0168](../adr/0168-where-a-player-stands-in-their-group.md) has the rule and the reasons for it.
 
 | `standing` | When |
 | --- | --- |
@@ -214,7 +214,7 @@ The rows are read in `apps/ratings/own_matches.py`, which applies the rules abou
 
 `get_prediction_results` gives a fixed table, copied by hand from a public evaluation report into `apps/insights/published_predictions.py`. Each group holds the matches the engine gave a similar chance: the mean chance, how often it came true, the 95% range of that rate, and the number of matches. The backend calculates nothing here.
 
-This table is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that are not the ones OPEN uses. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
+This table is not about OPEN's matches or about the player who asks. It covers doubles at one club, with engine settings that were tuned for that test. They are not the ones OPEN uses: they were not parameter set `v1`, and they are not `v2`. No evaluation of `v2` is published yet. The answer carries these limits in `limits`. A group with fewer than 20 matches is marked `small`, because its win rate says little.
 
 The [report](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/reports/initial-2026-11/technical-report.md#2-calibration) and the [method](https://github.com/openpickleball/evaluation/blob/27c4916f2eaa916f274418b69de5faf6b94db70a/writeup.md) are linked at the commit the table was copied from.
 
@@ -268,7 +268,7 @@ A chart must never help someone learn a detail that a player chose to hide. ADR 
 - **Who is counted.** A chart about players counts only those a percentile counts: they show in rankings, and their rating is established and not provisional. A chart by age, division, or state also needs the player to show that detail. No chart about players counts anyone under 18. A chart about matches counts every counted match and says nothing about who played.
 - **Opting out.** A player who leaves rankings is gone from every chart about players at the next release. One who hides their age, division, or place is gone from the chart by that detail. Match charts still count their matches.
 - **Minimums.** A chart shows only when it has enough players or matches, and a group only when it is large enough.
-- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. A rating statistic is a stored rating of the group, picked by its position and never averaged, then rounded to 0.1.
+- **Rounding.** Counts are rounded down to the nearest 10. A chart by age, division, or state gives a size range, such as "20 to 49", and never a count. A rating statistic is the shown rating of one player in the group, picked by its position and never averaged, then rounded to 0.1.
 - **Merging.** A rating or age band that is too small joins its neighbor.
 - **A second hidden group.** Other groups of players that are too small are hidden. Then the smallest group that would have shown is hidden too, so the first cannot be found by subtraction. The division chart has only two groups, so it shows both or neither.
 - **At least three groups.** A chart about players with fewer is withheld. The division chart is the exception.
@@ -341,7 +341,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 1. **Count it** in `apps/insights/personal.py`, or in its own module there, as `recap.py`, `milestones.py`, `opponents.py`, `highlights.py`, and `match_map.py` do. Take the signed-in Account and read only its own Player. Start from `own_matches()`, or from `Match.objects.counted()`. For the chances and ratings the engine stored, start from `own_stored_matches()` in `apps/ratings/own_matches.py`. Use a fixed number of queries, however many matches there are. If it needs rating math, the change belongs in the engine.
 2. **Give it a minimum** and pass the count to `Shown.of()`, so it has the same states as the others. Add the minimum to the table above, and to `MEASURES` in `apps/insights/tests/test_insights_docs.py`. Any other limit goes in "Limits" and in `OTHER_LIMITS`.
-3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field.
+3. **Add the schema** in `apps/insights/schemas.py`, with a description on every field. Send a rating as its shown rating, from `apps/ratings/shown.py`.
 4. **Add it to an operation** in `apps/insights/api.py`. A new one goes on `me_router`, which brings the sign-in and the throttle. Give it an `operation_id` and `@decorate_view(never_cache)`. No parameter may name a player. Do not name anyone else unless the insight is about them. If it is, follow [Hidden opponents](#hidden-opponents): show only a display name and an OPEN Code, and merge every player whose Account is inactive into one item that says nothing about any one of them. An insight that shows a stored chance or rating of a match leaves the whole match out instead, as [Highlights](#highlights) and the [match map](#match-map) do.
 5. **Test it** in `apps/insights/tests`: under, at, and with none of the minimum, an Account with no Player, another player's match, pending, held, and voided matches, and that the queries do not grow with the matches. Then run the whole suite: see [When a test fails](#when-a-test-fails).
 6. **Regenerate the API document** with `uv run python manage.py export_openapi_schema`.
@@ -351,7 +351,7 @@ The app can show these beside Insights, but they are not in `apps/insights`:
 
 1. **Check ADR 0153.** If it does not cover the chart, write a new record first.
 2. **Publish it through `apps/insights/disclosure.py`**, the only module that may merge, hide, round, or withhold. Use the function that is there, or add one with its own `CommunityChart` name and a fixed list of groups. Change `METHODS_VERSION` with any change to what the module publishes.
-3. **Read the rows** in `apps/insights/community.py`. `match_charts()`, `rating_spreads()`, `rating_details()`, and `prediction_charts()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
+3. **Read the rows** in `apps/insights/community.py`. `match_charts()`, `rating_spreads()`, `rating_details()`, and `prediction_charts()` are the examples. Players come from `percentile_population()`, matches from `Match.objects.counted()`. Read charts that can be compared in one query. Count in memory, pass the counts, and any rating as its shown rating, straight to `disclosure.py`, and return its `Disclosure`. Log nothing.
    - A chart by age, division, or state also passes each player's own settings. Pass every player of the population, and let `disclosure.py` leave out the ones who hide the detail.
    - A chart that shows ratings or chances must carry the one `EngineVersion` of what it read. `_one_version()` gives it: it raises when there are two, and uses the newest replay's version when there is no rating to read.
 4. **Release it.** Add a weekly chart to `weekly_charts()`. A chart by age, division, or state is monthly: add it to `monthly_charts()`. Its build must also pass the last monthly release's `large_enough` for the same chart and format as `previous`, or an empty list when there is none. `rating_details()` shows how. `prediction_charts()` has a release and a rule of its own: a chart of predicted matches belongs there, since any other release of the same matches would get around the rule.
@@ -381,11 +381,12 @@ The lists above name the main tests and the places we know no test checks. Run t
 
 ## How the engine works
 
-The backend shows what the engine stored and never works out a rating. These pages are for the engine version OPEN pins, 1.1.0:
+The backend shows what the engine gives and never works out a rating. These pages are for the engine version OPEN pins, 1.2.0:
 
-- [What a rating means](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#what-a-rating-means)
-- [Reliability](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#reliability)
-- [Win probability](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#win-probability)
-- [Evaluation and calibration](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#evaluation-and-calibration)
-- [Established](https://github.com/openpickleball/engine/blob/v1.1.0/docs/behavior.md#established) and [provisional](https://github.com/openpickleball/engine/blob/v1.1.0/docs/behavior.md#provisional-and-authoritative-ratings) ratings
-- [Parameter sets and their versions](https://github.com/openpickleball/engine/blob/v1.1.0/docs/parameters.md)
+- [What a rating means](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#what-a-rating-means)
+- [The shown rating](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating)
+- [Reliability](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#reliability)
+- [Win probability](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#win-probability)
+- [Evaluation and calibration](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#evaluation-and-calibration)
+- [Established](https://github.com/openpickleball/engine/blob/v1.2.0/docs/behavior.md#established) and [provisional](https://github.com/openpickleball/engine/blob/v1.2.0/docs/behavior.md#provisional-and-authoritative-ratings) ratings
+- [Parameter sets and their versions](https://github.com/openpickleball/engine/blob/v1.2.0/docs/parameters.md)

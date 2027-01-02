@@ -1,0 +1,14 @@
+{% if section.rows %}<table>
+<thead>
+<tr><th scope="col">Task</th><th scope="col">Started</th><th scope="col">State</th></tr>
+</thead>
+<tbody>
+{% for row in section.rows %}<tr><th scope="row">{{ row.task }}</th><td>{{ row.started }}</td><td>{{ row.state }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>No task is running.</p>
+{% endif %}{% if section.unfinished %}<p>The latest run that never finished in the last 7 days, for each task:</p>
+<ul>
+{% for text in section.unfinished %}<li>{{ text }}</li>
+{% endfor %}</ul>
+{% endif %}

@@ -23,6 +23,8 @@ from kombu.exceptions import OperationalError
 from apps.notifications import push, services
 from apps.notifications.models import Notification, PushSubscription
 from apps.notifications.vapid import push_enabled
+from config import delivery_counts
+from config.delivery_counts import PushEnd
 
 if TYPE_CHECKING:
     from celery import Task
@@ -83,6 +85,9 @@ def _deliver_push(
     during a retry wait. A 404 or 410 deletes the subscription, only if
     it is still that Account's. Safe to run twice: a push is shown again
     at worst, and a gone subscription is skipped.
+
+    Each branch counts how the push ended (#811) once nothing else is left to
+    do but to ask for a retry.
     """
     if not push_enabled():
         return
@@ -100,8 +105,9 @@ def _deliver_push(
         logger.info(
             "Push sent to subscription %s (%s).", subscription_id, attempt.status
         )
+        delivery_counts.count_push(PushEnd.SENT)
     elif attempt.outcome == push.Outcome.GONE:
-        PushSubscription.objects.filter(
+        removed, _ = PushSubscription.objects.filter(
             pk=subscription_id, account_id=account_id
         ).delete()
         logger.info(
@@ -109,6 +115,8 @@ def _deliver_push(
             subscription_id,
             attempt.status,
         )
+        if removed:
+            delivery_counts.count_push(PushEnd.EXPIRED)
     elif attempt.outcome == push.Outcome.RETRY and (
         self.request.retries < push.MAX_RETRIES
     ):
@@ -117,6 +125,7 @@ def _deliver_push(
             subscription_id,
             attempt.status or attempt.reason,
         )
+        delivery_counts.count_push(PushEnd.RETRIED)
         raise self.retry(
             countdown=push.retry_countdown(self.request.retries, attempt.retry_after),
             max_retries=push.MAX_RETRIES,
@@ -127,6 +136,7 @@ def _deliver_push(
             subscription_id,
             attempt.status or attempt.reason,
         )
+        delivery_counts.count_push(PushEnd.FAILED)
 
 
 deliver_push: "Task[..., None]" = shared_task(

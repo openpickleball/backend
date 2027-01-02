@@ -8,8 +8,9 @@ while that report is open. A moderator (an active Account with
 (``apps.players.pictures.moderator_remove_picture``) or closes the report
 with a reason. A replace and the player's own removal leave open
 reports open, and a moderator's removal through any of them takes the
-current picture, or, when there is none now, may still block uploads. Each create and close records one Audit Event in
-the same transaction. A report changes nothing else.
+current picture, or, when there is none now, may still block uploads. Each
+create and close records one Audit Event in the same transaction. A report
+changes nothing else.
 
 The reporter is stored on the report row and as the create event's actor,
 and nowhere else: never in an API response or an email.
@@ -36,10 +37,8 @@ from apps.audit.services import record_event, snapshot
 from apps.players.models import PictureReport, PictureReportReason, Player
 from apps.players.pictures import (
     NotAllowedToRemove,
-    PicturesDisabled,
     may_moderate,
     picture_shown_to,
-    pictures_enabled,
 )
 
 if TYPE_CHECKING:
@@ -80,16 +79,13 @@ def report_picture(player_id: int, *, actor: "_User", reason: str) -> PictureRep
     """Store ``actor``'s report of the picture of the Player with this row id.
 
     Raises ``ValueError`` for a reason that is not a
-    ``PictureReportReason``, ``PicturesDisabled`` while the setting is
-    off, ``ReportRefused`` when the actor is not an active Account with a
-    Player, the Player is the actor's own, or the actor cannot see a
-    picture of it now, and ``ReportExists`` when the actor already has an
-    open report on it. Records one ``picture_report.create`` event.
+    ``PictureReportReason``, ``ReportRefused`` when the actor is not an
+    active Account with a Player, the Player is the actor's own, or the
+    actor cannot see a picture of it now, and ``ReportExists`` when the actor
+    already has an open report on it. Records one ``picture_report.create`` event.
     """
     if not isinstance(reason, str) or reason not in PictureReportReason.values:
         raise ValueError(_UNKNOWN_REASON)
-    if not pictures_enabled():
-        raise PicturesDisabled
     if actor.pk is None or not (
         Player.objects.filter(account_id=actor.pk, account__is_active=True).exists()
     ):

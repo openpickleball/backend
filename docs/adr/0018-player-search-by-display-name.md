@@ -8,6 +8,8 @@
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: no ranking lists a doubles category any more; search's own reason for showing another Account only `singles` and `doubles` is unchanged)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each rating in a result also carries `reliability_path`, under the same rule as `matches_played`)
 - Amended by: issue #384, 2026-12-27 (search by region and city, with no name needed, in pages, with its own daily limit, by the project owner's decision; see "Amendment: searching by place")
+- Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's member list also finds players by name, among the Club's members, with the same matching and limits and the same `search_visibility` rule)
+- Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: leaving search also takes the player out of the rankings of their Clubs, as it does out of the member lists; the other rankings still follow their own settings)
 
 ## Context
 

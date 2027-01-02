@@ -5,6 +5,8 @@
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (every new Organizer has a trial that holds its matches; a flag still holds nothing; the signal flag count, `first_matches` left out, also opens a Re-review, #394)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: the unusual submission rules also run on a new direct match, and their counts take an app's direct matches; enough flags on an app's direct matches, `first_matches` left out, open an app review, #560)
 - Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: the signal `same_scores`, the same scores sent twice by one sender)
+- Amended by: [ADR 0165](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (#813: staff with `matches.view_match` also see the daily totals of OPEN by rule, on the Matches tab of the Operations pages)
+- Amended by: [ADR 0184](0184-email-moderators-when-a-review-opens.md) (#977: moderators get an email when enough flags open a review, with the number of flags)
 
 ## Context
 
@@ -24,7 +26,7 @@ This amends ADR 0032: a Submission Batch stays insert-only except its `expected_
   - Club Role holders are not a rule: since ADR 0021 a Club Role gives no right to submit.
 - Every count takes only new trusted submissions: Matches with an Event that correct nothing, in any status (voided ones too). A correction made by `edit_match()` keeps its original's submitter and Event, so counting it would let an Organizer use up its first N by editing one match, or push another member over the daily number. A player's self-submission is not a trusted submission and does not count toward the daily number either. The flag a corrected Match carried stays on it, voided, where the Organizer review still counts it.
 - The counts are bounded by a `LIMIT` of one past the threshold. A transaction-level advisory lock per submitter, taken after every other lock in `record_match()`, makes one submitter's counts exact under concurrent submissions. After it the call takes no new lock (commit-time foreign key checks share-lock only rows the transaction already holds, or rows that no transaction waiting for this lock holds `FOR UPDATE`: before it, `record_match()` takes only share locks and advisory locks, and a match row it locks to confirm a pending duplicate is covered by the lineup lock), so it adds no lock cycle. Two members of one Organizer submitting at once can both be counted inside the first N; that errs toward a flag.
-- Who sees the flags: the Organizer, in its flag feed (#213, not built yet). Moderators see them only as counts in the Organizer's review (`organizer_review()`, ADR 0037), to decide on its verification. The match admin does not list them, and no API response or email shows them.
+- Who sees the flags: the Organizer, in its flag feed (#213, not built yet). Moderators see them only as counts in the Organizer's review (`organizer_review()`, ADR 0037), to decide on its verification. The match admin does not list them, and no API response shows them. The only email about them goes to moderators when a review opens, with the number of flags and no match (ADR 0184).
 - Nothing reads payment status (hard rule 7).
 
 ## Consequences

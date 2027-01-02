@@ -1,11 +1,10 @@
 """The score simulation at /api/v1/me/rating-simulation (#736, ADR 0160).
 
-Signed-in Accounts only, while ``RATING_SIMULATIONS_ENABLED`` is on. The
-answer is the caller's own change for one finished score: exactly the change
-the same real match then stores. Every player must be one the caller can see,
-or the whole request gets the unknown-code 404 before any rating or engine
-state is read, since the change and the scores would let someone work out a
-hidden rating. Made-up data only.
+Signed-in Accounts only. The answer is the caller's own change for one finished
+score: exactly the change the same real match then stores. Every player must be
+one the caller can see, or the whole request gets the unknown-code 404 before
+any rating or engine state is read, since the change and the scores would let
+someone work out a hidden rating. Made-up data only.
 """
 
 import logging
@@ -47,6 +46,11 @@ from apps.ratings.schemas import (
     RatingSimulationQuery,
 )
 from apps.ratings.services import LiveUpdateOutcome, update_ratings_for_match
+from apps.ratings.shown import (
+    shown_change,
+    shown_history_change,
+    with_rating_before,
+)
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.test_match_prediction_api import live_state, signed_in
 from apps.ratings.tests.test_rating_simulation_engine import (
@@ -69,11 +73,10 @@ PINNED_NOW = 1_800_000_000.0
 
 
 @pytest.fixture(autouse=True)
-def _enabled_and_clear_cache() -> Iterator[None]:
+def _clear_cache() -> Iterator[None]:
     # The throttles' counters live in the cache.
     cache.clear()
-    with override_settings(RATING_SIMULATIONS_ENABLED=True):
-        yield
+    yield
     cache.clear()
 
 
@@ -204,7 +207,7 @@ def test_the_change_is_the_one_the_real_match_then_stores(
         confirm=both,
         players=players,
         played_on=today,
-        games=((11, 7), (9, 11), (12, 10)),
+        games=((11, 2), (9, 11), (11, 3)),
     )
     assert real.match_type == match_type
     if match_format == MatchFormat.DOUBLES:
@@ -213,9 +216,9 @@ def test_the_change_is_the_one_the_real_match_then_stores(
     before = _stored_rows()
     me = players[side][0]
     other = Team.B if side == Team.A else Team.A
-    games = ["11-7", "9-11", "12-10"]
+    games = ["11-2", "9-11", "11-3"]
     if side == Team.B:
-        games = ["7-11", "11-9", "10-12"]
+        games = ["2-11", "11-9", "3-11"]
 
     response = ask(
         signed_in(me.account),
@@ -227,11 +230,12 @@ def test_the_change_is_the_one_the_real_match_then_stores(
     assert response.status_code == 200, response.json()
     assert _stored_rows() == before
     assert update_ratings_for_match(real.pk) == LiveUpdateOutcome.UPDATED
-    stored = RatingHistory.objects.get(
+    stored = with_rating_before(RatingHistory.objects.all()).get(
         match=real, player=me, rating_format=match_format.value
     )
     assert response.json()["outcome"] == "estimated"
-    assert response.json()["change"] == stored.delta != 0
+    # As the history sends it: the change of the shown ratings (ADR 0170).
+    assert response.json()["change"] == shown_history_change(stored) != 0
 
 
 def test_a_doubles_answer_holds_only_the_callers_change(
@@ -245,7 +249,9 @@ def test_a_doubles_answer_holds_only_the_callers_change(
     assert response["Cache-Control"] == (
         "max-age=0, no-cache, no-store, must-revalidate, private"
     )
-    real = engine.record(
+    me = str(four[0].public_code)
+    before = engine.player_summary(me, open_engine.RatingFormat.DOUBLES).rating
+    engine.record(
         engine_match(
             "real",
             _codes(four[:2]),
@@ -254,6 +260,7 @@ def test_a_doubles_answer_holds_only_the_callers_change(
             played_on=timezone.now().date(),
         )
     )
+    after = engine.player_summary(me, open_engine.RatingFormat.DOUBLES).rating
     # The whole body: no other player's change, rating, or date.
     assert response.json() == {
         "format": "doubles",
@@ -264,7 +271,7 @@ def test_a_doubles_answer_holds_only_the_callers_change(
         "best_of": 1,
         "games": [{"team": 11, "opponents": 0}],
         "outcome": "estimated",
-        "change": real.deltas[str(four[0].public_code)],
+        "change": shown_change(before, after, delta=None, params_version="v2"),
         "explanation": None,
         "unrated": [],
         "provisional": False,
@@ -749,38 +756,11 @@ def test_a_second_simulation_is_refused_at_once(
         assert simulations.simulate_score(account, query).outcome == "estimated"
 
 
-# Sign-in, the switch, and the throttle
+# Sign-in and the throttle
 
 
 def test_a_signed_out_request_gets_401(four: list[Player]) -> None:
     assert ask(Client(), params([four[0]], [four[2]])).status_code == 401
-
-
-@override_settings(
-    RATING_SIMULATIONS_ENABLED=False, API_RATING_SIMULATION_THROTTLE_PER_MINUTE=1
-)
-@pytest.mark.parametrize("signed", [True, False], ids=["signed-in", "signed-out"])
-def test_with_the_switch_off_every_request_gets_the_same_404(
-    four: list[Player], signed: bool
-) -> None:
-    client = signed_in(four[0].account) if signed else Client()
-
-    for values in (
-        params([four[0]], [four[2]]),
-        {"format": "mixed_doubles"},
-        params([four[0]], ("P-1234",)),
-        {},
-    ):
-        with CaptureQueriesContext(connection) as queries:
-            response = ask(client, values)
-        assert response.status_code == 404
-        assert response.json() == NOT_FOUND
-        # The session middleware reads the session for every request.
-        assert [
-            q["sql"]
-            for q in queries.captured_queries
-            if '"django_session"' not in q["sql"]
-        ] == []
 
 
 @pytest.mark.parametrize(

@@ -19,6 +19,7 @@ PARSER_MODULES: Final = (
     "apps.matches.partner_submissions",
     "apps.matches.schemas",
     "apps.matches.services",
+    "apps.matches.start_time",
     "apps.matches.submission_format",
     "apps.outbound_http.addresses",
     "apps.outbound_http.client",

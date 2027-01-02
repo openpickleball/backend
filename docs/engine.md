@@ -14,7 +14,7 @@ decision Q4's git pin in issue #1). Never install it from a git tag or from
 TestPyPI. `pyproject.toml` names the version:
 
 ```toml
-"openpickleball-engine==1.1.0",
+"openpickleball-engine==1.2.0",
 ```
 
 Since version 1.1.0, a player with only self-reported matches stays below 60
@@ -45,11 +45,11 @@ plain data. It does no rating math.
 - Every stored value goes through an explicit table. A value the table does not
   know raises `EngineMappingError`, which names the field.
 - `load_config()` loads the published parameter set that
-  `OPEN_ENGINE_PARAMETER_SET` in `config/settings.py` names (`v1`). It is a
-  fixed value in code, not an environment variable, because a new set needs a
-  full replay.
+  `OPEN_ENGINE_PARAMETER_SET` in `config/settings.py` names (`v2`, ADR 0178).
+  It is a fixed value in code, not an environment variable, because a new set
+  needs a full replay.
 - `replay_interval_days()` reads the loaded config's `replay_interval_days`
-  (7 in `v1`), the engine's published replay schedule. The daily
+  (7 in `v2`), the engine's published replay schedule. The daily
   `decay_reliability` task asks for a scheduled replay when the most recently
   created replay is that old, so inactive players' reliability moves forward
   (ADR 0060).
@@ -82,13 +82,35 @@ plain data. It does no rating math.
   changes this fails it.
 - `simulate_change()` answers a score simulation (#736, ADR 0160). It loads the
   engine snapshot into a new engine, records the made-up match there, and
-  returns one player's change. Nothing is saved. If a test in
+  returns one player's change, with that player's rating before and after it.
+  Nothing is saved. If a test in
   `test_rating_simulation_engine.py` fails after an upgrade, read ADR 0160
   again.
+- `shown_rating()` calls the engine's function of the same name, which gives
+  the rating to send for a stored one (#863, ADR 0170). Only
+  `apps/ratings/shown.py` calls it.
+
+## Shown ratings
+
+Parameter set `v2`, the one OPEN uses, can give a rating below 2.0. OPEN stores
+it as it is and sends the engine's shown rating instead, which is never below 2.0. The engine
+explains it under
+["The shown rating"](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#the-shown-rating).
+
+- `apps/ratings/shown.py` gives every rating and every change that OPEN sends.
+- The parameter set stored with each rating decides. A `v1` rating is sent as
+  it is stored.
+- A `v1` rating and a `v2` one are in different units. OPEN never compares
+  them or sends a change between the two: a recap, a webhook, and an email that
+  span the change leave out the old one. A rating history lists both, one after
+  another, and does not name the set. ADR 0178 has this and the other limits.
+- A later engine release that changes what `shown_rating` returns would move
+  the numbers people see with no replay. That needs a decision and a record of
+  its own (ADR 0170).
 
 ## New players and their opponents
 
-A new player's rating is uncertain. This is what engine 1.1.0 does with a
+A new player's rating is uncertain. This is what engine 1.2.0 does with a
 match between a new player and an established one (issue #51):
 
 - **The result counts the same.** It counts as much as one against an
@@ -100,23 +122,23 @@ match between a new player and an established one (issue #51):
   had the same rating and a long record.
 - **The other players' ratings do matter.** The engine judges a result
   against the ratings each side holds. A new player starts at the default
-  rating, so the first opponents of a strong newcomer are judged as if they
+  rating, 3.0 in `v2`, so the first opponents of a strong newcomer are judged as if they
   had played someone at the default.
 - **A replay does not look back.** It takes the matches in date order and
   uses the ratings held at each match. It does not judge an early match again
   from what later matches show about the new player.
 
-This section says "new player", not "provisional", because that word has two
-other meanings here: a rating from a live update between replays, and what
-the API tells apps to call a rating that is not established. OPEN's own
-rating card and emails do not use the word (ADR 0167).
+This section says "new player", not "provisional", because that word has one
+other meaning here: a rating from a live update between replays (the API's
+`provisional` field). OPEN's own rating card and emails do not use the word,
+and the API tells apps not to show it to players (ADR 0167).
 
 In the engine's code, the step is in
-[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_engine.py#L1401)
+[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.2.0/src/open_engine/_engine.py#L1401)
 and the uncertainty it reads is in
-[`player_k`](https://github.com/openpickleball/engine/blob/v1.1.0/src/open_engine/_math.py#L172).
+[`player_k`](https://github.com/openpickleball/engine/blob/v1.2.0/src/open_engine/_math.py#L214).
 The model document says the same under
-["K"](https://github.com/openpickleball/engine/blob/v1.1.0/docs/model.md#k).
+["K"](https://github.com/openpickleball/engine/blob/v1.2.0/docs/model.md#k).
 [openpickleball/engine#14](https://github.com/openpickleball/engine/issues/14)
 is where this came from: before it, a new opponent made an established player
 move more.
@@ -129,16 +151,42 @@ players need more than this is still open in issue #51.
 ## The rating spec version
 
 `OPEN_RATING_SPEC_VERSION` in `config/settings.py` names the
-openpickleball/rating-spec version the ratings follow. It is `1.0.0rc1`, a
-placeholder label: rating-spec has no tag or release yet. Every rating
-state, history row, and replay stores a spec version, by default this one (ADR
-0025). When rating-spec publishes its first tag, set the setting to that
-version, deploy, then run the recompute (`recompute_ratings`, below).
+openpickleball/rating-spec tag the ratings follow. It is `pilot-1`, a
+[pilot spec](https://github.com/openpickleball/rating-spec/tree/main/pilot),
+which is not an official version (ADR 0181). Every rating state, history row,
+and replay stores a spec version, by default this one (ADR 0025).
+
+A pilot spec names one engine version, one parameter set, which matches count,
+and the shown rating. So each of these needs the next pilot spec: an engine
+upgrade, a new parameter set, a change to which matches count, and a change to
+the shown rating.
+
+1. Publish it in rating-spec, and make its tag.
+2. Add it to `PUBLISHED_SPECS` in `scripts/check_rating_spec.py`, with its
+   tag's commit and the engine version, parameter set, and parameter
+   fingerprint its file names. Change the setting in the same pull request as
+   the method.
+3. Deploy, then run the recompute (`recompute_ratings`, below).
+
+When the governing board approves an official version, change the setting to
+that version in the same way.
+
+Two checks help keep this true. Neither sees a change to which matches count or
+to the shown rating when the engine and the set stay the same, so the author
+and the reviewer must look for one:
+
+- The test suite fails when the setting is not in `PUBLISHED_SPECS`, or when
+  the installed engine, the parameter set, or its fingerprint is not the one
+  that spec names.
+- `python3 scripts/check_rating_spec.py` fails when a recorded spec has no tag
+  in rating-spec, or the tag names another commit. CI runs it every day, on
+  every push to `main`, and when the script changes. It is not a required
+  check, because it depends on another repository.
 
 ## The engine version
 
 `apps.ratings.engine_adapter.engine_version()` returns the installed engine's
-version, such as `1.1.0`:
+version, such as `1.2.0`:
 
 ```bash
 uv run python manage.py shell -c "from apps.ratings.engine_adapter import engine_version; print(engine_version())"
@@ -167,6 +215,8 @@ leave it alone (`.github/dependabot.yml`): follow the steps below.
    decide whether `OPEN_ENGINE_PARAMETER_SET` moves to it (a full replay follows).
    A new set can change `replay_interval_days`, and with it how often the
    scheduled replay for reliability decay runs (ADR 0060).
+   If the set has other units, also look at everything that ADR 0178 lists
+   under "Consequences", such as the rating gap groups.
 2. Check that the PyPI release is the engine's tagged release before you
    install it. Each artifact on PyPI carries a publish attestation from the
    engine's release workflow; verify both against the engine repository:
@@ -189,6 +239,8 @@ leave it alone (`.github/dependabot.yml`): follow the steps below.
    that `uv.lock` names the new version, from `https://pypi.org/simple`, with
    the hashes PyPI lists, and update `EXPECTED_ENGINE_VERSION` in
    `apps/ratings/tests/test_engine_adapter.py`.
+   Also publish the next pilot spec and record it (see "The rating spec
+   version" above). Until then the test suite fails.
 4. Run the full test suite (`uv run pytest -n auto`) and fix what the new
    version breaks in the adapter, never by copying engine code.
 5. Run the backtest once under each version, each in its own environment.
@@ -204,14 +256,14 @@ leave it alone (`.github/dependabot.yml`): follow the steps below.
 
 The engine puts its own version in the config version. So after every engine
 release, the stored ratings and the stored snapshot belong to the old release
-until a full replay runs (ADR 0161). Until then:
+until a full replay runs (ADR 0161). The same is true after a change of
+`OPEN_ENGINE_PARAMETER_SET`, with or without a new engine release: read "the
+old release" below as "the old set". Until then:
 
 - Stored ratings and reliability stay the old release's values. So does each
   rating's reliability path (ADR 0163), whose `engine_version` names the old
   release.
-- When `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer 503 (ADR
-  0146). When it is off, they answer 404 as always. Score simulations do the
-  same under `RATING_SIMULATIONS_ENABLED` (ADR 0160).
+- Match predictions (ADR 0146) and score simulations (ADR 0160) answer 503.
 - The stored match updates (`ratings.MatchUpdate`, ADR 0162) stay the old
   release's too, and so is every answer that reads them, such as the rating
   change on a player's own matches (ADR 0166), a player's results against what their rating
@@ -223,10 +275,15 @@ until a full replay runs (ADR 0161). Until then:
   their own (ADR 0166). No rating change email
   goes out for it either, or for any other match that replay is the first to
   rate, unless it gives the player a first rating.
+- After a change of parameter set, one kind of match does not wait: when no
+  player in it has a stored rating from the old set in a rating format the match
+  updates, it is rated at once, under the new set, as any live update is. "What
+  can mix two parameter sets" below says what follows.
 - The weekly scheduled replay moves every rating too, if no match comes first.
 - Once the ratings have moved, a player's group standing (ADR 0168) says
   `unavailable` until the next monthly release of the community charts, because
-  the released chart is from the old version. That is not a fault.
+  the released chart is from the old version or the old set. That is not a
+  fault.
 
 The recompute moves every rating without waiting for a match. Run it by hand:
 
@@ -235,7 +292,14 @@ The recompute moves every rating without waiting for a match. Run it by hand:
 2. Open `GET /api/v1/status/ratings`. `engine_version` must name the new
    version. If `last_replay_config_version` still names the old one, or is
    null (no replay has run yet), go on. If it names the new one, a replay
-   already moved every rating, and you are done.
+   already moved every rating to the new engine. You are done only if the
+   release did not change the parameter set or the spec version. The status
+   does not show whether the ratings moved to either. It never names the set:
+   both versions above are the engine's, and they stay the same when only the
+   set or the spec version changes. Its `spec_version` is the setting, not what
+   the stored ratings hold. "Which set the ratings are from" below shows the
+   set. For a new spec version, go on: the dry run counts a rating stored under
+   the old one as changed.
 3. From a console on the `worker` component, run the dry run:
 
    `python manage.py recompute_ratings --dry-run --verbosity 2`
@@ -247,6 +311,7 @@ The recompute moves every rating without waiting for a match. Run it by hand:
    1.1.0, removed can be above 0: the same two teams now share one limit
    across the doubles formats, so a player loses a category rating when every
    match behind it is over that limit.
+   If the ledger has no counted match, every number is 0. Run step 4 anyway.
 4. Run the recompute:
 
    `python manage.py recompute_ratings`
@@ -254,19 +319,128 @@ The recompute moves every rating without waiting for a match. Run it by hand:
    still counts as changed if a match was rated since step 4, or if the date
    in UTC is a new one, because each rating stores its replay's date.
 6. Open the status again. The recompute worked when
-   `last_replay_config_version` names the new version. When
-   `MATCH_PREDICTIONS_ENABLED` is on, match predictions answer again too, and
-   so do score simulations when `RATING_SIMULATIONS_ENABLED` is on.
+   `last_replay_config_version` names the new version. Match predictions and
+   score simulations answer again too.
 
 Each rating gets one history row and one Audit Event from the first replay.
-When rating change emails are on, none goes out for a rating the player
-already had (ADR 0145). A `rating.updated` webhook
-goes out only where a value it shows changed.
+No rating change email goes out for a rating the player already had (ADR
+0145). A `rating.updated` webhook goes out only where a value it shows changed. After a
+change of parameter set, that is nearly every singles and doubles rating of a
+linked player, each with a null `old_rating` (ADR 0178). The spec version is
+one of those values. So the first replay under a new spec name sends one for
+every singles and doubles rating of every linked player, even when no number
+changed (ADR 0181).
 
 Running the recompute again is safe. If you go back to the old release, the
 same gap opens the other way, so run these steps on it too. Going back from
 1.1.0, created can be above 0 in the dry run: the category ratings that the
 shared limit removed come back.
+
+### What can mix two parameter sets
+
+After a change of `OPEN_ENGINE_PARAMETER_SET`, a match that is rated at once
+gives its players ratings under the new set, while the others are still on the
+old one. Until the recompute:
+
+- **An answer that reads current ratings can hold both.** That is any list,
+  order, or average over several players, and one player's ratings in several
+  formats. Only the data export names the set. Percentiles and the community rating charts
+  are the exception: they leave out provisional ratings, and a live update makes
+  a rating provisional.
+- **One player's matches in one format are never from both,** because a player
+  with a rating from the old set waits for the replay. But the highlights put
+  matches rated under the old set into rating gap groups by the new set's steps.
+
+The recompute clears all of it. What reads the rating history can still hold
+both after it, because history rows stay.
+
+### Which set the ratings are from
+
+From a console on the `worker` component. This only reads, and it names no
+player:
+
+```bash
+python manage.py shell -v 0 -c "from apps.ratings.models import RatingReplay, RatingState; print(RatingReplay.objects.order_by('-pk').values_list('params_version', 'parameter_fingerprint', 'config_version', 'matches_counted').first()); print(sorted(set(RatingState.objects.values_list('params_version', 'engine_version'))))"
+```
+
+The first line is the newest replay: its parameter set, the set's fingerprint,
+the engine version, and how many matches it counted. It is `None` when no
+replay ever ran. The second line lists each pair of parameter set and engine
+version that a stored rating has. It is `[]` when no rating is stored.
+
+### The release with parameter set `v2`
+
+One release holds engine 1.2.0, the shown ratings (#863), and parameter set
+`v2` (#881). It needs one recompute, not two. Do all of this before the pilot
+opens and before any match counts in production. Rating history is append-only,
+so a `v1` row would stay for good (ADR 0178).
+
+1. Deploy the release. Wait until the deployment is Active, so no process with
+   the old engine still runs.
+2. Open `GET /api/v1/status/ratings`. `engine_version` must be `1.2.0`, and
+   `spec_version` must be `pilot-1`. If `spec_version` is another value, stop.
+   Do not run the recompute, because it would store the old name for good (ADR
+   0181).
+   `last_rating_update_at` is null, because no rating has been stored under
+   `v2` yet. If it has a time, a match or a replay came first. Go on anyway.
+   `status` can say `delayed` until step 4 when matches have counted.
+3. From a console on the `worker` component, run the dry run:
+
+   `python manage.py recompute_ratings --dry-run --verbosity 2`
+
+   - **No match has counted** (so on 2026-12-29): matches considered and
+     counted are 0, and so are created, changed, removed, and unchanged. No
+     line per rating format follows.
+   - **Matches have counted:** every stored rating is under "changed", because
+     every number moves to the new units. Created and removed should be 0. If
+     created is not 0, a match counted after the last replay and waits for this
+     one. If removed is not 0, find out why before you go on, as in step 3
+     above. A rating that a match already gave under `v2` is "changed" too,
+     because each rating stores its replay's date.
+4. Run the recompute once, also when no match has counted. It then stores a
+   replay with no match, and the status shows that `v2` is ready:
+
+   `python manage.py recompute_ratings`
+5. Run the dry run again. Changed, created, and removed are 0. With no match,
+   unchanged is 0 too.
+6. Open the status again. `last_rating_update_at` is the time of step 4,
+   `last_replay_config_version` is `1.2.0`, and `last_replay_as_of` is today's
+   date in UTC. None of them names the parameter set.
+7. Run the command in "Which set the ratings are from". The first line must
+   start with `('v2', '90cd033631e6dc04', '1.2.0'`. The second must be `[]`, or
+   `[('v2', '1.2.0')]`.
+
+Match predictions and score simulations answer 503 from step 1 to step 4 when
+ratings are stored.
+
+What else you see when ratings were stored under `v1`:
+
+- A rating history, the player's own and the one partners read, keeps the `v1`
+  rows, with the `v2` rows after them. It looks like a jump, but only the units
+  changed. Nothing in the answer marks the place: it does not name the set, and
+  `delta` is null on every replay row.
+  The changes that others see on a player's matches come from the same rows.
+- A season or month recap that spans the change has no rating before it.
+- A rating change email that was waiting says only the new rating.
+- Group standing says `unavailable` until the next monthly release of the
+  community charts. The two prediction charts wait for 20 new matches, so they
+  can show `v1` chances for a while. The chances are in the same units.
+- The community charts `rating_spread`, `ratings_by_age`, and
+  `ratings_by_division` show `v1` ratings until their next release, weekly for
+  the first and monthly for the other two. The answer does not name the set, so
+  an app that marks a player's `v2` rating in one marks the wrong band. To take
+  one down sooner, run this for each, after step 4 and never before it, because
+  a chart can come back with the next daily run:
+
+  `python manage.py withdraw_community_chart rating_spread`
+
+  "No release has that chart." means there is nothing to take down.
+  [The runbook](runbook.md#a-community-chart-is-wrong-or-unsafe) says when each
+  comes back.
+
+Do not go back to a release from before #863 once a match has counted under
+`v2`. That release sends a stored rating as it is, so it can show one below 2.0:
+until its own recompute in the current ratings, and for good in the history.
 
 ### The first release with match updates and reliability paths
 

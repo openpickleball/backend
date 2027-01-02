@@ -36,7 +36,12 @@ from apps.matches.models import (
 from apps.matches.schemas import MatchOut
 from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
-from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
+from apps.ratings.schemas import (
+    SHOWN_CHANGE,
+    SHOWN_CHANGE_NULL,
+    RatingHistoryItemOut,
+    RatingOut,
+)
 
 FORMAT_VERSION: Final = "7"
 EXPORT_FILENAME: Final = "open-data-export.json"
@@ -208,6 +213,20 @@ class ExportSubmissionBatchOut(Schema):
     results_file: ExportResultsFileOut | None
 
 
+class ExportClubMembershipOut(Schema):
+    """One Club the player is in (#884), a Club that OPEN moderators took down
+    included."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    name: str
+    joined_at: datetime = Field(
+        description=(
+            "When the player joined. For a home club chosen before OPEN had "
+            "Club memberships, when OPEN added them."
+        )
+    )
+
+
 class ExportClubRoleOut(Schema):
     """One of the Account's Club Roles."""
 
@@ -376,12 +395,14 @@ class ExportOAuthRecordOut(Schema):
 
 class ExportLinkConsentOut(Schema):
     """The player's remembered consent to one Partner Application (#76,
-    ADR 0116): the scopes it may get without the consent page again."""
+    ADR 0116): the scopes it may get without the consent page again. An AI
+    assistant always shows the page again."""
 
     application: str = Field(description="The application's client_id.")
     scope: str = Field(description="The allowed scopes, sorted, space separated.")
     first_granted_at: datetime = Field(
-        description="When the player first allowed it since its current approval."
+        description="When the player first allowed it since its current approval; "
+        "for an AI assistant, when the player last allowed it."
     )
     granted_at: datetime = Field(description="When the player last allowed it.")
 
@@ -454,7 +475,9 @@ class ExportRatingHistoryItemOut(RatingHistoryItemOut, _RatingDetail):
     names the causing match, whatever its format or status."""
 
     match: str | None = Field(description="The causing match's OPEN Code.")
-    delta: float | None = Field(description="The change a live update made.")
+    delta: float | None = Field(
+        description=f"The change a live update made. {SHOWN_CHANGE} {SHOWN_CHANGE_NULL}"
+    )
 
 
 class ExportNotificationOut(Schema):
@@ -491,7 +514,8 @@ class ExportAuditEventOut(Schema):
 
     ``before`` and ``after`` appear only when the target is one of the
     Account's own records (the Account, its Player and privacy row, its
-    ratings, and its agreement rows), without row ids. The reason is
+    ratings, and its agreement rows), without row ids. The rating in a
+    ``rating.change`` event is the one shown to you. The reason is
     never included.
     """
 
@@ -543,6 +567,7 @@ class DataExportOut(Schema):
     ratings: dict[RatingFormat, ExportRatingOut]
     rating_history: list[ExportRatingHistoryItemOut]
     organizer_memberships: list[OrganizerMembershipOut]
+    club_memberships: list[ExportClubMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
     club_reports: list[ExportClubReportOut]

@@ -1,9 +1,9 @@
-"""How a stored rating is shown as text, wherever the backend shows one.
+"""How a rating is written as text, wherever the backend shows one.
 
 The rating card (``apps.embed``) and the rating change email (#58)
-use these, so both show the same number and word as the OPEN app. They only
-format values the engine gave and the backend stored: nothing here computes
-a rating (hard rule 2).
+use these, so both show the same number and word as the OPEN app. Pass the
+shown rating (``apps.ratings.shown``, ADR 0170). They only format it: nothing
+here computes a rating (hard rule 2).
 """
 
 from decimal import ROUND_HALF_UP, Decimal

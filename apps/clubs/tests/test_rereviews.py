@@ -2,7 +2,7 @@
 
 A verified Organizer, trial included, goes back into the moderators'
 review queue when an admin member is added through self-service (an
-accepted admin invite or a promotion to admin), or when the daily task
+accepted admin invite or a promotion to admin), or when the flag check
 counts ``ORGANIZER_REREVIEW_FLAG_COUNT`` unusual submission flags on its
 Events' matches in the window. At most one is open per Organizer. A
 moderator clears it with a reason; an unverify closes it. A re-review
@@ -201,6 +201,8 @@ def test_a_promotion_on_an_unverified_organizer_opens_none() -> None:
 
 
 def test_a_second_trigger_while_one_is_open_adds_nothing() -> None:
+    """No second Re-review and no second open event. Flags only store their
+    count on this one (``test_rereview_later_flags.py``)."""
     organizer = verified_organizer()
     admin = _admin_of(organizer)
     first, second = _account(), _account()

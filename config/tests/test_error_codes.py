@@ -84,6 +84,25 @@ def test_invalid_grant_names_a_fallback_when_the_stored_token_is_refused() -> No
     assert "active, or used" not in entry.meaning
 
 
+@pytest.mark.parametrize("table", [API_ERROR_CODES, TOKEN_ERROR_CODES])
+def test_an_outage_says_to_wait_and_how_not_to_submit_twice(
+    table: tuple[ErrorCode, ...],
+) -> None:
+    (entry,) = [e for e in table if e.code == "unavailable"]
+
+    assert (entry.status, entry.retry) == (503, Retry.AFTER_WAIT)
+    assert "Retry-After" in entry.action
+    # The page is public: it never says what OPEN runs on (ADR 0112).
+    text = f"{entry.meaning} {entry.action}".lower()
+    assert not any(word in text for word in ("valkey", "redis", "cache"))
+
+
+def test_a_match_sent_again_after_an_outage_keeps_its_external_id() -> None:
+    (entry,) = [e for e in API_ERROR_CODES if e.code == "unavailable"]
+
+    assert "same `external_id`" in entry.action
+
+
 def _operations() -> list[Operation]:
     return [
         operation
@@ -178,11 +197,16 @@ def _constants(tree: ast.Module) -> dict[str, str]:
 
 def _field_codes(tree: ast.Module) -> set[str]:
     """Field codes: ``MatchIssue``'s second argument,
-    ``PydanticCustomError``'s first, ``_refused``'s second (each a literal
-    or a module-level constant), the ``type`` of a dict error item with a
+    ``PydanticCustomError``'s and ``StartTimeError``'s first,
+    ``_refused``'s second (each a literal or a module-level constant), the ``type`` of a dict error item with a
     ``loc``, a str assigned to ``code``, and the first item of a returned
     tuple that starts with a str (a ``(code, message)`` pair)."""
-    positions = {"MatchIssue": 1, "PydanticCustomError": 0, "_refused": 1}
+    positions = {
+        "MatchIssue": 1,
+        "PydanticCustomError": 0,
+        "StartTimeError": 0,
+        "_refused": 1,
+    }
     constants = _constants(tree)
 
     def text(node: ast.AST) -> str | None:
@@ -296,6 +320,7 @@ def test_field_code_scan_is_not_vacuous() -> None:
         "reason_required",
         "missing",
         "too_short",
+        "utc_offset_required",
     } <= found
 
 

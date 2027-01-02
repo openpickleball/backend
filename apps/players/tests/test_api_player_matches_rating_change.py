@@ -5,8 +5,8 @@ the listed player's own change, in singles for a singles match and in
 overall doubles for every doubles match. Others, and the player's preview,
 get their live update row for the match, as their rating history stores it
 (ADR 0156). The player gets the newest calculation (ADR 0166). Never the
-viewer's, never computed (hard rule 2). Anyone but the player gets null when another player in the
-match has an inactive Account. Made-up data only.
+viewer's. Under set ``v1`` it is the stored delta (ADR 0170). Anyone but the
+player gets null when another player in the match has an inactive Account. Made-up data only.
 """
 
 from collections.abc import Iterator

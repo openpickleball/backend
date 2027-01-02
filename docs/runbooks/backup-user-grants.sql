@@ -1,6 +1,6 @@
 -- Read-only access for the off-platform backup user (issue #67, ADR 0089).
 --
--- The off-platform backup job runs in a separate DigitalOcean account
+-- The off-platform backup job runs in a DigitalOcean team of its own
 -- and connects to production as the backup user (open_backup) to run
 -- pg_dump. The owner (open, the migration user) owns every table. This
 -- file gives the backup user only what pg_dump reads:

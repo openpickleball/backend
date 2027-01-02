@@ -26,6 +26,7 @@ from apps.clubs.models import MemberRole
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.matches.tests.factories import direct_application
+from apps.operations.tests.queue_records import sample_the_queues
 from apps.partners.admin import (
     BLANK_CLEAR_REASON,
     NO_OPEN_REVIEW,
@@ -434,8 +435,9 @@ def test_the_operations_page_counts_open_reviews() -> None:
     _clear(_client(_moderator()), [_review()])
     activity = reverse("admin:operations_tab", args=["activity"])
     staff: User = UserFactory.create(is_staff=True)
+    sample_the_queues()
     # The count needs the permission of its list (ADR 0165).
-    assert _client(staff).get(activity).status_code == 403
+    assert "App reviews" not in _get(_client(staff), activity)
 
     html = _get(_client(_moderator()), activity)
 
@@ -444,4 +446,4 @@ def test_the_operations_page_counts_open_reviews() -> None:
     )
     assert found
     section = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", found.group(1)))
-    assert "Open app reviews 2" in section
+    assert re.search(r"App reviews 2 waiting, .*days: 1, too few", section)

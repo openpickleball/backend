@@ -1,7 +1,7 @@
 """The off-platform backup's Droplet setup and its image (#67, ADR 0089).
 
-`backup/droplet/` sets up the smallest Droplet in the separate backup
-account: a systemd timer runs a wrapper daily, and the wrapper runs the
+`backup/droplet/` sets up the smallest Droplet in the backup
+team: a systemd timer runs a wrapper daily, and the wrapper runs the
 image `backup/Dockerfile` builds. The settings live only on the Droplet,
 in root-only files the wrapper reads. Production holds no bucket
 credential and no backup setting.
@@ -25,6 +25,8 @@ WRAPPER = DROPLET_DIR / "run-backup.sh"
 SETUP = DROPLET_DIR / "setup.sh"
 ENV_EXAMPLE = DROPLET_DIR / "backup.env.example"
 DOCKERFILE = BACKUP_DIR / "Dockerfile"
+CHECK_IMAGE = BACKUP_DIR / "check-image.sh"
+CI = BASE_DIR / ".github" / "workflows" / "ci.yml"
 PRODUCTION_SPEC = BASE_DIR / ".do" / "production.yaml"
 DOCKERIGNORE = BASE_DIR / ".dockerignore"
 DEPENDABOT = BASE_DIR / ".github" / "dependabot.yml"
@@ -49,6 +51,7 @@ SETTINGS = {
 # Made-up values for the wrapper's tests. None is a real secret.
 FAKE_PASSWORD = "made-up-password-7f3a"
 FAKE_SECRET_KEY = "made-up-secret-key-91bc"
+FAKE_RECIPIENT = "age1pq1" + "q" * 1952
 FAKE_CA = (
     "-----BEGIN CERTIFICATE-----\n"
     "TUFERS1VUC1DQS1GT1ItVEVTVFMtT05MWQ==\n"
@@ -133,7 +136,8 @@ def droplet(tmp_path: Path) -> dict[str, Path]:
     env_file.write_text(
         f"BACKUP_DATABASE_URL=postgresql://open_backup:{FAKE_PASSWORD}"
         "@db.example.test:25060/open?sslmode=require\n"
-        f"BACKUP_S3_SECRET_ACCESS_KEY={FAKE_SECRET_KEY}\n",
+        f"BACKUP_S3_SECRET_ACCESS_KEY={FAKE_SECRET_KEY}\n"
+        f"BACKUP_AGE_RECIPIENT={FAKE_RECIPIENT}\n",
         encoding="utf-8",
     )
     ca_file = config / "ca.pem"
@@ -207,7 +211,7 @@ def test_the_wrapper_runs_the_local_image_with_no_secret_on_the_command_line(
         "open-backup:current",
     ]
     joined = "\n".join(argv)
-    for secret in (FAKE_PASSWORD, FAKE_SECRET_KEY, "BEGIN CERTIFICATE"):
+    for secret in (FAKE_PASSWORD, FAKE_SECRET_KEY, FAKE_RECIPIENT, "BEGIN CERTIFICATE"):
         assert secret not in joined, secret
 
 
@@ -358,7 +362,7 @@ def test_setup_installs_the_wrapper_units_and_image_and_writes_no_secret() -> No
 
 
 def test_the_scripts_are_executable_in_git() -> None:
-    for path in (WRAPPER, SETUP):
+    for path in (WRAPPER, SETUP, CHECK_IMAGE):
         assert path.stat().st_mode & stat.S_IXUSR, path
 
 
@@ -373,7 +377,12 @@ def test_the_backup_directory_holds_no_address_or_value() -> None:
         assert not ipv4.findall(text), path
         assert not email.findall(text), path
         assert "-----BEGIN" not in text, path
-        assert not re.search(r"age1[02-9ac-hj-np-z]{58}", text), path
+        # An age key of either kind (X25519 or post-quantum), public or
+        # private. Keys for a check are made when it runs.
+        assert not re.search(r"age1(?:[a-z]+1)?[02-9ac-hj-np-z]{20}", text), path
+        assert not re.search(r"AGE-SECRET-KEY-(?:PQ-)?1[02-9AC-HJ-NP-Z]{20}", text), (
+            path
+        )
 
 
 def test_no_app_platform_spec_for_the_backup_remains() -> None:
@@ -434,13 +443,51 @@ def test_the_image_is_pinned_and_holds_only_the_script() -> None:
     assert copies == ["COPY scripts/offsite_backup.py /opt/offsite-backup/"]
 
 
-def test_the_image_installs_age_and_python_without_recommends() -> None:
+def test_the_image_installs_python_without_recommends() -> None:
     (install,) = [line for line in _instructions() if "apt-get install" in line]
 
     assert "--no-install-recommends" in install
-    for package in ("age", "python3", "ca-certificates"):
+    for package in ("python3", "ca-certificates"):
         assert re.search(rf"\s{re.escape(package)}(\s|$)", install), package
+    # Debian's age is too old to know post-quantum keys.
+    assert not re.search(r"\sage(\s|$)", install)
     assert "rm -rf /var/lib/apt/lists/*" in install
+
+
+def test_the_image_installs_a_pinned_age_that_knows_post_quantum_keys() -> None:
+    instructions = _instructions()
+
+    (version,) = [
+        line.removeprefix("ARG AGE_VERSION=")
+        for line in instructions
+        if line.startswith("ARG ")
+    ]
+    assert tuple(int(part) for part in version.split(".")) >= (1, 3, 0)
+    (install,) = [line for line in instructions if "FiloSottile/age" in line]
+    assert install.startswith("RUN ")
+    assert (
+        "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/"
+        in install
+    )
+    # One checksum for each architecture, and any other one stops the build.
+    checksums = dict(re.findall(r"\b(amd64|arm64)\) sha256=([0-9a-f]{64}) ", install))
+    assert set(checksums) == {"amd64", "arm64"}
+    assert len(set(checksums.values())) == 2
+    assert re.search(r"\*\) echo [^;]+; exit 1 ;;", install)
+    assert "sha256sum -c" in install
+    assert install.index("sha256sum -c") < install.index("tar ")
+
+
+def test_the_image_builds_with_dockers_legacy_builder() -> None:
+    # The Droplet has docker.io without buildx, so `docker build` there is
+    # the legacy builder, which knows none of these.
+    instructions = _instructions()
+
+    for line in instructions:
+        assert "--checksum" not in line
+        assert "--mount" not in line
+        assert "<<" not in line
+        assert not re.match(r"(COPY|ADD) .*--(link|chmod|parents|exclude)", line)
 
 
 def test_the_image_runs_the_script_as_postgres() -> None:
@@ -451,6 +498,22 @@ def test_the_image_runs_the_script_as_postgres() -> None:
         'ENTRYPOINT ["python3", "/opt/offsite-backup/offsite_backup.py"]',
     ]
     assert not [line for line in instructions if line.startswith(("CMD ", "ENV "))]
+
+
+def test_the_image_check_is_posix_sh_and_ci_runs_it() -> None:
+    assert CHECK_IMAGE.read_text(encoding="utf-8").splitlines()[0] == "#!/bin/sh"
+    assert "set -eu" in _code_lines(CHECK_IMAGE)
+    subprocess.run(["/bin/sh", "-n", str(CHECK_IMAGE)], check=True, timeout=30)
+
+    steps = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["image"]["steps"]
+    commands = [step.get("run", "") for step in steps]
+    (build,) = [
+        index for index, run in enumerate(commands) if "-f backup/Dockerfile" in run
+    ]
+    check = commands.index("sh backup/check-image.sh")
+    # The check, like the wrapper it runs, names the Droplet's own tag.
+    assert "-t open-backup:current" in commands[build]
+    assert build < check
 
 
 def test_the_build_context_allows_only_the_backup_script_from_scripts() -> None:

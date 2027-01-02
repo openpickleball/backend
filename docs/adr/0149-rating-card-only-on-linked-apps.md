@@ -15,8 +15,11 @@
 - Amends: [ADR 0115](0115-log-in-with-open.md) (the consent text for `ratings:read` says the app can show the player's rating card on the websites it registered with OPEN)
 - Amends: [ADR 0116](0116-remembered-link-consent.md) (a Link Consent that holds `ratings:read` also allows the app's rating cards of that player)
 - Amends: [ADR 0117](0117-player-removes-a-linked-app.md) (removing a Linked App also stops its rating cards of that player)
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `RATING_CARDS_ENABLED` is gone and the cards are always on)
 
 This answers the first task of issue #717. It records the project owner's decision of 2026-12-19 (openpickleball/frontend#754, #95). It was built in #717, with `RATING_CARDS_ENABLED` off.
+
+Amended in place on 2026-12-29, by the owner's decision on #711: the pilot reset is withdrawn ([ADR 0152](0152-pilot-reset-recreates-the-database.md)) and Accounts stay, so it is no longer a reason in point 9. The reason is now that no player consented to the old text.
 
 ## Context
 
@@ -116,7 +119,7 @@ Everyone else gets the neutral card of ADR 0140, "Rating not available". This re
 **9. The player is told on the consent screen.**
 
 - The consent text for `ratings:read` (`CONSENT_DESCRIPTIONS` in `apps/partners/scopes.py`) changes from "See OPEN ratings, yours included, as any partner can." to "See OPEN ratings, yours included, and show your rating card on the websites it registered with OPEN."
-- A player who linked an app before this change keeps their Link Consent, and is not asked again. There are no real players yet. The pilot reset (#711) erases every Account before the pilot opens. And `RATING_CARDS_ENABLED` stays off until a Privacy Policy version that describes the card is live (point 10).
+- A player who linked an app before this change keeps their Link Consent, and is not asked again. No player consented to the old text: v0.3.0, tagged on 2026-12-27, has the new one, and the owner said on 2026-12-28 that production had no users (#711).
 - If real players exist when the build ships, this point must be decided again before it ships. The plain option then is to count only Link Consents given after the new consent text.
 
 ### Off until the Privacy Policy lists it
@@ -169,7 +172,7 @@ In "Cookies and browser storage", under a new heading "On partner websites":
 - **A player's token in the card address.** It would put the player's own access in a page that whoever the app lets see it can read, and the app shows cards when the player is not there.
 - **Changing the v1 address in place.** It names only a player, so it cannot know the app. A new version keeps the v1 contract honest.
 - **`frame-ancestors` from the redirect URIs.** The sign-in host is often not the page host, and a redirect URI means something else.
-- **Asking every player who linked before the change again.** No real player exists yet, and the pilot reset erases every Account (point 9).
+- **Asking every player who linked before the change again.** No player consented to the old text (point 9).
 - **An on or off setting.** The owner decided there is none.
 
 ## The work in #717

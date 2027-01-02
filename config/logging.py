@@ -16,14 +16,18 @@ Logs must never hold personal data or secrets (ADR 0009):
   record's own exception or its text, and the ``exc`` argument of
   Celery's task lines become the exception's class name; any other text
   a library puts in a message is only scrubbed;
-- ``QueryStringFilter`` drops query strings from ``django.server`` lines
-  (and gunicorn's error log, ``config/gunicorn_logging.py``);
+- ``QueryStringFilter`` drops query strings from ``django.server`` lines,
+  from Django's CSRF lines (a refused Referer), and from gunicorn's error
+  log (``config/gunicorn_logging.py``);
 - the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``,
   and a Log in with OPEN consent handle (#75) or a rating card's token
   (#717) in a path is filtered.
 
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
 the task context from the Celery signal receivers in ``config/celery.py``.
+A Sentry log holds the same message and the same fields, except ``time``
+and ``stack`` (#956, ADR 0183): ``SafeRecordFilter`` and the formatter
+share the code that makes them.
 Nothing here loads Django settings: gunicorn's master imports this module
 through ``gunicorn.conf.py``. The admin path is read only from settings
 Django has already loaded.
@@ -38,9 +42,9 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TextIO
+from typing import Final, TextIO
 
-from config.sentry import FILTERED, scrub_text, without_path_tokens
+from config.sentry import FILTERED, scrub_text
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,8 @@ request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 task_context: ContextVar[TaskContext | None] = ContextVar("task_context", default=None)
 
 _QUERY = re.compile(r"\?\S*")
+# The text of a Sentry log whose record could not be read.
+UNREADABLE: Final = "[unreadable log record]"
 
 
 class JsonFormatter(logging.Formatter):
@@ -70,30 +76,99 @@ class JsonFormatter(logging.Formatter):
             ),
             "level": record.levelname,
             "logger": record.name,
-            "message": scrub_text(
-                without_path_tokens(_without_admin_path(_message(record)))
-            ),
+            "message": safe_message(record),
+            **context_fields(record),
         }
-        current_request = request_id.get()
-        if current_request:
-            entry["request_id"] = current_request
-        task = task_context.get()
-        if task is not None:
-            entry["task_name"] = task.task_name
-            entry["task_id"] = task.task_id
-            if task.queue:
-                entry["queue"] = task.queue
-        status_code = getattr(record, "status_code", None)
-        if isinstance(status_code, int) and not isinstance(status_code, bool):
-            entry["status_code"] = status_code
         if record.exc_info and record.exc_info[0] is not None:
-            exc_type, _, tb = record.exc_info
-            entry["exc_type"] = exc_type.__name__
             entry["stack"] = [
                 f"{frame.filename}:{frame.lineno} in {frame.name}"
-                for frame in traceback.extract_tb(tb)
+                for frame in traceback.extract_tb(record.exc_info[2])
             ]
         return json.dumps(entry)
+
+
+def safe_message(record: logging.LogRecord) -> str:
+    """The record's message without exception text, the private admin path,
+    path tokens, emails, tokens, secrets, and IP addresses. The runtime line
+    of a record has it, and so does its Sentry log: ``SafeRecordFilter`` and
+    ``config.sentry.before_send_log`` each do one half of it."""
+    return scrub_text(_message(record))
+
+
+def context_fields(record: logging.LogRecord) -> dict[str, str | int]:
+    """The request or task a record was logged in, its status code, and its
+    exception's class, each only when there is one. The runtime line and the
+    Sentry log of a record both hold them. ``config.sentry`` names the same
+    fields in ``_KEPT_LOG_ATTRIBUTES``, so a new one goes in both."""
+    fields: dict[str, str | int] = {}
+    current_request = request_id.get()
+    if current_request:
+        fields["request_id"] = current_request
+    task = task_context.get()
+    if task is not None:
+        fields["task_name"] = task.task_name
+        fields["task_id"] = task.task_id
+        if task.queue:
+            fields["queue"] = task.queue
+    status_code = getattr(record, "status_code", None)
+    if isinstance(status_code, int) and not isinstance(status_code, bool):
+        fields["status_code"] = status_code
+    if record.exc_info and record.exc_info[0] is not None:
+        fields["exc_type"] = record.exc_info[0].__name__
+    return fields
+
+
+class SafeRecordFilter(logging.Filter):
+    """Gives its handler a new record with only what a runtime line may hold
+    (#956, ADR 0183): the message, the context fields, and where and when the
+    record was made.
+
+    The message is not finished here. Emails, tokens, secrets, IP addresses,
+    consent handles, rating card tokens, and the admin path are still in it.
+    ``config.sentry.before_send_log`` removes them all with ``scrub_text``,
+    which must run once: on its own output it can remove more. So never use
+    this filter without that hook.
+
+    It is for Sentry's logs handler (``config.sentry.init_sentry``), which
+    reads a record's arguments, extras, and exception. A handler's filter may
+    return another record, which only that handler gets. The given record
+    never changes, since Sentry's events and breadcrumbs read it next.
+    """
+
+    _KEPT = frozenset(
+        {
+            "name",
+            "levelno",
+            "levelname",
+            "pathname",
+            "filename",
+            "module",
+            "lineno",
+            "funcName",
+            "created",
+            "msecs",
+            "relativeCreated",
+            "thread",
+            "threadName",
+            "process",
+            "processName",
+        }
+    )
+
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord:
+        fields: dict[str, str | int]
+        try:
+            message, fields = _message(record), context_fields(record)
+        except Exception:
+            # Sentry calls its handler outside its own error capture, so an
+            # error here would reach the code that logged. Nothing of such a
+            # record can be trusted to be safe, so a fixed text stands in.
+            message, fields = UNREADABLE, {}
+        kept = {
+            name: value for name, value in vars(record).items() if name in self._KEPT
+        }
+        # An attribute the record lacks keeps makeLogRecord's own default.
+        return logging.makeLogRecord({**kept, "msg": message, **fields})
 
 
 class _ClassName(str):
@@ -105,8 +180,8 @@ class _ClassName(str):
 
 def _message(record: logging.LogRecord) -> str:
     """The formatted message, built as ``LogRecord.getMessage`` builds it
-    but without changing the record (other handlers, Sentry's included,
-    still see it whole).
+    but without changing the record: other handlers, such as Sentry's for
+    events and breadcrumbs, still see it whole.
 
     Exceptions are replaced before formatting, so no exception text gets
     in and the rest of the message stays as written: an argument that is
@@ -176,33 +251,6 @@ def _exception_name(value: object, record: logging.LogRecord) -> str:
     return FILTERED
 
 
-def _without_admin_path(message: str) -> str:
-    """The message with the private admin path (``ADMIN_URL``, ADR 0045)
-    replaced by ``/[admin]``.
-
-    Settings are read only once Django has loaded them: gunicorn's master
-    imports this module and formats its own lines before any settings
-    exist, and reading them here must never load them.
-    """
-    from django.conf import settings
-    from django.core.exceptions import ImproperlyConfigured
-
-    try:
-        if not settings.configured:
-            return message
-        admin_url = str(getattr(settings, "ADMIN_URL", "") or "")
-    except (ImproperlyConfigured, AttributeError):
-        return message
-    stem = admin_url.strip("/")
-    if not stem:
-        return message
-    # Django routes paths case-sensitively, but a 404 can still spell the
-    # admin path in another case.
-    return re.sub(
-        rf"/{re.escape(stem)}(?![\w-])", "/[admin]", message, flags=re.IGNORECASE
-    )
-
-
 class StdoutHandler(logging.StreamHandler[TextIO]):
     """A stream handler that writes to whatever ``sys.stdout`` is now.
 
@@ -224,7 +272,7 @@ class StdoutHandler(logging.StreamHandler[TextIO]):
 
 
 class QueryStringFilter(logging.Filter):
-    """Drop query strings from a record's message (``django.server``).
+    """Drop query strings from a record's message.
 
     ``_message`` never raises, so neither does this filter.
     """

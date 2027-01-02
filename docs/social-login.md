@@ -75,7 +75,7 @@ The tests never contact Google and need no credentials.
 ## Turn it on in production
 
 1. In the live app spec, add the three variables at app level, scope `RUN_TIME`, with `GOOGLE_SECRET` as an encrypted secret. Apply them in one change, since settings refuse a half-set provider. To do it in two steps, set both credentials first and `GOOGLE_LOGIN_ENABLED=true` last.
-2. Check that `.do/production.yaml` still matches: it holds the flag and the client id with their values, and `GOOGLE_SECRET` as a secret with no value. The deploy workflow uses the live spec, not this file (see [App Platform](../README.md#app-platform)). `config/tests/test_app_spec.py` pins the values, so change a new client id in both.
+2. Check that `.do/production.yaml` still matches: it holds the flag and the client id with their values, and `GOOGLE_SECRET` as a secret with no value. The deploy workflow uses the live spec, not this file (see [App Platform](deployment.md#app-platform)). `config/tests/test_app_spec.py` pins the values, so change a new client id in both.
 3. Check `https://app.openpb.org/_allauth/browser/v1/config`: the list of providers names `google`.
 4. Try a sign-up, a sign-in, and a cancelled sign-in. A sign-in that completes also shows that Google accepted the PKCE exchange.
 
@@ -95,7 +95,7 @@ Set `GOOGLE_LOGIN_ENABLED` to `false`. The credentials can stay.
 - Google shows `deleted_client`: the client was deleted, perhaps for lack of use. Create a new one, and set both credentials.
 - The PWA gets `error=cancelled`: the player cancelled at Google.
 - The PWA gets `error=rate_limited`: more than 30 provider sign-ins came back from one IP address in a minute. OPEN sent nothing to Google for this one. Wait a minute, then try again.
-- The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another. So is a page reloaded while signing in, or a session that ended meanwhile, such as by a sign-out in another tab or a password change on another device: start again.
+- The PWA gets `error=unknown` after Google's page: the exchange with Google failed. A wrong `GOOGLE_SECRET` is one cause. A sign-in finished in another browser, or more than 10 minutes after it began, is another. So is a page reloaded while signing in, or a session that ended meanwhile, such as by a sign-out in another tab or a password change on another device: start again. Or Valkey did not answer: the runtime log then has "The cache did not answer" (runbook, [Common causes](runbook.md#common-causes)).
 - The PWA gets `error=permission_denied`: a connect had no signed-in session, or the Account can no longer use it. The same happens when that Google account was connected or disconnected at the same moment. Sign in, then try again.
 - The PWA gets `error=reauthentication_required`: a connect needs a recent reauthentication. The player reauthenticates, then connects again.
 - The PWA gets `error=connected_other`: another Account already has that Google account.
@@ -185,8 +185,8 @@ Create a separate test app, so the production secret is on no developer's machin
 
 1. In the live app spec, add the three variables at app level, scope `RUN_TIME`, with `FACEBOOK_SECRET` as an encrypted secret. Apply them in one change, or set both credentials first and `FACEBOOK_LOGIN_ENABLED=true` last.
 2. Bring `.do/production.yaml` in line in a pull request: the flag and the App ID with their values, and `FACEBOOK_SECRET` declared as a secret with no value. In the same pull request, change:
-   - The Production column of the three rows in the README's table.
-   - The two lists of secrets set in the console: the comment at the top of `.do/production.yaml`, and the README paragraph that starts "The spec holds no secret values".
+   - The Production column of the three rows in `docs/environment-variables.md`.
+   - The two lists of secrets set in the console: the comment at the top of `.do/production.yaml`, and the paragraph in `docs/deployment.md` that starts "The spec holds no secret values".
    - `config/tests/test_app_spec.py`: the flag and the App ID in `LITERALS`, `FACEBOOK_SECRET` in `SECRETS`, and a made-up `FACEBOOK_SECRET` in `_bound_env`.
    - The test that keeps Facebook out of the file: remove `test_the_production_spec_does_not_turn_facebook_on` from `apps/accounts/tests/test_social_facebook.py`.
 3. Check `https://app.openpb.org/_allauth/browser/v1/config`: the list of providers names `facebook`.
@@ -216,6 +216,6 @@ The `error` values in [Troubleshooting](#troubleshooting) mean the same with Fac
 
 - Facebook refuses the redirect URI: it is not in Valid OAuth Redirect URIs exactly. Compare the scheme, host, path, and trailing slash.
 - Only people with a role on the app can sign in: the app is not live, or the two permissions have only Standard Access.
-- The PWA gets `error=unknown` for every player: the App Secret is wrong, Meta ended the app's access, or Meta now answers with a newer Graph API version that changed something.
+- The PWA gets `error=unknown` for every player: the App Secret is wrong, Meta ended the app's access, or Meta now answers with a newer Graph API version that changed something. Or Valkey did not answer: the runtime log then has "The cache did not answer" (runbook, [Common causes](runbook.md#common-causes)).
 - A connected player gets the signup form: the Meta app was replaced, or the player used another Facebook account.
 - The app does not start and names a `FACEBOOK_` variable: one credential is missing, or the flag is on without both.

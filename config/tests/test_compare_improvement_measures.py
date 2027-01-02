@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from pathlib import Path
 
+import open_engine
 import pytest
 from django.conf import settings
 from open_engine import Match, MatchType, RatingFormat
@@ -23,7 +24,7 @@ from scripts.compare_improvement_measures import Person, Played, Row, World
 SINGLES = RatingFormat.SINGLES
 DOUBLES = RatingFormat.DOUBLES
 TINY = 24
-PERSON = Person("P000", start=3.5, change=0.0, rate=52, join=0, partner=None)
+PERSON = Person("P000", start=3.0, change=0.0, rate=52, join=0, partner=None)
 
 
 def world(rating_format: RatingFormat = DOUBLES, pool: str = "mixed") -> World:
@@ -47,6 +48,20 @@ def test_the_parameter_set_is_the_one_open_uses() -> None:
     assert compare.CONFIG.params_version == settings.OPEN_ENGINE_PARAMETER_SET
 
 
+def test_a_made_up_pool_starts_where_the_engine_starts() -> None:
+    assert compare.CONFIG.default_rating == compare.START_MEAN
+
+
+def test_the_true_changes_are_as_large_as_the_page_says() -> None:
+    """An even player who improves this much wins 64% or 76% of the points."""
+    shares = [
+        open_engine.expected_point_share(3.0 + change, 3.0, compare.SCALE)
+        for change in (compare.CLEAR, compare.LARGE)
+    ]
+
+    assert shares == pytest.approx([0.64, 0.76], abs=0.005)
+
+
 @pytest.mark.parametrize("rating_format", [SINGLES, DOUBLES])
 def test_the_same_seed_gives_the_same_matches(rating_format: RatingFormat) -> None:
     _, matches = played(world(rating_format))
@@ -64,29 +79,29 @@ def test_a_pool_that_improves_together_plays_the_same_matches(
 
 
 def test_skill_changes_through_the_window() -> None:
-    person = replace(PERSON, change=0.5)
+    person = replace(PERSON, change=1.14)
 
     weeks = (0, 52, 78, 104)
     assert [compare.true_skill(person, week, "mixed") for week in weeks] == [
-        3.5,
-        3.5,
-        3.75,
-        4.0,
+        3.0,
+        3.0,
+        3.57,
+        pytest.approx(4.14),
     ]
     assert [compare.true_skill(person, week, "lifted") for week in weeks] == [
-        3.5,
-        3.5,
-        4.0,
-        4.5,
+        3.0,
+        3.0,
+        pytest.approx(4.14),
+        pytest.approx(5.28),
     ]
 
 
 def test_newcomers_to_a_rising_pool_arrive_at_the_old_level() -> None:
     newcomer = replace(PERSON, join=78)
 
-    assert compare.true_skill(PERSON, 78, "rising") == 3.75
-    assert compare.true_skill(newcomer, 78, "rising") == 3.5
-    assert compare.true_skill(newcomer, 104, "rising") == 3.75
+    assert compare.true_skill(PERSON, 78, "rising") == 3.57
+    assert compare.true_skill(newcomer, 78, "rising") == 3.0
+    assert compare.true_skill(newcomer, 104, "rising") == 3.57
 
 
 def test_only_a_rising_pool_moves_the_last_join_week() -> None:
@@ -103,9 +118,9 @@ def test_weaker_newcomers_only_start_lower() -> None:
     mixed = compare.make_people(world())
     weaker = compare.make_people(world(pool=compare.WEAKER))
 
-    assert compare.NEWCOMER_DROP == 0.7
+    assert compare.NEWCOMER_DROP == 1.596
     assert weaker == [
-        person if person.join == 0 else replace(person, start=person.start - 0.7)
+        person if person.join == 0 else replace(person, start=person.start - 1.596)
         for person in mixed
     ]
 
@@ -275,8 +290,8 @@ def test_thresholds_leave_out_the_highest_level_players_in_each_band() -> None:
     rows = [
         *(row(float(value)) for value in range(1, 101)),
         *(row(float(value), matches=85) for value in range(101, 201)),
-        row(900.0, change=0.5),
-        row(900.0, change=-0.5),
+        row(900.0, change=1.14),
+        row(900.0, change=-1.14),
         row(None),
     ]
 
@@ -316,7 +331,7 @@ def judged(caught: Mapping[float, float], *, level: list[Row] | None = None) -> 
     return verdict.meets_bar()
 
 
-GOOD = {0.0: 0.06, 0.25: 0.5, 0.5: 0.8, -0.25: 0.01, -0.5: 0.01}
+GOOD = {0.0: 0.06, 0.57: 0.5, 1.14: 0.8, -0.57: 0.01, -1.14: 0.01}
 
 
 @pytest.mark.parametrize(
@@ -324,9 +339,9 @@ GOOD = {0.0: 0.06, 0.25: 0.5, 0.5: 0.8, -0.25: 0.01, -0.5: 0.01}
     [
         ({}, True),
         ({0.0: 0.07}, False),
-        ({-0.25: 0.04, -0.5: 0.0}, False),
-        ({0.25: 0.49}, False),
-        ({0.5: 0.79}, False),
+        ({-0.57: 0.04, -1.14: 0.0}, False),
+        ({0.57: 0.49}, False),
+        ({1.14: 0.79}, False),
     ],
 )
 def test_the_bar(caught: dict[float, float], meets: bool) -> None:
@@ -344,17 +359,22 @@ def test_the_bar_holds_for_every_group_of_level_players() -> None:
 
 
 def test_improvement_caught_comes_with_the_number_of_players() -> None:
-    rows = [row(1.0, change=0.5), row(0.0, change=0.5), row(1.0), row(None, change=0.5)]
+    rows = [
+        row(1.0, change=1.14),
+        row(0.0, change=1.14),
+        row(1.0),
+        row(None, change=1.14),
+    ]
     verdict = compare.Verdict("year_change", "everyone", rows, {10: 0.5}, {10: 0.5})
 
-    assert compare.CAUGHT[0.5]["52 a year"](verdict) == "50.0% (2)"
-    assert compare.CAUGHT[0.5]["12 a year"](verdict) == "- (0)"
-    assert compare.CAUGHT[0.25]["52 a year"](verdict) == "- (0)"
+    assert compare.CAUGHT[1.14]["52 a year"](verdict) == "50.0% (2)"
+    assert compare.CAUGHT[1.14]["12 a year"](verdict) == "- (0)"
+    assert compare.CAUGHT[0.57]["52 a year"](verdict) == "- (0)"
 
 
 def test_the_main_table_names_the_group_with_the_most_false_alarms() -> None:
     late = replace(PERSON, join=39)
-    rows = [row(0.0), row(0.0), row(1.0), row(1.0, change=0.5), row(None)]
+    rows = [row(0.0), row(0.0), row(1.0), row(1.0, change=1.14), row(None)]
     rows += [replace(row(value), person=late) for value in (1.0, 1.0, 0.0)]
     verdict = compare.Verdict("year_change", "everyone", rows, {10: 0.5}, {10: 0.5})
     nobody = replace(verdict, rows=[row(None)])
@@ -365,7 +385,7 @@ def test_the_main_table_names_the_group_with_the_most_false_alarms() -> None:
 
 
 def test_noise_among_level_players_in_a_group() -> None:
-    rows = [row(1.0), row(3.0), row(9.0, change=0.5), row(None)]
+    rows = [row(1.0), row(3.0), row(9.0, change=1.14), row(None)]
     verdict = compare.Verdict("year_change", "everyone", rows, {}, {})
 
     assert compare.GROUP_NOISE["52 a year"](verdict) == "1.414 (2)"
@@ -386,12 +406,12 @@ def test_the_results_do_not_depend_on_the_workers(tmp_path: Path) -> None:
     assert texts[0] == texts[1]
     text = texts[0]
     assert "do not edit" in text
-    assert "f9149f3c38a01efc" in text
+    assert "90cd033631e6dc04" in text
     assert "1 of 1 test seeds" in text
     assert re.findall(r"^## (\d)", text, re.M) == list("123456")
     assert re.findall(r"^### (.*, .*)$", text.split("## 6")[1], re.M) == [
         f"{name}, {case}"
-        for case in ("form SD 0.0", "form SD 0.4", "random pairing")
+        for case in ("form SD 0.0", "form SD 0.912", "random pairing")
         for name in ("Singles", "Doubles")
     ]
     assert text.count("added after the first full run") == 2

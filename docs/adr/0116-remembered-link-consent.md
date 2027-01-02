@@ -5,6 +5,8 @@
 - Amended by: [ADR 0117](0117-player-removes-a-linked-app.md) (#77: the player removing a linked app deletes its Link Consent)
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: a player aged 13 to 17 links like an adult, the remembered path included)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: a Link Consent that holds `ratings:read` also allows the app's rating cards of that player)
+- Amended by: [ADR 0191](0191-what-ends-an-ai-assistants-access.md) (#944: each approval of an AI assistant writes a fresh Link Consent, which the daily clean-up deletes after 90 days; a change of password or a first two-factor method deletes it too)
+- Amended by: [ADR 0188](0188-sign-in-rules-for-ai-assistants.md) (#943: a remembered consent never skips the page for an AI assistant)
 
 This answers issue #76. It records the points the issue settled, the project owner's notes for this change, and the details this change derived from them. It amends [ADR 0115](0115-log-in-with-open.md) (the authorize step now issues a code itself when a remembered consent covers the request, and `oauth_link.authorize` records which kind of consent it was), [ADR 0048](0048-account-deletion.md) (Account deletion deletes the Account's consents), and [ADR 0051](0051-player-data-export.md) (the export gains `link_consents`).
 

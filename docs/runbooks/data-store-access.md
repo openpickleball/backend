@@ -6,7 +6,7 @@ Never paste a password, a connection string, or a query result that holds person
 
 ## 1. Trusted sources
 
-Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Once the off-platform backup is on (ADR 0089, deferred until real player data exists), Postgres also accepts the backup Droplet's public IPv4 address. Valkey does not.
+Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Once the off-platform backup is on (ADR 0089; it starts before the pilot opens, or when the first real player signs up if that comes first), Postgres also accepts the backup Droplet's public IPv4 address. Valkey does not.
 
 Set them:
 
@@ -16,7 +16,7 @@ doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
 doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<droplet-ip>
 ```
 
-Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address in the backup account (the Droplet's page, or `doctl compute droplet get <droplet-id> --format PublicIPv4`). A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
+Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address on the Droplet's page in the backup team's control panel. A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
 
 Check them:
 
@@ -54,8 +54,8 @@ Expect `['default'] False`. Managed Valkey accepts TLS connections only.
 Three database users, none a superuser:
 
 - `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`), set on the `migrate` job alone, so web, worker, and beat never hold its credentials.
-- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, README, "Before the first deploy") connects as `open_app`.
-- `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup account's job connects as it, straight to the database, never through the pool.
+- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, docs/deployment.md, "Before the first deploy") connects as `open_app`.
+- `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup team's job connects as it, straight to the database, never through the pool.
 
 Set them up once, in this order:
 
@@ -69,14 +69,14 @@ Set them up once, in this order:
    ```
 
    No table exists yet, so it prints a notice that `audit_auditevent` does not exist and sets the default privileges: every table and sequence `open` creates later is granted to `open_app`.
-5. Deploy. The deploy job's `migrate` creates the tables as `open`, and `open_app` can already use them, so the readiness check (`/api/v1/health/ready`, which the Deploy workflow waits on) passes. That check only connects, runs `SELECT 1`, and uses Valkey: it reads no table.
+5. Deploy. The deploy job's `migrate` creates the tables as `open`, and `open_app` can already use them, so the readiness check (`/api/v1/health/ready`, which the Deploy workflow waits on) passes. The answer of that check depends only on a connection, `SELECT 1`, and Valkey. After a pass it also stores the running release in a table (`operations_releasemarker`), and a failure there does not change the answer.
 6. Run the grants file again, the same way, for the audit table's rules. It prints no notice this time.
 
 Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` through the default privileges. The append-only trigger and the ORM still refuse those changes, but the database privileges do not; step 6 closes that gap, so run it right after the first deploy.
 
 The file is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (add that table to the file first).
 
-Then set up the backup user, once, before the backup job's first run (right after the database reset, #711, ADR 0089; [Off-platform backup setup](offsite-backup-setup.md), step 6):
+Then set up the backup user, once, before the backup job's first run (ADR 0089; [Off-platform backup setup](offsite-backup-setup.md), step 6):
 
 1. Create it: `doctl databases user create <pg-cluster-id> open_backup`. Keep its password only in `BACKUP_DATABASE_URL`, in the backup Droplet's root-only `/etc/open-backup/backup.env`.
 2. As `doadmin`, make it read-only by default and limit its connections: `ALTER ROLE open_backup SET default_transaction_read_only = on;` and `ALTER ROLE open_backup CONNECTION LIMIT 2;`. Whether `doadmin` may alter a user `doctl` created is unchecked; if it may not, ask DigitalOcean support, since the grants below still keep the user from writing.

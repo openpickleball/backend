@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
-- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: a password reset keeps the passkeys of an Account with `is_staff` or `is_superuser`)
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: a password reset keeps the passkeys of an Account with `is_staff` or `is_superuser`; #979: with `ADMIN_REQUIRE_PASSKEY` on, such an Account that has a passkey adds or removes one only after a passkey reauthentication)
 
 This answers issue #464. It amends ADR 0084, ADR 0043, and ADR 0056.
 

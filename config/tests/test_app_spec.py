@@ -12,9 +12,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
+from django.urls import reverse
 
-from config.settings import _RESERVED_ADMIN_SEGMENTS
+from config.settings import _ADMIN_URL_SHAPE, _RESERVED_ADMIN_SEGMENTS
 from config.tests.test_celery import QUEUES
 from config.tests.test_settings import PRODUCTION_LIKE, TEST_SECRET_KEY, _run
 
@@ -175,8 +177,7 @@ LITERALS = {
     "DEFAULT_FROM_EMAIL": "OPEN <noreply@mail.openpb.org>",
     # The two hosts (#183, ADR 0063), never ${APP_DOMAIN}.
     "DJANGO_ALLOWED_HOSTS": "api.openpb.org,app.openpb.org",
-    # Profile pictures on, in the private Space (ADR 0107).
-    "PROFILE_PICTURES_ENABLED": "true",
+    # Pictures, in the private Space (ADR 0107).
     "PROFILE_PICTURES_BUCKET": "open-storage",
     "PROFILE_PICTURES_REGION": "sfo3",
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
@@ -187,6 +188,9 @@ LITERALS = {
     "OPERATIONS_RUNBOOK_URL": (
         "https://github.com/openpickleball/backend/blob/main/docs/runbook.md"
     ),
+    # The sizes of the two clusters (#809).
+    "OPERATIONS_POSTGRES_DISK_GIB": "10",
+    "OPERATIONS_VALKEY_MEMORY_GIB": "1",
     # Passkeys for staff on the admin's own origin (#466, ADR 0158).
     "ADMIN_WEBAUTHN_ORIGIN": "https://api.openpb.org",
     # Sign in with Google (#177, ADR 0151). The client id is public.
@@ -200,6 +204,8 @@ API_HOST = "api.openpb.org"
 APP_HOST = "app.openpb.org"
 # The paths Django answers on the PWA's host (ADR 0061).
 APP_HOST_PREFIXES = ("/api/", "/_allauth/", "/oauth/")
+# The one single path Django answers there (#947, ADR 0190).
+SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server"
 
 # The PWA's static site (#304). A git source, not github: the repository
 # is public, and a git source never deploys on a frontend push.
@@ -540,8 +546,26 @@ def test_the_app_answers_on_the_api_and_pwa_hosts() -> None:
         assert "zone" not in domain, domain["domain"]
 
 
-def _route(rule: dict[str, Any]) -> tuple[str, str]:
-    return (rule["match"]["authority"]["exact"], rule["match"]["path"]["prefix"])
+def _route(rule: dict[str, Any]) -> tuple[str, str, str]:
+    """The rule's host, how it matches a path (``prefix`` or ``exact``),
+    and the path."""
+    ((kind, path),) = rule["match"]["path"].items()
+    return (rule["match"]["authority"]["exact"], kind, path)
+
+
+def _component(host: str, path: str) -> str:
+    """The component that answers ``path`` on ``host``, the same whether
+    App Platform takes the first rule that matches or the closest one."""
+    matches = [
+        (kind == "exact", len(routed), rule["component"]["name"])
+        for rule in _rules()
+        for routed_host, kind, routed in [_route(rule)]
+        if routed_host == host
+        and (path == routed if kind == "exact" else path.startswith(routed))
+    ]
+    first, closest = matches[0][2], max(matches)[2]
+    assert first == closest, (host, path)
+    return str(first)
 
 
 def test_every_rule_names_its_host_and_keeps_the_path() -> None:
@@ -551,7 +575,7 @@ def test_every_rule_names_its_host_and_keeps_the_path() -> None:
     for rule in _rules():
         assert set(rule["match"]) == {"authority", "path"}, rule
         assert set(rule["match"]["authority"]) == {"exact"}, rule
-        assert set(rule["match"]["path"]) == {"prefix"}, rule
+        assert set(rule["match"]["path"]) in ({"prefix"}, {"exact"}), rule
         assert rule["component"]["name"] in {"web", "app"}, rule
         assert rule["component"]["preserve_path_prefix"] is True, rule
         assert set(rule["component"]) == {"name", "preserve_path_prefix"}
@@ -562,7 +586,7 @@ def test_every_rule_names_its_host_and_keeps_the_path() -> None:
 def test_the_pwa_answers_every_other_path_on_its_host() -> None:
     to_pwa = [_route(r) for r in _rules() if r["component"]["name"] == "app"]
 
-    assert to_pwa == [(APP_HOST, "/")]
+    assert to_pwa == [(APP_HOST, "prefix", "/")]
 
 
 def test_no_rule_is_shadowed_by_an_earlier_one() -> None:
@@ -570,14 +594,20 @@ def test_no_rule_is_shadowed_by_an_earlier_one() -> None:
     # App Platform takes the first match, so first match and longest
     # prefix give the same result.
     routes = [_route(r) for r in _rules()]
-    for i, (host, prefix) in enumerate(routes):
-        for earlier_host, earlier_prefix in routes[:i]:
+    for i, (host, _, path) in enumerate(routes):
+        for earlier_host, earlier_kind, earlier_path in routes[:i]:
             if earlier_host == host:
-                assert not prefix.startswith(earlier_prefix), (host, prefix)
+                assert path != earlier_path, (host, path)
+                if earlier_kind == "prefix":
+                    assert not path.startswith(earlier_path), (host, path)
 
 
 def test_every_path_on_each_host_is_routed() -> None:
-    hosts_with_root = {host for host, prefix in map(_route, _rules()) if prefix == "/"}
+    hosts_with_root = {
+        host
+        for host, kind, path in map(_route, _rules())
+        if (kind, path) == ("prefix", "/")
+    }
 
     assert hosts_with_root == {API_HOST, APP_HOST}
 
@@ -586,23 +616,48 @@ def test_django_answers_only_the_api_paths_on_the_pwa_host() -> None:
     routed = {_route(r) for r in _rules() if r["component"]["name"] == "web"}
 
     assert routed == {
-        *((APP_HOST, prefix) for prefix in APP_HOST_PREFIXES),
-        (API_HOST, "/"),
+        *((APP_HOST, "prefix", prefix) for prefix in APP_HOST_PREFIXES),
+        (APP_HOST, "exact", SERVER_METADATA_PATH),
+        (API_HOST, "prefix", "/"),
     }
+
+
+def test_the_server_metadata_path_goes_to_django_on_the_pwa_host() -> None:
+    assert reverse("oauth_server_metadata") == SERVER_METADATA_PATH
+    assert _component(APP_HOST, SERVER_METADATA_PATH) == "web"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{SERVER_METADATA_PATH}/",
+        f"{SERVER_METADATA_PATH}/x",
+        f"{SERVER_METADATA_PATH}x",
+        "/.well-known/security.txt",
+        "/.well-known/openid-configuration",
+        "/.well-known/assetlinks.json",
+        "/.well-known",
+        "/.well-known/",
+        "/",
+    ],
+)
+def test_no_path_beside_the_server_metadata_leaves_the_pwa(path: str) -> None:
+    assert _component(APP_HOST, path) == "app"
 
 
 def test_the_admin_path_is_never_routed_on_the_pwa_host() -> None:
     # Settings refuse an ADMIN_URL that starts with a path routed to
     # Django on the PWA's host, so the admin answers on api.openpb.org
     # only (ADR 0063).
-    pwa_segments = {
-        r["match"]["path"]["prefix"].strip("/")
-        for r in _rules()
-        if r["match"]["authority"]["exact"] == APP_HOST
-        and r["component"]["name"] == "web"
-    }
+    routes = [_route(r) for r in _rules() if r["component"]["name"] == "web"]
+    on_pwa_host = [(kind, path) for host, kind, path in routes if host == APP_HOST]
+    segments = {path.strip("/") for kind, path in on_pwa_host if kind == "prefix"}
+    single_paths = [path for kind, path in on_pwa_host if kind == "exact"]
 
-    assert pwa_segments <= _RESERVED_ADMIN_SEGMENTS
+    assert segments <= _RESERVED_ADMIN_SEGMENTS
+    # A single path is one that no ADMIN_URL can be or hold.
+    for path in single_paths:
+        assert not _ADMIN_URL_SHAPE.fullmatch(f"{path.strip('/')}/"), path
 
 
 def test_allowed_hosts_are_the_two_hosts_and_no_origin_is_trusted() -> None:
@@ -671,7 +726,7 @@ def _all_alerts(spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 def test_no_alert_names_a_destination() -> None:
     # Emails and webhook URLs never go in this public file. The owner
-    # sets destinations with doctl (README, "After the app exists").
+    # sets destinations with doctl (docs/deployment.md, "After the app exists").
     alerts = _all_alerts(_spec())
 
     assert alerts

@@ -55,6 +55,8 @@ allauth's URLconf (`config/urls.py`).
   be verified (allauth's `email_taken`, a 400). allauth checks only other
   verified EmailAddress rows, so verifying would set the address as this
   Account's `User.email` and break the unique constraint with a 500.
+- Phone numbers (#978): OPEN stores none, so allauth's three phone routes
+  are a 404 on both clients.
 """
 
 import json
@@ -129,6 +131,7 @@ from apps.players.signup import (
     refuse_signup,
     store_signup_hold,
 )
+from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -159,10 +162,14 @@ class LoginView(LockoutAnswers429, BaseLoginView):
     allauth's ``login`` limit still decorates ``handle``.
     """
 
+    failure = Kind.FAILED_SIGN_INS
+
 
 class ReauthenticateView(LockoutAnswers429, BaseReauthenticateView):
     """allauth's password reauthentication, answering its failed login
     limit with 429 (#100)."""
+
+    failure = Kind.FAILED_SIGN_INS
 
 
 class RequestPasswordResetInput(BaseRequestPasswordResetInput):
@@ -652,6 +659,10 @@ def headless_urlpatterns() -> list[URLPattern]:
             # Never served: a provider's token from a native app (#176,
             # ADR 0151).
             path(f"{prefix}provider/token", not_served),
+            # Never served: OPEN stores no phone number (#978, ADR 0009).
+            path(f"{client.value}/v1/account/phone", not_served),
+            path(f"{prefix}phone/verify", not_served),
+            path(f"{prefix}phone/verify/resend", not_served),
         ]
         patterns += _social_urlpatterns(client)
     return patterns

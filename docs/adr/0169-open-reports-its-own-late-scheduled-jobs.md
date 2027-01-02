@@ -32,7 +32,7 @@ The status page alert (#544, ADR 0112) already shows another way. A task on the 
 - A job that fails now and then, and succeeds between, is not reported here. Its errors are.
 - A run stopped at its hard time limit counts as one failed run. Celery sends its failure signal twice for such a run, and only one of the two names the entry. Nothing may give the other one a name, or the run counts twice.
 - The check cannot report its own stoppage when only its own entry is turned off. An entry that someone turns off in the admin is reported as late.
-- The off-platform backup ([ADR 0089](0089-off-platform-backups-pull-model.md)) runs on another machine, so this check cannot cover it. It expects a Sentry cron monitor of its own, and the free plan's one monitor leaves no room for it. Before the backup is turned on, the owner chooses another free check-in service or pays for a second monitor.
+- The off-platform backup ([ADR 0089](0089-off-platform-backups-pull-model.md)) runs on another machine, so this check cannot cover it. It expects a Sentry cron monitor of its own, and the free plan's one monitor leaves no room for it. Before the backup is turned on, the owner chooses another free check-in service or pays for a second monitor. (2026-12-30: the owner chose Healthchecks.io, on its free plan.)
 - If a success cannot be stored, a warning is logged, and a false alert may follow.
 - Without Sentry, the error is a line in the worker's log.
 - Queue length is not part of this. The operations samples measure it (ADR 0165).
@@ -40,5 +40,5 @@ The status page alert (#544, ADR 0112) already shows another way. A task on the 
 ## Alternatives considered
 
 - **Pay for a monitor for each entry.** About 30 monitors, for a cost that grows with each new job.
-- **A table of runs.** It would keep a history, which nothing needs yet. #807 can read the same times from `config/scheduled_jobs.py`.
+- **A table of runs.** It would keep a history, which nothing needed then. The staff Operations page (#807) uses the same rules and times from `config/scheduled_jobs.py`, and shows a failed run before it is overdue.
 - **Report each failed run.** Sentry already gets the task's own error. That says nothing about a job that never ran.

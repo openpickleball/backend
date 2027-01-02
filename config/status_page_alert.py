@@ -39,6 +39,8 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
 
 from apps.outbound_http import client
+from config import service_calls
+from config.service_calls import Result, Service
 
 logger = logging.getLogger(__name__)
 
@@ -128,10 +130,44 @@ def newest_check(body: bytes) -> datetime | None:
     return max((end for run in runs if (end := _end_of(run))), default=None)
 
 
+def _result(response: client.OutboundResponse) -> Result:
+    """How GitHub answered, for the Services tab (#820).
+
+    GitHub also answers a request over its limit with 403.
+    """
+    if response.status == 403 and (
+        response.headers.get("x-ratelimit-remaining") == "0"
+        or "retry-after" in response.headers
+    ):
+        return Result.RATE_LIMITED
+    return service_calls.result_of_status(response.status)
+
+
+def _counted_get(url: str) -> client.OutboundResponse:
+    """``_get``, counted whatever the answer says about the checks."""
+    began = service_calls.clock()
+    failure: Exception | None = None
+    try:
+        response = _get(url)
+    except (client.OutboundHTTPError, SoftTimeLimitExceeded) as error:
+        failure = error
+    took = service_calls.clock() - began
+    if failure is None:
+        result: Result | None = _result(response)
+    elif isinstance(failure, SoftTimeLimitExceeded):
+        result = Result.TIMEOUT
+    else:
+        result = service_calls.result_of_outbound_error(failure)
+    service_calls.record_at_end(Service.STATUS_CHECKS, result, took)
+    if failure is not None:
+        raise failure
+    return response
+
+
 def _read(now: datetime) -> tuple[datetime | None, str]:
     """The newest check GitHub shows, or None, and how the read went."""
     try:
-        response = _get(RUNS_URL)
+        response = _counted_get(RUNS_URL)
     except client.OutboundHTTPError as exc:
         # The client's errors are fixed text with a reason code.
         return None, str(exc).rstrip(".") or type(exc).__name__

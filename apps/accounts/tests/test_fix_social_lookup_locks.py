@@ -3,11 +3,12 @@ Account, then the row, and refuses a row deleted or moved meanwhile
 (#176, ADR 0151).
 
 allauth's ``SocialLogin._lookup_by_socialaccount`` reads the row without
-a lock and saves it. A row a reset, a disconnect, or Account deletion
-deleted in between was written again by that save (Django inserts when
-its UPDATE matches nothing), and the save locked the row before the
-Account, the reverse of those three, so they could deadlock. Made-up data
-only.
+a lock and saves it. Before 65.23, a row a reset, a disconnect, or Account
+deletion deleted in between was written again by that save (Django inserts
+when its UPDATE matches nothing). Now allauth only updates the row, but its
+save alone would still lock the row before the Account, the reverse of
+those three, so they could deadlock, and would not see a row that moved.
+OPEN's locks and refusals stay, and so do these tests. Made-up data only.
 """
 
 import threading

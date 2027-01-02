@@ -10,6 +10,7 @@
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no rating carries `imported_reliability`)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: each current rating carries `reliability_path`; history items do not)
 - Amended by: [ADR 0079](0079-peak-ratings.md) (#174: `include_peaks` on the batch lookup adds each found player's singles and doubles peak ratings, with no date)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: each rating sent is the shown one, never below 2.0)
 
 This answers issue #83, with the project owner's decisions on it (2026-12-01). It amends ADR 0031 (a partner read of ratings) and ADR 0083 (a lookup by platform player ID for an Organizer the caller names).
 

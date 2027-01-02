@@ -1,6 +1,6 @@
 [project]
 name = "open-backend"
-version = "0.1.0"
+version = "0.4.0"
 description = "Backend services and APIs for OPEN, the Open Pickleball Evaluation Network."
 requires-python = ">=3.13"
 dependencies = [
@@ -8,7 +8,7 @@ dependencies = [
     "certifi>=2026.10.23",
     "cryptography>=50.0.2",
     "django>=5.2,<5.3",
-    "django-allauth[headless,headless-spec,mfa,socialaccount]>=65.22,<66",
+    "django-allauth[headless,headless-spec,mfa,socialaccount]>=65.23.4,<66",
     "django-anymail[resend]>=15.2",
     "django-celery-beat>=2.9.0",
     "django-cors-headers>=4.9.0",
@@ -22,7 +22,7 @@ dependencies = [
     "fido2>=2.2,<3",
     "gunicorn>=27.0.1",
     "http-ece>=1.2.1",
-    "openpickleball-engine==1.1.0",
+    "openpickleball-engine==1.2.0",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.3.8",
     "redis>=8.1.0",
@@ -130,6 +130,11 @@ module = ["anymail", "anymail.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# These ship no type information.
+module = ["botocore", "botocore.*", "boto3.*", "s3transfer.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # OPEN's allauth adapters, backend, and API auth subclass allauth's
 # untyped classes.
 module = [
@@ -196,6 +201,7 @@ filterwarnings = ["ignore:No directory at:UserWarning"]
 markers = [
     "hold_on_commit: keep on_commit callbacks a test client request registers, instead of running them when the request returns (apps/accounts/tests)",
     "digest_waits: leave match notices waiting for the digest task, instead of sending the digest right after each notice (root conftest.py, #37)",
+    "operations_history: seeds an operations history of the whole registry; the tables are emptied after the test (root conftest.py, #808)",
     "match_age_limit: keep the real 30-day limit on a new match's date played, which other tests run without (root conftest.py, #594)",
 ]
 

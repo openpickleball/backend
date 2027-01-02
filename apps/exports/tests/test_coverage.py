@@ -22,6 +22,7 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("players.PlayerPrivacy", "player"): "profile.privacy",
     ("players.SignupHold", "account"): "signup_hold",
     ("clubs.OrganizerMember", "account"): "organizer_memberships",
+    ("players.ClubMembership", "player"): "club_memberships",
     ("clubs.ClubRole", "account"): "club_roles",
     ("clubs.OrganizerReport", "reporter"): "organizer_reports",
     ("clubs.ClubReport", "reporter"): "club_reports",
@@ -68,6 +69,12 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "A moderator's run over the Account's matches (#542). Its result is "
         "already in the export as the voided status of each submitted match; "
         "the run holds only the moderator's note and counts."
+    ),
+    ("accounts.NewDeviceNotice", "account"): (
+        "When the last new sign-in email went out and how many sign-ins wait "
+        "for the next one (ADR 0047), deleted a day after the last email: "
+        "passing working state, like a queued email. The sessions are in the "
+        "export."
     ),
     ("matches.NoticeDigestEntry", "account"): (
         "A match notice waiting for the hourly digest email (#37, ADR 0127), "

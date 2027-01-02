@@ -7,6 +7,7 @@ Every wait is bounded, so code that blocks fails the test and never hangs
 it. Made-up data only.
 """
 
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 import requests
 from allauth.account.models import EmailAddress
 from django.conf import settings as django_settings
+from django.contrib.sessions.middleware import SessionMiddleware
 from django.db import connection, transaction
 
 from apps.accounts.models import User
@@ -21,7 +23,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.accounts.tests.google import FakeGoogle
 from apps.accounts.tests.headless import BROWSER, PASSWORD, HeadlessSession
 from apps.accounts.tests.social import error_of
-from apps.audit.models import AuditEvent
+from apps.audit.models import AuditAction, AuditEvent
 from apps.partners.tests.admin_overlap import in_thread, waits_on_a_lock
 
 EMAIL = "overlapping.player@example.org"
@@ -71,6 +73,15 @@ def other_session_id(session: HeadlessSession) -> str:
     return other
 
 
+def assert_admin_set_password_recorded(target: User) -> None:
+    """One Audit Event says that staff changed ``target``'s password, and
+    nothing else, in the admin."""
+    (event,) = AuditEvent.objects.filter(action=AuditAction.ADMIN_CHANGE)
+    assert event.target == target
+    assert event.after is not None
+    assert event.after["fields"] == ["password"]
+
+
 def a_request_waits() -> bool:
     """Whether a request waits on a lock now, asked on another connection:
     inside a transaction the answer would not change."""
@@ -89,13 +100,14 @@ class OtherRequest:
         self.act = act
         self.outcome: list[object] = []
         self.waited = False
+        self.thread: threading.Thread | None = None
 
     def run(self) -> None:
         """Start it, and return once it ended or waits on a lock."""
-        self.thread = in_thread(self.act, self.outcome)
+        self.thread = thread = in_thread(self.act, self.outcome)
         for _ in range(100):
-            self.thread.join(0.1)
-            if not self.thread.is_alive():
+            thread.join(0.1)
+            if not thread.is_alive():
                 return
             if a_request_waits():
                 self.waited = True
@@ -104,10 +116,42 @@ class OtherRequest:
 
     def result(self) -> object:
         """What it returned, or the exception it raised."""
+        assert self.thread is not None, "The other request never started."
         self.thread.join(30)
         assert not self.thread.is_alive()
         (outcome,) = self.outcome
         return outcome
+
+
+# A request whose own session is ended by another one while it commits. Django
+# saves the session after the commit, and answers 400 instead of 302 when the
+# other request has deleted it by then. The change is committed either way, so
+# both answers are right.
+either_session_order = pytest.mark.parametrize(
+    ("ended_first", "answers"),
+    [(False, (302, 400)), (True, (400,))],
+    ids=["as_it_comes", "session_ended_first"],
+)
+
+
+def save_session_after(monkeypatch: pytest.MonkeyPatch, other: OtherRequest) -> None:
+    """Once ``other`` has started, let every other request save its session
+    only after ``other`` ended.
+
+    When ``other`` ends the session of the request that overlaps it, that
+    request then finds its session gone, and Django answers 400. Left to chance, that order
+    made tests fail at random (#953).
+    """
+    process_response = SessionMiddleware.process_response
+
+    def wait_then_process(
+        middleware: SessionMiddleware, request: Any, response: Any
+    ) -> Any:
+        if other.thread not in (None, threading.current_thread()):
+            other.result()
+        return process_response(middleware, request, response)
+
+    monkeypatch.setattr(SessionMiddleware, "process_response", wait_then_process)
 
 
 def answer_after(act: Callable[[], object], change: Callable[[], object]) -> Any:

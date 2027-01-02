@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from django.core.cache import cache
-from django.test import Client, override_settings
+from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
 from apps.embed.views import CardRating
@@ -162,7 +162,6 @@ def test_player_search_shows_the_path(player: Player) -> None:
             assert rating["reliability_path"] == SERVED
 
 
-@override_settings(MATCH_PREDICTIONS_ENABLED=True)
 def test_a_prediction_shows_each_players_path() -> None:
     labels = engine_adapter.live_config()
     players = [PlayerFactory.create(), PlayerFactory.create()]

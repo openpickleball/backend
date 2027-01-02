@@ -254,7 +254,11 @@ def test_any_signed_in_account_reads_a_club() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json() == _club_out(club)
+    assert response.json() == {
+        **_club_out(club),
+        "member_count": 0,
+        "is_member": False,
+    }
 
 
 def test_reading_an_unknown_or_malformed_club_is_404_and_signed_out_401() -> None:
@@ -432,7 +436,7 @@ def test_the_invite_answer_is_the_same_for_any_address() -> None:
     assert QueuedEmail.objects.filter(to=with_account.email).count() == 2
     assert QueuedEmail.objects.filter(to="nobody.made-up@example.com").count() == 1
     assert not QueuedEmail.objects.filter(to=other_admin.email).exists()
-    assert ClubInvite.objects.count() == 2
+    assert ClubInvite.objects.count() == 3
     for event in AuditEvent.objects.filter(action=AuditAction.CLUB_INVITE_CREATE):
         assert "@" not in json.dumps([event.before, event.after, event.reason])
 
@@ -478,7 +482,8 @@ def test_open_invites_past_the_cap_are_409(settings: Any) -> None:
     assert response.status_code == 409
     assert response.json()["code"] == "open_invites_limit"
     assert response.json()["message"] == (
-        "This club has too many open invites. Wait until some are accepted or expire."
+        "This club has too many open invites. Cancel one, or wait until some are "
+        "accepted or expire."
     )
 
 

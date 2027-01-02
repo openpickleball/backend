@@ -1,7 +1,7 @@
 """The staff Operations pages in the admin (#141, #806). Made-up data only.
 
 ``<ADMIN_URL>operations/`` is an overview, and each tab has an address
-under it. They show staff whether ratings, replays, moderation, and
+under it. They show staff whether ratings, replays, and
 background work are keeping up. They read only: they offer no action,
 record no Audit Event, and show no personal data. They open under the
 same rules as every other admin page (#101). A check that fails shows
@@ -36,12 +36,16 @@ from apps.emails.models import QueuedEmail
 from apps.events.models import EventKind
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus, RatingFormat, Team
-from apps.matches.tests.factories import raw_update
 from apps.operations.tabs import TABS
+from apps.operations.tests.match_samples import (
+    store_no_confirmed_match,
+    store_no_matches,
+)
+from apps.operations.tests.queue_records import store_empty_queues
+from apps.operations.tests.total_records import store_empty_totals
+from apps.operations.tests.webhook_records import store_no_webhooks
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings.models import RatingReplayRequest, ReplayReason
-from apps.ratings.services import replay_ratings, update_ratings_for_match
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_history, make_replay, make_state
 from config import operations
@@ -58,6 +62,8 @@ MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
 # The real broker calls, kept before the autouse fixture replaces them.
 _REAL_BROKER_QUEUE_SIZES = operations.broker_queue_sizes
 _REAL_CONSUMING_QUEUES = operations._consuming_queues
+_REAL_WORKER_QUEUES = operations._worker_queues
+_REAL_VALKEY_VERSION = operations.valkey_version
 
 
 TAB_PERMISSIONS = {
@@ -67,10 +73,13 @@ TAB_PERMISSIONS = {
         "clubs.view_organizerrereview",
         "partners.view_applicationreview",
     ),
+    "totals": ("clubs.view_organizer", "clubs.view_club", "players.view_player"),
 }
 # The overview is the empty name.
 PAGES = ("", *(tab.slug for tab in TABS))
-OPEN_PAGES = tuple(name for name in PAGES if name not in TAB_PERMISSIONS)
+OPEN_PAGES = tuple(
+    name for name in PAGES if name not in TAB_PERMISSIONS and name != "security"
+)
 # What the page's script sends for a tab or range, and with its timer.
 FRAGMENT = {"HX-Request": "true"}
 REFRESH = {**FRAGMENT, "X-Operations-Refresh": "true"}
@@ -94,7 +103,10 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "consuming": frozenset(QUEUES),
     }
     monkeypatch.setattr(operations, "broker_queue_sizes", lambda: state["sizes"])
-    monkeypatch.setattr(operations, "_consuming_queues", lambda: state["consuming"])
+    monkeypatch.setattr(
+        operations, "_worker_queues", lambda: (tuple(sorted(state["consuming"])),)
+    )
+    monkeypatch.setattr(operations, "valkey_version", lambda: "8.1.4")
     return state
 
 
@@ -316,19 +328,50 @@ def test_the_page_has_no_inline_script_or_style(
 # Empty states
 
 
-def test_every_section_has_an_empty_state(superuser_client: Client) -> None:
+# The day before is shown from 01:10 UTC on, and the day before that until then.
+@pytest.mark.parametrize("time", ["00:00", "00:17", "01:15", "12:00"])
+def test_every_section_has_an_empty_state(
+    superuser_client: Client, monkeypatch: pytest.MonkeyPatch, time: str
+) -> None:
+    now = datetime.fromisoformat(f"2026-03-10T{time}+00:00")
+    monkeypatch.setattr("django.utils.timezone.now", lambda: now)
+    store_empty_queues(now)
+    store_empty_totals(now)
+    store_no_matches(now)
+    store_no_confirmed_match(now)
+    store_no_webhooks(now)
     pages = {name: _html(superuser_client, name) for name in PAGES}
 
     ratings = _section(pages["ratings"], "facts")
     assert "No ratings yet" in ratings
-    assert "Oldest unrated match none" in ratings
+    assert "Unrated matches not known" in ratings
+    assert "Engine snapshot none yet" in ratings
+    assert "Replay requests waiting 0" in ratings
+    assert "Last percentile refresh none known" in ratings
     assert "Provisional ratings none" in ratings
     assert "No replays yet" in _section(pages["ratings"], "replays")
-    assert "Disputed or held matches 0" in _section(pages["matches"], "facts")
-    assert "Emails waiting 0" in _section(pages["delivery"], "facts")
+    matches = _section(pages["matches"], "facts")
+    assert "Open disputes None" in matches
+    assert "Time to confirm Too few" in matches
+    assert "Club reports None waiting. None closed" in _section(
+        pages["activity"], "facts"
+    )
+    assert "Nothing in this time range." in pages["activity"]
+    totals = _section(pages["totals"], "facts")
+    assert "Accounts 0 on" in totals
+    assert "Rated players Singles: 0, doubles: 0 on" in totals
+    assert "Data exports waiting None" in totals
+    builds = _section(pages["totals"], "data-export-builds")
+    assert "Runs that ended without an error 0" in builds
+    assert "Average time of a run none ended" in builds
+    delivery = _section(pages["delivery"], "facts")
+    assert "Emails waiting 0" in delivery
+    assert "Webhook events waiting None" in delivery
+    assert "No hour of this time range is stored yet." in pages["delivery"]
     assert "Last worker heartbeat none yet" in _section(pages["tasks"], "facts")
     for html in pages.values():
-        assert "unavailable" not in html
+        # The gray color of a task that never ran has that name too.
+        assert "unavailable" not in html.replace("chart-is-unavailable", "")
 
 
 # Ratings
@@ -344,62 +387,29 @@ def test_the_latest_rating_change_is_shown(staff_client: Client) -> None:
     assert "Latest rating change 2026-03-09 14:05 UTC" in ratings
 
 
-def test_the_oldest_unrated_match_is_the_oldest_counted_match_not_considered(
+def test_provisional_ratings_are_counted_in_singles_and_doubles(
     staff_client: Client,
 ) -> None:
-    rated = _singles(played_on=date(2026, 3, 1))
-    assert update_ratings_for_match(rated.pk).value == "updated"
-    waiting = _singles(played_on=date(2026, 3, 2))
-    newer = _singles(played_on=date(2026, 3, 3))
-    _singles(status=MatchStatus.VOIDED, played_on=date(2026, 3, 4))
-    for match, when in (
-        (rated, datetime(2026, 3, 1, 8, 0, tzinfo=UTC)),
-        (waiting, datetime(2026, 3, 2, 10, 30, tzinfo=UTC)),
-        (newer, datetime(2026, 3, 3, 11, 0, tzinfo=UTC)),
-    ):
-        raw_update(match, created_at=when)
-
-    ratings = _section(_html(staff_client, "ratings"), "facts")
-
-    assert "Oldest unrated match 2026-03-02 10:30 UTC" in ratings
-
-
-def test_no_unrated_match_once_a_replay_considered_every_counted_match(
-    staff_client: Client,
-) -> None:
-    _singles(played_on=date(2026, 3, 1))
-    _singles(played_on=date(2026, 3, 2))
-    RatingReplayRequest.objects.create(
-        earliest_date=date(2026, 3, 1), reason=ReplayReason.VOID
-    )
-    replay_ratings(as_of=date(2026, 3, 31))
-
-    ratings = _section(_html(staff_client, "ratings"), "facts")
-
-    assert "Oldest unrated match none" in ratings
-
-
-def test_provisional_ratings_are_counted_per_format(staff_client: Client) -> None:
     for _ in range(2):
         make_state(PlayerFactory.create(), rating_format=RatingFormat.SINGLES)
     make_state(
         PlayerFactory.create(),
-        rating_format=RatingFormat.MIXED_DOUBLES,
+        rating_format=RatingFormat.DOUBLES,
         calculated_as_of=date(2026, 3, 31),
         live_updates_since_recalculation=1,
     )
-    make_state(
-        PlayerFactory.create(),
-        rating_format=RatingFormat.DOUBLES,
-        calculated_as_of=date(2026, 3, 31),
-        live_updates_since_recalculation=0,
-    )
+    for official in (RatingFormat.SINGLES, RatingFormat.DOUBLES):
+        make_state(
+            PlayerFactory.create(),
+            rating_format=official,
+            calculated_as_of=date(2026, 3, 31),
+            live_updates_since_recalculation=0,
+        )
 
     ratings = _section(_html(staff_client, "ratings"), "facts")
 
     assert "Singles 2" in ratings
-    assert "Mixed doubles 1" in ratings
-    assert "Doubles" not in ratings.replace("Mixed doubles", "")
+    assert "Doubles 1" in ratings
 
 
 # Replays
@@ -433,20 +443,11 @@ def test_a_replay_without_a_duration_shows_not_recorded(
     assert "not recorded" in _section(_html(staff_client, "ratings"), "replays")
 
 
-# Moderation
-
-
-def test_disputed_and_held_matches_are_counted(superuser_client: Client) -> None:
-    _singles(status=MatchStatus.DISPUTED)
-    _singles(status=MatchStatus.DISPUTED)
-    _singles()
-
-    matches = _section(_html(superuser_client, "matches"), "facts")
-
-    assert "Disputed or held matches 2" in matches
+# Matches (apps/operations/tests/test_matches_tab.py has the rest)
 
 
 def test_the_review_link_needs_view_match(client: Client, staff: "_User") -> None:
+    store_no_matches(timezone.now())
     review = f'href="{reverse("admin:matches_match_changelist")}?held=yes"'
     client.force_login(staff)
     assert client.get(_page("matches")).status_code == 403
@@ -580,7 +581,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _singles(status=MatchStatus.DISPUTED)
+    store_no_matches(timezone.now(), {("open_void_disputes", ""): 1})
 
     def broken() -> object:
         raise RuntimeError("made-up secret text from the database")
@@ -593,7 +594,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
     assert "Latest rating change unavailable" in _section(html, "facts")
     assert "Provisional ratings none" in _section(html, "facts")
     matches = _html(superuser_client, "matches")
-    assert "Disputed or held matches 1" in _section(matches, "facts")
+    assert "Open void disputes 1, the oldest" in _section(matches, "facts")
     assert "made-up secret text" not in html
     assert "made-up secret text" not in caplog.text
     assert "RuntimeError" in caplog.text
@@ -603,7 +604,7 @@ def test_a_failing_database_check_shows_unavailable_and_the_rest_renders(
 def test_a_failing_query_rolls_back_only_its_own_check(
     superuser_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _singles(status=MatchStatus.DISPUTED)
+    store_no_matches(timezone.now(), {("open_void_disputes", ""): 1})
 
     def bad_sql() -> object:
         with connection.cursor() as cursor:
@@ -617,7 +618,7 @@ def test_a_failing_query_rolls_back_only_its_own_check(
     assert "Latest rating change unavailable" in _section(html, "facts")
     assert "Provisional ratings none" in _section(html, "facts")
     matches = _html(superuser_client, "matches")
-    assert "Disputed or held matches 1" in _section(matches, "facts")
+    assert "Open void disputes 1, the oldest" in _section(matches, "facts")
 
 
 def test_each_database_check_runs_under_the_statement_timeout() -> None:
@@ -632,6 +633,24 @@ def test_each_database_check_runs_under_the_statement_timeout() -> None:
     assert operations.db_check(show)() == "2s"
 
 
+def test_no_database_check_waits_for_the_compiler_of_postgres() -> None:
+    """With 50,000 matches, Postgres took 3 seconds to compile the query of the
+    counted matches, and half a second to run it (#813)."""
+
+    def show() -> str:
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW jit")
+            row = cursor.fetchone()
+        assert row is not None
+        return str(row[0])
+
+    with connection.cursor() as cursor:
+        # Its default. The root conftest.py turns it off.
+        cursor.execute("SET LOCAL jit = on")
+    assert show() == "on"
+    assert operations.db_check(show)() == "off"
+
+
 def test_a_broker_failure_shows_unavailable_and_the_page_loads(
     staff_client: Client,
     monkeypatch: pytest.MonkeyPatch,
@@ -641,7 +660,7 @@ def test_a_broker_failure_shows_unavailable_and_the_page_loads(
         raise ConnectionRefusedError("made-up broker host and port")
 
     monkeypatch.setattr(operations, "broker_queue_sizes", down)
-    monkeypatch.setattr(operations, "_consuming_queues", down)
+    monkeypatch.setattr(operations, "_worker_queues", down)
 
     with caplog.at_level(logging.WARNING, logger="config.operations"):
         html = _html(staff_client, "tasks")
@@ -656,6 +675,12 @@ def test_a_broker_failure_shows_unavailable_and_the_page_loads(
 
 
 # The broker calls themselves
+
+
+@pytest.fixture
+def _real_workers(broker: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real question to the workers, over what the test puts below it."""
+    monkeypatch.setattr(operations, "_worker_queues", _REAL_WORKER_QUEUES)
 
 
 def test_the_broker_connection_is_bounded() -> None:
@@ -688,6 +713,7 @@ def test_queue_sizes_are_read_from_the_broker(
     assert sizes == {"default": 0, "ratings": 0, "email": 2, "webhooks": 0}
 
 
+@pytest.mark.usefixtures("_real_workers")
 def test_an_unreachable_broker_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     unreachable = Connection(
         "redis://127.0.0.1:1/0",
@@ -701,13 +727,76 @@ def test_an_unreachable_broker_fails_fast(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(operations, "_broker_connection", lambda: unreachable)
     started = timezone.now()
 
-    for check in (_REAL_BROKER_QUEUE_SIZES, _REAL_CONSUMING_QUEUES):
+    for check in (
+        _REAL_BROKER_QUEUE_SIZES,
+        _REAL_CONSUMING_QUEUES,
+        _REAL_VALKEY_VERSION,
+    ):
         with pytest.raises(Exception):  # noqa: B017, PT011 (any broker error)
             check()
 
-    assert timezone.now() - started < timedelta(seconds=5)
+    assert timezone.now() - started < timedelta(seconds=7)
 
 
+def _answer(info: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A made-up Valkey that gives ``info``, and lists what it was asked."""
+    asked: list[str] = []
+
+    class Client:
+        def info(self, section: str) -> dict[str, object]:
+            asked.append(section)
+            return info
+
+    class Channel:
+        client = Client()
+
+    class Answering:
+        default_channel = Channel()
+
+        def ensure_connection(self, max_retries: int) -> None:
+            assert max_retries == 0
+
+        def __enter__(self) -> "Answering":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(operations, "_broker_connection", Answering)
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("info", "version"),
+    [
+        # Valkey also gives the version of Redis that it is compatible with.
+        ({"redis_version": "7.2.4", "valkey_version": "8.1.4"}, "8.1.4"),
+        ({"redis_version": "7.2.4"}, "7.2.4"),
+        # The client reads a version of two numbers as a number.
+        ({"valkey_version": 9.1}, "9.1"),
+    ],
+)
+def test_the_valkey_version_is_read_from_the_server_section(
+    monkeypatch: pytest.MonkeyPatch, info: dict[str, object], version: str
+) -> None:
+    asked = _answer({"executable": "/made/up/path", **info}, monkeypatch)
+
+    assert _REAL_VALKEY_VERSION() == version
+    assert asked == ["server"]
+
+
+@pytest.mark.parametrize("value", [None, "", "unknown", "203.0.113.77", "8.1.4\n"])
+def test_od3_a_valkey_version_of_another_shape_is_refused(
+    monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    _answer({"valkey_version": value}, monkeypatch)
+
+    with pytest.raises(ValueError, match="no version") as caught:
+        _REAL_VALKEY_VERSION()
+    assert not value or str(value) not in str(caught.value)
+
+
+@pytest.mark.usefixtures("_real_workers")
 def test_no_worker_reply_means_no_queue_is_consumed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -719,6 +808,7 @@ def test_no_worker_reply_means_no_queue_is_consumed(
     assert _REAL_CONSUMING_QUEUES() == frozenset()
 
 
+@pytest.mark.usefixtures("_real_workers")
 def test_worker_replies_name_the_consumed_queues(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -742,6 +832,7 @@ def test_worker_replies_name_the_consumed_queues(
     assert call["reply"] is True
 
 
+@pytest.mark.usefixtures("_real_workers")
 @pytest.mark.parametrize(
     ("replies", "expected"),
     [
@@ -755,9 +846,26 @@ def test_worker_replies_name_the_consumed_queues(
     ],
 )
 def test_queue_names_are_read_from_raw_replies(
-    replies: object, expected: frozenset[str] | set[str]
+    monkeypatch: pytest.MonkeyPatch,
+    replies: object,
+    expected: frozenset[str] | set[str],
 ) -> None:
-    assert operations._queues_from_replies(replies) == frozenset(expected)
+    monkeypatch.setattr(operations, "_worker_replies", lambda: replies)
+
+    assert _REAL_CONSUMING_QUEUES() == frozenset(expected)
+
+
+def test_the_workers_are_in_the_order_of_their_names_and_lose_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = [
+        {"celery@made-up-b": [{"name": "ratings"}]},
+        {"celery@made-up-a": [{"name": "email"}, {"name": "default"}]},
+        {"celery@made-up-c": []},
+    ]
+    monkeypatch.setattr(operations, "_worker_replies", lambda: replies)
+
+    assert _REAL_WORKER_QUEUES() == (("default", "email"), ("ratings",), ())
 
 
 # No personal data

@@ -15,8 +15,8 @@ Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``):
 ``linking_approved_at`` and ``linking_approved_by``, with a platform's
 pending first linking approval, are written the same way, only by the
 approval service through ``update_fields``. While set, the application may
-hold the linking scopes for players (``apps.partners.scopes.
-linking_scopes_for``).
+hold the linking scopes for players, or an AI assistant ``players:read``
+(``apps.partners.scopes.linking_scopes_for``).
 
 Direct submission (#554, ADR 0128) needs its own approval too
 (``DIRECT_FIELDS``): ``direct_approved_at`` and ``direct_approved_by``,
@@ -36,6 +36,13 @@ A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
 the old secret's stored hash in ``previous_client_secret`` until
 ``previous_client_secret_expires_at`` (``SECRET_ROTATION_FIELDS``),
 written the same way, only through ``update_fields``.
+
+``is_assistant`` (``ASSISTANT_FIELDS``, #942, ADR 0159) says that the
+application is an AI assistant, its own kind of client: a public one, with
+no client secret it can use and no Scope Set, that may hold only
+``players:read`` for a player. It is written the same way, only by the
+approval service (``set_assistant``) through ``update_fields``, and only
+before the first approval. Any other application is what it was before.
 
 ``card_origins`` (``CARD_FIELDS``, #717, ADR 0149) lists the sites that
 may frame the application's rating cards. The owner sets it at
@@ -120,6 +127,10 @@ SECRET_ROTATION_FIELDS = (
     "previous_client_secret",
     "previous_client_secret_expires_at",
 )
+# Whether the application is an AI assistant (#942, ADR 0159): written only
+# through update_fields, by the approval service (set_assistant). A full
+# save never writes it, and a new application never starts as one.
+ASSISTANT_FIELDS = ("is_assistant",)
 # The sites that may frame the application's rating cards (#717, ADR 0149):
 # on an existing row, written only through update_fields, by
 # apps.partners.registration.set_card_origins. A full save never writes
@@ -127,8 +138,8 @@ SECRET_ROTATION_FIELDS = (
 # application may start with some.
 CARD_FIELDS = ("card_origins",)
 # Left out of a full save of an existing application: the review fields,
-# the request, the previous secret, the card origins, and is_sandbox, which
-# approval sets (a stale copy must not put an approved application back in
+# the request, the previous secret, the assistant mark, the card origins,
+# and is_sandbox, which approval sets (a stale copy must not put an approved application back in
 # the sandbox: the owner's MFA rule in apps.accounts.mfa reads it). The
 # admin reads it too, to know which fields a save writes (#615).
 NOT_IN_FULL_SAVE = (
@@ -137,6 +148,7 @@ NOT_IN_FULL_SAVE = (
     *DIRECT_FIELDS,
     *REQUEST_FIELDS,
     *SECRET_ROTATION_FIELDS,
+    *ASSISTANT_FIELDS,
     *CARD_FIELDS,
     "is_sandbox",
 )
@@ -204,7 +216,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     direct submission approval (a check constraint). After a
     rotation the previous secret's hash and its expiry are both set or
     both empty (a check constraint); the previous secret matches only
-    before that expiry (``previous_secret_matches``).
+    before that expiry (``previous_secret_matches``). An AI assistant
+    (#942) is a public client with no Scope Set requested, first approved,
+    or held, and only an assistant's first approval may name none (check
+    constraints).
     """
 
     # Django-oauth-toolkit's owner link, the same, with a fixed message.
@@ -356,6 +371,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     previous_client_secret_expires_at = models.DateTimeField(
         null=True, blank=True, editable=False
     )
+    # An AI assistant (#942, ADR 0159): a public client that may hold only
+    # players:read, for a player. The database default lets code from before
+    # the column insert rows.
+    is_assistant = models.BooleanField(default=False, db_default=False, editable=False)
     # The origins of the sites that may frame its rating cards (#717, ADR
     # 0149), space separated like redirect_uris, each as
     # apps.partners.registration.card_origin gives it. The database default
@@ -404,9 +423,21 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                         first_approved_by__isnull=False,
                         first_approved_scope_set__in=ScopeSet.values,
                     )
-                    & ~Q(first_approved_scope_set="")
+                    # Only an AI assistant's first approval names no Scope
+                    # Set (#942).
+                    & (~Q(first_approved_scope_set="") | Q(is_assistant=True))
                 ),
                 name="partners_application_first_approval_whole",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_assistant=False)
+                | Q(
+                    client_type="public",
+                    scope_set="",
+                    requested_scope_set="",
+                    first_approved_scope_set="",
+                ),
+                name="partners_application_assistant_shape",
             ),
             models.CheckConstraint(
                 condition=Q(suspended_at__isnull=True) | Q(approved_at__isnull=False),
@@ -555,7 +586,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         """Whether ``uri`` is, as the exact string, one of the registered
         redirect URIs, and django-oauth-toolkit allows it too. Its own
         match (``redirect_uri_allowed``) folds the scheme's and host's
-        case, so Log in with OPEN (#75) checks with this instead."""
+        case, so Log in with OPEN (#75) checks with this instead. An AI
+        assistant's must use https too (#943), as its approval required."""
+        if self.is_assistant and not uri.startswith("https://"):
+            return False
         return uri in self.redirect_uris.split() and bool(
             self.redirect_uri_allowed(uri)
         )
@@ -599,7 +633,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
 
     def _has_review_value(self) -> bool:
         """True when any review field, linking field, direct field, the
-        production access request, or
+        production access request, the AI assistant mark (#942), or
         ``is_sandbox`` holds something but its default. A new application
         starts in the sandbox: only a completed approval takes it out, so
         Account deletion can read ``is_sandbox`` False as "ever approved"
@@ -624,6 +658,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             or self.direct_first_approved_at is not None
             or self.direct_first_approved_by_id is not None
             or self.direct_trial_ended_at is not None
+            or self.is_assistant
         )
 
     def _keeps_stored_secret(self) -> bool:
@@ -712,15 +747,15 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         #75), the direct submission approval (``DIRECT_FIELDS``, #554), the
         production access request (``REQUEST_FIELDS``),
         the previous client secret (``SECRET_ROTATION_FIELDS``, #118), the
-        card origins (``CARD_FIELDS``, #717), and
+        AI assistant mark (``ASSISTANT_FIELDS``, #942), the card origins (``CARD_FIELDS``, #717), and
         ``is_sandbox``, which approval sets, so an instance
         loaded before a review cannot write the old value back (a stale
         copy cannot unsuspend, un-revoke, bring back a revoked previous
         secret, or put an approved application back in the sandbox).
         Write ``is_sandbox`` on an existing row only through
         ``update_fields``.
-        A new application must start unapproved and in the sandbox, with
-        no Scope Set, no review field set, no production access request
+        A new application must start unapproved, in the sandbox, and not
+        an AI assistant, with no Scope Set, no review field set, no production access request
         open, and no previous client secret, so a copy of an approved,
         suspended, revoked, or rotated one is refused before any write. A new application is always inserted:
         ``force_insert`` is set even when ``asave()`` or a caller passes
@@ -1081,7 +1116,7 @@ class ApplicationReview(_LinkMessagesModel):
     """A Partner Application approved for direct submission that moderators
     must look at again (#560, ADR 0128): an app review.
 
-    Only ``apps.partners.reviews`` opens one, when the daily task counts
+    Only ``apps.partners.reviews`` opens one, when the flag check counts
     enough unusual submission flags on the application's direct matches.
     A moderator clears it with a reason
     (``apps.partners.approval.clear_application_review``), and the approval
@@ -1099,9 +1134,12 @@ class ApplicationReview(_LinkMessagesModel):
         related_name="app_reviews",
         error_messages=_APPLICATION_MESSAGES,
     )
-    # How many unusual submission flags the daily task counted.
+    # How many unusual submission flags the flag check counted.
     flag_count = models.PositiveIntegerField()
     opened_at = models.DateTimeField(auto_now_add=True)
+    # When OPEN queued the moderators' emails about it (#977, ADR 0184).
+    # Empty: not yet. Only apps.clubs.review_emails sets it.
+    moderators_told_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     # What closed it; empty while open.
     close_rule = models.CharField(
@@ -1143,7 +1181,7 @@ class LinkRequest(models.Model):
 
     ``/oauth/authorize/`` stores one for a signed-in Account after it
     checked the client, the exact redirect URI, the S256 PKCE challenge,
-    and the linking scopes; the consent API (``apps.partners.
+    and the scopes; the consent API (``apps.partners.
     linking_api``) reads it, and approval (either kind) or denial deletes
     it, as does the player removing the app (``apps.partners.linked_apps``,
     #77). The opaque handle the PWA carries is never stored:
@@ -1168,6 +1206,9 @@ class LinkRequest(models.Model):
     redirect_uri = models.TextField(editable=False)
     # Space separated, as django-oauth-toolkit stores a grant's scopes.
     scope = models.TextField(editable=False)
+    # The resource the code is for (RFC 8707, #943): an AI assistant's
+    # always names OPEN's MCP server. Empty for a platform.
+    resource = models.TextField(blank=True, default="", db_default="", editable=False)
     state = models.CharField(max_length=500, blank=True, editable=False)
     code_challenge = models.CharField(max_length=128, editable=False)
     code_challenge_method = models.CharField(
@@ -1202,7 +1243,10 @@ class LinkConsent(models.Model):
     ``linking_approved_at`` and every requested scope is in ``scope``; then
     the authorize step issues the code with no consent page, after the
     same Account and Player checks, with the application row held ``FOR
-    SHARE``. A consent page whose request was made at or before the
+    SHARE``. An AI assistant's never does (#943): it asks every time, and
+    its row is only for the linked apps list and the data export, holds only
+    the last time the player allowed it, and is deleted 90 days after that
+    (#944). A consent page whose request was made at or before the
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
@@ -1210,8 +1254,9 @@ class LinkConsent(models.Model):
     removing the app (``apps.partners.linked_apps.revoke_linked_app``, #77,
     ADR 0117). Write rows only through ``apps.partners.linking`` and
     ``delete_link_consents``; besides them, only Account deletion, the
-    linked apps service, and the data export read or delete rows. No
-    admin.
+    linked apps service, and the data export read or delete rows, and the
+    weekly total of linked apps on the staff Operations pages counts the
+    platforms' ones (``apps.operations.collectors``, #815). No admin.
     """
 
     account = models.ForeignKey(
@@ -1242,3 +1287,21 @@ class LinkConsent(models.Model):
 
     def __str__(self) -> str:
         return f"Link consent {self.pk}"
+
+
+class AssistantConnection(models.Model):
+    """When a player allowed one sign-in of an AI assistant (#944, ADR
+    0191), so that its tokens end 90 days later.
+
+    ``token_family`` is the value django-oauth-toolkit puts on every refresh
+    token of the sign-in. The row names no Account and no application, and
+    gives no access by itself: once the tokens are gone it does nothing.
+    The daily token sweep deletes it when the connection ends. Write rows
+    only through ``apps.partners.assistant_connections``. No admin.
+    """
+
+    token_family = models.UUIDField(unique=True, editable=False)
+    allowed_at = models.DateTimeField(db_index=True, editable=False)
+
+    def __str__(self) -> str:
+        return f"Assistant connection {self.pk}"

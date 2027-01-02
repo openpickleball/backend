@@ -436,6 +436,7 @@ def test_cs22_one_query_reads_both_formats_and_names_no_player() -> None:
         assert named == {
             "rating_format",
             "rating",
+            "params_version",
             "engine_version",
             "parameter_fingerprint",
             "birth_year",

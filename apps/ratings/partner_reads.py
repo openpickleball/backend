@@ -16,7 +16,7 @@ whichever players are shown, so its query count depends only on the
 request's shape. With ``include_peaks`` it runs one more, for the peak
 ratings (#174, ADR 0079), under the same rule and also when no player is
 shown. A partner gets no date of a peak: the window is enough to check a
-division. Ratings are returned as stored (hard rule 2).
+division. Ratings are sent as ``apps.ratings.shown`` gives them (ADR 0170).
 
 Only the ``SHARED_KEYS`` formats (singles and doubles) are read, in SQL:
 a doubles category names the player's gender division, which no

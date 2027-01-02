@@ -8,6 +8,7 @@ import pytest
 
 from apps.charts.components import (
     MAX_SERIES,
+    CategoryHeatmap,
     ChartKind,
     ChartSeries,
     Heatmap,
@@ -24,6 +25,7 @@ from apps.charts.components import (
     Timeline,
     TimelineEvent,
     Unit,
+    value_text,
 )
 from apps.operations.registry import Unit as MetricUnit
 
@@ -390,6 +392,8 @@ def test_every_status_has_its_word() -> None:
         "warning": "Warning",
         "problem": "Problem",
         "unavailable": "Unavailable",
+        "off": "Off",
+        "quiet": "No recent calls",
     }
 
 
@@ -427,6 +431,122 @@ def test_a_heatmap_has_a_row_for_each_utc_day_and_a_cell_for_each_hour() -> None
     )
 
 
+@pytest.mark.parametrize(
+    ("unit", "value", "text"),
+    [
+        (Unit.SECONDS, 12.5, "12.5 s"),
+        (Unit.SECONDS, 0.004, "4 ms"),
+        (Unit.COUNT, 0, "0"),
+    ],
+)
+def test_one_number_as_the_charts_write_it(unit: Unit, value: float, text: str) -> None:
+    assert value_text(unit, value) == text
+
+
+DAY = timedelta(days=1)
+MIDNIGHT = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def days(*values: float | None, start: datetime = MIDNIGHT) -> tuple[Point, ...]:
+    return points(*values, start=start, step=DAY)
+
+
+def by_day(**rows: tuple[Point, ...]) -> CategoryHeatmap:
+    series = [ChartSeries(label, found) for label, found in rows.items()]
+    return CategoryHeatmap("c", "C", Unit.COUNT, "Task", series)
+
+
+def test_a_category_heatmap_has_a_row_for_each_label_and_a_cell_for_each_day() -> None:
+    made = by_day(first=days(0, None, 100), second=days(5, None, 0))
+
+    assert made.days == ("12-01", "12-02", "12-03")
+    assert [line.text for line in made.lines] == ["first", "second"]
+    first, second = made.lines
+    assert [cell.level for cell in first.cells] == ["zero", "gap", "4"]
+    # Every row has the same scale.
+    assert [cell.level for cell in second.cells] == ["1", "gap", "zero"]
+    assert first.cells[1].title == "first, 2026-12-02: No data"
+    assert first.cells[2].title == "first, 2026-12-03: 100"
+    assert made.headers == ("Task", "2026-12-01", "2026-12-02", "2026-12-03")
+    assert [(row.head, row.cells) for row in made.rows] == [
+        ("first", ("0", "No data", "100")),
+        ("second", ("5", "No data", "0")),
+    ]
+    assert made.summary == (
+        "Highest 100: first, 2026-12-03.",
+        "first: 100 in all.",
+        "second: 5 in all.",
+        "1 day has no data.",
+    )
+    assert [cell.text for cell in made.legend] == [
+        "No data",
+        "0",
+        "up to 25",
+        "up to 50",
+        "up to 75",
+        "up to 100",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("highest", "levels"),
+    [
+        (1, ["4: up to 1"]),
+        (2, ["2: up to 1", "4: up to 2"]),
+        (3, ["2: up to 1", "3: up to 2", "4: up to 3"]),
+        (6, ["1: up to 1", "2: up to 3", "3: up to 4", "4: up to 6"]),
+        (8, ["1: up to 2", "2: up to 4", "3: up to 6", "4: up to 8"]),
+    ],
+)
+def test_the_key_of_whole_numbers_has_whole_numbers(
+    highest: int, levels: list[str]
+) -> None:
+    """A count is never 0.75, and a level that no count has is left out."""
+    made = by_day(first=days(*range(highest + 1)))
+
+    key = [cell for cell in made.legend if cell.level.isdigit()]
+    assert [f"{cell.level}: {cell.text}" for cell in key] == levels
+    # Each cell has a level of the key, and no more than the key says.
+    limits = {cell.level: int(cell.text.removeprefix("up to ")) for cell in key}
+    for value, cell in enumerate(made.lines[0].cells[1:], start=1):
+        assert value <= limits[cell.level]
+
+
+def test_the_key_of_other_numbers_keeps_its_fractions() -> None:
+    parts = by_day(first=days(0.5, 3))
+    assert [cell.text for cell in parts.legend][2:] == [
+        "up to 0.75",
+        "up to 1.5",
+        "up to 2.25",
+        "up to 3",
+    ]
+    seconds = CategoryHeatmap(
+        "c", "C", Unit.SECONDS, "Task", [ChartSeries("a", days(1, 3))]
+    )
+    assert seconds.legend[2].text == "up to 0.75 s"
+
+
+def test_a_category_heatmap_without_rows_or_numbers_says_so() -> None:
+    assert by_day().message == "No data yet"
+    assert by_day(first=days(None, None)).message == "No data yet"
+    assert by_day(first=days(0)).message == ""
+    assert (
+        CategoryHeatmap("c", "C", Unit.COUNT, "Task", (), available=False).message
+        == "unavailable"
+    )
+
+
+def test_a_category_heatmap_refuses_days_that_do_not_match() -> None:
+    with pytest.raises(ValueError, match="same times"):
+        by_day(first=days(1, 2), second=days(1, 2, 3))
+    with pytest.raises(ValueError, match="one step apart"):
+        by_day(first=(*days(1), *days(1, start=MIDNIGHT + 2 * DAY)))
+    with pytest.raises(ValueError, match="midnight"):
+        by_day(first=points(1, step=DAY))
+    with pytest.raises(ValueError, match="label of its own"):
+        CategoryHeatmap("c", "C", Unit.COUNT, "Task", [ChartSeries("a", days(1))] * 2)
+
+
 def test_a_timeline_is_newest_first() -> None:
     made = Timeline(
         "t",
@@ -435,3 +555,11 @@ def test_a_timeline_is_newest_first() -> None:
     )
     assert [event.text for event in made.events] == ["new", "old"]
     assert made.events[0].time_text == "2026-12-01 10:05 UTC"
+
+
+def test_an_event_of_a_whole_day_has_no_time() -> None:
+    [event] = Timeline(
+        "t", "T", [TimelineEvent(MIDNIGHT, "Made up", whole_day=True)]
+    ).events
+    assert event.time_text == "2026-12-01"
+    assert event.machine_time == "2026-12-01"

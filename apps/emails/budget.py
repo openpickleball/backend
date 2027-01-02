@@ -19,7 +19,8 @@ late in the UTC day, so it uses what the digests left.
 
 A warning is logged once a day when the count first reaches
 ``EMAIL_BUDGET_WARNING_PERCENT`` of the budget, and once when it reaches
-the budget. Log lines hold counts and error classes only.
+the budget. Log lines hold counts and error classes only. Each of the two also
+sends one Sentry event (``apps.emails.limit_alerts``, #955).
 
 A cache error never stops an email: ``count_send`` logs it by class and
 returns None. ``reserve_digest_send`` raises ``BudgetUnavailable`` on a
@@ -36,6 +37,9 @@ from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 from redis.exceptions import RedisError
+
+from apps.emails import limit_alerts
+from apps.emails.limit_alerts import LimitAlert
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +79,23 @@ def _incr(day: date) -> int:
     return int(cache.incr(key))
 
 
+def warning_from() -> int:
+    """The day's count from which the budget has a warning, in the log and on
+    the Operations dashboard (#811)."""
+    return warning_share(settings.EMAIL_DAILY_BUDGET)
+
+
+def warning_share(limit: int) -> int:
+    """The count from which any ``limit`` of emails has a warning."""
+    return math.ceil(limit * settings.EMAIL_BUDGET_WARNING_PERCENT / 100)
+
+
+def digest_share() -> int:
+    """The day's count from which digests and rating change emails wait."""
+    share: int = settings.EMAIL_DAILY_BUDGET - settings.EMAIL_DIGEST_RESERVE
+    return share
+
+
 class BudgetUnavailable(Exception):
     """The send budget could not be read or changed (a cache error). The
     digest or rating change email waits; this is not a budget deferral."""
@@ -109,7 +130,7 @@ def reserve_digest_send() -> date | None:
     warning never refuses a reservation.
     """
     day = _today()
-    limit = settings.EMAIL_DAILY_BUDGET - settings.EMAIL_DIGEST_RESERVE
+    limit = digest_share()
     key = counter_key(day)
     counted = False
     try:
@@ -143,6 +164,12 @@ def release_digest_send(day: date) -> None:
     before midnight UTC and released after it leaves the new day alone.
     Never raises."""
     _give_back(day)
+
+
+def count_today() -> int:
+    """Today's count, for the Operations dashboard (#811). Raises on a cache
+    error, so a count that is not known is never shown as zero."""
+    return int(cache.get(counter_key(_today())) or 0)
 
 
 def used_today() -> int | None:
@@ -179,8 +206,9 @@ def note_deferred(
 
 
 def _warn(value: int, day: date) -> None:
-    """Log each warning the count ``value`` passed, once a UTC day. Never
-    raises: a cache error is logged by class."""
+    """Log each warning the count ``value`` passed, and send its alert, once a
+    UTC day. A cache error or a failed alert is logged by class. Only a soft
+    time limit passes through."""
     try:
         _warn_once(value, day)
     except _CACHE_ERRORS as exc:
@@ -191,15 +219,31 @@ def _warn(value: int, day: date) -> None:
 
 def _warn_once(value: int, day: date) -> None:
     total = settings.EMAIL_DAILY_BUDGET
-    threshold = math.ceil(total * settings.EMAIL_BUDGET_WARNING_PERCENT / 100)
-    if value >= threshold and cache.add(
+    if value >= warning_from() and cache.add(
         _flag_key("warned", day), 1, COUNTER_TTL_SECONDS
     ):
         logger.warning("Email budget: %s of %s daily sends used.", value, total)
+        limit_alerts.send(
+            LimitAlert.DAILY_WARNING,
+            period=day.isoformat(),
+            message=f"Email: {value} of {total} daily sends used on {day} (UTC).",
+            numbers={"used": value, "limit": total, "source": "open"},
+        )
     if value >= total and cache.add(_flag_key("reached", day), 1, COUNTER_TTL_SECONDS):
         logger.warning(
             "Email budget reached: %s of %s daily sends used; digests wait for "
             "the next day.",
             value,
             total,
+        )
+        limit_alerts.send(
+            LimitAlert.DAILY_REACHED,
+            period=day.isoformat(),
+            message=(
+                f"Email: the daily limit is reached, with {value} of {total} sends "
+                f"used on {day} (UTC). Match notice digests and rating change "
+                "emails wait for the next day. OPEN still tries to send every "
+                "other email."
+            ),
+            numbers={"used": value, "limit": total, "source": "open"},
         )

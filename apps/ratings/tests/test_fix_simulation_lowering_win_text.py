@@ -11,7 +11,6 @@ from datetime import timedelta
 import open_engine
 import pytest
 from django.core.cache import cache
-from django.test import override_settings
 from django.utils import timezone
 
 from apps.matches.models import RatingFormat
@@ -23,7 +22,6 @@ from apps.ratings.tests.test_rating_simulation_engine import CONFIG, engine_matc
 pytestmark = pytest.mark.django_db
 
 
-@override_settings(RATING_SIMULATIONS_ENABLED=True)
 def test_an_underdogs_win_with_fewer_points_is_explained_by_its_share() -> None:
     cache.clear()
     me, rival = PlayerFactory.create(), PlayerFactory.create()

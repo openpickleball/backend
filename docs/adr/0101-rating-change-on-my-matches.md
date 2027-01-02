@@ -6,6 +6,7 @@
 - Amended by: [ADR 0106](0106-rating-change-on-a-single-match.md) (#500: the single-match read `get_match` also returns `MyMatchOut`, with the viewer's own change under the same rules)
 - Amended by: [ADR 0156](0156-rating-change-on-a-players-match-list.md) (#787: a player's match list also carries `rating_change`, the listed player's change, shown to every signed-in Account)
 - Amended by: [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (#702: the change now comes from the match's current engine update, not from the rating history, so a replay can move it and a match only a replay rated has one)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a change on a rating from parameter set `v2` on is the difference of two shown ratings, not the engine's `delta`)
 
 This answers issue #465. It builds on [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (the match behind each rating change) and [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md), and changes neither.
 

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from apps.charts.components import (
+    CategoryHeatmap,
     ChartKind,
     ChartSeries,
     Heatmap,
@@ -48,6 +49,7 @@ class Demo:
     rankings: tuple[RankingChart, ...]
     changing: tuple[TimeChart, ...]
     heatmaps: tuple[Heatmap, ...]
+    category_heatmaps: tuple[CategoryHeatmap, ...]
     timelines: tuple[Timeline, ...]
 
 
@@ -109,6 +111,8 @@ def _status_tiles(step: int) -> tuple[StatusTile, ...]:
         ),
         StatusTile("status-email", "Email", Status.PROBLEM, "12 emails failed"),
         StatusTile("status-backup", "Backup", Status.UNAVAILABLE, "No answer"),
+        StatusTile("status-push", "Push", Status.OFF, "No key is set"),
+        StatusTile("status-pictures", "Pictures", Status.QUIET, "None since Monday"),
     )
 
 
@@ -369,6 +373,32 @@ def demo(step: int) -> Demo:
                 ),
             ),
             Heatmap("heatmap-empty", "Refused requests", Unit.COUNT, ()),
+        ),
+        category_heatmaps=(
+            CategoryHeatmap(
+                "failures-by-task",
+                "Failures by task and day",
+                Unit.COUNT,
+                "Task",
+                [
+                    ChartSeries(
+                        label,
+                        _points(
+                            step,
+                            30,
+                            DAY,
+                            lambda index, offset=offset: max(  # type: ignore[misc]
+                                round(_wave(index, 12, 9, offset)) - 6, 0
+                            ),
+                            gaps=frozenset({12, 13}),
+                        ),
+                    )
+                    for offset, label in enumerate(("send_email", LONG, MARKUP))
+                ],
+            ),
+            CategoryHeatmap(
+                "failures-by-task-empty", "Refusals by day", Unit.COUNT, "Name", ()
+            ),
         ),
         timelines=(
             Timeline(

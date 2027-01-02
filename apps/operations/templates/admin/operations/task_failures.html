@@ -1,0 +1,4 @@
+{% load charts %}{% if section.none_failed %}<p>No task failed in the last 30 days.</p>
+{% else %}{% category_heatmap section.chart %}
+{% endif %}{% if section.newest_missing %}<p>The newest runs are unavailable, so today may be too low.</p>
+{% endif %}

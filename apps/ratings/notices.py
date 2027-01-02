@@ -14,10 +14,9 @@ current rating, and checks the player's setting and login address again.
 Each email reserves a send as a match notice digest does
 (``budget.reserve_digest_send``), so account emails never wait for it.
 
-Nothing is stored or sent while ``RATING_CHANGE_EMAILS_ENABLED`` is off:
-the Privacy Policy must list the email first. Nothing here computes a
-rating (hard rule 2). Log lines hold row ids, counts, and error classes
-only.
+Only a rating change marks a notice, so stored history alone never makes an
+email. Nothing here computes a rating (hard rule 2). Log lines hold row ids,
+counts, and error classes only.
 
 Lock order: a rating change holds the Player, then takes the notice row.
 The sender takes the Account, then the notice row, and no Player or rating
@@ -56,6 +55,7 @@ from apps.ratings.models import (
     RatingState,
 )
 from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
+from apps.ratings.shown import shown_rating
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +83,6 @@ def note_rating_change(
     checks that need no query come first, so a replay that changed no
     player's matches runs none for this.
     """
-    if not settings.RATING_CHANGE_EMAILS_ENABLED:
-        return
     if history.rating_format not in OFFICIAL_RATING_FORMATS or state is None:
         return
     if previous is not None and not _from_own_matches(history, previous, state):
@@ -195,15 +193,8 @@ def send_rating_notices() -> RatingNoticeRun:
     Players go in the order they began to wait. Safe to run twice and from
     two workers at once: each player is checked again under the notice
     row's lock. Once the share is used up, or the budget cannot be read,
-    the run stops and the rest wait for another day. With the flag off it
-    sends nothing and forgets what waits, so old news does not go out when
-    the flag comes back on.
+    the run stops and the rest wait for another day.
     """
-    if not settings.RATING_CHANGE_EMAILS_ENABLED:
-        forgotten = RatingNotice.objects.filter(waiting_since__isnull=False).update(
-            singles_since=None, doubles_since=None, waiting_since=None
-        )
-        return RatingNoticeRun(dropped=forgotten)
     waiting = _waiting()
     counts = dict.fromkeys(_Outcome, 0)
     failed = deferred = 0
@@ -374,7 +365,9 @@ def _change(
     player_id: int, rating_format: str, since: int, state: RatingState
 ) -> str | None:
     """The rating before history row ``since`` and the rating now, as text;
-    None when the two look the same."""
+    None when the two look the same. Both are shown ratings (ADR 0170). A
+    rating before from another parameter set is in other units, so only the
+    one now is given (ADR 0178)."""
     before = (
         RatingHistory.objects.filter(
             player_id=player_id, rating_format=rating_format, pk__lt=since
@@ -382,11 +375,13 @@ def _change(
         .order_by("-pk")
         .first()
     )
-    now = two_decimals(state.rating)
+    now = two_decimals(shown_rating(state.rating, state.params_version))
     if before is None:
         return f"First rating: {now}"
     if before.kind == RatingChangeKind.REMOVED:
         # A replay took the rating away and it is back: not a first one.
         return f"Now {now}"
-    was = two_decimals(before.rating)
+    if before.params_version != state.params_version:
+        return f"Now {now}"
+    was = two_decimals(shown_rating(before.rating, before.params_version))
     return None if was == now else f"{was} to {now}"

@@ -83,8 +83,8 @@ check per row). One optional ``format`` (``MatchFormat``, #639) keeps only
 singles or only doubles matches, on top of any ``show``. It reads only
 the Account's own Player, so it shows nothing its own history does not.
 Each of its items (``MyMatchOut``, #465, ADR 0101) carries
-``rating_change``: the Player's own delta in the engine's stored update of
-that match in singles or overall doubles (#702, ADR 0166), read in one query
+``rating_change``: the Player's own change to send (``apps.ratings.shown``, ADR
+0170) from the stored update of that match in singles or overall doubles (#702, ADR 0166), read in one query
 per page (``apps.ratings.match_changes``), and null when the match does not
 count now or has no update. ``get_match`` (``GET /api/v1/matches/{code}``,
 #500) returns ``MyMatchPageOut``: the same with ``rating_change_explanation``
@@ -224,6 +224,7 @@ match (hard rule 7).
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -324,6 +325,7 @@ from apps.matches.schemas import (
     with_results_file_counts,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
+from apps.matches.start_time import offset_minutes
 from apps.matches.submission_format import (
     MatchSubmissionIn,
     PartnerBulkCheckOut,
@@ -346,6 +348,7 @@ from apps.ratings.explanations import own_match_change
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
 from config.conflicts import Conflict, ConflictCode, conflict_responses
+from config.request_counters import note_failures
 from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
@@ -1382,13 +1385,13 @@ def list_my_matches(
     singles for a singles match and in overall doubles for every doubles
     match (plain, mixed, men's, or women's; overall doubles is the official
     rating, and the mixed, men's, and women's values are category stats),
-    from OPEN's newest calculation of the match, with its provisional label. No
-    OPEN rating is live yet, so the change carries ``demonstration: true`` and
-    is not final. rating_change can move when OPEN recalculates ratings, and it
-    can differ from the delta your rating history kept from when the match was
-    first rated. rating_change is null when the match does not count now
-    (pending, disputed, voided, or on hold) and when no change is stored for
-    it: OPEN has not rated it yet, or did not count it.
+    from OPEN's newest calculation of the match, with its ``provisional``
+    field. No OPEN rating is live yet, so the change carries
+    ``demonstration: true`` and is not final. rating_change can move when OPEN
+    recalculates ratings, and it can differ from the delta your rating history
+    kept from when the match was first rated. rating_change is null when the
+    match does not count now (pending, disputed, voided, or on hold) and when
+    no change is stored for it: OPEN has not rated it yet, or did not count it.
     """
     viewer = request_account(request)
     player = Player.objects.filter(account=viewer).first()
@@ -2310,6 +2313,8 @@ def submit_partner_matches_bulk(
         payload.matches,
         resolver=shared_resolver(lambda: platform_player_resolver(application)),
     )
+    # The answer is a 200, so the counters cannot see these (#808).
+    note_failures(request, result.failed)
     # With ``exclude_unset``, a failure item without an earlier match's
     # code has no ``existing_code`` key, as in ``ErrorResponse``.
     return result.model_dump(exclude_unset=True)
@@ -2446,6 +2451,19 @@ def _changeable_match(application: "PartnerApplication", code: str) -> Match:
     return match
 
 
+def _corrected_start_time(
+    payload: PartnerMatchCorrectionIn, match: Match
+) -> tuple[datetime | None, int | None]:
+    """The start time and UTC offset of a partner's correction: the given
+    one, else the stored one while the date stays, else none (ADR 0179).
+    Null is the same as left out, so it never clears a stored time."""
+    if payload.played_at is not None:
+        return payload.played_at, offset_minutes(payload.played_at)
+    if payload.played_on == match.played_on:
+        return match.played_at, match.played_at_utc_offset
+    return None, None
+
+
 _PARTNER_CHANGE_RESPONSES = {
     200: SubmittedMatchOut,
     404: ErrorResponse,
@@ -2482,7 +2500,8 @@ def update_partner_match(
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out
     keeps the match's value, and a missing best-of is inferred from the
-    games. The correction is checked like a new submission: invalid scores
+    games. A start time left out is kept while the date stays the same, and
+    cleared when it changes. The correction is checked like a new submission: invalid scores
     get 422, and a correction that repeats another match gets 409.
 
     A disputed match is corrected only with a `reason`, which is kept in
@@ -2533,7 +2552,7 @@ def update_partner_match(
         )
     except MatchValidationError as error:
         raise located(error, "body") from None
-    same_day = payload.played_on == match.played_on
+    played_at, played_at_utc_offset = _corrected_start_time(payload, match)
     try:
         with transaction.atomic():
             corrected = workflow.edit_match(
@@ -2560,8 +2579,8 @@ def update_partner_match(
                 ),
                 win_by=payload.win_by if payload.win_by is not None else match.win_by,
                 score_cap=_kept_score_cap(payload, match),
-                played_at=match.played_at if same_day else None,
-                played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
+                played_at=played_at,
+                played_at_utc_offset=played_at_utc_offset,
                 location=(
                     payload.location if payload.location is not None else match.location
                 ),

@@ -70,7 +70,7 @@ SIGNED_IN = Visibility.SIGNED_IN
 PRIVATE = Visibility.PRIVATE
 _SETTING_NAMES = (
     "city_region_visibility",
-    "home_club_visibility",
+    "club_visibility",
     "gender_division_visibility",
     "age_group_visibility",
     "stats_visibility",
@@ -80,14 +80,14 @@ SETTINGS = {
     "all_private": dict.fromkeys(_SETTING_NAMES, PRIVATE),
     "division_shown_stats_hidden": {
         "city_region_visibility": PRIVATE,
-        "home_club_visibility": SIGNED_IN,
+        "club_visibility": SIGNED_IN,
         "gender_division_visibility": SIGNED_IN,
         "age_group_visibility": PRIVATE,
         "stats_visibility": PRIVATE,
     },
     "division_hidden_stats_shown": {
         "city_region_visibility": SIGNED_IN,
-        "home_club_visibility": PRIVATE,
+        "club_visibility": PRIVATE,
         "gender_division_visibility": PRIVATE,
         "age_group_visibility": SIGNED_IN,
         "stats_visibility": SIGNED_IN,

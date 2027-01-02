@@ -65,10 +65,15 @@ Every error code a partner can get is in the \
 requires any app that shows an OPEN rating to show its reliability next to it.
 
 **The partner contract** is the operations that accept PartnerAuth, with \
-/oauth/token/. Once a partner is in production, a breaking change to it is \
+the /oauth/ endpoints (/oauth/token/, /oauth/authorize/, and \
+/oauth/revoke_token/), the error codes, the match submission format, the \
+webhook events, and the rating card's /embed/v2/ addresses and \
+`open-rating-card` tag with its attributes. From the release the policy names, a breaking change to it is \
 announced at least six months ahead, except a security or privacy fix \
-([versioning and deprecation policy]({_VERSIONING})). The other operations \
-serve the OPEN app and may change without notice; their tags say so.
+([versioning and deprecation policy]({_VERSIONING})). The contract can be \
+stable while the ratings are not final: a change to the numbers is not a \
+change to the contract. The other operations serve the OPEN app and may \
+change without notice; their tags say so.
 
 **Try it out** sends only GET requests on api.openpb.org, since every \
 request reaches real records, so the POST rating lookup and every write \
@@ -199,8 +204,9 @@ API_TAGS: list[dict[str, str]] = [
     {
         "name": "clubs",
         "description": _app_only(
-            "Clubs, their pictures, their admins and invites, the Organizers and "
-            "partner applications they grant, and reports of a Club or its picture."
+            "Clubs, their pictures, members, rankings, and matches, joining and leaving "
+            "one, their admins and invites, the Organizers and partner applications they "
+            "grant, and reports of a Club or its picture."
         ),
     },
     {

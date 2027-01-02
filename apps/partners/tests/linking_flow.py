@@ -17,6 +17,7 @@ from django.test import Client
 
 from apps.accounts.tests.headless import browser_client, csrf_header, pass_mfa
 from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.partners.tests.factories import LINKING_REDIRECT_URI, LINKING_SECRET
 
 if TYPE_CHECKING:
@@ -41,8 +42,9 @@ def pkce() -> tuple[str, str]:
 def authorize_url(
     application: PartnerApplication, challenge: str | None = None, **params: Any
 ) -> str:
-    """The authorize URL for ``application``. A parameter set to None is
-    left out."""
+    """The authorize URL for ``application``, with the ``resource`` an AI
+    assistant must name (#943). A parameter set to None is left out, and a
+    list repeats it."""
     values: dict[str, Any] = {
         "response_type": "code",
         "client_id": application.client_id,
@@ -52,8 +54,11 @@ def authorize_url(
         "code_challenge": challenge if challenge is not None else pkce()[1],
         "code_challenge_method": "S256",
     }
+    if application.is_assistant:
+        values["resource"] = ASSISTANT_RESOURCE
     values.update(params)
-    query = urlencode({k: v for k, v in values.items() if v is not None})
+    sent = {k: v for k, v in values.items() if v is not None}
+    query = urlencode(sent, doseq=True)
     return f"{AUTHORIZE_URL}?{query}"
 
 

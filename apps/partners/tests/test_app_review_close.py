@@ -76,7 +76,7 @@ def _flags(application: PartnerApplication, count: int = 3) -> None:
 
 def _opened(**kwargs: Any) -> ApplicationReview:
     """An open review of a new application with direct authority, opened by
-    the daily count."""
+    the flag check."""
     kwargs.setdefault("name", NAME)
     application = direct_application(requested_scope_set=ScopeSet.SUBMITTER, **kwargs)
     _flags(application)

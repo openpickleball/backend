@@ -10,8 +10,8 @@ scores. The most frequent partner is a number of matches only: nothing here
 says who it is.
 
 The ratings of a season or a month are stored rating history rows
-(``apps.ratings.year_ratings``), returned as they are: nothing is
-calculated (hard rule 2). They are read only for a period with enough
+(``apps.ratings.year_ratings``), sent as shown ratings (ADR 0170): nothing
+is calculated here (hard rule 2). They are read only for a period with enough
 matches. An Event's recap reads no rating.
 """
 

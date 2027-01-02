@@ -4,9 +4,12 @@
 - Amended by: [ADR 0028](0028-rating-replays-after-match-changes.md) (a replay deletes a `RatingState` it no longer produces, with a `removed` history row naming the replay and an Audit Event with no `after`; the replay orders its changes against live updates through the snapshot row lock)
 - Amended by: [ADR 0051](0051-player-data-export.md) (each `rating.change` event's `after` also records the player's OPEN Code, `player`)
 - Amended by: [ADR 0066](0066-staff-operations-page.md) (`RatingReplay` also stores `duration`, a measurement that is not provenance)
+- Amended by: [ADR 0165](0165-what-the-operations-dashboard-measures-keeps-and-shows.md) (#812: `RatingReplay` also stores `reasons`, why the replay ran, which is not provenance)
 - Date: 2026-11-24
 - Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: `imported_reliability` is no longer stored)
 - Amended by: [ADR 0163](0163-reliability-path-with-every-rating.md) (#567: `RatingState` also stores the engine's reliability path, and an apply with the values already stored writes that path when it differs, and nothing else)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: a rating is stored as the engine gives it, but sent as its shown rating, never below 2.0)
+- Amended by: [ADR 0181](0181-pilot-ratings-name-a-pilot-spec.md) (#982: the spec version is a published pilot spec, `pilot-1`. rating-spec has no tag `v1.0.0rc1`, which the text below names)
 
 ## Context
 

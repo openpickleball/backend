@@ -44,10 +44,9 @@ OPEN Code and display name, and their city and region while the
 player's ``city_region_visibility`` lets the viewer. A player whose
 Account is inactive gets the same 404 as an unknown or malformed code
 (ADR 0008, ADR 0015). The profile shows the player's home club (issue #157)
-while ``home_club_visibility`` lets the viewer and the Club is not taken down
-(#888). That
-setting covers the home club only: the match history still names each
-match's Club. It shows the gender division while
+while ``club_visibility`` lets the viewer and the Club is not taken down
+(#888). The match history still names each match's Club, whatever that
+setting says. It shows the gender division while
 ``gender_division_visibility`` lets the viewer, and the age in whole years
 and the age group (``50+`` or none) while ``age_group_visibility`` does,
 never before 18 (issues #404 and #563, ADR 0132); a Player whose birth year
@@ -251,13 +250,13 @@ def list_player_matches(
     match, so a replay of the ledger can move it. Anyone else, and
     ``view_as``, gets the change their rating history kept from when a live
     update first rated the match, which a replay does not move. So the two
-    can see different numbers for one match. A match that left the rating the
-    same has a delta of 0. Null never means that: it means no change can be
-    shown. It is null while the match does not count (pending, disputed,
-    voided, or on hold), and while no change is stored for it: OPEN has not
-    rated it yet, or did not count it. For anyone but the player, it is also
-    null when only a replay rated the match, and while another player in the
-    match has an inactive Account. No OPEN rating is live yet, so each change
+    can see different numbers for one match. A change of 0 is sent as 0. Null
+    never means that: it means no change can be shown. It is null while the
+    match does not count (pending, disputed, voided, or on hold), and while
+    no change is stored for it: OPEN has not rated it yet, or did not count it. For anyone but the player, it is also
+    null when only a replay rated the match, when the rating before it is from
+    another parameter set, and while another player in the match has an
+    inactive Account. No OPEN rating is live yet, so each change
     carries ``demonstration: true`` and is not final.
     """
     viewer = read_viewer(request_account(request), code, view_as)
@@ -499,6 +498,18 @@ class PlayerSearchOut(Schema):
     )
 
 
+def name_match_q(text: str) -> Q:
+    """Players whose display name, or a word in it after a space or a hyphen,
+    starts with ``text``, case insensitive. Django escapes LIKE wildcards, so
+    ``%``, ``_``, and ``\\`` match literally. For player search and a Club's
+    member list (#884)."""
+    return (
+        Q(display_name__istartswith=text)
+        | Q(display_name__icontains=f" {text}")
+        | Q(display_name__icontains=f"-{text}")
+    )
+
+
 def find_players(
     text: str | None, area: Area | None, *, offset: int, limit: int
 ) -> tuple[list[Player], bool | None]:
@@ -509,9 +520,7 @@ def find_players(
     aged 13 to 17 by default, and a Player with no privacy row never appear,
     to any viewer.
 
-    With ``text``, players whose display name, or a word in it, starts with
-    it, case insensitive. Django escapes LIKE wildcards, so ``%``, ``_``, and
-    ``\\`` match literally. With ``area``, players whose region (and city)
+    With ``text``, players whose name matches it (``name_match_q``). With ``area``, players whose region (and city)
     equals it, ignoring case, as ``ranking_candidates`` matches it (ADR
     0074), whose ``city_region_visibility`` is ``SIGNED_IN``, and who have a
     birth year and month (``isnull``, which decrypts nothing). The viewer's
@@ -530,11 +539,7 @@ def find_players(
     )
     order: list[str | Lower] = [Lower("display_name"), "public_code"]
     if text is not None:
-        players = players.filter(
-            Q(display_name__istartswith=text)
-            | Q(display_name__icontains=f" {text}")
-            | Q(display_name__icontains=f"-{text}")
-        ).annotate(
+        players = players.filter(name_match_q(text)).annotate(
             later_word=Case(
                 When(display_name__istartswith=text, then=Value(0)),
                 default=Value(1),
@@ -665,14 +670,16 @@ def search_players(
     category stats). A player who joined at 13 to 17 shows no city or
     region, at 18 too, until they change that setting. Each rating comes
     with its reliability: the OPEN standard requires any app that shows an
-    OPEN rating to show its reliability next to it. A rating that is not
-    established is shown as provisional. Confirmed self-reported matches
-    count, but less than matches from an organized event. Reliability for a
-    player with only self-reported matches stays below 60, however many they
-    play: 60 or more needs at least 3 matches from a tournament, a league,
-    or verified rec play in the same rating format. A value stored before
-    this rule started can show more. No OPEN rating is live yet, so every rating
-    carries ``demonstration: true`` and can change.
+    OPEN rating to show its reliability next to it. While no OPEN rating is
+    live, label it "Pilot rating". Do not show players the word "provisional":
+    for a rating that is not established, the reliability level already says
+    so. Confirmed self-reported matches count, but less than matches from an
+    organized event. Reliability for a player with only self-reported matches
+    stays below 60, however many they play: 60 or more needs at least 3 matches
+    from a tournament, a league, or verified rec play in the same rating
+    format. A value stored before this rule started can show more. No OPEN
+    rating is live yet, so every rating carries ``demonstration: true`` and can
+    change.
     """
     viewer = request_account(request)
     players, has_more = find_players(
@@ -1076,6 +1083,54 @@ def get_my_player(request: HttpRequest) -> MyPlayerOut:
     return my_player_out(player, player.privacy)
 
 
+CLUB_SETTING = "club_visibility"
+# The earlier name of the same setting (#884, ADR 0173). It leaves the API no
+# sooner than one release after the app uses the new one.
+OLD_CLUB_SETTING = "home_club_visibility"
+CLUB_SETTINGS_DISAGREE_MESSAGE = "Send club_visibility only, or the same value in both."
+
+
+def _one_club_setting(sent: dict[str, object]) -> tuple[dict[str, object], str]:
+    """The privacy changes with only the new name of the Clubs setting, and
+    the name the caller knows it by, for a refusal.
+
+    Both names with different values are a fixed 422, before any write.
+    """
+    if OLD_CLUB_SETTING not in sent:
+        return sent, CLUB_SETTING
+    changes = dict(sent)
+    old = changes.pop(OLD_CLUB_SETTING)
+    if CLUB_SETTING not in changes:
+        changes[CLUB_SETTING] = old
+        return changes, OLD_CLUB_SETTING
+    if changes[CLUB_SETTING] != old:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body", "privacy", OLD_CLUB_SETTING),
+                    "type": "invalid",
+                    "msg": CLUB_SETTINGS_DISAGREE_MESSAGE,
+                }
+            ]
+        )
+    return changes, CLUB_SETTING
+
+
+def _privacy_error(
+    error: DjangoValidationError, club_setting: str
+) -> NinjaValidationError:
+    """The 422 for a refused privacy change, with the Clubs setting at the
+    name the caller sent."""
+    if club_setting != CLUB_SETTING and hasattr(error, "error_dict"):
+        error = DjangoValidationError(
+            {
+                club_setting if name == CLUB_SETTING else name: errors
+                for name, errors in error.error_dict.items()
+            }
+        )
+    return model_validation_error(error, ("body", "privacy"))
+
+
 @me_router.patch(
     "/player",
     response={200: MyPlayerOut, 404: ErrorResponse},
@@ -1110,7 +1165,7 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     account = request_account(request)
     player = _own_player(account)
     profile = payload.model_dump(exclude_unset=True)
-    privacy = profile.pop("privacy", None) or {}
+    privacy, club_setting = _one_club_setting(profile.pop("privacy", None) or {})
     if "home_club" in profile:
         # A Club, or None to remove it (issue #157).
         profile["home_club"] = _home_club(profile["home_club"])
@@ -1125,7 +1180,7 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
                 try:
                     update_privacy(player=player, actor=account, changes=privacy)
                 except DjangoValidationError as error:
-                    raise model_validation_error(error, ("body", "privacy")) from None
+                    raise _privacy_error(error, club_setting) from None
     except NotOwnPlayer:
         # The Account was deactivated meanwhile: as if it had no Player.
         raise Http404 from None
@@ -1184,13 +1239,12 @@ def upload_my_player_picture(
     ``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB
     and 25 megapixels; anything else gets 422, and a larger body 413.
     OPEN stores it as two square WebP sizes with no metadata (no location
-    or camera details), never the file as sent. 403 while pictures are
-    off, while the player is 13 to 17 or their birth year and month are
-    not known, and after a moderator blocked uploads
-    (``picture_upload_allowed`` is false then). 404 when the Account has
-    no Player. 503 when the picture storage fails; nothing is kept then.
-    Limited per Account to a few uploads a day; past that the answer is
-    429 with a Retry-After header.
+    or camera details), never the file as sent. 403 while the player
+    is 13 to 17 or their birth year and month are not known, and after a
+    moderator blocked uploads (``picture_upload_allowed`` is false then).
+    404 when the Account has no Player. 503 when the picture storage
+    fails; nothing is kept then. Limited per Account to a few uploads a
+    day; past that the answer is 429 with a Retry-After header.
     """
     account = request_account(request)
     player = _own_player(account)
@@ -1200,7 +1254,7 @@ def upload_my_player_picture(
     try:
         with upload_errors():
             pictures.set_picture(player=player, actor=account, file=file)
-    except (pictures.PicturesDisabled, pictures.UploadNotAllowed) as error:
+    except pictures.UploadNotAllowed as error:
         raise HttpError(403, str(error)) from None
     except NotOwnPlayer:
         raise Http404 from None
@@ -1216,8 +1270,8 @@ def upload_my_player_picture(
 def delete_my_player_picture(request: HttpRequest) -> Status[None]:
     """Remove the signed-in Account's own profile picture.
 
-    204 whether or not there was one. Works while pictures are off too.
-    The stored picture is deleted. 404 when the Account has no Player.
+    204 whether or not there was one. The stored picture is deleted. 404
+    when the Account has no Player.
     """
     account = request_account(request)
     player = _own_player(account)
@@ -1242,10 +1296,10 @@ def get_player_picture(
     Use the URLs in a profile's ``picture``. The same 404 answers an
     unknown player, a version that is not the current picture's (replaced
     or removed), a picture the player's privacy settings hide from the
-    viewer, an inactive player, and pictures being off. The answer may be
-    kept only by the viewer's own browser, which must check it again each
-    time: send its ETag back in ``If-None-Match`` to get 304. 503 when
-    the picture storage fails.
+    viewer, and an inactive player. The answer may be kept only by the
+    viewer's own browser, which must check it again each time: send its
+    ETag back in ``If-None-Match`` to get 304. 503 when the picture
+    storage fails.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -1266,7 +1320,6 @@ def get_player_picture(
     "/{code}/picture/reports",
     response={
         201: PictureReportOut,
-        403: ErrorResponse,
         404: ErrorResponse,
         409: ErrorResponse,
     },
@@ -1283,9 +1336,9 @@ def report_player_picture(
     The same 404 answers an unknown player, one with no picture or one
     hidden from the Account, the Account's own picture, and an Account
     with no Player. 409 while the Account's earlier report on this
-    player's picture is open. 403 while pictures are off. Limited per
-    Account to a few reports a day; past that the answer is 429 with a
-    Retry-After header. The player never learns who reported them.
+    player's picture is open. Limited per Account to a few reports a day;
+    past that the answer is 429 with a Retry-After header. The player
+    never learns who reported them.
     """
     account = request_account(request)
     player = get_by_public_code(Player.objects.only("pk"), code)
@@ -1293,8 +1346,6 @@ def report_player_picture(
         report = report_picture(
             player.pk, actor=account, reason=PictureReportReason(payload.reason)
         )
-    except pictures.PicturesDisabled as error:
-        raise HttpError(403, str(error)) from None
     except ReportRefused:
         raise Http404 from None
     except ReportExists:

@@ -383,8 +383,9 @@ class OrganizerApplicationOut(Schema):
             "the Organizer while the Organizer is verified, within its "
             "scopes. `pending`: it may not act yet: not approved, its "
             "approval was rejected, or it is still in the sandbox. "
-            "`suspended`: approved, but suspended by a moderator, so it may "
-            "not act. `revoked`: "
+            "`suspended`: approved, but suspended, by a moderator or because "
+            "its owner is no longer an admin of the Organizer that owns it, "
+            "so it may not act. `revoked`: "
             "revoked by a moderator; it never acts again. A suspended or "
             "revoked application stays listed, with its grant, until the "
             "grant is removed."
@@ -409,8 +410,9 @@ class ClubApplicationOut(Schema):
             "`active`: approved and not suspended or revoked; it names the "
             "Club while it is also approved to submit matches directly. "
             "`pending`: it may not act: not approved, or still in the "
-            "sandbox. `suspended`: suspended by a moderator, so it may not "
-            "act. `revoked`: revoked by a moderator. The grant of one that "
+            "sandbox. `suspended`: suspended, by a moderator or because its "
+            "owner is no longer an admin of the Organizer that owns it, so "
+            "it may not act. `revoked`: revoked by a moderator. The grant of one that "
             "may not act does nothing, and stays listed until it is removed."
         )
     )

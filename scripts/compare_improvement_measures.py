@@ -48,7 +48,12 @@ from open_engine import (
     replay_with_updates,
 )
 
-CONFIG = Config.published("v1")
+# Every number below that is in rating points is in the units of this set. In v2
+# they are 2.28 times those of v1, the set of the first run. Take them with you
+# when the set changes, and nothing else, so that the players stay the same. The
+# ends of the scale do not follow: 0.0 to 8.0 in v2 is about 2.2 to 5.7 in v1
+# units, so a few more players have a true skill outside what the engine can rate.
+CONFIG = Config.published("v2")
 SCALE = CONFIG.scale_by_scoring[ScoringType.SIDE_OUT]
 
 START = date(2025, 1, 6)
@@ -60,24 +65,29 @@ MIDDLE = START + timedelta(weeks=MIDDLE_WEEK)
 END = START + timedelta(weeks=WEEKS)
 
 PLAYERS = 240
-CHANGES = {0.5: 0.2, 0.25: 0.1, 0.0: 0.4, -0.25: 0.1, -0.5: 0.2}
+CLEAR, LARGE = 0.57, 1.14  # the two sizes of a true change
+CHANGES = {LARGE: 0.2, CLEAR: 0.1, 0.0: 0.4, -CLEAR: 0.1, -LARGE: 0.2}
+START_MEAN = 3.0  # where every rating starts
+START_SD = 1.14
+START_ENDS = (0.492, 5.964)  # of the players who were there from the start
+LATER_START = (0.72, 5.28)  # of those who join later, all as likely
 RATES = (12, 26, 52, 104)  # matches a year
 JOIN_WEEKS = {0: 0.6, 39: 0.2, WINDOW_WEEK: 0.2}
 RISING_JOIN_WEEK = 78  # replaces the last join week in the rising pool
 PAIRED_SHARE = 0.24  # of the doubles players, in regular pairs
 ROUNDS = 2  # a week
-PAIRING_SD = 0.3
-FORM_SD = 0.2
-RANDOM_PAIRING_SD = 1000.0  # so large that skill does not matter
+PAIRING_SD = 0.684
+FORM_SD = 0.456
+RANDOM_PAIRING_SD = 2280.0  # so large that skill does not matter
 MAIN_CASE = (FORM_SD, PAIRING_SD)
 OTHER_CASES = {
     "form SD 0.0": (0.0, PAIRING_SD),
-    "form SD 0.4": (0.4, PAIRING_SD),
+    "form SD 0.912": (0.912, PAIRING_SD),
     "random pairing": (FORM_SD, RANDOM_PAIRING_SD),
 }
-LIFT = 0.5  # what the whole pool gains in the lifted and rising pools
+LIFT = 1.14  # what the whole pool gains in the lifted and rising pools
 WEAKER = "weaker newcomers"
-NEWCOMER_DROP = 0.7  # how much lower later joiners start in that pool
+NEWCOMER_DROP = 1.596  # how much lower later joiners start in that pool
 SHIFTED_POOLS = ("lifted", "rising", WEAKER)
 
 CALIBRATION_SEEDS = range(40)
@@ -87,7 +97,7 @@ MIN_MATCHES = 10
 MIN_HALF_MATCHES = 5
 MIN_SAME_OPPONENTS = 3
 BANDS = (10, 20, 40, 80)  # the fewest matches in the window of each band
-FAR_START = 0.7  # from the engine's starting rating
+FAR_START = 1.596  # from the engine's starting rating
 STRICT, LOOSE = 95, 80  # percentiles of the level players' values
 
 MEASURES = (
@@ -186,9 +196,10 @@ def make_people(world: World) -> list[Person]:
         ids = [f"P{len(people) + at:03d}" for at in range(size)]
         for player in ids:
             if join == 0:
-                start = min(max(draws["start"].gauss(3.5, 0.5), 2.4), 4.8)
+                start = draws["start"].gauss(START_MEAN, START_SD)
+                start = min(max(start, START_ENDS[0]), START_ENDS[1])
             else:
-                start = draws["start"].uniform(2.5, 4.5)
+                start = draws["start"].uniform(*LATER_START)
             change = _pick(draws["change"], CHANGES)
             partner = next((other for other in ids if other != player), None)
             people.append(Person(player, start, change, rate, join, partner))
@@ -495,15 +506,17 @@ def _rate(rate: int) -> Rule:
     return lambda row: row.person.rate == rate
 
 
-LEVEL, WORSE = _changed(0.0), _changed(-0.25, -0.5)
+LEVEL, WORSE = _changed(0.0), _changed(-CLEAR, -LARGE)
 # The kinds of level player that a measure could wrongly praise.
 GROUPS: dict[str, Rule] = {
     **{f"{rate} a year": _rate(rate) for rate in RATES},
     "joined a year before": lambda row: row.person.join == 0,
     "joined 3 months before": lambda row: row.person.join == 39,
     "joined at the start": lambda row: row.person.join == WINDOW_WEEK,
-    "started far from 3.5": lambda row: abs(row.person.start - 3.5) > FAR_START,
-    "regular partner at +0.5": lambda row: row.partner_change == 0.5,
+    f"started far from {START_MEAN}": lambda row: (
+        abs(row.person.start - START_MEAN) > FAR_START
+    ),
+    f"regular partner at +{LARGE}": lambda row: row.partner_change == LARGE,
 }
 
 
@@ -550,7 +563,7 @@ class Verdict:
     def meets_bar(self) -> bool:
         """The bar, fixed before the first run."""
         level, worse = self.shown(LEVEL), self.shown(WORSE)
-        some, much = self.shown(_changed(0.25)), self.shown(_changed(0.5))
+        some, much = self.shown(_changed(CLEAR)), self.shown(_changed(LARGE))
         if level is None or worse is None or some is None or much is None:
             return False
         worst = self.worst_group()
@@ -619,14 +632,14 @@ MAIN: dict[str, Column] = {
     ),
     "Group with the most false alarms": _worst_group,
     "Got worse, shown as improving": lambda one: _percent(one.shown(WORSE)),
-    "Caught at +0.25": lambda one: _percent(one.shown(_changed(0.25))),
-    "Caught at +0.5": lambda one: _percent(one.shown(_changed(0.5))),
-    "Caught at +0.25, 80% threshold": lambda one: _percent(
-        one.shown(_changed(0.25), one.loose)
+    f"Caught at +{CLEAR}": lambda one: _percent(one.shown(_changed(CLEAR))),
+    f"Caught at +{LARGE}": lambda one: _percent(one.shown(_changed(LARGE))),
+    f"Caught at +{CLEAR}, 80% threshold": lambda one: _percent(
+        one.shown(_changed(CLEAR), one.loose)
     ),
     "Meets the bar": lambda one: "yes" if one.meets_bar() else "no",
 }
-CAUGHT = {change: _by_group(_changed(change)) for change in (0.25, 0.5)}
+CAUGHT = {change: _by_group(_changed(change)) for change in (CLEAR, LARGE)}
 GROUP_NOISE = {
     name: _group_noise_column(_both(LEVEL, rule)) for name, rule in GROUPS.items()
 }
@@ -741,7 +754,7 @@ Generated by `scripts/compare_improvement_measures.py`, do not edit. Every playe
 - Thresholds from {seeds} of {len(CALIBRATION_SEEDS)} calibration seeds (from {CALIBRATION_SEEDS[0]}), results from {seeds} of {len(TEST_SEEDS)} test seeds (from {TEST_SEEDS[0]}).
 - "Shown a value" is a share of all players. Every other share is of the players who are shown a value.
 - since_start, year_change, and two_halves are in rating points, standing in percentiles, beat_expected and same_opponents in points out of 100.
-- The bar, in both formats: at most 5% false alarms (up to 6% allows for sampling error) and at most 10% in every group of table 2, at most 1% of the players who got worse shown as improving, and at least 50% caught at +0.25 and 80% at +0.5.
+- The bar, in both formats: at most 5% false alarms (up to 6% allows for sampling error) and at most 10% in every group of table 2, at most 1% of the players who got worse shown as improving, and at least 50% caught at +{CLEAR} and 80% at +{LARGE}.
 - "Meets the bar" judges one format at a time. A good enough measure must meet it in both."""
 
 

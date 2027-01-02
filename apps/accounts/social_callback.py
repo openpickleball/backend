@@ -18,7 +18,8 @@ alone (step 1) or after the Accounts (step 2).
 
 Both wrap an allauth function that every provider's callback calls through
 its module (``install_callback_transactions``, ``AccountsConfig.ready``).
-A session another request replaced or deleted raises ``UpdateError``, which
+A session another request replaced or deleted raises ``UpdateError``, or
+``SessionInterrupted`` from allauth's own save of the state, which
 ``apps.accounts.social_urls`` answers with ``error=unknown``.
 """
 

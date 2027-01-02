@@ -1,8 +1,9 @@
 # 0170. No rating shown below 2.0: the backend keeps the real rating and sends a shown one
 
-- Status: Proposed (waits for the maintainer's approval; nothing is built)
+- Status: Accepted (approved by the maintainer on 2026-12-29; built in issue #863)
 - Date: 2026-12-27
-- Will amend, when it is built: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) and [ADR 0031](0031-rating-lookup-and-history.md) (a rating is stored as the engine gives it, but sent as its shown rating), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), [ADR 0156](0156-rating-change-on-a-players-match-list.md), [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md), and [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (a change is the difference of two shown ratings, not the engine's `delta`), [ADR 0051](0051-player-data-export.md), [ADR 0079](0079-peak-ratings.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0135](0135-webhook-events-outbox.md), [ADR 0145](0145-rating-change-emails.md), [ADR 0153](0153-rules-for-community-stats.md), and [ADR 0168](0168-where-a-player-stands-in-their-group.md) (each uses shown ratings), and [ADR 0074](0074-player-rankings.md) and [ADR 0146](0146-match-prediction.md) (order and chances rest on the real ratings, and the ratings beside them are shown)
+- Amends: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) and [ADR 0031](0031-rating-lookup-and-history.md) (a rating is stored as the engine gives it, but sent as its shown rating), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0101](0101-rating-change-on-my-matches.md), [ADR 0106](0106-rating-change-on-a-single-match.md), [ADR 0156](0156-rating-change-on-a-players-match-list.md), [ADR 0160](0160-simulating-how-a-score-moves-a-rating.md), and [ADR 0166](0166-explain-a-rating-change-from-the-newest-calculation.md) (a change is the difference of two shown ratings, not the engine's `delta`), [ADR 0051](0051-player-data-export.md), [ADR 0079](0079-peak-ratings.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0135](0135-webhook-events-outbox.md), [ADR 0145](0145-rating-change-emails.md), [ADR 0153](0153-rules-for-community-stats.md), and [ADR 0168](0168-where-a-player-stands-in-their-group.md) (each uses shown ratings), and [ADR 0074](0074-player-rankings.md) and [ADR 0146](0146-match-prediction.md) (order and chances rest on the real ratings, and the ratings beside them are shown)
+- Amended by: [ADR 0178](0178-load-parameter-set-v2.md) (#881: `v2` is loaded, and a recap, an email, and a webhook leave out a rating from another parameter set)
 
 This is the decision record for issue #863. The maintainer chose the rule on 2026-12-26, and this record does not reopen it. It adds where the rule applies, what happens to stored ratings, and what the engine must provide.
 
@@ -11,14 +12,16 @@ This is the decision record for issue #863. The maintainer chose the rule on 202
 - **The engine provides the function, and the backend applies it when it sends a rating.** An app shows what it gets.
 - **Stored ratings do not change.** The database keeps the engine's real rating. No column is added, and no stored row is rewritten.
 - **It starts with parameter set `v2`.** A rating calculated under `v1` is sent as it is today.
-- **It needs an engine release that has `shown_rating`.** The function is merged but not released.
+- **It needs an engine release that has `shown_rating`.** Engine 1.2.0, released on 2026-12-29, is the first, and the backend pins it.
 - **Issue #881 (load `v2`) needs all of #863 built, not only this record.**
 
-## What the maintainer decides
+## What the maintainer decided
 
-1. **Approve this record?** Recommended: yes.
-2. **Is it right that the player's data export holds only the shown rating?** Recommended: yes, as #863 says. It means that for a player below 2.5, the file does not hold the exact number OPEN stores. The export's document would say so and link the public formula, which gives the real number back. The other choice is to add the real rating under its own name, which breaks #863's rule that no export holds a rating below 2.0.
-3. **In doubles, is an opposing team's rating the average of its players' shown ratings?** Recommended: yes. It is how #863 words the averages, and it matches the numbers people see. It also has a side effect: see "Averages".
+The maintainer answered yes to all three questions on 2026-12-29 ([issue #863](https://github.com/openpickleball/backend/issues/863#issuecomment-8192448394)).
+
+1. **Approve this record?** Yes.
+2. **Is it right that the player's data export holds only the shown rating?** Yes, as #863 says. It means that for a player below 2.5, the file does not hold the exact number OPEN stores. The export's document would say so and link the public formula, which gives the real number back. The other choice was to add the real rating under its own name, which breaks #863's rule that no export holds a rating below 2.0.
+3. **In doubles, is an opposing team's rating the average of its players' shown ratings?** Yes. It is how #863 words the averages, and it matches the numbers people see. It also has a side effect: see "Averages".
 
 ## Context
 
@@ -135,7 +138,7 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Emails waiting to be sent (`QueuedEmail`) | The finished text, with its numbers | Nothing | As written. It is sent or given up within 3 days |
 | Cached answers | Numbers as sent | Cleared for each changed rating, and gone after 5 minutes at most | The build raises the cache's `KEY_VERSION` |
 
-`v1` history next to `v2` history is a jump in scale, not a real change. #863 can't fix that, and it must not convert `v1` numbers. The database is recreated before the pilot opens (#711), after `v2` is live, so no pilot player will have a `v1` row. #881 keeps the rule that no `v1` rating is compared with a `v2` one, for a recap, an email, or a webhook that spans the switch.
+`v1` history next to `v2` history is a jump in scale, not a real change. #863 can't fix that, and it must not convert `v1` numbers. The history is append-only, so a `v1` row in production would stay for good: production's database is not recreated before the pilot opens (#711). So `v2` (#881) must be live before any match counts in production. Today there is no rating there: on 2026-12-29 the public rating status showed that none was ever calculated. Players can already sign up and record matches, so only this order keeps `v1` rows out. #881 keeps the rule that no `v1` rating is compared with a `v2` one, for a recap, an email, or a webhook that spans the switch.
 
 ## The engine change it needs
 
@@ -144,10 +147,9 @@ Nothing stored is converted. "Recompute" below is the `recompute_ratings` run af
 | Function | `open_engine.shown_rating(rating: float) -> float`, in the public API |
 | Behavior | Returns a rating of 2.5 or more unchanged, and a lower one compressed. Never below 2.0, and never puts a lower rating above a higher one. No rounding |
 | Errors | `EvaluationError` for anything that is not a finite `int` or `float`. The database already refuses a rating that is not finite |
-| Where it is | Merged in openpickleball/engine#250, on the engine's `main`, under "Unreleased" in its changelog, together with `v2` |
-| What is missing | A release. PyPI has 1.1.0 at most, which has neither `shown_rating` nor `v2` |
+| Where it is | Merged in openpickleball/engine#250 and released in engine 1.2.0 on 2026-12-29, together with `v2` |
 
-No other engine change is needed. The release is not scheduled, and this record sets no date. When there is one, the pin moves by `docs/engine.md`, "Upgrading the engine", which needs a recompute even while `v1` stays loaded.
+No other engine change is needed. The pin moved to 1.2.0 with this build. After its deploy, a full replay is needed even while `v1` stays loaded. `docs/engine.md` says how to run it by hand.
 
 A later engine release that changes what `shown_rating` returns would move shown numbers with no replay. Treat that as a new decision with its own record.
 
@@ -159,7 +161,7 @@ A later engine release that changes what `shown_rating` returns would move shown
 - **Some of it could not be taken back.** Webhooks, emails, and exports that hold a real rating below 2.0 leave OPEN.
 - **The community charts would stop** at the first ranked player below 2.0.
 
-The order is: the engine release, then the new pin and #863 with `v1` still loaded (no number changes), then `v2` and the recompute (#881), then the reset (#711).
+The order is: the engine release, then the new pin and #863 with `v1` still loaded (no number changes), then `v2` and the recompute (#881). All of it comes before the pilot opens, and before any match counts in production.
 
 ## Consequences
 

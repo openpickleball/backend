@@ -13,7 +13,13 @@ A copy is personal data. Someone who knows a match can recognize it and follow i
 
 1. **Approve the volunteer.** They work on the engine or the rating spec, and the maintainer approves them by name. If they had a copy before, they confirm in writing that it is gone first: an older copy next to a newer one shows who deleted their Account.
 2. **Get the signed agreement** (below). Keep it with the project's private records, not on GitHub.
-3. **Get their public key** for [age](https://age-encryption.org). Check it with them over a second channel, such as a call.
+3. **Get their public key** for [age](https://age-encryption.org), a post-quantum one. You both need age 1.3.0 or later ([how to install it](offsite-backup-setup.md#3a-install-age)). On their own device, in a directory outside any repository, the volunteer makes a key pair, and keeps `engine-dataset-identity.txt`, the private key, to themselves:
+
+   ```bash
+   age-keygen -pq -o engine-dataset-identity.txt && age-keygen -y engine-dataset-identity.txt > engine-dataset-recipient.txt
+   ```
+
+   They send you `engine-dataset-recipient.txt`. Save it as `/tmp/engine-dataset-recipient.txt`, outside the repository. Refuse a key that does not start with `age1pq1`. The key is too long to read out, so they run `sha256sum < engine-dataset-recipient.txt`, you run `sha256sum < /tmp/engine-dataset-recipient.txt`, and you compare the results over a second channel, such as a call.
 4. **Find two Account row ids** in the admin: the volunteer's and your own. An Account's id is the number in its admin URL. Both need an active OPEN Account, and yours must be a superuser.
 5. **Run the export** from a checkout of the deployed commit, on an encrypted machine in the database's trusted sources ([data store access](data-store-access.md), section 1), never in an App Platform console, where the file would be hard to encrypt and remove. Remove the trusted source after. Unset every `PG*` environment variable first (`env | grep '^PG'` prints nothing), since one can send the command to another database. Name the production database on the command itself: without `DATABASE_URL`, it reads the database in your local `.env`, and can make a copy of made-up data without saying so. The other settings can stay local, since the export reads no encrypted field. The output path is outside the repository:
 
@@ -26,7 +32,7 @@ A copy is personal data. Someone who knows a match can recognize it and follow i
 7. **Encrypt it to the volunteer, then delete the plain file** at once:
 
    ```bash
-   age -r age1examplekey -o /tmp/engine-dataset.json.age /tmp/engine-dataset.json && rm /tmp/engine-dataset.json
+   age -R /tmp/engine-dataset-recipient.txt -o /tmp/engine-dataset.json.age /tmp/engine-dataset.json && rm /tmp/engine-dataset.json
    ```
 
 8. **Send the encrypted file** through a link that expires within a few days, never through GitHub. Once they have it, delete the upload and your own `/tmp/engine-dataset.json.age`.

@@ -1,6 +1,7 @@
 """The player's own estimated rating changes nothing and goes nowhere
 (issue #862, ADR 0150): ratings, history, and rankings are the same with
-and without it, and only the player's own reads name it. Made-up data only.
+and without it, and only the player's own reads and the private evaluation
+export name it. Made-up data only.
 """
 
 import json
@@ -33,7 +34,8 @@ from scripts.partner_contract import partner_document
 
 ROOT = Path(settings.BASE_DIR)
 # Every production module that may name the estimate: the parser, the
-# Player's own code, sign-up, the export, and Account deletion.
+# Player's own code, sign-up, the player's data export, Account deletion, and
+# the maintainer's evaluation export.
 MAY_NAME_IT = {
     "apps/accounts/deletion.py",
     "apps/accounts/forms.py",
@@ -42,10 +44,13 @@ MAY_NAME_IT = {
     "apps/players/api.py",
     "apps/players/estimate.py",
     "apps/players/migrations/0033_estimated_rating.py",
+    # Only as the migration it depends on.
+    "apps/players/migrations/0034_club_memberships.py",
     "apps/players/models.py",
     "apps/players/schemas.py",
     "apps/players/services.py",
     "apps/players/signup.py",
+    "apps/ratings/evaluation_export.py",
 }
 OWN_SCHEMAS = {
     "ExportSignupHoldOut",

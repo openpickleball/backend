@@ -1,0 +1,4 @@
+{% load charts %}{% if section.meter %}{% meter section.meter %}
+{% else %}<p>Size of the database: {{ section.size }}. The size of the disk is not set.</p>
+{% endif %}<p>{{ section.forecast }}</p>
+<p>The size is that of OPEN's database alone. The disk also holds the write-ahead log and other files, so DigitalOcean shows more.</p>

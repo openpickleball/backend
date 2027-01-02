@@ -26,13 +26,15 @@ Through ``apps.partners.registration``:
 - ``PUT .../{client_id}/card-origins`` (``set_partner_card_origins``, #717,
   ADR 0149): replaces the sites that may frame the application's rating
   cards. MFA before any lookup, as above; then a 404 as above, and a 409
-  for a revoked application.
+  for a revoked application, or one whose owning Organizer the Account is
+  not an admin of now (ADR 0185).
 
 Through ``apps.partners.secrets`` (#118), both with ADR 0057's order:
 MFA (403 ``mfa_required``), then a recent two-factor step (403
 ``reauthentication_required``), both before any lookup; then another
 Account's or an unknown ``client_id`` is a 404, and a revoked
-application a 409:
+application, or one whose owning Organizer the Account is not an admin of
+now (ADR 0185), a 409:
 
 - ``POST .../{client_id}/client-secret``
   (``rotate_partner_client_secret``): a new client secret, once
@@ -376,7 +378,9 @@ def request_partner_production_access(
         409: ErrorResponse,
     },
     operation_id="set_partner_card_origins",
-    openapi_extra=conflict_responses(ConflictCode.APPLICATION_REVOKED),
+    openapi_extra=conflict_responses(
+        ConflictCode.APPLICATION_REVOKED, ConflictCode.NOT_ORGANIZER_ADMIN
+    ),
 )
 def set_partner_card_origins(
     request: HttpRequest, client_id: str, payload: CardOriginsIn
@@ -390,7 +394,8 @@ def set_partner_card_origins(
     five minutes. Needs two-factor authentication on your Account (403
     `mfa_required` otherwise, before the application is looked up). No
     moderator reviews the list, and you can set it before your application
-    is approved. 409 for a revoked application. Another Account's
+    is approved. 409 for a revoked application, and for one an Organizer
+    owns when you are not an admin of it now. Another Account's
     application, or an unknown client ID, is a 404.
     """
     account = request_account(request)
@@ -430,7 +435,9 @@ def _stepped_up_account(request: HttpRequest, client_id: str) -> "_User":
         409: ErrorResponse,
     },
     operation_id="rotate_partner_client_secret",
-    openapi_extra=conflict_responses(ConflictCode.APPLICATION_REVOKED),
+    openapi_extra=conflict_responses(
+        ConflictCode.APPLICATION_REVOKED, ConflictCode.NOT_ORGANIZER_ADMIN
+    ),
 )
 @decorate_view(never_cache)
 def rotate_partner_client_secret(
@@ -453,7 +460,8 @@ def rotate_partner_client_secret(
     you rotate because a secret leaked, also end the old one at once with
     `revoke_previous_partner_client_secret`, or it keeps getting tokens
     until `previous_secret_expires_at`. Allowed while the application
-    is unapproved or suspended; 409 for a revoked one. Another Account's
+    is unapproved or suspended; 409 for a revoked one, and for one an
+    Organizer owns when you are not an admin of it now. Another Account's
     application, or an unknown client ID, is a 404.
     """
     account = _stepped_up_account(request, client_id)
@@ -482,7 +490,9 @@ def rotate_partner_client_secret(
     },
     operation_id="revoke_previous_partner_client_secret",
     openapi_extra=conflict_responses(
-        ConflictCode.APPLICATION_REVOKED, ConflictCode.NO_PREVIOUS_SECRET
+        ConflictCode.APPLICATION_REVOKED,
+        ConflictCode.NOT_ORGANIZER_ADMIN,
+        ConflictCode.NO_PREVIOUS_SECRET,
     ),
 )
 @decorate_view(never_cache)
@@ -499,8 +509,9 @@ def revoke_previous_partner_client_secret(
     token of the application ends, since OPEN cannot tell which secret
     obtained it: get a new token with the new secret. Answers the
     application, with `previous_secret_expires_at` null. 409 when no
-    previous secret still works, or for a revoked application. Another
-    Account's application, or an unknown client ID, is a 404.
+    previous secret still works, for a revoked application, or for one an
+    Organizer owns when you are not an admin of it now. Another Account's
+    application, or an unknown client ID, is a 404.
     """
     account = _stepped_up_account(request, client_id)
     try:

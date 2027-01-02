@@ -1,0 +1,13 @@
+{% load charts %}{% time_chart section.chart %}
+<p>By UTC day. One replay can have several reasons, and counts under each of them, so the bars can add up to more than the number of replays.{% if section.without_reason %} Replays from before OPEN kept the reason, which are not in the chart: {{ section.without_reason }}.{% endif %}</p>
+{% if section.longest %}<h4>Longest replay of a day</h4>
+<table>
+<thead>
+<tr><th scope="col">Day</th><th scope="col">Matches considered</th><th scope="col">Matches counted</th><th scope="col">Run time</th><th scope="col">For each 1,000 considered</th></tr>
+</thead>
+<tbody>
+{% for row in section.longest %}<tr><th scope="row">{{ row.day|date:"Y-m-d" }}</th><td>{{ row.considered }}</td><td>{{ row.counted }}</td><td>{{ row.run_time }}</td><td>{{ row.per_thousand }}</td></tr>
+{% endfor %}</tbody>
+</table>
+<p>The newest ten days with a replay, in the days of the chart.</p>
+{% endif %}

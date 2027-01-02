@@ -79,11 +79,13 @@ ORGANIZER_ID = "made-up-organizer-6631"
 _counter = iter(range(1, 10_000))
 
 
-def _token(application: PartnerApplication) -> str:
+def _token(
+    application: PartnerApplication, scope: str = "matches:read matches:write"
+) -> str:
     raw = secrets.token_urlsafe(32)
     token = AccessToken(
         application=application,
-        scope="matches:read matches:write",
+        scope=scope,
         expires=timezone.now() + timedelta(hours=1),
     )
     set_token_value(token, raw)

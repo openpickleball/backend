@@ -264,6 +264,7 @@ def test_the_submission_field_set_is_pinned() -> None:
         "event",
         "club",
         "played_on",
+        "played_at",
         "location",
         "format",
         "scoring_type",

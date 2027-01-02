@@ -3,10 +3,9 @@ deletion, and sweep that Club pictures share (#885, ADR 0172,
 ``apps.clubs.club_pictures``).
 
 Only the player sets their own picture (``set_picture``), never before 18
-or with no birth year and month, never while a moderator blocked uploads,
-and only while ``PROFILE_PICTURES_ENABLED`` is on. The player removes it
-(``remove_picture``) and a moderator removes it from a Picture Report
-(``moderator_remove_picture``), whatever the setting. Each records one
+or with no birth year and month, and never while a moderator blocked
+uploads. The player removes it (``remove_picture``) and a moderator removes
+it from a Picture Report (``moderator_remove_picture``). Each records one
 Audit Event naming the field ``picture`` and who acted, never the key,
 version, or URL. Only a moderator's removal (or block) closes the open
 Picture Reports on the player: a replace, and the player's own removal,
@@ -28,7 +27,10 @@ takes the Account, the Player, then report rows (ADR 0048).
 ``process_upload`` turns an uploaded file into the stored images: it
 accepts only what Pillow decodes as one frame of JPEG, PNG, or WebP,
 within ``MAX_UPLOAD_BYTES`` and ``MAX_PIXELS``, and never reads the file
-name or content type. It shrinks first (a JPEG decodes at a reduced
+name or content type. It limits the work too, not only the size: a JPEG of
+more than ``MAX_JPEG_SCANS`` scans is refused before any pixel loads, and
+a decode that is still reading after ``MAX_DECODE_SECONDS`` is refused.
+It shrinks first (a JPEG decodes at a reduced
 scale, and the centered square is reduced band by band to under
 ``2 * _WORKING_SIDE`` pixels), then applies the EXIF orientation,
 converts to sRGB from an ICC profile that fits (dropping one that does
@@ -45,6 +47,7 @@ import logging
 import re
 import secrets
 import struct
+import time
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -52,7 +55,6 @@ from datetime import datetime, timedelta
 from typing import IO, TYPE_CHECKING, Final
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.files.base import ContentFile
 from django.core.files.storage import Storage, storages
@@ -65,12 +67,14 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.clubs.models import Club
 from apps.players.models import PictureDeletion, PictureReport, Player
-from apps.players.services import (
+from apps.players.ownership import (
     NotOwnPlayer,
-    _lock_own_player,
-    _refuse_unless_owner,
-    is_name_format_locked,
+    lock_own_player,
+    refuse_unless_owner,
 )
+from apps.players.services import is_name_format_locked
+from config import service_calls
+from config.service_calls import Result, Service
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -79,8 +83,17 @@ logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES: Final = 5 * 1024 * 1024
 MAX_PIXELS: Final = 25_000_000
+# Each scan of a progressive JPEG is one more pass over the whole picture,
+# and can take as little as ten bytes. Encoders write about 10, and 18 for
+# CMYK. Pillow has no such limit.
+MAX_JPEG_SCANS: Final = 32
+# Well under gunicorn's ``timeout`` (``gunicorn.conf.py``), which kills the
+# worker.
+MAX_DECODE_SECONDS: Final = 10
 SIZES: Final = (128, 512)
 FORMATS: Final = ("JPEG", "PNG", "WEBP")
+# What Pillow calls a JPEG: an MPO is one with more pictures after it.
+_JPEG_FORMATS: Final = frozenset({"JPEG", "MPO"})
 WEBP_QUALITY: Final = 85
 CONTENT_TYPE: Final = "image/webp"
 
@@ -125,6 +138,64 @@ class PictureTooLarge(PictureRefused):
         super().__init__(PICTURE_TOO_LARGE_MESSAGE)
 
 
+# The time a decode is measured with.
+_clock = time.monotonic
+
+
+class _TimedFile(io.BytesIO):
+    """The upload's bytes, which Pillow can read for ``MAX_DECODE_SECONDS``.
+
+    Pillow reads a JPEG or PNG a block at a time while it decodes, so a
+    slow decode stops at its next block. It decodes a WebP in one call
+    after the last read, which this cannot stop: ``MAX_PIXELS`` limits it.
+    """
+
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self._deadline = _clock() + MAX_DECODE_SECONDS
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        if _clock() > self._deadline:
+            raise PictureRefused
+        return super().read(size)
+
+
+# A JPEG marker other than fill (FF), a stuffed byte (00), TEM (01), and the
+# restarts (D0 to D7), which carry no length.
+_JPEG_MARKER: Final = re.compile(rb"\xff([^\x00\x01\xd0-\xd7\xff])")
+_JPEG_SOI: Final = 0xD8
+_JPEG_EOI: Final = 0xD9
+_JPEG_SOS: Final = 0xDA
+
+
+def _jpeg_scans(data: bytes) -> int:
+    """How many scans the first picture in the JPEG ``data`` has, or
+    ``MAX_JPEG_SCANS + 1`` when it has more.
+
+    Steps from marker to marker as libjpeg does, over each segment by its
+    length, so a thumbnail inside a segment and anything after the end of
+    the picture (an MPO's other frames, a phone's short video) do not
+    count. No scan can hide from it: libjpeg also finds the next marker
+    after any data that it does not expect.
+    """
+    scans = 0
+    position = 0
+    while (marker := _JPEG_MARKER.search(data, position)) is not None:
+        position = marker.end()
+        kind = marker[1][0]
+        if kind == _JPEG_SOI:
+            continue
+        if kind == _JPEG_EOI:
+            break
+        if kind == _JPEG_SOS:
+            scans += 1
+            if scans > MAX_JPEG_SCANS:
+                break
+        # The length counts its own two bytes. libjpeg takes less as two.
+        position += max(2, int.from_bytes(data[position : position + 2]))
+    return scans
+
+
 def process_upload(file: IO[bytes]) -> dict[int, bytes]:
     """The stored WebP images of ``file``, by size, or ``PictureRefused``.
 
@@ -141,7 +212,7 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data), formats=FORMATS) as image:
+            with Image.open(_TimedFile(data), formats=FORMATS) as image:
                 # An MPO (a phone photo with a gain map or depth image) is
                 # a JPEG whose first frame is the photo: only that loads.
                 # Any other picture of more than one frame is animated.
@@ -150,6 +221,8 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
                 width, height = image.size
                 # From the header, before any pixel loads.
                 if width < 1 or height < 1 or width * height > MAX_PIXELS:
+                    raise PictureRefused
+                if image.format in _JPEG_FORMATS and _jpeg_scans(data) > MAX_JPEG_SCANS:
                     raise PictureRefused
                 _draft(image)
                 image.load()
@@ -186,7 +259,7 @@ _ORIENTATION: Final = {
 def _draft(image: Image.Image) -> None:
     """Ask a JPEG to decode at the smallest scale that keeps the square
     at least ``_WORKING_SIDE`` pixels. Other formats ignore it."""
-    if image.format not in {"JPEG", "MPO"}:
+    if image.format not in _JPEG_FORMATS:
         return
     width, height = image.size
     side = min(width, height)
@@ -289,6 +362,21 @@ PREFIX: Final = "pictures"
 _KEY: Final = re.compile(r"[0-9a-f]{32}")
 
 
+# What S3 calls a request over its limit, with 400 or 503 as the status.
+_RATE_LIMIT_CODES: Final = frozenset(
+    {
+        "SlowDown",
+        "Throttling",
+        "ThrottlingException",
+        "TooManyRequests",
+        "RequestLimitExceeded",
+    }
+)
+
+# What S3 calls an object that does not exist. A HEAD answer has no body, so
+# botocore uses the status. Any other 404, such as NoSuchBucket, is a fault.
+_NO_OBJECT_CODES: Final = frozenset({"404", "NoSuchKey", "NotFound"})
+
 STORAGE_FAILED_MESSAGE: Final = "The picture storage is not available."
 
 
@@ -317,13 +405,86 @@ def is_key(value: str) -> bool:
     return _KEY.fullmatch(value) is not None
 
 
+def _result(failure: Exception | None) -> Result | None:
+    """How a storage call went, for the Services tab (#820)."""
+    from botocore import exceptions as botocore
+    from s3transfer.exceptions import RetriesExceededError
+
+    match failure:
+        case None | FileNotFoundError():
+            return Result.SUCCESS
+        case botocore.ClientError():
+            code = failure.response.get("Error", {}).get("Code")
+            status = failure.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if code in _RATE_LIMIT_CODES:
+                return Result.RATE_LIMITED
+            if not isinstance(status, int):
+                return None
+            # A missing object is a normal answer.
+            if status == 404 and code in _NO_OBJECT_CODES:
+                return Result.SUCCESS
+            return service_calls.result_of_status(status, failed=True)
+        # A download that stalled or broke.
+        case RetriesExceededError(last_exception=Exception() as cause):
+            return _result(cause)
+        # Timeouts come first: botocore's are also its HTTPClientError. Never
+        # match OSError, which FileNotFoundError and PictureStorageError are.
+        case (
+            botocore.ConnectTimeoutError()
+            | botocore.ReadTimeoutError()
+            | TimeoutError()
+        ):
+            return Result.TIMEOUT
+        case (
+            botocore.HTTPClientError()
+            | botocore.ConnectionError()
+            | botocore.IncompleteReadError()
+            | ConnectionError()
+        ):
+            return Result.NO_CONNECTION
+    return None
+
+
+def _counted_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call`` and count it, then return or raise what it
+    did.
+
+    The count is outside the ``except`` block, so an error raised there never
+    carries the storage's own, whose text can hold the object URL. A soft
+    time limit covers a whole task, so it says nothing about one call.
+    """
+    began = service_calls.clock()
+    failure: Exception | None = None
+    try:
+        value = call(*args, **kwargs)
+    except (PictureStorageError, SoftTimeLimitExceeded):
+        raise
+    except Exception as error:
+        failure = error
+    took = service_calls.clock() - began
+    service_calls.record(Service.PICTURES, _result(failure), took)
+    if failure is not None:
+        raise failure
+    return value
+
+
 def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Run one storage ``call``; any error but a missing object becomes
-    ``PictureStorageError``.
+    """Run one storage ``call`` and count it. ``_cleanup_call`` says what it
+    raises."""
+    return _cleanup_call(lambda: _counted_call(call, *args, **kwargs))
+
+
+def _cleanup_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call`` without counting it; any error but a missing
+    object becomes ``PictureStorageError``.
 
     A storage error's text can hold the object URL and key (botocore's
     does), so it is dropped (``from None``) and only its class is
     logged. Celery's soft time limit passes through.
+
+    On its own it is for tidying up after an upload that failed. The upload's
+    own calls are counted already, and a storage that refuses uploads may
+    still answer a delete, which would count as a success and hide the failure.
     """
     try:
         return call(*args, **kwargs)
@@ -346,20 +507,23 @@ def save_objects(key: str, images: dict[int, bytes]) -> None:
         if saved != name:
             # A random key never repeats; if it ever did, the storage
             # chose another name and the stored key would be wrong.
-            _storage_call(storage.delete, saved)
+            _cleanup_call(storage.delete, saved)
             raise PictureStorageError
 
 
-def delete_objects(key: str) -> None:
+def delete_objects(key: str, *, counted: bool = True) -> None:
     """Delete every size of the picture with ``key``. Missing is fine.
+
+    ``counted`` is False for the cleanup of a failed upload.
 
     Raises ``PictureStorageError`` (fixed text) when the storage fails.
     """
     storage = picture_storage()
+    run = _storage_call if counted else _cleanup_call
     for size in SIZES:
         name = object_name(key, size)
         try:
-            _storage_call(storage.delete, name)
+            run(storage.delete, name)
         except FileNotFoundError:
             continue
 
@@ -382,18 +546,10 @@ def read_object(key: str, size: int) -> bytes:
 
 # Who may upload and see.
 
-UPLOAD_DISABLED_MESSAGE: Final = "Profile pictures are not available."
 UPLOAD_NOT_ALLOWED_MESSAGE: Final = (
     "You can't upload a profile picture. Pictures are available from age 18."
 )
 UPLOAD_BLOCKED_MESSAGE: Final = "You can't upload a profile picture."
-
-
-class PicturesDisabled(PermissionError):
-    """``PROFILE_PICTURES_ENABLED`` is off. Fixed text."""
-
-    def __init__(self) -> None:
-        super().__init__(UPLOAD_DISABLED_MESSAGE)
 
 
 class UploadNotAllowed(PermissionError):
@@ -421,18 +577,11 @@ class NotAllowedToRemove(PermissionError):
         super().__init__("Only a moderator can remove a player's picture.")
 
 
-def pictures_enabled() -> bool:
-    """Whether profile pictures are on (``PROFILE_PICTURES_ENABLED``)."""
-    return bool(settings.PROFILE_PICTURES_ENABLED)
-
-
 def upload_refusal(player: Player) -> str | None:
     """The fixed refusal for an upload by ``player`` now, or None.
 
     Judged at the time of the call, so the app never judges an age.
     """
-    if not pictures_enabled():
-        return UPLOAD_DISABLED_MESSAGE
     if player.picture_upload_blocked:
         return UPLOAD_BLOCKED_MESSAGE
     if is_name_format_locked(player):
@@ -449,12 +598,12 @@ def may_upload(player: Player) -> bool:
 def picture_shown_to(player: Player, viewer: "_User | AnonymousUser | None") -> bool:
     """Whether ``viewer`` may see ``player``'s picture.
 
-    Load ``player`` with its ``privacy`` and ``account``. False while the
-    setting is off, when there is no picture, and when
-    ``picture_visibility`` hides it (which also needs the player's Account
-    active for any other viewer). A hidden picture and none look alike.
+    Load ``player`` with its ``privacy`` and ``account``. False when
+    there is no picture, and when ``picture_visibility`` hides it (which
+    also needs the player's Account active for any other viewer). A hidden
+    picture and none look alike.
     """
-    if not pictures_enabled() or not player.picture_version:
+    if not player.picture_version:
         return False
     return bool(player.privacy.visible_to("picture_visibility", viewer))
 
@@ -505,24 +654,19 @@ def set_picture(
     """Set ``player``'s picture from ``file``, as the player.
 
     Raises ``NotOwnPlayer`` unless ``actor`` is the Player's own active
-    Account, ``PicturesDisabled`` while the setting is off,
-    ``UploadNotAllowed`` (fixed text) for a player aged 13 to 17, with no
-    birth year and month, or blocked by a moderator, and
+    Account, ``UploadNotAllowed`` (fixed text) for a player aged 13 to 17,
+    with no birth year and month, or blocked by a moderator, and
     ``PictureRefused`` for a file that is not an accepted picture. Each
     check comes before anything is stored. Replaces any earlier picture,
     whose objects are deleted after commit.
     """
-    _refuse_unless_owner(player, actor)
+    refuse_unless_owner(player, actor)
     refusal = upload_refusal(player)
-    if refusal == UPLOAD_DISABLED_MESSAGE:
-        raise PicturesDisabled
     if refusal is not None:
         raise UploadNotAllowed(refusal)
     with new_picture(process_upload(file)) as key:
         locked = _hold_and_lock(player, actor)
         refusal = upload_refusal(locked)
-        if refusal == UPLOAD_DISABLED_MESSAGE:
-            raise PicturesDisabled
         if refusal is not None:
             raise UploadNotAllowed(refusal)
         old_key = locked.picture_key
@@ -548,10 +692,9 @@ def remove_picture(*, player: Player, actor: "_User | AnonymousUser | None") -> 
     """Remove ``player``'s picture, as the player. True when one was removed.
 
     Raises ``NotOwnPlayer`` unless ``actor`` is the Player's own active
-    Account. Works whatever the setting, so turning it off never strands
-    a stored face. No picture: nothing written, False.
+    Account. No picture: nothing written, False.
     """
-    _refuse_unless_owner(player, actor)
+    refuse_unless_owner(player, actor)
     with transaction.atomic():
         locked = _hold_and_lock(player, actor)
         if not locked.picture_key:
@@ -700,7 +843,7 @@ def clear_for_removal(player: Player) -> list[str]:
 def _hold_and_lock(player: Player, actor: "_User | AnonymousUser | None") -> Player:
     if actor is None or actor.pk is None or not hold_active_account(actor.pk):
         raise NotOwnPlayer("Only the player can change their own Player.")
-    return _lock_own_player(player, actor)
+    return lock_own_player(player, actor)
 
 
 def _clear(locked: Player) -> None:
@@ -734,7 +877,7 @@ def _start_deletion() -> None:
 def _discard(key: str) -> None:
     """Delete the objects of an upload whose transaction failed."""
     try:
-        delete_objects(key)
+        delete_objects(key, counted=False)
     except Exception as error:
         # The sweep deletes them after a day.
         logger.warning(
@@ -889,7 +1032,8 @@ def _newest(storage: Storage, key: str) -> datetime | None:
     failure: Exception | None = None
     for size in SIZES:
         try:
-            times.append(storage.get_modified_time(object_name(key, size)))
+            name = object_name(key, size)
+            times.append(_counted_call(storage.get_modified_time, name))
         except FileNotFoundError:
             continue
         except SoftTimeLimitExceeded:

@@ -48,20 +48,21 @@ def test_no_setting_for_display_name_or_ratings() -> None:
     assert "current" not in names
 
 
-# The settings added after the first three (#404, #323, #322) default to
-# private.
-@pytest.mark.parametrize("setting", SETTINGS[:3])
+# The Clubs setting (#884) and the settings added after it (#404, #323, #322)
+# default to private.
+@pytest.mark.parametrize("setting", SETTINGS[:2])
 def test_default_is_signed_in(privacy: PlayerPrivacy, setting: str) -> None:
     privacy.refresh_from_db()
 
     assert getattr(privacy, setting) == Visibility.SIGNED_IN
 
 
-@pytest.mark.parametrize("setting", SETTINGS[3:])
+@pytest.mark.parametrize("setting", SETTINGS[2:])
 def test_default_is_private(privacy: PlayerPrivacy, setting: str) -> None:
     privacy.refresh_from_db()
 
-    assert SETTINGS[3:] == (
+    assert SETTINGS[2:] == (
+        "club_visibility",
         "gender_division_visibility",
         "age_group_visibility",
         "search_visibility",

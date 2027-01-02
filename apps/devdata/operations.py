@@ -69,7 +69,14 @@ _VALUES: Final = """
              generate_series(%(start)s::timestamptz, %(stop)s::timestamptz,
                              %(step)s::interval) AS at
         WHERE at = %(always)s::timestamptz
-           OR (random() >= %(missing)s
+           -- A spike may be a single hour, so none of it is left out.
+           OR ((random() >= %(missing)s
+                OR EXISTS (
+                    SELECT 1 FROM unnest(%(spike_starts)s::timestamptz[],
+                                         %(spike_ends)s::timestamptz[])
+                        AS spike (starts, ends)
+                    WHERE at >= starts AND at < ends
+                ))
                AND NOT EXISTS (
                    SELECT 1 FROM unnest(%(gap_starts)s::timestamptz[],
                                         %(gap_ends)s::timestamptz[])
@@ -79,7 +86,10 @@ _VALUES: Final = """
     ),
     made AS (
         SELECT label, at,
-               CASE WHEN %(whole)s THEN round(value) ELSE value END AS value
+               -- Up as often as the part after the point says, so a count
+               -- that is usually below 1 is 1 now and then, not always 0.
+               CASE WHEN %(whole)s THEN floor(value + random()) ELSE value
+               END AS value
         FROM drawn
     )
 """
@@ -135,6 +145,9 @@ def seed_operations(now: datetime, rng: random.Random) -> int:
         for metric in metrics:
             step = metric.cadence.value
             stop = registry.floor(now, step)
+            if metric.finished:
+                # Its current step is stored only when it has ended.
+                stop -= step
             if metric.cadence.daily:
                 start = registry.floor(first_day, step)
                 if start < first_day:

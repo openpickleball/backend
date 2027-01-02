@@ -13,7 +13,8 @@ A callback counts against ``provider_callback`` in
 (``_limited``). It then runs with no transaction of its own:
 ``apps.accounts.social_callback`` gives one to each step before and after
 the provider is asked. A callback that another request of the same browser
-overtook goes back to the web app too (``_overtaken``).
+overtook goes back to the web app too (``_overtaken``), and so does one
+that the cache did not answer (``_unavailable``, #933).
 """
 
 from collections.abc import Callable
@@ -25,12 +26,16 @@ from allauth.core.internal.httpkit import add_query_params
 from allauth.urls import build_provider_urlpatterns
 from django.conf import settings
 from django.contrib.sessions.backends.base import UpdateError
+from django.contrib.sessions.exceptions import SessionInterrupted
 from django.http import HttpResponseRedirect
 from django.urls import URLPattern, URLResolver, include, path, re_path
 from django.urls.resolvers import RoutePattern
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.social_callback import unread_session
+from config import security_counts
+from config.security_counts import Kind
+from config.unavailable import CACHE_UNAVAILABLE, log_unavailable
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -61,7 +66,8 @@ def _overtaken(view: Callable[..., Any]) -> Callable[..., Any]:
     A reload during the token exchange sends the callback twice, and a
     sign-out in another tab or a password change can end the session while
     the provider is asked. ``apps.accounts.social_callback`` then raises
-    ``UpdateError`` and has written nothing.
+    ``UpdateError`` and has written nothing. allauth's own save of the
+    login's state raises ``SessionInterrupted`` for the same thing (#974).
 
     The session cookie is neither set nor deleted, even when the session
     was gone before the callback arrived: the browser may already hold the
@@ -79,7 +85,7 @@ def _overtaken(view: Callable[..., Any]) -> Callable[..., Any]:
             if sent and session_key is None:
                 raise UpdateError
             return view(request, *args, **kwargs)
-        except UpdateError:
+        except (UpdateError, SessionInterrupted):
             # Do not read the session after this.
             unread_session(request, session_key or sent)
             return _back_to_the_web_app("unknown")
@@ -104,17 +110,42 @@ def _limited(view: Callable[..., Any]) -> Callable[..., Any]:
         if not ratelimit.consume(
             request, app="allauth.account", action="provider_callback", limit_get=True
         ):
+            # Its answer is a redirect, so the middleware sees no 429 (#816).
+            security_counts.note(Kind.RATE_LIMITED, "provider_callback")
             return _back_to_the_web_app("rate_limited")
         return view(request, *args, **kwargs)
 
     return limited
 
 
+def _unavailable(view: Callable[..., Any]) -> Callable[..., Any]:
+    """``view``, answering ``error=unknown`` when the cache does not answer
+    (#933).
+
+    The limit asks the cache before anything else, so a failure there means
+    the provider is asked nothing. One later in the callback can come after
+    the provider answered.
+    A callback is a page load: ``CacheUnavailableMiddleware`` would show the
+    player JSON.
+    """
+
+    @wraps(view)
+    def unavailable(request: "HttpRequest", *args: Any, **kwargs: Any) -> Any:
+        try:
+            return view(request, *args, **kwargs)
+        except CACHE_UNAVAILABLE as error:
+            log_unavailable(error)
+            return _back_to_the_web_app("unknown")
+
+    return unavailable
+
+
 def _callback_view(view: Callable[..., Any]) -> Callable[..., Any]:
-    """``view`` behind the limit, with an overtaken callback answered,
+    """``view`` behind the limit, with an overtaken callback and a cache
+    that does not answer both sent back to the web app,
     keeping its CSRF exemption, if any. Never in a transaction: it waits
     for the provider."""
-    wrapped = _limited(_overtaken(view))
+    wrapped = _unavailable(_limited(_overtaken(view)))
     if getattr(view, "csrf_exempt", False):
         wrapped = csrf_exempt(wrapped)
     return wrapped

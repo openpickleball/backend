@@ -2,9 +2,11 @@
 
 The season recap (issue #737) and the month recap (issue #782) show both
 official ratings (ADR 0103) as they were before the period and at its end.
-Both are stored ``RatingHistory`` rows, returned as they are: nothing is
-calculated, and there is no difference between the two (hard rule 2, ADR
-0101).
+Both are stored ``RatingHistory`` rows, which the schemas send as
+shown ratings (ADR 0170): nothing is calculated here, and there is no
+difference between the two (hard rule 2, ADR 0101). Two ratings from
+different parameter sets are in different units, so they are never given
+side by side (ADR 0178).
 
 ``RatingHistory.created_at`` is when OPEN stored a row, not when a match
 was played, so a row is placed by its ``last_played``, the date of the
@@ -57,6 +59,8 @@ class YearRating:
     one before it or, when the player was first rated in the period
     (``first_rated``), the period's first that rests only on matches that
     count. None then means that the first and the newest are the same row.
+    ``before`` is also None when its rating is from another parameter set than
+    ``after``'s. ``first_rated`` keeps its value, and no other row is used.
     """
 
     rating_format: RatingFormat
@@ -196,12 +200,21 @@ def _ratings_around(
     return [
         YearRating(
             rating_format=rating_format,
-            before=None if before is None else stored[before],
+            before=_comparable(stored.get(before), stored[after]),
             after=stored[after],
             first_rated=first_rated,
         )
         for rating_format, (before, after, first_rated) in chosen.items()
     ]
+
+
+def _comparable(
+    before: RatingHistory | None, after: RatingHistory
+) -> RatingHistory | None:
+    """``before``, or None when its parameter set is not ``after``'s."""
+    if before is None or before.params_version != after.params_version:
+        return None
+    return before
 
 
 def year_ratings(account: "_User", year: int) -> list[YearRating]:

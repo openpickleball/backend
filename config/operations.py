@@ -1,9 +1,8 @@
 """The checks behind the staff Operations pages in the admin (#141, #806).
 
-They read whether ratings, replays, moderation, and background work are
-keeping up. ``apps.operations.tabs`` shows them, and
-``apps.operations.collectors`` stores some of them over time. They read
-only, and they hold no personal data: times, counts, versions, and
+They read whether ratings, replays, and background work are keeping up.
+``apps.operations.tabs`` shows them, and ``apps.operations.collectors``
+stores some of them over time. They read only, and they hold no personal data: times, counts, versions, and
 fingerprints, never a name, an address, or an OPEN Code.
 
 Each check (each value with its own query or broker call) runs on its own
@@ -23,7 +22,9 @@ The worker heartbeat (#66) is read from the cache, where the
 ``config.heartbeat`` task stores it every 5 minutes.
 """
 
+import json
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -33,16 +34,15 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.db.models import Count, Max, Min, Q, QuerySet
+from django.db.migrations.executor import MigrationExecutor
+from django.db.models import Count, Max, Min, Q, TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 from kombu import Connection
 
-from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
-from apps.matches.admin import disputed_or_held
-from apps.matches.models import Match, RatingFormat
+from apps.matches.models import OFFICIAL_RATING_FORMATS, Match, RatingFormat
 from apps.operations.thresholds import HEARTBEAT_LATE_AFTER
-from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
 from config.celery import HEARTBEAT_CACHE_KEY
@@ -74,10 +74,31 @@ class FormatCount:
 
 
 @dataclass(frozen=True)
+class RatingCounts:
+    provisional: int
+    settled: int
+
+
+@dataclass(frozen=True)
+class UnratedMatches:
+    # None while the number would tell the total of counted matches.
+    count: int | None
+    # When the oldest one was recorded.
+    oldest: datetime | None
+    # Of the engine snapshot, as text. The exact size tells how many players
+    # it holds, so it is stored rounded (OD8).
+    snapshot_bytes: int
+
+
+@dataclass(frozen=True)
 class ReplayRow:
     created_at: datetime
     as_of: Any
+    engine_version: str
+    spec_version: str
     config_version: str
+    # None as the engine reports it.
+    params_version: str | None
     config_fingerprint: str
     duration: timedelta | None
 
@@ -113,6 +134,8 @@ def run_check[T](name: str, fn: Callable[[], T]) -> Check[T]:
 def db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
     """``fn`` in its own transaction, under the statement timeout.
 
+    Without the JIT compiler of Postgres: on a long query over many matches it
+    takes longer than the timeout, and saves nothing on one that has to be short.
     ``SET LOCAL`` lasts until the transaction ends, so it is safe behind a
     pool in transaction mode (ADR 0038). Inside an outer transaction (a
     test) ``atomic()`` is a savepoint, and a failed query rolls back only
@@ -124,7 +147,8 @@ def db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"SET LOCAL statement_timeout = {int(OPERATIONS_CHECK_TIMEOUT_MS)}"
+                    f"SET LOCAL statement_timeout = {int(OPERATIONS_CHECK_TIMEOUT_MS)};"
+                    "SET LOCAL jit = off"
                 )
             return fn()
 
@@ -141,45 +165,84 @@ def _latest_rating_change() -> datetime | None:
     return latest
 
 
-def _oldest_unrated_match() -> datetime | None:
-    """When the oldest counted Match the stored snapshot has not considered
-    was recorded, or None when it has considered every one.
+def unrated_matches() -> UnratedMatches:
+    """How many counted Matches the stored snapshot has not considered.
 
     A Match counts as considered once the engine snapshot for the loaded
     config processed or reserved it. With no row for that config (a new
-    config after an engine upgrade), no counted Match is considered yet.
+    config after an engine upgrade), no counted Match is considered yet, and
+    the size is 0.
+
+    All staff see the count, but the total of counted Matches needs
+    ``matches.view_match`` (OD26). So there is no count while Matches wait and
+    the snapshot has considered none, or a stored rating is still under other
+    parameters: a live update between new players can then have started the
+    snapshot, and nearly every counted Match is still unrated. A replay ends
+    both.
+
+    It loads the whole snapshot, so only the sampling task calls it, at most
+    once an hour (ADR 0165, OD19). The text gives the size too, so the
+    snapshot is read once.
     """
-    row = EngineSnapshot.objects.filter(
-        parameter_fingerprint=live_config().parameter_fingerprint
-    ).first()
-    considered = snapshot_considered_match_ids(None if row is None else row.snapshot)
-    oldest: datetime | None = (
-        Match.objects.counted()
-        .exclude(public_code__in=considered)
-        .order_by("created_at", "pk")
-        .values_list("created_at", flat=True)
+    loaded = live_config().parameter_fingerprint
+    text: str | None = (
+        EngineSnapshot.objects.filter(parameter_fingerprint=loaded)
+        .annotate(text=Cast("snapshot", TextField()))
+        .values_list("text", flat=True)
         .first()
     )
-    return oldest
+    snapshot = None if text is None else json.loads(text)
+    considered = snapshot_considered_match_ids(snapshot)
+    found = (
+        Match.objects.counted()
+        .exclude(public_code__in=considered)
+        .aggregate(count=Count("pk"), oldest=Min("created_at"))
+    )
+    tells_the_total = found["count"] > 0 and (
+        not considered
+        or RatingState.objects.exclude(parameter_fingerprint=loaded).exists()
+    )
+    return UnratedMatches(
+        count=None if tells_the_total else found["count"],
+        oldest=found["oldest"],
+        snapshot_bytes=len(text.encode()) if text and snapshot else 0,
+    )
+
+
+def official_rating_counts() -> dict[str, RatingCounts]:
+    """The provisional and the settled ratings in singles and in doubles. No
+    other format: a count in a doubles category would split players by gender
+    division (ADR 0165, OD6)."""
+    rows = {
+        row["rating_format"]: row
+        for row in RatingState.objects.filter(rating_format__in=OFFICIAL_RATING_FORMATS)
+        .values("rating_format")
+        .annotate(
+            count=Count("pk"),
+            not_settled=Count(
+                "pk",
+                filter=Q(calculated_as_of__isnull=True)
+                | Q(live_updates_since_recalculation__gt=0),
+            ),
+        )
+        .order_by()
+    }
+    found = {}
+    for name in sorted(OFFICIAL_RATING_FORMATS):
+        row = rows.get(name, {"count": 0, "not_settled": 0})
+        found[name] = RatingCounts(
+            provisional=row["not_settled"],
+            settled=row["count"] - row["not_settled"],
+        )
+    return found
 
 
 def _provisional_ratings() -> tuple[FormatCount, ...]:
-    rows = (
-        RatingState.objects.filter(
-            Q(calculated_as_of__isnull=True) | Q(live_updates_since_recalculation__gt=0)
-        )
-        .values("rating_format")
-        .annotate(count=Count("pk"))
-        .order_by("rating_format")
-    )
-    labels = dict(RatingFormat.choices)
+    """In singles and in doubles, without a format that has none."""
     return tuple(
-        FormatCount(
-            label=str(labels.get(row["rating_format"], row["rating_format"])),
-            count=row["count"],
-        )
-        for row in rows
-        if row["count"]
+        FormatCount(label=str(RatingFormat(name).label), count=counts.provisional)
+        for name, counts in official_rating_counts().items()
+        if counts.provisional
     )
 
 
@@ -191,7 +254,10 @@ def _recent_replays() -> tuple[ReplayRow, ...]:
         ReplayRow(
             created_at=replay.created_at,
             as_of=replay.as_of,
+            engine_version=replay.engine_version,
+            spec_version=replay.spec_version,
             config_version=replay.config_version,
+            params_version=replay.params_version,
             config_fingerprint=replay.config_fingerprint,
             duration=replay.duration,
         )
@@ -199,46 +265,6 @@ def _recent_replays() -> tuple[ReplayRow, ...]:
             :REPLAYS_SHOWN
         ]
     )
-
-
-# Moderation
-
-
-def _disputed_or_held_count() -> int:
-    """What the match admin's "Disputed or held" filter shows."""
-    return disputed_or_held(Match.objects.all()).count()
-
-
-def _open_questions() -> QuerySet[OrganizerVerificationQuestion]:
-    return OrganizerVerificationQuestion.objects.filter(
-        answered_at__isnull=True, request__closed_at__isnull=True
-    )
-
-
-def _open_question_count() -> int:
-    """Unanswered Moderator Questions on open verification requests."""
-    return _open_questions().count()
-
-
-def _overdue_question_count() -> int:
-    """Open questions past ``ORGANIZER_VERIFICATION_REQUEST_DAYS``: the
-    daily task closes their requests on its next run."""
-    days: int = settings.ORGANIZER_VERIFICATION_REQUEST_DAYS
-    return (
-        _open_questions()
-        .filter(asked_at__lte=timezone.now() - timedelta(days=days))
-        .count()
-    )
-
-
-def _open_rereview_count() -> int:
-    """Verified Organizers waiting in the re-review queue."""
-    return OrganizerRereview.objects.filter(closed_at__isnull=True).count()
-
-
-def _open_app_review_count() -> int:
-    """Partner Applications waiting in the app review queue."""
-    return ApplicationReview.objects.filter(closed_at__isnull=True).count()
 
 
 # Background work
@@ -324,8 +350,22 @@ def broker_queue_sizes() -> Mapping[str, int]:
         }
 
 
+def _worker_queues() -> tuple[tuple[str, ...], ...]:
+    """The queues each worker that answered consumes, without its name.
+
+    A worker's name holds its host, so it only orders the workers here and
+    goes no further (OD3).
+    """
+    return _queues_by_worker(_worker_replies())
+
+
 def _consuming_queues() -> frozenset[str]:
-    """The queues at least one worker consumes; empty when no worker replies.
+    """The queues at least one worker consumes; empty when no worker replies."""
+    return frozenset(name for queues in _worker_queues() for name in queues)
+
+
+def _worker_replies() -> object:
+    """Every worker's answer to the question which queues it consumes.
 
     The inspection broadcasts Celery's ``active_queues`` control message
     and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no
@@ -345,26 +385,62 @@ def _consuming_queues() -> frozenset[str]:
         control: Any = celery_app.control
         mailbox = control.mailbox(conn)
         mailbox.producer_pool = None
-        replies = mailbox._broadcast(
+        replies: object = mailbox._broadcast(
             "active_queues",
             arguments={},
             reply=True,
             timeout=INSPECT_TIMEOUT_SECONDS,
             channel=conn.default_channel,
         )
-    return _queues_from_replies(replies)
+    return replies
 
 
-def _queues_from_replies(replies: object) -> frozenset[str]:
+def _queues_by_worker(replies: object) -> tuple[tuple[str, ...], ...]:
     """The queue names in the workers' ``active_queues`` replies: a list of
-    ``{worker: [queue, ...]}`` mappings, one per worker that answered."""
-    names: set[str] = set()
+    ``{worker: [queue, ...]}`` mappings, one per worker that answered. In
+    the order of the workers' names, so "worker 1" stays the same one."""
+    found: dict[str, set[str]] = {}
     for reply in replies if isinstance(replies, list) else ():
         if not isinstance(reply, Mapping):
             continue
-        for queues in reply.values():
-            for queue in queues if isinstance(queues, list) else ():
+        for worker, queues in reply.items():
+            if not isinstance(queues, list):
+                continue
+            names = found.setdefault(str(worker), set())
+            for queue in queues:
                 name = queue.get("name") if isinstance(queue, Mapping) else None
                 if isinstance(name, str):
                     names.add(name)
-    return frozenset(names)
+    return tuple(tuple(sorted(found[worker])) for worker in sorted(found))
+
+
+# The release
+
+
+_SERVER_VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
+
+
+def valkey_version() -> str:
+    """The version of the broker's Valkey, which is the cache's too.
+
+    ``INFO`` also gives hosts and paths, so this keeps the version alone, and
+    only when it is shaped like one.
+    """
+    with _broker_connection() as conn:
+        conn.ensure_connection(max_retries=0)
+        channel: Any = conn.default_channel
+        info = channel.client.info("server")
+    # The client reads a version of two numbers as a float.
+    version = str(info.get("valkey_version") or info.get("redis_version"))
+    if not _SERVER_VERSION.fullmatch(version):
+        raise ValueError("no version in the answer")
+    return version
+
+
+def unapplied_migrations() -> int:
+    """How many migrations of this release the database does not have.
+
+    It loads every migration file, so call it through ``kept_check()``.
+    """
+    executor = MigrationExecutor(connection)
+    return len(executor.migration_plan(executor.loader.graph.leaf_nodes()))

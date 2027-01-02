@@ -1,6 +1,6 @@
 """Tests for scripts/offsite_backup.py, the off-platform backup job (#67).
 
-The job runs in a separate DigitalOcean account (ADR 0089). It reads
+The job runs in its own DigitalOcean team (ADR 0089). It reads
 production as the read-only backup user over verified TLS, pipes pg_dump
 straight into age, and uploads the encrypted file with a SigV4-signed
 PUT. These tests fake the processes and the HTTPS connection; the live
@@ -33,7 +33,9 @@ ACCESS_KEY = "made-up-key-id"
 SECRET_KEY = "made-up-secret"
 FAIL_TOKEN = "made-up-fail-token"
 OK_TOKEN = "made-up-ok-token"
-RECIPIENT = "age1" + "q" * 58
+# The shape of a post-quantum age public key, and of the older X25519 one.
+RECIPIENT = "age1pq1" + "q" * 1952
+X25519_RECIPIENT = "age1" + "q" * 58
 CA_PEM = "-----BEGIN CERTIFICATE-----\nmade-up\n-----END CERTIFICATE-----\n"
 DB_URL = (
     f"postgresql://open_backup:{PASSWORD}@db.example.org:25060/open?sslmode=require"
@@ -172,6 +174,26 @@ def test_the_database_url_user_and_password_are_decoded() -> None:
     ("name", "value"),
     [
         ("BACKUP_AGE_RECIPIENT", "age1short"),
+        pytest.param("BACKUP_AGE_RECIPIENT", RECIPIENT[:-1], id="age-key-short"),
+        pytest.param("BACKUP_AGE_RECIPIENT", RECIPIENT + "q", id="age-key-long"),
+        pytest.param(
+            "BACKUP_AGE_RECIPIENT", RECIPIENT[:-1] + "b", id="age-key-not-bech32"
+        ),
+        pytest.param(
+            "BACKUP_AGE_RECIPIENT", RECIPIENT.upper(), id="age-key-upper-case"
+        ),
+        pytest.param("BACKUP_AGE_RECIPIENT", f'"{RECIPIENT}"', id="age-key-quoted"),
+        pytest.param(
+            "BACKUP_AGE_RECIPIENT", f"{RECIPIENT} {RECIPIENT}", id="age-key-two-keys"
+        ),
+        pytest.param(
+            "BACKUP_AGE_RECIPIENT", "age1tagpq1" + "q" * 1952, id="age-key-hardware-tag"
+        ),
+        pytest.param(
+            "BACKUP_AGE_RECIPIENT",
+            "AGE-SECRET-KEY-PQ-1MADEUP",
+            id="age-key-private-key",
+        ),
         ("BACKUP_AGE_RECIPIENT", "ssh-ed25519 made-up"),
         ("BACKUP_S3_ENDPOINT", "http://backups.example.org"),
         ("BACKUP_S3_ENDPOINT", "https://backups.example.org/path"),
@@ -197,6 +219,18 @@ def test_a_bad_value_is_refused_by_name_without_its_value(
     message = str(excinfo.value)
     assert name in message
     assert value not in message
+
+
+def test_an_x25519_key_is_refused_with_how_to_make_the_right_one() -> None:
+    with pytest.raises(backup.BackupError) as excinfo:
+        _config(BACKUP_AGE_RECIPIENT=X25519_RECIPIENT)
+
+    message = str(excinfo.value)
+    assert "BACKUP_AGE_RECIPIENT" in message
+    assert "X25519" in message
+    assert "age-keygen -pq" in message
+    assert "1.3.0" in message
+    assert X25519_RECIPIENT not in message
 
 
 def test_the_endpoint_may_name_a_port() -> None:
@@ -548,6 +582,23 @@ def test_bad_settings_fail_without_a_value_and_call_the_fail_heartbeat(
     assert "db.example.org" not in output
 
 
+def test_an_x25519_key_fails_the_backup_before_any_dump(
+    tmp_root: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ = {**ENVIRON, "BACKUP_AGE_RECIPIENT": X25519_RECIPIENT}
+    popen = FakePopen()
+    connector = FakeConnector()
+
+    code = _main(popen, connector, tmp_root, environ)
+
+    assert code == 1
+    assert popen.calls == []
+    assert [r["url"] for r in connector.requests] == [f"/fail/{FAIL_TOKEN}"]
+    output = caplog.text + "".join(capsys.readouterr())
+    assert "age-keygen -pq" in output
+    assert X25519_RECIPIENT not in output
+
+
 def test_a_bad_fail_heartbeat_url_is_never_requested(tmp_root: Path) -> None:
     environ = {**ENVIRON, "BACKUP_HEARTBEAT_FAIL_URL": "http://monitor.example.org/x"}
     connector = FakeConnector()
@@ -614,6 +665,28 @@ def _check(
         temp_root=root,
         check=True,
     )
+
+
+def test_the_check_refuses_an_x25519_key_before_it_connects(
+    tmp_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    popen = FakePsql()
+    connector = FakeConnector()
+
+    code = _check(
+        popen,
+        connector,
+        tmp_root,
+        {**ENVIRON, "BACKUP_AGE_RECIPIENT": X25519_RECIPIENT},
+    )
+
+    assert code == 1
+    assert popen.calls == []
+    assert connector.requests == []
+    assert "age-keygen -pq" in caplog.text
+    assert "check ok" not in caplog.text
+    assert X25519_RECIPIENT not in caplog.text
 
 
 def test_the_check_asks_psql_whether_the_session_is_read_only(

@@ -13,15 +13,14 @@ scope outside that set, and ``PartnerAuth`` checks the set again on every
 request, so a narrowed set takes effect at once (a player's token is
 held to the linking scopes instead, below). Every set names its scopes
 one by one, so a scope added to ``Scope`` reaches no approved application
-until a set names it (#678). A later set (a player's read scope, #250) is
-one more entry in ``SCOPE_SETS``.
+until a set names it (#678).
 
 Two sets need not be one inside the other: neither read only nor results
 only (#678) holds the other. Code that compares two sets compares their
 scopes, and "not narrower" never means "wider".
 
 Log in with OPEN (#75) issues tokens for a player through the
-authorization code grant. Such a token holds only ``LINKING_SCOPES``, and
+authorization code grant. A platform's holds only ``LINKING_SCOPES``, and
 only while its application is approved, linking-approved
 (``linking_approved_at``), and a confidential client
 (``linking_scopes_for``). The linking scopes come from the linking
@@ -33,13 +32,20 @@ player who linked before a scope existed is asked again when the platform
 asks for it (ADR 0116). ``eligibility:read`` is a scope of its own for that
 reason (#563, ADR 0132).
 
+An AI assistant (``PartnerApplication.is_assistant``, #942, ADR 0159) is
+its own kind of application. It holds ``ASSISTANT_SCOPES``
+(``players:read``) for a player, while it is approved, linking-approved,
+and a public client, and nothing else ever: no Scope Set, and none of
+``LINKING_SCOPES``. No other application may hold ``players:read``: it is
+in no Scope Set and is not a linking scope.
+
 This module imports no models: settings import it.
 """
 
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from django.db.models import TextChoices
 
@@ -56,6 +62,7 @@ class Scope(StrEnum):
     PROFILE_READ = "profile:read"
     ELIGIBILITY_READ = "eligibility:read"
     WEBHOOKS_MANAGE = "webhooks:manage"
+    PLAYERS_READ = "players:read"
 
 
 # Plain language, for partners and the admin.
@@ -72,17 +79,31 @@ SCOPE_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
             "linked their account, to check event eligibility."
         ),
         Scope.WEBHOOKS_MANAGE: "Set up and change webhooks.",
+        Scope.PLAYERS_READ: (
+            "Read OPEN as the signed-in player sees it: players, ratings, "
+            "matches, stats, rankings, clubs, events, and match predictions."
+        ),
     }
 )
 
 
-# The only scopes a token issued for a player may hold (#75). Never a
-# write or webhook scope.
+# The only scopes a token a platform holds for a player may hold (#75).
+# Never a write or webhook scope.
 LINKING_SCOPES: frozenset[Scope] = frozenset(
     {Scope.PROFILE_READ, Scope.RATINGS_READ, Scope.ELIGIBILITY_READ}
 )
 
-# What the player sees on the consent screen, for each linking scope.
+# The only scopes an AI assistant may hold, always for a player (#942, ADR
+# 0159). In no Scope Set, and never a linking scope: a platform holds none.
+ASSISTANT_SCOPES: frozenset[Scope] = frozenset({Scope.PLAYERS_READ})
+
+# OPEN's MCP server, the only ``resource`` (RFC 8707) an AI assistant may
+# name, and what its codes and tokens carry (#943, ADR 0159). Compared as
+# the whole string. A constant, never a setting.
+ASSISTANT_RESOURCE: Final = "https://mcp.openpb.org/mcp"
+
+# What the player sees on the consent screen, for each scope a player may
+# grant: the linking scopes and the assistant scopes.
 CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
     {
         Scope.PROFILE_READ: (
@@ -97,12 +118,17 @@ CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
             "See your OPEN player ID, age, and gender, to check which events "
             "you can enter, whatever your OPEN privacy settings say."
         ),
+        Scope.PLAYERS_READ: (
+            "Read OPEN as you see it when you are signed in: players, ratings, "
+            "matches, stats, rankings, clubs, events, and match predictions."
+        ),
     }
 )
 
-# django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL. This
-# module imports no models, so the value is repeated here.
+# django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL and
+# CLIENT_PUBLIC. This module imports no models, so they are repeated here.
 _CONFIDENTIAL = "confidential"
+_PUBLIC = "public"
 
 
 class ScopeSet(TextChoices):
@@ -143,9 +169,10 @@ def scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:
 
     Its Scope Set's scopes while it is approved (``is_approved``: not
     suspended or revoked either). None for no application, an unapproved,
-    suspended, or revoked one, or an empty or unknown Scope Set.
+    suspended, or revoked one, an AI assistant (#942), or an empty or
+    unknown Scope Set.
     """
-    if application is None or not application.is_approved:
+    if application is None or not application.is_approved or application.is_assistant:
         return frozenset()
     try:
         scope_set = ScopeSet(application.scope_set)
@@ -157,15 +184,18 @@ def scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:
 def linking_scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:
     """The scopes a token ``application`` holds for a player may hold now.
 
-    ``LINKING_SCOPES`` while the application is approved (``is_approved``:
-    not suspended or revoked either), linking-approved, and a confidential
-    client. None otherwise, and for no application.
+    While the application is approved (``is_approved``: not suspended or
+    revoked either) and linking-approved: ``ASSISTANT_SCOPES`` for an AI
+    assistant that is a public client (#942), and ``LINKING_SCOPES`` for
+    any other application that is a confidential client. None otherwise,
+    and for no application.
     """
     if (
         application is None
         or not application.is_approved
         or application.linking_approved_at is None
-        or application.client_type != _CONFIDENTIAL
     ):
         return frozenset()
-    return LINKING_SCOPES
+    if application.is_assistant:
+        return ASSISTANT_SCOPES if application.client_type == _PUBLIC else frozenset()
+    return LINKING_SCOPES if application.client_type == _CONFIDENTIAL else frozenset()

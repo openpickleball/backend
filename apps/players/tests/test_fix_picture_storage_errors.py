@@ -17,7 +17,6 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -68,8 +67,7 @@ class _Breakable(InMemoryStorage):
 
 
 @pytest.fixture
-def storage(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> _Breakable:
-    settings.PROFILE_PICTURES_ENABLED = True
+def storage(monkeypatch: pytest.MonkeyPatch) -> _Breakable:
     fresh = _Breakable()
     monkeypatch.setattr(pictures, "picture_storage", lambda: fresh)
     return fresh

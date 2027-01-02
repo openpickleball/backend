@@ -28,6 +28,7 @@ from apps.embed.cards import (
     RATING_CARD_URL_SECONDS,
     TOKEN_MAX_LENGTH,
     TOKEN_SALT,
+    card_application,
     card_token,
     read_card_token,
 )
@@ -45,7 +46,7 @@ from apps.embed.tests.cards import (
 from apps.matches.models import RatingFormat, Team
 from apps.partners.linked_apps import linked_app_scopes, revoke_linked_app
 from apps.partners.models import LinkConsent, PartnerApplication
-from apps.partners.scopes import ScopeSet
+from apps.partners.scopes import ScopeSet, linking_scopes_for, scopes_for
 from apps.partners.tests.factories import LINKING_REDIRECT_URI, linking_application
 from apps.partners.tests.test_linked_apps import _oauth_link, _token_row
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
@@ -369,15 +370,6 @@ def test_an_address_lasts_an_hour(monkeypatch: pytest.MonkeyPatch) -> None:
         assert card.expired is expired
 
 
-def test_while_cards_are_off_every_card_is_neutral() -> None:
-    url, unknown = _shown_url(), _unknown()
-    neutral, queries = _seen(unknown), _queries(unknown)
-
-    with override_settings(RATING_CARDS_ENABLED=False):
-        assert _seen(url) == neutral
-        assert _queries(url) == queries
-
-
 def _tampered() -> str:
     url = _shown_url()
     return url[:-1] + ("A" if url[-1] != "A" else "B")
@@ -573,3 +565,17 @@ def test_only_get_and_head_are_answered() -> None:
         assert response.status_code == 405
         assert response["Allow"] == "GET, HEAD"
         assert response["X-Frame-Options"] == "DENY"
+
+
+def test_judging_the_applications_scopes_reads_nothing_more() -> None:
+    """The card loads only some columns: each one the scope rules read must
+    be among them, or every card would query the application again."""
+    stored = linking_application()
+    application = card_application(stored.client_id)
+    assert application is not None
+
+    with CaptureQueriesContext(connection) as captured:
+        assert linking_scopes_for(application)
+        assert scopes_for(application)
+
+    assert len(captured) == 0

@@ -1,8 +1,10 @@
-"""Player rankings (issue #259, ADR 0074) and leaving them (#322, ADR 0077).
+"""Player rankings (issue #259, ADR 0074), leaving them (#322, ADR 0077), and
+a Club's ranking of its members (#886, ADR 0175).
 
 A ranking lists the established current ratings in one of the two
 official OPEN ratings, singles or doubles (ADR 0103), best first,
-optionally narrowed to a region and city. Mixed, men's, and women's
+optionally narrowed to a region and city, or to one Club's visible
+members. Mixed, men's, and women's
 doubles are category stats and have no ranking. It reads the
 engine's stored values (``RatingState``) and only sorts and filters them:
 no rating is computed or rounded here (hard rule 2).
@@ -30,6 +32,7 @@ from django.db.models.functions import Lower, Rank
 from django.db.models.lookups import Exact
 
 from apps.matches.models import OFFICIAL_RATING_FORMATS, OfficialRatingFormat
+from apps.players.memberships import visible_members
 from apps.players.models import Visibility
 from apps.ratings.models import RatingReplay, RatingState
 
@@ -51,9 +54,13 @@ class Area:
 
 
 def ranking_candidates(
-    rating_format: OfficialRatingFormat | str, area: Area | None = None
+    rating_format: OfficialRatingFormat | str,
+    area: Area | None = None,
+    *,
+    club_id: int | None = None,
 ) -> QuerySet[RatingState]:
-    """The ratings a ranking in ``rating_format`` (and ``area``) may list.
+    """The ratings a ranking in ``rating_format`` (and ``area``, or the Club)
+    may list.
 
     ``rating_format`` must be an official rating, singles or doubles
     (ADR 0103): any other format raises ``ValueError`` with fixed text, so
@@ -68,7 +75,11 @@ def ranking_candidates(
     - its Player's ``ranking_visibility`` is ``SIGNED_IN``;
     - with an area, its Player's ``city_region_visibility`` and
       ``area_ranking_visibility`` are ``SIGNED_IN``, and its region (and
-      city, when given) equals the area's, ignoring case.
+      city, when given) equals the area's, ignoring case;
+    - with ``club_id``, its Player is one of that Club's
+      ``visible_members()``, the rule of the member list, so nobody is
+      ranked in a Club whose list leaves them out. The area settings are not
+      read for a Club (ADR 0175). The caller checks that the Club is shown.
 
     A Player with no privacy row never qualifies (the join finds none).
     The deprecated ``division_ranking_visibility`` is not read (ADR 0103).
@@ -94,6 +105,8 @@ def ranking_candidates(
             candidates = candidates.filter(
                 Exact(Lower("player__city"), Lower(Value(area.city)))
             )
+    if club_id is not None:
+        candidates = candidates.filter(player__in=visible_members(club_id))
     return candidates
 
 
@@ -136,6 +149,7 @@ def ranking_page(
     limit: int,
     depth: int,
     minimum: int,
+    club_id: int | None = None,
 ) -> RankingPage:
     """The entries ``offset`` to ``offset + limit`` of a ranking.
 
@@ -144,13 +158,14 @@ def ranking_page(
     ``RANK()`` over the rating alone, among the players this ranking may
     show: exactly equal stored ratings share a rank (1, 2, 2, 4). Stored
     values are compared as they are, never rounded. The caller checks
-    that ``offset + limit`` does not pass ``depth``. A format that is not
+    that ``offset + limit`` does not pass ``depth``. ``minimum`` is read only
+    with an area. A format that is not
     an official rating raises ``ValueError`` (``ranking_candidates``).
 
     Loads only the columns an entry shows, so no encrypted field is read.
     """
     as_of = latest_replay_as_of()
-    candidates = ranking_candidates(rating_format, area)
+    candidates = ranking_candidates(rating_format, area, club_id=club_id)
     if area is not None and candidates[:minimum].count() < minimum:
         return RankingPage(entries=[], has_more=False, area_too_small=True, as_of=as_of)
     # One more row than asked, to tell whether more exist within the depth.
@@ -159,6 +174,7 @@ def ranking_page(
         candidates.select_related("player")
         .only(
             "rating",
+            "params_version",
             "reliability",
             "established",
             "calculated_as_of",

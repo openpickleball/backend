@@ -135,6 +135,15 @@ def test_list_shows_events_of_every_organizer_the_account_is_member_of() -> None
     }
 
 
+def test_each_member_lists_only_its_own_organizers_events() -> None:
+    events = [EventFactory.create(organizer=verified_organizer()) for _ in range(2)]
+    members = [_member(event.organizer) for event in events]
+
+    for event, member in zip(events, members, strict=True):
+        items = _client(member).get(EVENTS).json()["items"]
+        assert [item["code"] for item in items] == [event.public_code]
+
+
 def test_list_without_membership_is_empty() -> None:
     EventFactory.create(organizer=verified_organizer())
     response = _client(UserFactory.create()).get(EVENTS)

@@ -2,8 +2,9 @@
 
 Only the player sets or changes it, through ``create_player`` and
 ``update_profile``; others only remove it (Account deletion, the under-13
-removal, a Club delete). ``home_club_visibility`` decides who else sees
-it. Made-up data only.
+removal, a Club delete). ``club_visibility`` decides who else sees
+it. A home club is one of the player's Clubs (#884, ``test_memberships``),
+so choosing one changes both. Made-up data only.
 """
 
 import json
@@ -153,7 +154,7 @@ def test_the_player_sets_their_home_club_with_a_name_only_event(club: Club) -> N
     assert stored_club(player) == club
     [event] = profile_events(player)
     assert event.actor_user_id == player.account_id
-    assert event.after == {"changed_fields": ["home_club"]}
+    assert event.after == {"changed_fields": ["clubs", "home_club"]}
     stored = json.dumps([event.before, event.after, event.reason])
     assert club.public_code not in stored
     assert club.name not in stored
@@ -263,7 +264,7 @@ def test_patch_sets_the_home_club_by_code(club: Club) -> None:
     assert response.json()["home_club"] == club_out(club)
     assert client.get(ME_PLAYER).json()["home_club"] == club_out(club)
     assert [event.after for event in profile_events(player)] == [
-        {"changed_fields": ["home_club"]}
+        {"changed_fields": ["clubs", "home_club"]}
     ]
 
 
@@ -384,7 +385,7 @@ def test_a_private_home_club_is_null_for_another_account(club: Club) -> None:
     update_privacy(
         player=player,
         actor=player.account,
-        changes={"home_club_visibility": Visibility.PRIVATE},
+        changes={"club_visibility": Visibility.PRIVATE},
     )
 
     response = profile(signed_in(UserFactory.create()), player)

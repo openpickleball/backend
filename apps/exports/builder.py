@@ -73,6 +73,7 @@ from apps.exports.schemas import (
     ExportAccountOut,
     ExportAgreementOut,
     ExportAuditEventOut,
+    ExportClubMembershipOut,
     ExportClubPictureReportOut,
     ExportClubReportOut,
     ExportClubRoleOut,
@@ -125,6 +126,7 @@ from apps.partners.models import LinkConsent
 from apps.platform_links.services import links_of_player
 from apps.players import pictures
 from apps.players.estimate import format_estimated_rating
+from apps.players.memberships import stored_memberships
 from apps.players.models import (
     PictureReport,
     PictureReportReason,
@@ -139,6 +141,7 @@ from apps.ratings.schemas import (
     rating_history_item_out,
     rating_out,
 )
+from apps.ratings.shown import shown_rating, with_rating_before
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -178,6 +181,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         ratings=_ratings(player),
         rating_history=_rating_history(player),
         organizer_memberships=_memberships(account),
+        club_memberships=_club_memberships(player),
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
         club_reports=_club_reports(account),
@@ -315,8 +319,8 @@ def _profile(player: Player | None) -> MyPlayerOut | None:
 
 
 def _profile_picture(player: Player | None) -> ExportProfilePictureOut | None:
-    """The player's stored 512 pixel picture, whatever the setting: it is
-    the player's own data (ADR 0051, ADR 0107)."""
+    """The player's stored 512 pixel picture, their own data (ADR 0051,
+    ADR 0107)."""
     if player is None or not player.picture_key:
         return None
     try:
@@ -514,7 +518,7 @@ def _rating_history(player: Player | None) -> list[ExportRatingHistoryItemOut]:
     if player is None:
         return []
     rows = (
-        RatingHistory.objects.filter(player=player)
+        with_rating_before(RatingHistory.objects.filter(player=player))
         .select_related("match")
         .order_by("created_at", "pk")
     )
@@ -555,6 +559,17 @@ def _memberships(account: "_User") -> list[OrganizerMembershipOut]:
             listed=row.organizer.listed,
         )
         for row in rows
+    ]
+
+
+def _club_memberships(player: Player | None) -> list[ExportClubMembershipOut]:
+    if player is None:
+        return []
+    return [
+        ExportClubMembershipOut(
+            club=club.public_code, name=club.name, joined_at=joined_at
+        )
+        for club, joined_at in stored_memberships(player)
     ]
 
 
@@ -979,8 +994,8 @@ def _audit_events(account: "_User", player: Player | None) -> list[ExportAuditEv
                 target_type=f"{content_type.app_label}.{content_type.model}",
                 target_code=codes.get((content_type.pk, event.target_object_id)),
                 actor=_actor(event, account, staff),
-                before=_without_row_ids(event.before) if is_own else None,
-                after=_without_row_ids(event.after) if is_own else None,
+                before=_audit_values(event, event.before) if is_own else None,
+                after=_audit_values(event, event.after) if is_own else None,
             )
         )
     return out
@@ -1020,6 +1035,19 @@ def _is_row_id_key(key: str) -> bool:
         or key.lower() in {"id", "ids", "pk", "pks"}
         or key.endswith(("_id", "_ids"))
     )
+
+
+def _audit_values(event: AuditEvent, values: Any) -> JsonValue:
+    """An own event's ``before`` or ``after``, with no row id.
+
+    A rating change is recorded with the real rating, for staff. The player
+    gets the shown one, by the parameter set recorded with it (ADR 0170).
+    """
+    if event.action == AuditAction.RATING_CHANGE and values and "rating" in values:
+        values = values | {
+            "rating": shown_rating(values["rating"], values.get("params_version"))
+        }
+    return _without_row_ids(values)
 
 
 def _without_row_ids(value: Any) -> JsonValue:

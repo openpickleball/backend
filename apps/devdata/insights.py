@@ -120,9 +120,11 @@ CLOSE_LOSER_SCORE = int(GameTarget.ELEVEN) - 2
 # players. Only the scores are made here; the engine does the rating math
 # from them (hard rule 2). A level gap of LEVEL_ODDS_GAP gives the stronger
 # side about 10 points to every 1 of the other's, and each game's share
-# varies around that by SHARE_NOISE.
+# varies around that by SHARE_NOISE. It is the point scale of parameter set
+# v2, so levels are in the units of the ratings and ratings spread as far as
+# the levels do. A smaller one pushes ratings to the ends of the scale.
 LEVELS = (2.0, 6.0)
-LEVEL_ODDS_GAP = 1.0
+LEVEL_ODDS_GAP = 2.28
 SHARE_NOISE = 0.08
 # The uncounted matches are played this many days ago, at most and least.
 RECENT_DAYS = (20, 2)

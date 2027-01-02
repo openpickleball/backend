@@ -5,7 +5,8 @@ read the ratings and count the matches, pass them through
 ``apps.insights.disclosure``, and replace the one ``CommunityRelease`` row of
 their cadence. The ratings, the exact counts, and the decrypted birth years,
 birth months, and gender divisions never leave them: they are not stored,
-returned, or logged (CS22).
+returned, or logged (CS22). The ratings they pass on are the shown ones
+(``apps.ratings.shown``, ADR 0170): ``disclosure`` refuses one below 2.0.
 
 The weekly rating spread and the monthly ratings by age and by division count
 the players of ``percentile_population()`` and nobody else (CS1), so a player
@@ -82,6 +83,7 @@ from apps.ratings.cache import cached_schema, invalidate_on_commit
 from apps.ratings.engine_adapter import win_prediction_groups
 from apps.ratings.models import MatchUpdate, RatingReplay
 from apps.ratings.percentiles import percentile_population
+from apps.ratings.shown import shown_rating
 from apps.ratings.stats import Outcome, games_won, outcome
 
 logger = logging.getLogger(__name__)
@@ -189,7 +191,13 @@ def rating_spreads() -> list[Disclosure]:
     formats, which selects no player and no encrypted field. ``all`` keeps
     equal ratings, which a plain union would count once.
     """
-    columns = ("rating_format", "rating", "engine_version", "parameter_fingerprint")
+    columns = (
+        "rating_format",
+        "rating",
+        "params_version",
+        "engine_version",
+        "parameter_fingerprint",
+    )
     singles, doubles = (
         percentile_population(rating_format).order_by().values_list(*columns)
         for rating_format in (
@@ -202,8 +210,10 @@ def rating_spreads() -> list[Disclosure]:
         OfficialRatingFormat.DOUBLES: [],
     }
     versions: set[EngineVersion] = set()
-    for rating_format, rating, engine, parameters in singles.union(doubles, all=True):
-        ratings[rating_format].append(rating)
+    for rating_format, rating, params_version, engine, parameters in singles.union(
+        doubles, all=True
+    ):
+        ratings[rating_format].append(shown_rating(rating, params_version))
         versions.add(
             EngineVersion(engine_version=engine, parameters_version=parameters)
         )
@@ -247,6 +257,7 @@ def rating_details(today: date) -> list[Disclosure]:
         .values_list(
             "rating_format",
             "rating",
+            "params_version",
             "engine_version",
             "parameter_fingerprint",
             "player__birth_year",
@@ -271,6 +282,7 @@ def rating_details(today: date) -> list[Disclosure]:
     for (
         rating_format,
         rating,
+        params_version,
         engine,
         parameters,
         birth_year,
@@ -285,17 +297,18 @@ def rating_details(today: date) -> list[Disclosure]:
         # Never so in the population (CS1), but the columns allow it.
         if birth_year is None or birth_month is None:
             continue
+        shown = shown_rating(rating, params_version)
         by_age[rating_format].append(
             AgePlayer(
                 birth_year=birth_year,
-                rating=rating,
+                rating=shown,
                 shows_age=age_setting == Visibility.SIGNED_IN,
             )
         )
         by_division[rating_format].append(
             DivisionPlayer(
                 division=division,
-                rating=rating,
+                rating=shown,
                 shows_division=division_setting == Visibility.SIGNED_IN,
                 # The UTC release day is never before the UTC-12 date that
                 # opens the ranking setting at 18, so this leaves out nobody

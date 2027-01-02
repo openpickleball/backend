@@ -51,12 +51,14 @@ from apps.accounts.forms import (
 from apps.accounts.mfa import has_admin_method
 from apps.accounts.models import User
 from apps.accounts.sessions import end_sessions_after_password_change
+from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
 from apps.accounts.social_adapter import lock_accounts
 from apps.accounts.social_callback import unread_session
 from apps.accounts.validators import normalize_email_address
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_audit import capture_on_save
 from config.admin_autocomplete import CHOICE_ERRORS
+from config.admin_errors import AdminSessionEnded
 
 # allauth registers an admin for EmailAddress, whose __str__ returns the
 # address, so the admin log's object_repr would hold an identifying field
@@ -100,6 +102,11 @@ GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE = (
     "Staff and superuser status need two-factor authentication with an "
     "authenticator app or a passkey: the Account must set it up in the OPEN "
     "app first."
+)
+# With ADMIN_REQUIRE_PASSKEY on (#979, ADR 0158).
+GRANT_NEEDS_PASSKEY_MESSAGE = (
+    "Staff and superuser status need a passkey: the Account must add one in "
+    "the OPEN app first. Two passkeys on different devices are recommended."
 )
 
 
@@ -189,7 +196,8 @@ class AccountChangeForm(UserChangeForm):
     """The Account change form, refusing a new grant of staff or superuser
     status to an Account without a method the admin takes
     (``has_admin_method``, #101, #466, ADR 0158: TOTP, or a passkey when
-    ``ADMIN_WEBAUTHN_ORIGIN`` is set), with fixed text that names no
+    ``ADMIN_WEBAUTHN_ORIGIN`` is set, or a passkey only with
+    ``ADMIN_REQUIRE_PASSKEY`` on, #979), with fixed text that names no
     Account. A grant the Account already holds is not
     checked again. It also refuses a placeholder address
     (``_placeholder_errors``, #344)."""
@@ -200,12 +208,13 @@ class AccountChangeForm(UserChangeForm):
             # Before _post_clean, the instance still holds the stored values.
             newly_granted = cleaned.get(name) and not getattr(self.instance, name)
             if newly_granted and not has_admin_method(self.instance):
-                self.add_error(
-                    name,
-                    GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE
-                    if settings.ADMIN_WEBAUTHN_ORIGIN
-                    else GRANT_NEEDS_MFA_MESSAGE,
-                )
+                if settings.ADMIN_REQUIRE_PASSKEY:
+                    message = GRANT_NEEDS_PASSKEY_MESSAGE
+                elif settings.ADMIN_WEBAUTHN_ORIGIN:
+                    message = GRANT_NEEDS_MFA_OR_PASSKEY_MESSAGE
+                else:
+                    message = GRANT_NEEDS_MFA_MESSAGE
+                self.add_error(name, message)
         _placeholder_errors(self, cleaned, self.instance.email or None)
         return cleaned
 
@@ -407,27 +416,35 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         password and its Audit Event commit together (#101). A new password
         ends the Account's sessions and their user session rows, or, for
         the staff member's own Account, the other sessions (#100). Only when
-        the stored password hash really changed: Django also answers 302
-        for conflicting form data, which saves nothing. A POST first locks the
-        staff member's Account and the stored one: Django gives the staff
-        member's session a new key, which deletes its row, and the Audit
-        Events need their Account at commit (#833). A session that ended
-        before the lock is refused, so it gets no new key. It then checks
-        that the stored Account may still be changed (#344). Its
+        the stored password hash, read under the lock, really changed: Django
+        also answers 302 for conflicting form data, which saves nothing. A
+        POST first locks the staff member's Account and the stored one:
+        Django gives the staff member's session a new key, which deletes its
+        row, and the Audit Events need their Account at commit (#833). A
+        session that ended before the lock is refused, so it gets no new key.
+        It then checks that the stored Account may still be changed (#344). Its
         ``admin.change`` compares with the Account as the save writes it,
-        under the row lock (#630)."""
+        under the row lock (#630). The same change sends
+        ``sign_in_method_changed`` (#976)."""
         old_key = request.session.session_key
         # Django's own lookup: a malformed or unknown id is None here, and
         # Django's view then answers 404.
         stored = self.get_object(request, unquote(id))
-        before = None if stored is None else stored.password
+        before: str | None = None
         with transaction.atomic():
             if request.method == "POST" and stored is not None:
                 lock_accounts([cast("int", request.user.pk), stored.pk])
+                # Read under the lock: the player may have changed it while
+                # this waited, which is not this page's change (#976).
+                before = (
+                    self.model._default_manager.filter(pk=stored.pk)
+                    .values_list("password", flat=True)
+                    .first()
+                )
                 if not old_key or not request.session.exists(old_key):
                     # Nothing may save the ended session: it would be a 400.
                     unread_session(request, old_key)
-                    raise PermissionDenied
+                    raise AdminSessionEnded
                 self._refuse_change_to_stored(request, stored.pk)
                 with capture_on_save(request, self.model, stored.pk):
                     response: HttpResponse = super().user_change_password(
@@ -438,6 +455,13 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
             if request.method == "POST" and response.status_code == 302:
                 account = self.get_object(request, unquote(id))
                 if account is not None and account.password != before:
+                    report_sign_in_change(
+                        account.pk,
+                        SignInMethodChange.PASSWORD_CHANGED
+                        if account.has_usable_password()
+                        else SignInMethodChange.PASSWORD_TURNED_OFF,
+                        by_staff=account.pk != request.user.pk,
+                    )
                     end_sessions_after_password_change(request, account, old_key)
             return response
 

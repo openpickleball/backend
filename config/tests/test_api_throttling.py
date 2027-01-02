@@ -10,7 +10,9 @@ Organizer member, which keeps only its own ``OrganizerInviteThrottle``
 ``ClubInviteThrottle`` (#230), and reporting a Club, which keeps only its
 own ``ClubReportThrottle`` (#888), and uploading and reporting a Club's
 picture, which keep only ``ClubPictureThrottle`` and
-``ClubPictureReportThrottle`` (#885). Every partner operation (one with a
+``ClubPictureReportThrottle`` (#885), and a Club's member list, its
+ranking, and its matches, which share one ``ClubMembersThrottle`` (#884,
+#886, #887). Every partner operation (one with a
 ``PartnerAuth``) has only the per-application ``partner_throttle``
 (#119). The public operations (the rating status,
 #140) need no sign-in and have only a client IP throttle. The health
@@ -45,11 +47,14 @@ from apps.clubs.club_api import (
 )
 from apps.exports.api import DataExportThrottle
 from apps.partners.auth import PartnerAuth
+from apps.partners.linked_apps_api import LinkedAppsThrottle
 from apps.partners.linking_api import browser_auth
 from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
+from apps.players.club_api import ClubMembersThrottle
 from apps.ratings.api import RankingThrottle, RatingSimulationThrottle
 from config.api import OpenNinjaAPI, api
+from config.api_errors import ErrorResponse
 from config.auth import account_auth, account_auth_unheld
 from config.throttling import (
     AccountThrottle,
@@ -78,6 +83,8 @@ OWN_THROTTLE_OPERATIONS = {
     "report_organizer",
     "report_club",
     "request_data_export",
+    "list_linked_apps",
+    "revoke_linked_app",
     "invite_organizer_member",
     "invite_club_admin",
     "list_rankings",
@@ -86,6 +93,9 @@ OWN_THROTTLE_OPERATIONS = {
     "report_player_picture",
     "upload_club_picture",
     "report_club_picture",
+    "list_club_members",
+    "list_club_rankings",
+    "list_club_matches",
 }
 # Signed in by the browser session only (Log in with OPEN consent, #75):
 # the app client's session token must not answer a link request.
@@ -272,9 +282,12 @@ def test_club_report_has_only_its_own_throttle() -> None:
     [
         ("upload_club_picture", ClubPictureThrottle),
         ("report_club_picture", ClubPictureReportThrottle),
+        ("list_club_members", ClubMembersThrottle),
+        ("list_club_rankings", ClubMembersThrottle),
+        ("list_club_matches", ClubMembersThrottle),
     ],
 )
-def test_a_club_picture_operation_has_only_its_own_throttle(
+def test_a_club_operation_has_only_its_own_throttle(
     operation_id: str, throttle: type
 ) -> None:
     operation = _by_id()[operation_id]
@@ -282,6 +295,17 @@ def test_a_club_picture_operation_has_only_its_own_throttle(
     assert operation.auth_callbacks == account_auth
     [only] = operation.throttle_objects
     assert isinstance(only, throttle)
+
+
+def test_a_clubs_members_ranking_and_matches_share_one_throttle() -> None:
+    operations = _by_id()
+
+    [members] = operations["list_club_members"].throttle_objects
+    [ranking] = operations["list_club_rankings"].throttle_objects
+    [matches] = operations["list_club_matches"].throttle_objects
+
+    assert members is ranking
+    assert members is matches
 
 
 def test_organizer_invite_has_only_its_own_throttle() -> None:
@@ -309,6 +333,24 @@ def test_data_export_request_has_only_its_own_throttle() -> None:
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], DataExportThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "scope"),
+    [
+        ("list_linked_apps", "linked_apps"),
+        ("revoke_linked_app", "linked_app_removal"),
+    ],
+)
+def test_a_linked_app_operation_has_only_its_own_throttle(
+    operation_id: str, scope: str
+) -> None:
+    operation = _by_id()[operation_id]
+
+    assert operation.auth_callbacks == account_auth
+    [throttle] = operation.throttle_objects
+    assert isinstance(throttle, LinkedAppsThrottle)
+    assert throttle.scope == scope
 
 
 def test_operation_throttle_replaces_the_router_throttle() -> None:
@@ -527,3 +569,70 @@ def test_unthrottled_operation_gets_no_429() -> None:
     document = throwaway.get_openapi_schema(path_prefix="")
 
     assert _response(_document_operations(document)["free"], 429) is None
+
+
+# The 503 of a throttle whose cache does not answer (#933)
+
+
+def test_every_throttled_or_partner_operation_documents_503_with_retry_after() -> None:
+    documented = _document_operations(_document())
+    counted = {
+        operation_id
+        for operation_id, operation in _by_id().items()
+        if operation.throttle_objects or _is_partner(operation)
+    }
+    assert len(counted) > 100
+
+    for operation_id in counted:
+        response = _response(documented[operation_id], 503)
+        assert response is not None, operation_id
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": ERROR_REF
+        }, operation_id
+        header = response["headers"]["Retry-After"]
+        assert header["schema"]["type"] == "integer", operation_id
+        assert "`unavailable`" in response["description"], operation_id
+
+
+def test_health_checks_document_no_retry_after() -> None:
+    documented = _document_operations(_document())
+
+    assert _response(documented["health_live"], 503) is None
+    ready = _response(documented["health_ready"], 503)
+    assert ready is not None
+    assert "headers" not in ready
+
+
+def _throwaway_with_503(schema: Any, **options: Any) -> OpenNinjaAPI:
+    throwaway = OpenNinjaAPI(urls_namespace=f"test-{uuid.uuid4().hex}")
+
+    @throwaway.get(
+        "/limited",
+        response={200: None, 503: schema},
+        throttle=ClientIPThrottle("own_503"),
+        operation_id="own_503",
+        **options,
+    )
+    def limited(request: HttpRequest) -> None:
+        return None
+
+    return throwaway
+
+
+def test_an_operations_own_503_keeps_its_description() -> None:
+    own = {"responses": {503: {"description": "The made-up storage failed"}}}
+    throwaway = _throwaway_with_503(ErrorResponse, openapi_extra=own)
+
+    document = throwaway.get_openapi_schema(path_prefix="")
+
+    response = _response(_document_operations(document)["own_503"], 503)
+    assert response is not None
+    assert response["description"].startswith("The made-up storage failed. Code `")
+    assert "`error`" in response["description"]
+    assert "`unavailable`" in response["description"]
+    assert "Retry-After" in response["headers"]
+
+
+def test_own_503_schema_on_a_throttled_operation_fails_the_document() -> None:
+    with pytest.raises(ImproperlyConfigured, match="own_503"):
+        _throwaway_with_503(_Other).get_openapi_schema(path_prefix="")

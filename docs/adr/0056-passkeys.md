@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-26
 - Amended by: [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (#464: for an Account with MFA, adding a passkey (its creation options included) and removing one need a two-factor reauthentication within the timeout, not the password; renaming one is unchanged)
-- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: active staff may use a passkey from the admin's own origin, `ADMIN_WEBAUTHN_ORIGIN`, when it is set, but never add one from it; every passkey step of an Account with `is_staff` or `is_superuser` needs user verification; and a password reset keeps its passkeys)
+- Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: active staff may use a passkey from the admin's own origin, `ADMIN_WEBAUTHN_ORIGIN`, when it is set, but never add one from it; every passkey step of an Account with `is_staff` or `is_superuser` needs user verification; and a password reset keeps its passkeys; #979: with `ADMIN_REQUIRE_PASSKEY` on, staff who have a passkey add or remove one only after a passkey reauthentication)
 
 This amends [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (WebAuthn is a method, a passkey can sign in alone, and every passkey change needs a recent reauthentication and is audited) and [ADR 0045](0045-harden-the-admin.md) (the admin needs TOTP in particular).
 

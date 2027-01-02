@@ -63,8 +63,10 @@ A flag is a signal only (``SIGNAL_FLAG_REASONS``): it never holds a match
 from counting (``Match.objects.counted()`` ignores it), changes no
 rating or status, sends no signal or notice, writes no Audit Event, and
 no API response shows it. The submitter is never refused or limited.
-Moderators see these flags only as counts in the Organizer review
-(``apps.clubs.reports.organizer_review``, ADR 0037), and all but
+Moderators see these flags only as counts: in the Organizer review
+(``apps.clubs.reports.organizer_review``, ADR 0037), on a review that they
+opened and in its email (``apps.clubs.review_emails``, ADR 0184), and as
+daily totals of OPEN by rule on the Operations pages (#813). All but
 ``first_matches`` flags also count toward a Re-review of a verified
 Organizer, for a match with an Event (``apps.clubs.rereviews``, ADR 0064
 as amended on #394), or toward an app review of the application, for a

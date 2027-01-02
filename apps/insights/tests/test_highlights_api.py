@@ -68,11 +68,11 @@ WON = ((11, 5), (11, 7))
 LOST = ((5, 11), (7, 11))
 EVEN = ((11, 5), (5, 11))
 GAPS: list[tuple[str, float | None, float | None]] = [
-    ("much_lower", None, -0.3),
-    ("lower", -0.3, -0.1),
-    ("even", -0.1, 0.1),
-    ("higher", 0.1, 0.3),
-    ("much_higher", 0.3, None),
+    ("much_lower", None, -0.7),
+    ("lower", -0.7, -0.25),
+    ("even", -0.25, 0.25),
+    ("higher", 0.25, 0.7),
+    ("much_higher", 0.7, None),
 ]
 
 
@@ -319,8 +319,8 @@ def test_the_whole_answer(client: Client, me: Player, replay: RatingReplay) -> N
             gap_group("much_lower"),
             gap_group("lower", state="sparse", needed=4, matches_count=1, lost=1),
             gap_group("even", state="sparse", needed=3, matches_count=2, won=2),
-            gap_group("higher"),
-            gap_group("much_higher", state="sparse", needed=4, matches_count=1, won=1),
+            gap_group("higher", state="sparse", needed=4, matches_count=1, won=1),
+            gap_group("much_higher"),
         ],
         "demonstration": True,
     }
@@ -449,15 +449,15 @@ def test_best_wins_list_nothing_under_three_wins(client: Client, me: Player) -> 
     ("difference", "name"),
     [
         (-2.0, "much_lower"),
-        (-0.3, "much_lower"),
-        (-0.29, "lower"),
-        (-0.1, "lower"),
-        (-0.09, "even"),
+        (-0.7, "much_lower"),
+        (-0.69, "lower"),
+        (-0.25, "lower"),
+        (-0.24, "even"),
         (0.0, "even"),
-        (0.09, "even"),
-        (0.1, "higher"),
-        (0.29, "higher"),
-        (0.3, "much_higher"),
+        (0.24, "even"),
+        (0.25, "higher"),
+        (0.69, "higher"),
+        (0.7, "much_higher"),
         (2.0, "much_higher"),
     ],
 )
@@ -469,11 +469,11 @@ def test_each_gap_has_one_group(difference: float, name: str) -> None:
 @pytest.mark.parametrize(
     ("other", "name"),
     [
-        (3.0, "much_lower"),
-        (3.3, "lower"),
+        (2.7, "much_lower"),
+        (3.0, "lower"),
         (3.5, "even"),
-        (3.7, "higher"),
-        (4.0, "much_higher"),
+        (4.0, "higher"),
+        (4.3, "much_higher"),
     ],
 )
 def test_the_gap_is_the_other_teams_rating_minus_the_players(

@@ -2,9 +2,9 @@
 
 A rating change that comes from the player's own matches marks the
 player's ``RatingNotice``; the daily sender emails it later. Nothing is
-stored while ``RATING_CHANGE_EMAILS_ENABLED`` is off, for a doubles
-category, for a replay that only moved numbers, or for a replay under
-another engine version, spec version, or parameter set. Made-up data only.
+stored for a doubles category, for a replay that only moved numbers, or for a
+replay under another engine version, spec version, or parameter set. Made-up
+data only.
 """
 
 import logging
@@ -15,7 +15,6 @@ import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.events.models import EventKind
@@ -23,7 +22,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, Team
 from apps.matches.tests.factories import void_for_test
 from apps.players.models import GenderDivision, Player
-from apps.ratings import notices
+from apps.ratings import notices, receivers
 from apps.ratings.models import (
     RatingHistory,
     RatingNotice,
@@ -44,11 +43,6 @@ pytestmark = pytest.mark.django_db
 
 MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
 AS_OF = date(2026, 3, 31)
-
-
-@pytest.fixture(autouse=True)
-def _emails_on(settings: Settings) -> None:
-    settings.RATING_CHANGE_EMAILS_ENABLED = True
 
 
 def _singles(**kwargs: Any) -> tuple[Match, dict[Team, list[Player]]]:
@@ -121,18 +115,6 @@ def test_a_category_alone_stores_nothing(rating_format: str) -> None:
 
     replayed(player, 3.4, matches_played=1, rating_format=rating_format)
 
-    assert not RatingNotice.objects.exists()
-
-
-def test_nothing_is_stored_while_the_flag_is_off(
-    settings: Settings,
-) -> None:
-    settings.RATING_CHANGE_EMAILS_ENABLED = False
-    match, players = _singles()
-
-    update_ratings_for_match(match.pk)
-
-    assert RatingState.objects.filter(player=players[Team.A][0]).exists()
     assert not RatingNotice.objects.exists()
 
 
@@ -234,16 +216,21 @@ def test_a_removed_rating_stores_nothing() -> None:
     assert not RatingNotice.objects.exists()
 
 
-def test_a_replay_with_unchanged_matches_adds_no_query(settings: Settings) -> None:
+def test_a_replay_with_unchanged_matches_adds_no_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     match, _ = _singles()
     update_ratings_for_match(match.pk)
     _replay(AS_OF)
     counts = []
-    for enabled, days in ((False, 100), (True, 200)):
-        settings.RATING_CHANGE_EMAILS_ENABLED = enabled
+    with monkeypatch.context() as without:
+        without.setattr(receivers, "note_rating_change", lambda *args: None)
         with CaptureQueriesContext(connection) as captured:
-            _replay(AS_OF + timedelta(days=days))
+            _replay(AS_OF + timedelta(days=100))
         counts.append(len(captured))
+    with CaptureQueriesContext(connection) as captured:
+        _replay(AS_OF + timedelta(days=200))
+    counts.append(len(captured))
 
     assert counts[0] == counts[1]
 

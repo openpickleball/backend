@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from celery.schedules import crontab
-from django.conf import settings
+from django.conf import settings as django_settings
 from django.utils import timezone
 
-from apps.operations import services, tasks
-from apps.operations.models import DailySample, Sample
+from apps.operations import releases, services, tasks
+from apps.operations.models import DailySample, ReleaseMarker, Sample
 from apps.operations.registry import floor
 from apps.operations.tasks import OperationsTaskFailed
 from apps.operations.tests.registering import make_metric, register
@@ -54,7 +54,7 @@ def test_the_sampling_task_has_its_name_queue_and_limits() -> None:
 
 
 def test_od15_the_sampling_entry_expires_before_the_next_is_sent() -> None:
-    entry = settings.CELERY_BEAT_SCHEDULE["take-operations-samples"]
+    entry = django_settings.CELERY_BEAT_SCHEDULE["take-operations-samples"]
     assert entry["task"] == TAKE
     assert entry["schedule"] == crontab(minute="3-59/5")
     assert entry["options"] == {"expire_seconds": 120}
@@ -68,7 +68,7 @@ def test_the_daily_task_has_its_name_queue_and_limits() -> None:
 
 
 def test_od13_the_daily_entry_runs_soon_after_midnight_utc() -> None:
-    entry = settings.CELERY_BEAT_SCHEDULE["roll-up-operations-samples"]
+    entry = django_settings.CELERY_BEAT_SCHEDULE["roll-up-operations-samples"]
     assert entry["task"] == ROLL_UP
     assert entry["schedule"] == crontab(hour=0, minute=27)
     assert entry["options"] == {"expire_seconds": 3600}
@@ -90,6 +90,26 @@ def test_the_sampling_task_stores_samples_and_returns_nothing() -> None:
     register(make_metric())
     assert tasks.take_samples.delay().get() is None
     assert Sample.objects.count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("empty_registry")
+def test_the_sampling_task_first_reports_the_release_of_the_worker(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the samples then fail."""
+    settings.SENTRY_RELEASE = "1.2.3"
+    monkeypatch.setattr(releases, "_compared", {})
+
+    def fail() -> None:
+        raise MadeUpError(SECRET)
+
+    monkeypatch.setattr(services, "take_samples", fail)
+    with pytest.raises(MadeUpError):
+        _run(tasks.take_samples, is_eager=True)
+
+    row = ReleaseMarker.objects.get()
+    assert (row.kind, row.value) == ("worker", "1.2.3")
 
 
 @pytest.mark.parametrize(("task", "service"), CASES)

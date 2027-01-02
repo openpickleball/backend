@@ -73,6 +73,6 @@ def test_a_played_summary_converts_to_plain_data() -> None:
         engine_summary.live_updates_since_recalculation
     )
     assert summary.config_version == engine_summary.config_version
-    assert summary.params_version == engine_summary.params_version == "v1"
+    assert summary.params_version == engine_summary.params_version == "v2"
     assert summary.parameter_fingerprint == engine_summary.parameter_fingerprint
     assert summary.reliability_path == reliability_path(engine_path)

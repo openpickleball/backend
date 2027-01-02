@@ -2,6 +2,8 @@
 
 - Status: Proposed
 - Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: the authorization code and refresh token grants, for applications with the Log in with OPEN approval)
+- Amended by: [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) (#942: an approved AI assistant uses those two grants with no client secret, for `players:read` only, and a refresh token is refused from any application but its own)
+- Amended by: [ADR 0188](0188-sign-in-rules-for-ai-assistants.md) (#943: at the token endpoint, an AI assistant's live code or refresh token is counted by player, not by IP address first, the assistant has a limit of its own, and the endpoint now reads the form before it counts)
 - Amended: 2026-12-18, by issue #678 (the `results_only` Scope Set, and `submitter` names its scopes; see Scope Sets)
 - Date: 2026-11-28
 - Amended: 2026-12-18, by issue #677 (no absolute limit on a linked app's sign-in; see Lifetimes)
@@ -50,7 +52,7 @@ Partners use the client credentials grant. #75 adds authorization code tokens an
 - The throttle trusts `CLIENT_IP_HEADER`, as ADR 0030's throttles do. A request with no valid value falls into one fallback bucket, shared by every such request, so one unauthenticated client can use up the minute and day budget for every partner in it (a day-long `Retry-After` once the day limit is hit). Whether App Platform replaces a client-sent `do-connecting-ip` header is unverified (#61): if it passes one through, a client can both escape the limit and use up another IP's bucket. The #61 check must pass before any partner relies on these endpoints.
 - Applications approved before this change have an empty Scope Set after migration `0005` and get no token until a Scope Set is written. Only #29's approval service, or an `update_fields` write from a shell, can write one.
 - The defaults (a 30-day refresh lifetime, 30 requests a minute and 1000 a day per IP) are choices a maintainer may change through the environment.
-- A new scope or Scope Set (#250's read scope, #75's linking) is one entry in `apps/partners/scopes.py`. A new Scope Set also needs a migration for the choices and check constraints, and a new scope is added by name to each set that should hold it (#678).
+- A new scope or Scope Set (#75's linking) is one entry in `apps/partners/scopes.py`. A new Scope Set also needs a migration for the choices and check constraints, and a new scope is added by name to each set that should hold it (#678). #250's read scope, `players:read`, is in no set: only an AI assistant holds it (ADR 0180).
 
 ## Alternatives considered
 

@@ -4,6 +4,9 @@
 - Date: 2026-12-19
 - Amends: [ADR 0048](0048-account-deletion.md) (Account deletion deletes the player's Rating Notice), [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (a second email uses the digest share of the daily budget)
 - Amended by: [ADR 0167](0167-no-provisional-label-for-readers.md) (#864: the email no longer calls a rating provisional)
+- Amended by: [ADR 0174](0174-finished-features-have-no-switch.md) (2026-12-28, #900: `RATING_CHANGE_EMAILS_ENABLED` is gone and the email is always on)
+- Amended by: [ADR 0170](0170-shown-ratings-never-below-2.md) (#863: each rating sent is the shown one, never below 2.0)
+- Amended by: [ADR 0178](0178-load-parameter-set-v2.md) (#881: the email gives only the new rating when the one before is from another parameter set)
 
 This answers issue #58.
 

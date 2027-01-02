@@ -257,8 +257,12 @@ def test_each_teams_rating_is_the_mean_of_its_players(
     [found] = with_team_ratings(stored.matches)
 
     assert found.stored == stored.matches[0]
-    assert found.own_team == TeamRating(rating=3.25, reliability=70.0)
-    assert found.opposing_team == TeamRating(rating=4.25, reliability=30.0)
+    assert found.own_team == TeamRating(
+        rating=3.25, shown_rating=3.25, reliability=70.0
+    )
+    assert found.opposing_team == TeamRating(
+        rating=4.25, shown_rating=4.25, reliability=30.0
+    )
     assert found.opponents == [
         MatchPlayer(code=first.public_code, display_name=first.display_name),
         MatchPlayer(code=second.public_code, display_name=second.display_name),
@@ -282,8 +286,10 @@ def test_a_singles_team_is_one_player(me: Player, replay: RatingReplay) -> None:
 
     [found] = with_team_ratings(stored.matches)
 
-    assert found.own_team == TeamRating(rating=3.1, reliability=80.0)
-    assert found.opposing_team == TeamRating(rating=4.1, reliability=20.0)
+    assert found.own_team == TeamRating(rating=3.1, shown_rating=3.1, reliability=80.0)
+    assert found.opposing_team == TeamRating(
+        rating=4.1, shown_rating=4.1, reliability=20.0
+    )
     assert [opponent.code for opponent in found.opponents] == [rival.public_code]
 
 

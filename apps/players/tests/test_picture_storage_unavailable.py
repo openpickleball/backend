@@ -6,10 +6,14 @@ import secrets
 from collections.abc import Callable
 
 import pytest
+from django.core.cache import cache
+from django.test import Client
 
 from apps.players import pictures
 from apps.players.models import PictureDeletion
 from apps.players.storage import UnavailableStorage
+from apps.players.tests.factories import PlayerFactory
+from apps.players.tests.picture_support import jpeg_upload
 
 
 def test_every_call_raises_the_fixed_error() -> None:
@@ -37,3 +41,24 @@ def test_a_queued_deletion_stays(monkeypatch: pytest.MonkeyPatch) -> None:
 
     row.refresh_from_db()
     assert row.attempts == 1
+
+
+@pytest.mark.django_db
+def test_an_upload_is_503_and_keeps_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As production runs with no bucket set: never local files."""
+    monkeypatch.setattr(pictures, "picture_storage", UnavailableStorage)
+    cache.clear()
+    player = PlayerFactory.create()
+    client = Client()
+    client.force_login(player.account)
+
+    response = client.post("/api/v1/me/player/picture", {"file": jpeg_upload()})
+
+    assert response.status_code == 503
+    assert response.json()["message"] == pictures.STORAGE_FAILED_MESSAGE
+    player.refresh_from_db()
+    assert (player.picture_key, player.picture_version) == ("", "")
+    assert not PictureDeletion.objects.exists()
+    # The player may still upload once the storage is back.
+    me = client.get("/api/v1/me/player").json()
+    assert (me["picture"], me["picture_upload_allowed"]) == (None, True)

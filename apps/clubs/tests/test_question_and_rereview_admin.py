@@ -41,6 +41,7 @@ from apps.clubs.tests.factories import (
 )
 from apps.clubs.verification_questions import ask_question
 from apps.matches.permissions import MODERATOR_GROUP
+from apps.operations.tests.queue_records import sample_the_queues
 
 pytestmark = pytest.mark.django_db
 
@@ -299,12 +300,16 @@ def test_the_operations_page_counts_questions_and_rereviews() -> None:
     _rereview()
     activity = reverse("admin:operations_tab", args=["activity"])
     staff: User = UserFactory.create(is_staff=True)
+    sample_the_queues()
     # The counts need the permission of the list they are in (ADR 0165).
-    assert _client(staff).get(activity).status_code == 403
+    shown = _client(staff).get(activity).content.decode()
+    assert "Moderator Questions" not in shown
+    assert "Re-reviews" not in shown
 
     html = _client(moderator).get(activity).content.decode()
     section = _review_queues(html)
 
-    assert "Open moderator questions 2" in section
-    assert "Overdue moderator questions 1" in section
-    assert "Open re-reviews 1" in section
+    assert "Verification requests 2 waiting" in section
+    assert "Moderator Questions 2 waiting" in section
+    assert "Overdue Moderator Questions 1 " in section
+    assert "Re-reviews 1 waiting" in section

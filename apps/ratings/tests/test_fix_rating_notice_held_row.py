@@ -16,7 +16,6 @@ import pytest
 from django.core import mail
 from django.core.cache import cache
 from django.db import connection, transaction
-from pytest_django.fixtures import Settings
 
 from apps.accounts.models import User
 from apps.emails import budget
@@ -33,9 +32,8 @@ AT_ONCE_SECONDS = 5
 
 @pytest.mark.django_db(transaction=True)
 def test_a_notice_a_rating_change_holds_is_left_for_the_next_run(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings.RATING_CHANGE_EMAILS_ENABLED = True
     monkeypatch.setattr(budget, "_today", lambda: DAY)
     monkeypatch.setattr(notices, "_today", lambda: DAY)
     player = verified_player()

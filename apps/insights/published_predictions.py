@@ -33,7 +33,8 @@ MATCHES_COUNT: Final = 285
 CLUBS_COUNT: Final = 1
 FORMAT: Final = MatchFormat.DOUBLES
 # The report's tuned configuration (fingerprint e0430f2abfbe59de) is not the
-# parameter set production uses (OPEN_ENGINE_PARAMETER_SET).
+# parameter set production uses (OPEN_ENGINE_PARAMETER_SET). It was not v1,
+# and it is not v2, whose predictions have no published result yet.
 PRODUCTION_CONFIGURATION: Final = False
 
 LIMITS: Final = (

@@ -6,8 +6,8 @@ player included. A player created as an adult starts in search; one
 created at 13 to 17 starts out of it, with the city and region private
 too. While a player is 13 to 17 (or has no birth year and month), neither
 ``search_visibility`` nor ``city_region_visibility`` can be widened, nor
-``ranking_visibility`` (ADR 0097) or ``gender_division_visibility``
-(PR #487).
+``ranking_visibility`` (ADR 0097), ``gender_division_visibility``
+(PR #487), or ``club_visibility`` (#884).
 Narrowing and an unchanged value are always accepted, and nothing changes
 at 18. Leaving search hides nothing else: the player can still be named
 in a match by OPEN Code. Made-up data only.
@@ -35,6 +35,7 @@ from apps.players.models import (
 )
 from apps.players.services import (
     CITY_REGION_FROM_18_MESSAGE,
+    CLUBS_FROM_18_MESSAGE,
     GENDER_DIVISION_FROM_18_MESSAGE,
     RANKINGS_FROM_18_MESSAGE,
     SEARCH_FROM_18_MESSAGE,
@@ -54,12 +55,14 @@ RANKING_SETTING = "ranking_visibility"
 # So is the gender division, which a doubles category rating also names
 # (PR #487).
 GENDER_SETTING = "gender_division_visibility"
-LOCKED = (SEARCH_SETTING, CITY_SETTING, RANKING_SETTING, GENDER_SETTING)
+CLUB_SETTING = "club_visibility"
+LOCKED = (SEARCH_SETTING, CITY_SETTING, RANKING_SETTING, GENDER_SETTING, CLUB_SETTING)
 MESSAGES = {
     SEARCH_SETTING: SEARCH_FROM_18_MESSAGE,
     CITY_SETTING: CITY_REGION_FROM_18_MESSAGE,
     RANKING_SETTING: RANKINGS_FROM_18_MESSAGE,
     GENDER_SETTING: GENDER_DIVISION_FROM_18_MESSAGE,
+    CLUB_SETTING: CLUBS_FROM_18_MESSAGE,
 }
 # Born June 2008: 18 from 2026-06-30 at UTC-12, that is 12:00 UTC.
 BEFORE_18 = datetime(2026, 6, 30, 11, 59, tzinfo=UTC)
@@ -136,7 +139,7 @@ def test_the_setting_comes_after_the_earlier_settings() -> None:
     assert PRIVACY_SETTINGS[:5] == (
         "city_region_visibility",
         "stats_visibility",
-        "home_club_visibility",
+        "club_visibility",
         "gender_division_visibility",
         "age_group_visibility",
     )

@@ -10,21 +10,22 @@ the other way round.
 
 An Event shows only while its Organizer is verified, holds this Club's
 Club Organizer Grant, and has a member in either role, all read on each
-request. Account deletion can leave a verified Organizer with no member,
-and then nobody can rename or delete its Events. The answer never says
+request (``apps.events.club_events``, the one rule, which the Club's list
+of matches uses too). Account deletion can leave a verified Organizer with no
+member, and then nobody can rename or delete its Events. The answer never says
 that an Event was left out, and never names an Organizer, by name or by
 OPEN Code.
 """
 
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import QuerySet
 from django.http import HttpRequest
 from ninja import Router
 from ninja.pagination import paginate
 
 from apps.clubs.club_api import ClubCode
-from apps.clubs.models import ClubOrganizerGrant, OrganizerMember
 from apps.clubs.visibility import clubs_readable_by
 from apps.events.api import EventPagination
+from apps.events.club_events import club_events
 from apps.events.models import Event
 from apps.events.schemas import ClubEventOut, club_event_out
 from apps.matches.api import request_account
@@ -61,14 +62,4 @@ def list_club_events(request: HttpRequest, code: ClubCode) -> QuerySet[Event]:
     """
     readable = clubs_readable_by(request_account(request))
     club = get_by_public_code(readable.only("pk"), code)
-    # Exists, not joins: an Organizer has several grants and members.
-    granted = ClubOrganizerGrant.objects.filter(
-        club_id=OuterRef("club_id"), organizer_id=OuterRef("organizer_id")
-    )
-    has_member = OrganizerMember.objects.filter(organizer_id=OuterRef("organizer_id"))
-    return Event.objects.filter(
-        Exists(granted),
-        Exists(has_member),
-        club_id=club.pk,
-        organizer__verified_at__isnull=False,
-    ).order_by("-start_date", "-pk")
+    return club_events(club.pk).order_by("-start_date", "-pk")

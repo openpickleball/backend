@@ -86,14 +86,9 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
     assert changed <= set(_TEST_OVERRIDES)
     may_match = {
         "ADMIN_URL",
-        "PROFILE_PICTURES_ENABLED",
-        "CLUB_PICTURES_ENABLED",
-        "RATING_CHANGE_EMAILS_ENABLED",
-        "MATCH_PREDICTIONS_ENABLED",
-        "RATING_SIMULATIONS_ENABLED",
-        "RATING_CARDS_ENABLED",
         "STATUS_CHECKS_ALERT_ENABLED",
         "ADMIN_WEBAUTHN_ORIGIN",
+        "ADMIN_REQUIRE_PASSKEY",
     }
     assert set(_TEST_OVERRIDES) - may_match <= changed
 
@@ -136,9 +131,6 @@ def test_debug_off_run_keeps_test_overrides() -> None:
             "DATABASE_POOLED": "",
             # Nothing listens here. The cache must not be used.
             "REDIS_URL": "redis://127.0.0.1:1/0",
-            # Off: on, either needs a bucket with DEBUG off.
-            "PROFILE_PICTURES_ENABLED": "",
-            "CLUB_PICTURES_ENABLED": "",
             "CSRF_TRUSTED_ORIGINS": "",
             "CORS_ALLOWED_ORIGINS": "",
             # https, since DEBUG is off.
@@ -154,6 +146,12 @@ def test_debug_off_run_keeps_test_overrides() -> None:
             # And a VAPID key (ADR 0075). Generated here, and a made-up subject.
             "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
             "VAPID_SUBJECT": "mailto:push@example.org",
+            # No picture storage: DEBUG off refuses one set only in part.
+            "PROFILE_PICTURES_BUCKET": "",
+            "PROFILE_PICTURES_REGION": "",
+            "PROFILE_PICTURES_ENDPOINT_URL": "",
+            "PROFILE_PICTURES_ACCESS_KEY_ID": "",
+            "PROFILE_PICTURES_SECRET_ACCESS_KEY": "",
         }
         if "HOME" in os.environ:
             env["HOME"] = os.environ["HOME"]

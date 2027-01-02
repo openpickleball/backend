@@ -20,6 +20,7 @@ from ninja import Field, Schema
 from pydantic import (
     BeforeValidator,
     ConfigDict,
+    JsonValue,
     StrictBool,
     StrictInt,
     WithJsonSchema,
@@ -27,6 +28,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
+from apps.clubs.schemas import ClubPictureOut
 from apps.players.age import age_group, age_limit_date, shown_age
 from apps.players.estimate import (
     REMOVE_ONLY_MESSAGE,
@@ -47,7 +49,6 @@ from apps.players.pictures import (
     may_upload,
     picture_shown_to,
     picture_url,
-    pictures_enabled,
 )
 from apps.players.services import is_name_format_locked
 
@@ -61,10 +62,31 @@ _HOME_CLUB_IN = (
     "is a Club that is not available now, because an OPEN moderator took "
     "its page down."
 )
-_HOME_CLUB_VISIBILITY = (
-    "Who may see the player's home club. It covers the home club only: the "
-    "player's match history still names each match's Club."
+_CLUB_VISIBILITY = (
+    "Who may see which Clubs the player belongs to: signed_in for any "
+    "signed-in player, private for only the player. It covers the home club "
+    "on the player's profile, and whether a Club's member list and member "
+    "count include the player. They include only a player whose "
+    "search_visibility is signed_in too. A Club's ranking "
+    "(GET /api/v1/clubs/{code}/rankings) needs both of these and "
+    "ranking_visibility. It also decides whether a Club lists the player's "
+    "matches there (GET /api/v1/clubs/{code}/matches), those of events at "
+    "the Club included, whatever search_visibility says and whether or not "
+    "the player is a member: private takes the whole match out of the Club's "
+    "list. A player who "
+    "joined OPEN at 13 to 17 starts with private and keeps it at 18 until they change it. Only "
+    "the player can change it, and not to signed_in while name_format_locked "
+    "is true (the player is 13 to 17). The player's match history still "
+    "names each match's Club."
 )
+_HOME_CLUB_VISIBILITY = (
+    "Deprecated: the earlier name of club_visibility, with the same value "
+    "always. Use club_visibility. A request that sends both with different "
+    "values is refused with a 422."
+)
+# In the document only: ``deprecated=True`` would log a Python warning each
+# time OPEN itself reads the field.
+_DEPRECATED: dict[str, JsonValue] = {"deprecated": True}
 
 
 _RECORDED_MATCH_EMAILS = (
@@ -79,8 +101,7 @@ _RATING_CHANGE_EMAILS = (
     "Whether OPEN emails the player when their singles or doubles rating "
     "changes after a match. The email is a summary, sent at most once a day. "
     "On for every player until they turn it off, at any age. It covers this "
-    "one email. OPEN starts sending it only after its Privacy Policy lists "
-    "it. Only true or false is accepted. No other player and no partner "
+    "one email. Only true or false is accepted. No other player and no partner "
     "application sees it."
 )
 
@@ -218,9 +239,11 @@ _SEARCH_VISIBILITY = (
     "Whether the player appears in player search: signed_in to be found by "
     "any signed-in player, by name or, while city_region_visibility is "
     "signed_in too, by region and city; private to be left out of every "
-    "search, the player's own included. It hides nothing else: the display name still "
-    "shows where it always does, and the player can still be named in a "
-    "match by OPEN Code. An adult starts with signed_in, a player aged 13 to "
+    "search, the player's own included, and of every Club's member list, "
+    "member count, and ranking. It hides nothing else: the display name still "
+    "shows where it always does, the player can still be named in a match by "
+    "OPEN Code, and a Club can still list a match they played there "
+    "(GET /api/v1/clubs/{code}/matches). An adult starts with signed_in, a player aged 13 to "
     "17 with private, kept at 18 until they change it. Only the player can "
     "change it, and not to signed_in while name_format_locked is true (the "
     "player is 13 to 17). Changing it to private and sending the stored "
@@ -236,8 +259,9 @@ _RANKING_NOTE = (
     "Only the player can change it."
 )
 _RANKING_VISIBILITY = (
-    "Whether the player appears in any ranking (GET /api/v1/rankings): "
-    "signed_in to be listed for signed-in players when their rating "
+    "Whether the player appears in any ranking (GET /api/v1/rankings, and "
+    "GET /api/v1/clubs/{code}/rankings for a Club's members, which needs "
+    "club_visibility and search_visibility at signed_in too): signed_in to be listed for signed-in players when their rating "
     "qualifies, private to be left out of every ranking, whatever "
     "area_ranking_visibility says. Rankings exist only for the two official "
     "OPEN ratings, singles and doubles. It also decides the community stats: "
@@ -253,7 +277,7 @@ _RANKING_VISIBILITY = (
 _AREA_RANKING_VISIBILITY = (
     "Whether the player appears in rankings filtered by region or city: "
     "signed_in to be listed, private to be left out of them while staying in "
-    "the rankings with no area. Has no effect while ranking_visibility is "
+    "the rankings with no area and in the rankings of their Clubs. Has no effect while ranking_visibility is "
     "private, and the player is never in an area ranking while "
     "city_region_visibility is private. It covers rankings only: a player "
     "search by region or city follows search_visibility and "
@@ -296,8 +320,11 @@ class PrivacyIn(Schema):
         None, description=_CITY_REGION_VISIBILITY
     )
     stats_visibility: Visibility | None = None
+    club_visibility: Visibility | None = Field(None, description=_CLUB_VISIBILITY)
     home_club_visibility: Visibility | None = Field(
-        None, description=_HOME_CLUB_VISIBILITY
+        None,
+        description=_HOME_CLUB_VISIBILITY,
+        json_schema_extra=_DEPRECATED,
     )
     gender_division_visibility: Visibility | None = Field(
         None, description=_GENDER_DIVISION_VISIBILITY
@@ -389,7 +416,10 @@ class PrivacyOut(Schema):
 
     city_region_visibility: Visibility = Field(description=_CITY_REGION_VISIBILITY)
     stats_visibility: Visibility
-    home_club_visibility: Visibility = Field(description=_HOME_CLUB_VISIBILITY)
+    club_visibility: Visibility = Field(description=_CLUB_VISIBILITY)
+    home_club_visibility: Visibility = Field(
+        description=_HOME_CLUB_VISIBILITY, json_schema_extra=_DEPRECATED
+    )
     gender_division_visibility: Visibility = Field(
         description=_GENDER_DIVISION_VISIBILITY
     )
@@ -404,8 +434,9 @@ class PrivacyOut(Schema):
 _NAME_FORMAT_LOCKED = (
     "True while the player is 13 to 17: privacy.name_format cannot be changed "
     "to full, and privacy.city_region_visibility, privacy.search_visibility, "
-    "privacy.ranking_visibility, privacy.gender_division_visibility, and "
-    "privacy.picture_visibility cannot be changed to signed_in. Judged "
+    "privacy.ranking_visibility, privacy.gender_division_visibility, "
+    "privacy.picture_visibility, and privacy.club_visibility cannot be "
+    "changed to signed_in. Judged "
     "at the time of the request, so the app never works out an age."
 )
 
@@ -440,7 +471,7 @@ _PICTURE_OUT = (
 )
 _PICTURE_UPLOAD_ALLOWED = (
     "Whether the player may upload a profile picture now "
-    "(POST /api/v1/me/player/picture): false while pictures are off, while "
+    "(POST /api/v1/me/player/picture): false while "
     "the player is 13 to 17 or their birth year and month are not known, "
     "and after a moderator blocked uploads. Judged at the time of the "
     "request, so the app never works out an age."
@@ -461,6 +492,33 @@ def home_club_out(player: Player) -> HomeClubOut | None:
     if club is None or club.taken_down_at is not None:
         return None
     return HomeClubOut(code=club.public_code, name=club.name)
+
+
+class MyClubOut(Schema):
+    """One of the player's own Clubs (#884), for the player alone."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    name: str
+    city: str
+    region: str
+    picture: ClubPictureOut | None = Field(
+        description="The Club's picture; null when it has none."
+    )
+    home_club: bool = Field(description="Whether it is the player's home club.")
+
+
+class ClubMemberOut(Schema):
+    """A member of a Club, as every signed-in Account sees one (#884)."""
+
+    code: str
+    display_name: str
+
+
+class ClubMembersOut(Schema):
+    """One page of a Club's members, and how many the list has in all."""
+
+    items: list[ClubMemberOut]
+    count: int
 
 
 class SignupDetailsOut(Schema):
@@ -520,10 +578,7 @@ class MyPlayerOut(Schema):
     privacy: PrivacyOut
     name_format_locked: bool = Field(description=_NAME_FORMAT_LOCKED)
     picture: PlayerPictureOut | None = Field(
-        description=(
-            "The player's own profile picture; null when they have none or "
-            "pictures are off."
-        )
+        description="The player's own profile picture; null when they have none."
     )
     picture_upload_allowed: bool = Field(description=_PICTURE_UPLOAD_ALLOWED)
 
@@ -546,7 +601,9 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
         recorded_match_emails=player.recorded_match_emails,
         rating_change_emails=player.rating_change_emails,
         privacy=PrivacyOut(
-            **{name: getattr(privacy, name) for name in PlayerPrivacy.FIELDS}
+            **{name: getattr(privacy, name) for name in PlayerPrivacy.FIELDS},
+            # The earlier name of the same setting (#884).
+            home_club_visibility=Visibility(privacy.club_visibility),
         ),
         name_format_locked=is_name_format_locked(player),
         picture=_own_picture(player),
@@ -556,7 +613,7 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
 
 def _own_picture(player: Player) -> PlayerPictureOut | None:
     """The player's own picture URLs, for its own Account."""
-    if not pictures_enabled() or not player.picture_version:
+    if not player.picture_version:
         return None
     return PlayerPictureOut(
         small=picture_url(player, SIZES[0]), large=picture_url(player, SIZES[1])
@@ -569,7 +626,7 @@ class PlayerProfileOut(Schema):
     ``city`` and ``region`` are null when the player's
     ``city_region_visibility`` hides them from the viewer, and when they
     are empty, so the answer never tells the two apart. ``home_club`` is
-    null when the player's ``home_club_visibility`` hides it from the
+    null when the player's ``club_visibility`` hides it from the
     viewer, when the player has none, and while OPEN moderators have the Club
     taken down (#888), alike (issue #157).
     ``gender_division``, ``age``, and ``age_group`` are null when their
@@ -624,7 +681,7 @@ def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
     """
     privacy = player.privacy
     shown = privacy.visible_to("city_region_visibility", viewer)
-    club_shown = privacy.visible_to("home_club_visibility", viewer)
+    club_shown = privacy.visible_to("club_visibility", viewer)
     known = _division_and_birth_known(player)
     division_shown = known and privacy.visible_to("gender_division_visibility", viewer)
     age_shown = known and privacy.visible_to("age_group_visibility", viewer)

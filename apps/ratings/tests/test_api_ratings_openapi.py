@@ -2,13 +2,16 @@
 
 The rating lookup, the peak ratings, the rating history, the stats, the
 partner records, and the head-to-head record have explicit
-operation ids, need sign-in, and document their 200, 401, 403, 404, 422,
-and 429 answers. Every rating schema requires a
-non-null reliability next to the rating and a ``demonstration`` that is
-always true, and the descriptions say why. Made-up data only.
+operation ids, need sign-in, and document their 200, 401, 403, 404, 422, 429,
+and 503 answers. Every rating schema requires a non-null reliability next to
+the rating and a ``demonstration``, and the descriptions say why. It is always
+true in the first-party answers and a plain boolean in the partner contract's
+(#916). Made-up data only.
 """
 
 import json
+import re
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -33,6 +36,18 @@ SELF_REPORTED_CAP = (
 )
 # Stored values from before that rule stay until a replay, and in history.
 OLDER_VALUE = "A value stored before this rule started can show more."
+# ADR 0167, issue #909: what an app shows players instead of "provisional".
+WHAT_TO_SHOW = (
+    "Show players the rating with its reliability or reliability_level and, "
+    'while no OPEN rating is live, the label "Pilot rating". While established '
+    "is false, the level is new or building, which already says so: add no "
+    'other label, and do not show players the word "provisional".'
+)
+WHAT_TO_SHOW_IN_SHORT = (
+    'While no OPEN rating is live, label it "Pilot rating". Do not show '
+    'players the word "provisional": for a rating that is not established, '
+    "the reliability level already says so."
+)
 PARTNER_LOOKUP = "/api/v1/partner/ratings"
 PARTNER_LOOKUP_POST = "/api/v1/partner/ratings/lookup"
 PARTNER_PLAYER_RATINGS = "/api/v1/partner/players/{code}/ratings"
@@ -58,14 +73,26 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
+def _texts(value: object) -> Iterator[str]:
+    """Every string value in the document, on one line each."""
+    if isinstance(value, str):
+        yield _flat(value)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
+
+
 def test_the_lookup_is_documented_with_sign_in(document: dict[str, Any]) -> None:
     operation = document["paths"][LOOKUP]["get"]
 
     assert operation["operationId"] == "get_player_ratings"
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation.get("security")
     assert operation["security"] == document["paths"][HISTORY]["get"]["security"]
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
@@ -78,9 +105,9 @@ def test_the_history_is_documented_with_sign_in(document: dict[str, Any]) -> Non
     operation = document["paths"][HISTORY]["get"]
 
     assert operation["operationId"] == "list_player_rating_history"
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation.get("security")
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
 
@@ -131,9 +158,35 @@ def test_reliability_is_required_and_never_null(
     "name",
     [
         "RatingOut",
+        # Extends ``RatingOut``, so it has the same field.
         "LookupRatingOut",
-        "RatingHistoryItemOut",
         "PlayerRatingsOut",
+        "PartnerPeakRatingOut",
+        "PartnerPeakRatingsOut",
+        "PartnerRatingsOut",
+        "PartnerRatingHistoryItemOut",
+    ],
+)
+def test_demonstration_can_turn_false_without_breaking_the_contract(
+    document: dict[str, Any], name: str
+) -> None:
+    # ADR 0121: OPEN ratings going live must not break the partner contract.
+    schema = _schema(document, name)
+    demonstration = schema["properties"]["demonstration"]
+
+    assert "demonstration" in schema["required"]
+    assert demonstration["type"] == "boolean"
+    assert "const" not in demonstration
+    assert "enum" not in demonstration
+    assert "true today" in demonstration["description"]
+    assert "becomes false once OPEN ratings are live" in demonstration["description"]
+    assert NOT_LIVE in _flat(schema["description"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "RatingHistoryItemOut",
         "PlayerRatingLookupOut",
         "PeakRatingOut",
         "PlayerPeakRatingsOut",
@@ -221,9 +274,9 @@ def test_the_stats_are_documented_with_sign_in(document: dict[str, Any]) -> None
     operation = document["paths"][STATS]["get"]
 
     assert operation["operationId"] == "get_player_stats"
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation["security"] == document["paths"][LOOKUP]["get"]["security"]
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
@@ -266,9 +319,9 @@ def test_the_records_are_documented_with_sign_in(
     operation = document["paths"][path]["get"]
 
     assert operation["operationId"] == operation_id
-    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
     assert operation["security"] == document["paths"][STATS]["get"]["security"]
-    for status in ("401", "403", "404", "422", "429"):
+    for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
@@ -371,8 +424,30 @@ def test_every_served_rating_carries_established(document: dict[str, Any]) -> No
         assert "established" in schema["required"], name
         assert established["type"] == "boolean", name
         text = _flat(established["description"])
-        assert "not established labeled as provisional" in text, name
+        assert WHAT_TO_SHOW in text, name
         assert "self-reported matches" in text, name
+
+
+def test_provisional_is_a_field_for_the_apps_code(document: dict[str, Any]) -> None:
+    """Issue #909: what the field means, and that players never read the word."""
+    for name, schema in _rating_schemas(document).items():
+        if name in PEAK_SCHEMAS:
+            continue
+        text = _flat(schema["properties"]["provisional"]["description"])
+        assert "live updates not yet confirmed by a replay" in text, name
+        assert (
+            "This is apart from established, and it is a field for your code: do "
+            'not show players the word "provisional". While no OPEN rating is '
+            'live, the label "Pilot rating" already says that the rating can '
+            "change."
+        ) in text, name
+
+
+def test_nothing_tells_an_app_to_show_provisional(document: dict[str, Any]) -> None:
+    """Issue #909, ADR 0167: the word is never a label for players."""
+    old = re.compile(r"(shown|labeled) as provisional|provisional label", re.IGNORECASE)
+
+    assert [text for text in _texts(document) if old.search(text)] == []
 
 
 def test_reliability_says_self_reported_matches_count_less(
@@ -391,7 +466,7 @@ def test_reliability_says_self_reported_matches_count_less(
             # Every replay replaces the rows a peak is read from (#866).
             assert OLDER_VALUE not in text, name
         else:
-            assert "not established labeled as provisional" in text, name
+            assert WHAT_TO_SHOW in text, name
             assert OLDER_VALUE in text, name
         assert SELF_REPORTED_CAP in text.lower(), name
 
@@ -425,14 +500,14 @@ def test_rating_operations_say_how_matches_count(
 ) -> None:
     description = _flat(document["paths"][path][method]["description"])
 
-    assert "not established is shown as provisional" in description
+    assert WHAT_TO_SHOW_IN_SHORT in description
     assert "Confirmed self-reported matches count, but less than" in description
     assert SELF_REPORTED_CAP in description.lower()
     assert OLDER_VALUE in description
 
 
 def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
-    """Only established ratings are ranked, so no provisional label here."""
+    """Only established ratings are ranked, so nothing about the others here."""
     description = _flat(document["paths"]["/api/v1/rankings"]["get"]["description"])
 
     assert "Confirmed self-reported matches count, but less than" in description

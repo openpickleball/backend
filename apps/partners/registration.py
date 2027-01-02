@@ -38,7 +38,9 @@ Neither gives production access: only the approval service
   suspended application, one whose owner is no longer an admin member of
   its owning Organizer (checked again under the Organizer's lock, #430),
   and an approved one that already holds the requested set, get
-  ``Conflict``. A request already open with no change
+  ``Conflict``. An AI assistant (#942) asks with no Scope Set: naming one
+  is ``InvalidScopeSet``, and an approved one has nothing more to ask for
+  (``Conflict``). A request already open with no change
   returns False and records nothing. Another Account's application and an unknown ``client_id``
   get ``NotFound``. The owner cannot edit registration data after
   registration: there is no operation for it, but for the card origins
@@ -50,8 +52,9 @@ Neither gives production access: only the approval service
   schema, both services, and the card's ``frame-ancestors``. A change
   records one ``oauth_app.card_origins`` Audit Event with the number of
   origins before and after, never an origin; the same list again writes
-  nothing. A revoked application gets ``Conflict``; an unapproved or
-  suspended one may change its list.
+  nothing. A revoked application gets ``Conflict``, and so does one whose
+  owning Organizer the owner is not an admin of now (ADR 0185); an
+  unapproved or suspended one may change its list.
 
 Every message is fixed text that never repeats an input.
 
@@ -64,7 +67,10 @@ UPDATE``), then the application row ``FOR UPDATE``: the same order as
 Account deletion, which takes the Account, then its Organizers (ADR 0048).
 ``lock_own_application`` (the card origins, and ``apps.partners.secrets``)
 takes the Account and the application, and no Organizer: neither changes
-who acts for one.
+who acts for one. It reads the owner's admin role under the application's
+lock, which the end of that role takes too
+(``apps.partners.approval.suspend_for_former_admin``), so a change that
+waited for it is refused.
 """
 
 import re
@@ -151,6 +157,12 @@ SUSPENDED_MESSAGE: Final = (
     "This application is suspended. It cannot ask for production access."
 )
 ALREADY_HELD: Final = "This application already holds the Scope Set it asks for."
+ASSISTANT_NAMES_NO_SCOPE_SET: Final = (
+    "This application is an AI assistant, which has no Scope Set. Ask without one."
+)
+ASSISTANT_ALREADY_APPROVED: Final = (
+    "This application is already approved as an AI assistant."
+)
 NARROWER_REQUEST: Final = (
     "A request may only keep or widen the requested Scope Set: the new one "
     "must hold every scope of the one already requested."
@@ -159,6 +171,10 @@ NO_SCOPE_SET: Final = "Choose a Scope Set: read only, results only, or submitter
 NOT_ORGANIZER_ADMIN: Final = (
     "You are no longer an admin of this application's organizer, so it "
     "cannot ask for production access."
+)
+NOT_ADMIN_TO_CHANGE: Final = (
+    "You are no longer an admin of this application's organizer, so you "
+    "cannot change it."
 )
 ORGANIZER_CHANGED: Final = (
     "The application's organizer changed while you asked. Try again."
@@ -374,7 +390,10 @@ def request_production_access(
             raise Conflict(ConflictCode.NOT_ORGANIZER_ADMIN, NOT_ORGANIZER_ADMIN)
         wanted = _wanted_scope_set(locked, requested_scope_set)
         if locked.approved_at is not None and locked.scope_set == wanted:
-            raise Conflict(ConflictCode.SCOPE_SET_HELD, ALREADY_HELD)
+            raise Conflict(
+                ConflictCode.SCOPE_SET_HELD,
+                ASSISTANT_ALREADY_APPROVED if locked.is_assistant else ALREADY_HELD,
+            )
         if (
             locked.production_requested_at is not None
             and locked.requested_scope_set == wanted
@@ -403,8 +422,9 @@ def request_production_access(
 
 def lock_own_application(actor: "_User", client_id: str) -> PartnerApplication:
     """``actor``'s application ``client_id``, locked ``FOR UPDATE`` after
-    the Account is held, refused when revoked. Call inside the write
-    transaction."""
+    the Account is held, refused when revoked, and when an Organizer owns
+    it that ``actor`` is not an admin of now (ADR 0185). Call inside the
+    write transaction."""
     if not has_mfa(actor):
         raise MFANeeded
     if not is_client_id(client_id):
@@ -420,6 +440,8 @@ def lock_own_application(actor: "_User", client_id: str) -> PartnerApplication:
         raise NotFound
     if locked.revoked_at is not None:
         raise Conflict(ConflictCode.APPLICATION_REVOKED, REVOKED_MESSAGE)
+    if locked.organizer_id is not None and not _is_admin(actor.pk, locked.organizer_id):
+        raise Conflict(ConflictCode.NOT_ORGANIZER_ADMIN, NOT_ADMIN_TO_CHANGE)
     return locked
 
 
@@ -450,7 +472,12 @@ def _wanted_scope_set(
     locked: PartnerApplication, requested: ScopeSet | None
 ) -> ScopeSet:
     """The Scope Set the request asks for: the given one, which keeps or
-    widens the stored request, or the stored one."""
+    widens the stored request, or the stored one. None for an AI assistant
+    (#942), which may name none."""
+    if locked.is_assistant:
+        if requested is not None:
+            raise InvalidScopeSet(ASSISTANT_NAMES_NO_SCOPE_SET)
+        return ScopeSet.NONE
     current = locked.requested_scope_set
     if requested is None:
         if current not in GRANTED_SCOPE_SETS:

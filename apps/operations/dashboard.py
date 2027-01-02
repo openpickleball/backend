@@ -16,7 +16,7 @@ shows how to add to them. This module loads no model until a page is read.
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
@@ -28,24 +28,27 @@ from django.http import Http404
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
+from django.utils.timesince import timesince
 
 from apps.charts.components import (
     UNAVAILABLE,
     ChartKind,
     ChartSeries,
+    Marker,
+    Point,
     Status,
     StatusTile,
     Threshold,
     TimeChart,
 )
 from apps.operations import registry
-from apps.operations.registry import ALL_STAFF, SUPERUSERS
+from apps.operations.registry import ALL_STAFF, SUPERUSERS, Cadence, Combine, Unit
 from apps.operations.thresholds import SAMPLES_LATE_AFTER
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
-    from apps.operations.services import Series, TimeRange
+    from apps.operations.services import Series, TimeRange, Usual
     from config.operations import Check, WorkerHeartbeat
 
 # How long a refresh may show a check that only a page load runs.
@@ -153,6 +156,21 @@ class View:
         return self.need("latest_samples", lambda: services.read_latest(names, since))
 
     @property
+    def usual_ranges(self) -> "Check[Usual]":
+        """What is usual at each hour of the day, for every metric that can
+        have it: an hourly total without labels (#816)."""
+        from apps.operations import services
+
+        names = [
+            metric.name
+            for metric in registry.metrics()
+            if metric.cadence is Cadence.HOUR
+            and metric.combine is Combine.TOTAL
+            and metric.labels == ("",)
+        ]
+        return self.check("usual_ranges", lambda: services.read_usual(names, self.now))
+
+    @property
     def last_sample_at(self) -> "Check[datetime | None]":
         from apps.operations import services
 
@@ -165,6 +183,31 @@ class View:
         return last.ok and (
             last.value is None or self.now - last.value > SAMPLES_LATE_AFTER
         )
+
+
+# Text
+
+
+def ago(at: datetime, view: View) -> str:
+    return f"{timesince(at, view.now)} ago"
+
+
+def time_text(at: datetime | None, view: View, *, none: str) -> str:
+    if at is None:
+        return none
+    return f"{at:%Y-%m-%d %H:%M} UTC ({ago(at, view)})"
+
+
+def known[T](read: Callable[[], T]) -> T | Unavailable:
+    """What ``read`` returns, or that it failed, for a judge to go on.
+
+    A judge that uses two reads must not let one that failed hide what
+    the other one proves.
+    """
+    try:
+        return read()
+    except Unavailable as failed:
+        return failed
 
 
 # Checks that a refresh does not repeat
@@ -215,8 +258,17 @@ class Runbook(StrEnum):
 
     OPERATIONS_PAGE = "4-the-staff-operations-page"
     EMAILS_LATE = "emails-are-late"
+    EMAIL_BUDGET = "email-budget-warnings"
     WEBHOOKS_LATE = "webhook-events-arrive-late"
     RATINGS_LATE = "ratings-are-late"
+    SCHEDULED_JOB = "a-scheduled-job-is-late-or-failing"
+    RELEASE = "a-release-is-not-complete"
+    STATUS_CHECKS = "the-status-page-checks-stopped"
+    OUTSIDE_SERVICE = "an-outside-service-is-failing"
+    WEB_SERVER = "the-web-server-is-slow-failing-or-full"
+    DATA_STORES = "a-data-store-is-filling-up"
+    SECURITY_SPIKE = "sign-in-failures-or-refused-requests-spike"
+    BULK_VOID = "a-bulk-void-stopped-partway"
     COMMON_CAUSES = "common-causes"
 
 
@@ -264,6 +316,9 @@ class Section:
     seen_by: str
     template: str
     build: Callable[[View], dict[str, Any]]
+    # It follows the time range of the page, so the page shows the ranges, also
+    # when it has no chart.
+    uses_range: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,11 +331,48 @@ class ShownSection:
 
 
 @dataclass(frozen=True, slots=True)
-class HistoryChart:
-    """The stored samples of one metric as lines.
+class Drawn:
+    """What a chart shows when that is not the stored series as they are.
 
-    Who may see it is the metric's own ``seen_by``. ``series_label`` names
-    the line of a metric without labels.
+    ``lines`` gets the series after they were combined for the time range,
+    and ``unit`` is the unit of what it returns. ``seen_by`` replaces the
+    permission of every metric of the chart, in one of two directions:
+
+    - It opens a guarded metric, for lines that more people may see than the
+      numbers behind them. Those lines must not tell the numbers. The privacy
+      test wants a reason for each chart that it opens to all staff.
+    - It guards more tightly than a metric does, for lines that tell more than
+      that metric alone, such as the rated players (#815). That needs no reason.
+      Without it, people would get lines from a part of the metrics.
+    """
+
+    unit: Unit
+    lines: "Callable[[Sequence[Series]], list[ChartSeries]]"
+    # Empty for who may see the metric.
+    seen_by: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryChart:
+    """The stored samples of one metric, as lines or stacked bars.
+
+    Who may see it is the metric's own ``seen_by``, unless ``drawn`` has one.
+    ``series_label`` names the line of a metric without labels. ``drawn`` works the lines out from
+    the stored series, such as percentiles from counts in ranges.
+
+    ``also`` adds more metrics without labels, each with the name of its line.
+    They share the unit and the cadence of the first one, but each has its own
+    ``seen_by``. A person gets the lines they may see, and nothing says that
+    there are others (#814). So the title must name none of them. A metric with
+    labels fits only when ``drawn`` works the lines out from all of them.
+
+    ``usual`` adds the usual range at each hour of the day, as two more lines
+    (#816). It is for an hourly total without labels, and shows only while a
+    step is one hour: a longer step adds up hours that differ.
+
+    ``markers`` returns more lines at one time than the releases, which every
+    chart shows, such as a change of the engine (#812). Without them, when they
+    cannot be read, the chart still shows.
     """
 
     id: str
@@ -291,34 +383,108 @@ class HistoryChart:
     # A function, so the limit is read with the page.
     threshold: Callable[[], Threshold] | None = None
     on_overview: bool = False
+    kind: ChartKind = ChartKind.LINE
+    drawn: Drawn | None = None
+    usual: bool = False
+    also: tuple[tuple[str, str], ...] = ()
+    # Whether one more reason than the permission hides a metric from this
+    # person. It must never raise: every page asks it, for its links.
+    hides: Callable[[str, View], bool] | None = None
+    markers: Callable[[View], Sequence[Marker]] | None = None
 
     @property
-    def seen_by(self) -> str:
-        return registry.get_metric(self.metric).seen_by
+    def metrics(self) -> tuple[str, ...]:
+        """The name of each metric it draws."""
+        return (self.metric, *(name for name, _ in self.also))
 
-    def draw(self, series: "Iterable[Series]") -> TimeChart:
-        metric = registry.get_metric(self.metric)
+    def line_seen_by(self, metric: str) -> str:
+        """Who may see the line of one metric."""
+        if self.drawn is not None and self.drawn.seen_by:
+            return self.drawn.seen_by
+        return registry.get_metric(metric).seen_by
+
+    @property
+    def seen_by_any_of(self) -> tuple[str, ...]:
+        """Who may see at least one of its lines."""
+        return tuple(self.line_seen_by(name) for name in self.metrics)
+
+    def for_viewer(self, view: View) -> "HistoryChart | None":
+        """This chart with only the lines this person may see (OD26), or None
+        when there is none."""
+        lines = [(self.metric, self.series_label), *self.also]
+        mine = [
+            (name, label)
+            for name, label in lines
+            if view.may_see(self.line_seen_by(name))
+            and not (self.hides and self.hides(name, view))
+        ]
+        if not mine:
+            return None
+        (metric, label), *others = mine
+        return replace(self, metric=metric, series_label=label, also=tuple(others))
+
+    @property
+    def unit(self) -> Unit:
+        if self.drawn is not None:
+            return self.drawn.unit
+        return registry.get_metric(self.metric).unit
+
+    def _lines(self, found: "Sequence[Series]") -> list[ChartSeries]:
+        if self.drawn is not None:
+            return self.drawn.lines(found)
+        names = {self.metric: self.series_label, **dict(self.also)}
+        return [
+            ChartSeries(one.label or names[one.metric.name] or self.title, one.points)
+            for one in found
+        ]
+
+    def _usual_lines(self, one: "Series", usual: "Usual") -> list[ChartSeries]:
+        """Nothing while no hour of the day has a usual range yet."""
+        ranges = [
+            usual.get((self.metric, point.at.astimezone(UTC).hour))
+            for point in one.points
+        ]
+        if not any(ranges):
+            return []
+        return [
+            ChartSeries(
+                title,
+                tuple(
+                    Point(point.at, None if ends is None else ends[end], False)
+                    for point, ends in zip(one.points, ranges, strict=True)
+                ),
+            )
+            for end, title in enumerate(("Usual, low", "Usual, high"))
+        ]
+
+    def draw(
+        self,
+        series: "Iterable[Series]",
+        markers: Sequence[Marker] = (),
+        usual: "Usual | None" = None,
+    ) -> TimeChart:
         found = list(series)
+        lines = self._lines(found)
+        if usual:
+            lines += self._usual_lines(found[0], usual)
         return TimeChart(
             id=self.id,
             title=self.title,
-            kind=ChartKind.LINE,
-            unit=metric.unit,
+            kind=self.kind,
+            unit=self.unit,
             y_label=self.y_label,
             step=found[0].step,
-            series=[
-                ChartSeries(one.label or self.series_label or self.title, one.points)
-                for one in found
-            ],
+            series=lines,
             threshold=None if self.threshold is None else self.threshold(),
+            markers=markers,
         )
 
     def unavailable(self) -> TimeChart:
         return TimeChart(
             id=self.id,
             title=self.title,
-            kind=ChartKind.LINE,
-            unit=registry.get_metric(self.metric).unit,
+            kind=self.kind,
+            unit=self.unit,
             y_label=self.y_label,
             step=timedelta(minutes=5),
             series=[ChartSeries(self.title, ())],
@@ -350,7 +516,7 @@ class Tab:
             self,
             facts=tuple(p for p in self.facts if view.may_see(p.seen_by)),
             sections=tuple(p for p in self.sections if view.may_see(p.seen_by)),
-            charts=tuple(p for p in self.charts if view.may_see(p.seen_by)),
+            charts=_visible_charts(self.charts, view),
         )
 
     def visible_to(self, view: View) -> bool:
@@ -408,20 +574,52 @@ def _read_section(section: Section, view: View) -> ShownSection:
     )
 
 
-def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
-    """The charts of one page, all read in one call."""
-    from apps.operations import services
+def _visible_charts(
+    charts: Iterable[HistoryChart], view: View
+) -> tuple[HistoryChart, ...]:
+    mine = (chart.for_viewer(view) for chart in charts)
+    return tuple(chart for chart in mine if chart is not None)
 
-    charts = list(charts)
+
+def draw_charts(charts: Iterable[HistoryChart], view: View) -> list[TimeChart]:
+    """The charts of one page, all read in one call, with the releases. Only the
+    lines that this person may see."""
+    from apps.operations import releases, services
+
+    charts = _visible_charts(charts, view)
     if not charts:
         return []
-    names = [chart.metric for chart in charts]
+    names = [name for chart in charts for name in chart.metrics]
     found = view.check("history", lambda: services.read_series(names, view.time_range))
     if found.value is None:
         return [chart.unavailable() for chart in charts]
     history = found.value
+    markers = releases.page_markers(view)
+
+    def more_markers(chart: HistoryChart) -> Sequence[Marker]:
+        if chart.markers is None:
+            return ()
+        return _part(f"markers-{chart.id}", partial(chart.markers, view)) or ()
+
+    def usual(chart: HistoryChart) -> "Usual | None":
+        # Without it, when it cannot be read, the chart still shows.
+        if not chart.usual or history[chart.metric][0].step != Cadence.HOUR.value:
+            return None
+        return view.usual_ranges.value
+
+    def lines(chart: HistoryChart) -> "list[Series]":
+        return [one for name in chart.metrics for one in history[name]]
+
     return [
-        _part(f"chart-{chart.id}", partial(chart.draw, history[chart.metric]))
+        _part(
+            f"chart-{chart.id}",
+            partial(
+                chart.draw,
+                lines(chart),
+                (*markers, *more_markers(chart)),
+                usual(chart),
+            ),
+        )
         or chart.unavailable()
         for chart in charts
     ]
@@ -505,6 +703,7 @@ def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
         if tab is None
         else tab.charts
     )
+    uses_range = charts or any(s.uses_range for s in (tab.sections if tab else ()))
     page = Page(
         title=OVERVIEW if tab is None else tab.title,
         url=page_url(slug, view.time_range),
@@ -513,7 +712,7 @@ def build_page(view: View, tabs: Sequence[Tab], slug: str = "") -> Page:
         samples_are_late=view.samples_are_late,
         samples_runbook_href=_runbook_href(Runbook.OPERATIONS_PAGE),
         tabs=_tab_links(visible, slug, view),
-        ranges=_range_links(slug, view) if charts else [],
+        ranges=_range_links(slug, view) if uses_range else [],
         links=_outside_links(),
         charts=draw_charts(charts, view),
     )

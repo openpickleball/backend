@@ -3,6 +3,7 @@
 - Status: Proposed
 - Amended by: [ADR 0158](0158-passkeys-in-the-admin.md) (#466: with `ADMIN_WEBAUTHN_ORIGIN` set, active staff may also use a passkey from the admin's own origin, on the admin's login page; players' passkeys still work from `https://app.openpb.org` alone)
 - Date: 2026-11-27
+- Updated: 2027-01-01 (#947: one more path on `app.openpb.org`, `/.well-known/oauth-authorization-server`, goes to Django, [ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md))
 
 This sets the client and domain choices that [ADR 0014](0014-headless-account-authentication.md) left open. ADR 0014's decisions stand.
 

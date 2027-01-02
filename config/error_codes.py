@@ -12,7 +12,7 @@ the committed copy is stale). It lists:
 - ``FIELD_ERROR_CODES``: the ``code`` of an item in ``errors``, which a
   partner operation's 422 (and the duplicate match 409) carries.
 - ``TOKEN_ERROR_CODES``: the OAuth ``error`` of ``/oauth/token/``, plus the
-  ``ErrorResponse`` codes of its body limit and throttle.
+  ``ErrorResponse`` codes of its body limit, its throttle, and an outage.
 
 The tests check codes found in the code against the entries, and the
 409 entries both ways against the partner operations' documented codes.
@@ -163,7 +163,8 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "`external_id`. It is refused again, and that ends the hold. When the error "
         "item has `existing_code`, that is the earlier match's OPEN Code. A "
         "repeated `external_id` after a timeout means your first request "
-        "was recorded.",
+        "was recorded, but that match may be voided now: see "
+        "`duplicate_external_id` below.",
     ),
     _conflict(
         ConflictCode.PLATFORM_LINK_TAKEN,
@@ -214,6 +215,16 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Wait the number of seconds in the `Retry-After` header, then send "
         "the request again. Slow down or batch your requests.",
     ),
+    ErrorCode(
+        "unavailable",
+        503,
+        "OPEN cannot answer right now. It is a problem at OPEN, not in your request.",
+        Retry.AFTER_WAIT,
+        "Wait the number of seconds in the `Retry-After` header, then send "
+        "the request again. Wait longer each time it fails. Send a match "
+        "again with the same `external_id`: if OPEN did record it the first "
+        "time, you get `duplicate_match`, never a second match.",
+    ),
 )
 
 # The 422 field codes, and the two duplicate match item codes of a 409.
@@ -236,8 +247,15 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         409,
         "On field `external_id`: your application already used this `external_id`.",
         Retry.NO,
-        "The earlier match is recorded. Use a new `external_id` only for a "
-        "different match: a retry with a new one counts the match twice.",
+        "Do not assume that the earlier match counts: it may be voided, and a "
+        "voided match keeps its `external_id`. Read the match that "
+        "`existing_code` names and check its `status`. If it is not voided, do "
+        "not send it again: a retry with a new `external_id` counts the match "
+        "twice. If you voided it by mistake or to move it to another Event, and "
+        "no player was disputing it then, a person can decide to send it again "
+        "once with a new `external_id`. Use that ID for every retry. Otherwise "
+        "do not send it again. A different match always needs its own "
+        "`external_id`.",
     ),
     ErrorCode(
         "missing",
@@ -483,6 +501,32 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "date.",
     ),
     ErrorCode(
+        "invalid_played_at",
+        422,
+        "The start time in `played_at` is not in the form "
+        "`YYYY-MM-DDTHH:MM` and a UTC offset, it does not exist, or its "
+        "offset is not from `-12:00` to `+14:00`. Seconds are optional.",
+        Retry.AFTER_FIX,
+        "Send a time such as `2026-06-01T18:30-05:00`, or leave `played_at` out.",
+    ),
+    ErrorCode(
+        "utc_offset_required",
+        422,
+        "The start time in `played_at` has no UTC offset, or has `Z` or "
+        "`-00:00`, which do not say the offset of the place.",
+        Retry.AFTER_FIX,
+        "Send the local time and UTC offset where the match was played. Do "
+        "not change `Z` to `+00:00`: OPEN reads that as the offset of the "
+        "place.",
+    ),
+    ErrorCode(
+        "played_at_not_on_played_on",
+        422,
+        "The date written in `played_at` is not `played_on`.",
+        Retry.AFTER_FIX,
+        "Send the local time where the match was played, on the date played.",
+    ),
+    ErrorCode(
         "outside_event_dates",
         422,
         "The date played is outside the Event's dates.",
@@ -535,14 +579,16 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ),
 )
 
-# The OAuth errors of /oauth/token/ (RFC 6749, section 5.2), and the
-# ErrorResponse codes of the body limit and throttle on that path.
+# The OAuth errors of /oauth/token/ (RFC 6749, section 5.2, and RFC 8707,
+# section 2), and the ErrorResponse codes of the body limit, the throttle, and
+# an outage on that path.
 TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "invalid_request",
         400,
         "A parameter is missing, repeated, or not valid, such as a missing "
-        "PKCE `code_verifier` or a changed `redirect_uri`.",
+        "PKCE `code_verifier` or a changed `redirect_uri`, or an AI "
+        "assistant's authorize request with no `state`.",
         Retry.AFTER_FIX,
         "Fix the request's parameters.",
     ),
@@ -552,10 +598,13 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "The client could not be authenticated: an unknown `client_id`, a "
         "wrong or rotated-out client secret, or an application that lost "
         "its approval while the request ran. Every request must "
-        "authenticate with the client secret.",
+        "authenticate with the client secret, except an AI assistant's: it "
+        "sends only its `client_id`, and gets this error when it sends a "
+        "secret, or when it may not connect players now.",
         Retry.AFTER_FIX,
         "Check the `client_id` and secret. After a secret rotation, use the "
-        "new secret.",
+        "new secret. For an AI assistant, send no secret, and check that OPEN "
+        "has approved it to connect players.",
     ),
     ErrorCode(
         "invalid_grant",
@@ -576,7 +625,7 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Your application may not get a token now: it is not approved, or "
         "it is suspended or revoked, it lacks the Log in with OPEN approval "
         "for this grant, or OPEN does not issue the grant (such as the "
-        "device code grant).",
+        "device code grant). An AI assistant gets `invalid_client` instead.",
         Retry.AFTER_CHANGE,
         "Wait for OPEN to approve the application. Do not retry in a loop.",
     ),
@@ -594,10 +643,24 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         400,
         "No scope was named, a scope was named twice, or a scope is outside "
         "your application's Scope Set (or outside the linking scopes for a "
-        "player's grant). A refresh whose scopes the application no longer "
+        "player's grant). An AI assistant has no Scope Set: only "
+        "`players:read` is valid. A refresh whose scopes the application no longer "
         "holds gets it too.",
         Retry.AFTER_FIX,
-        "Name each scope you need once, from your Scope Set.",
+        "Name each scope you need once, from your Scope Set. An AI assistant "
+        "names `players:read`.",
+    ),
+    ErrorCode(
+        "invalid_target",
+        400,
+        "The `resource` parameter is not an absolute URI, or names a resource "
+        "that the authorization code or refresh token was not issued for. For "
+        "an AI assistant: the request does not name OPEN's MCP server as its "
+        "one `resource`.",
+        Retry.AFTER_FIX,
+        "Leave `resource` out. OPEN does not need it. An AI assistant must "
+        "send `resource=https://mcp.openpb.org/mcp`, exactly so, in every "
+        "authorize, code exchange, and refresh request.",
     ),
     ErrorCode(
         "too_large",
@@ -611,10 +674,23 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "throttled",
         429,
         "Too many requests from your IP address to `/oauth/` for a minute or "
-        "a day. This body is an `ErrorResponse`, not an OAuth error.",
+        "a day. For an AI assistant also: too many for one player, or for all "
+        "its players together. This body is an `ErrorResponse`, not an OAuth "
+        "error.",
         Retry.AFTER_WAIT,
-        "Wait the number of seconds in `Retry-After`. Reuse an access token "
+        "Wait the number of seconds in `Retry-After`. A code or refresh token "
+        "you sent still works then, if it has not expired. Reuse an access token "
         "until it expires instead of asking for one per request.",
+    ),
+    ErrorCode(
+        "unavailable",
+        503,
+        "OPEN cannot answer right now. It is a problem at OPEN, not in your "
+        "request. This body is an `ErrorResponse`, not an OAuth error.",
+        Retry.AFTER_WAIT,
+        "Wait the number of seconds in `Retry-After`, then send the request "
+        "again. An access token you already have stays valid until "
+        "it expires.",
     ),
 )
 
@@ -631,7 +707,7 @@ NOT_PARTNER_CODES: Final[dict[str, str]] = {
         "their previews only"
     ),
     "method_not_allowed": "ninja answers a wrong method with plain text",
-    "error": "only a status with no code of its own, such as a 503",
+    "error": "only a status with no code of its own, such as a view's own 503",
 }
 
 # Field codes set in a module that FIELD_CODE_MODULES scans which no
@@ -661,6 +737,7 @@ FIELD_CODE_MODULES: Final[tuple[str, ...]] = (
     "apps/matches/partner_submissions.py",
     "apps/matches/schemas.py",
     "apps/matches/services.py",
+    "apps/matches/start_time.py",
     "apps/matches/submission_format.py",
     "apps/partners/api.py",
     "apps/platform_links/player_api.py",
@@ -682,6 +759,7 @@ _STATUS_NAMES: Final[dict[int, str]] = {
     413: "Content Too Large",
     422: "Unprocessable Content",
     429: "Too Many Requests",
+    503: "Service Unavailable",
 }
 
 _HEADER: Final = f"""<!--
@@ -725,8 +803,8 @@ the same request again can succeed, and what your platform should do.
   the single submission would send (`forbidden`, `duplicate_match`, or
   `validation_error`). There the status in the tables does not apply.
 - **The token endpoint answers in OAuth's format**: a JSON body whose
-  `error` holds the code, as RFC 6749 describes. Its 413 and 429 are
-  `ErrorResponse` bodies.
+  `error` holds the code, as RFC 6749 describes. Its 413, 429, and
+  503 are `ErrorResponse` bodies.
 - A path that matches no operation gets a plain 404 page, a wrong method a
   plain-text 405, and a request line over 8190 bytes a 414 before OPEN reads
   it. None of these has an error body.
@@ -795,7 +873,7 @@ def render_error_codes() -> str:
         "## Token endpoint errors",
         "",
         "The `error` of an answer from `/oauth/token/`, and the `code` of its "
-        "413 and 429.",
+        "413, 429, and 503.",
         "",
     ]
     lines += _table(TOKEN_ERROR_CODES, with_status=True)

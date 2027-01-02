@@ -13,13 +13,15 @@ operation's or router's ``auth``. It accepts a request only when:
   ``is_sandbox`` outside a sandbox deployment
   (``PartnerApplication.is_approved``, #29, #74),
 - the token's Account, when it has one, is active, and its application is
-  still a confidential client (#75), and
+  still a confidential client (#75) and not an AI assistant (#942): a
+  player's token of an assistant reaches no partner operation, whatever
+  its scopes (ADR 0159), and
 - the token holds every scope the operation declares, and its application
   still holds each of them, so a token issued before the application lost
   a scope reaches nothing it lost. For a token without an Account (client
   credentials, #28) that is the Scope Set
   (``apps.partners.scopes.scopes_for``); for a token issued for a player
-  (Log in with OPEN, #75) it is the linking scopes
+  (Log in with OPEN, #75) it is what the application may hold for one
   (``apps.partners.scopes.linking_scopes_for``), so a player token never
   reaches a write or webhook scope, and stops at once when the linking
   approval is withdrawn.
@@ -82,6 +84,8 @@ from oauth2_provider.contrib.ninja.security import HttpOAuth2
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
 from apps.partners.scopes import Scope, linking_scopes_for, scopes_for
+from config import security_counts
+from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -240,7 +244,8 @@ class PartnerAuth(HttpOAuth2):
     def __call__(self, request: HttpRequest) -> Any | None:
         token = _bearer_token(request)
         if token is None:
-            self._refuse(request, None)
+            # No token is no refused token, so it is not counted.
+            self._challenge(request, None)
             return None
         if not token:
             return self._refuse(request, "invalid_token")
@@ -264,15 +269,17 @@ class PartnerAuth(HttpOAuth2):
         """The token, when its application, Account, and scopes pass."""
         application = access_token.application
         if application is None or not application.is_approved:
-            return self._refuse(request, "invalid_token")
+            return self._refuse(request, "not_approved")
         account = access_token.user
         if account is not None and (
             not account.is_active
             or application.client_type != application.CLIENT_CONFIDENTIAL
+            # Public too, but the rule is its own (#942, ADR 0159).
+            or application.is_assistant
         ):
-            return self._refuse(request, "invalid_token")
+            return self._refuse(request, "account_or_client")
         # The token's scopes, capped by what the application holds now: the
-        # linking scopes for a player's token, the Scope Set otherwise.
+        # ``linking_scopes_for`` for a player's token, the Scope Set otherwise.
         held = (
             scopes_for(application)
             if account is None
@@ -283,12 +290,20 @@ class PartnerAuth(HttpOAuth2):
             {str(scope) for scope in alternative} <= granted
             for alternative in self.alternatives
         ):
+            security_counts.note(Kind.PARTNER_TOKENS, "insufficient_scope")
             raise InsufficientScope(self.scopes)
         request.user = account if account is not None else AnonymousUser()
         return access_token
 
     @staticmethod
-    def _refuse(request: HttpRequest, error: str | None) -> None:
+    def _refuse(request: HttpRequest, reason: str) -> None:
+        """Refuse a token. Only the count for staff knows the reason (#816):
+        the answer is the same for each."""
+        security_counts.note(Kind.PARTNER_TOKENS, reason)
+        PartnerAuth._challenge(request, "invalid_token")
+
+    @staticmethod
+    def _challenge(request: HttpRequest, error: str | None) -> None:
         setattr(request, _CHALLENGE_ATTRIBUTE, bearer_challenge(error))
 
 

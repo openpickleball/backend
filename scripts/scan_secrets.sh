@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scan the file changes in the git history for secrets with gitleaks (#103,
-# #709, #800).
+# #709, #800, #923).
 #
 # Usage, from the repository root:
 #   bash scripts/scan_secrets.sh <gitleaks-binary> [revision]
@@ -44,7 +44,10 @@
 #   the script refuses that too.
 # - gitleaks exits 0 when its own git log fails, so the script also fails on
 #   an error in the log and when no commit was scanned. The log has colour
-#   codes, which sed removes first.
+#   codes, which sed removes first. A git log that is killed prints no error,
+#   so gitleaks runs git through a small wrapper that records the exit status
+#   of git log, and the script fails unless it ran once and exited 0. The
+#   wrapper is copied from openpickleball/.github v1.1.0 (Apache-2.0).
 set -euo pipefail
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then
@@ -97,9 +100,45 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 printf '[extend]\nuseDefault = true\n' > "$tmp/gitleaks-default.toml"
+
+# The git that gitleaks runs. It passes every command on to the real git and
+# records the exit status of git log.
+mkdir "$tmp/bin"
+{
+  echo '#!/usr/bin/env bash'
+  printf 'real=%q\n' "$(type -P git)"
+  printf 'record=%q\n' "$tmp/git-log-status"
+  cat <<'WRAPPER'
+# The subcommand is the first argument that is not a global option.
+subcommand=""
+skip=0
+for arg in "$@"; do
+  if [ "$skip" -eq 1 ]; then
+    skip=0
+    continue
+  fi
+  case "$arg" in
+    -C | -c) skip=1 ;;
+    -*) ;;
+    *)
+      subcommand="$arg"
+      break
+      ;;
+  esac
+done
+status=0
+"$real" "$@" || status=$?
+if [ "$subcommand" = log ]; then
+  echo "$status" >> "$record"
+fi
+exit "$status"
+WRAPPER
+} > "$tmp/bin/git"
+chmod +x "$tmp/bin/git"
+
 log="$tmp/gitleaks.log"
 status=0
-"$gitleaks" git -v --redact --no-banner --exit-code 1 \
+PATH="$tmp/bin:$PATH" "$gitleaks" git -v --redact --no-banner --exit-code 1 \
   --ignore-gitleaks-allow \
   --config "$tmp/gitleaks-default.toml" \
   --log-opts="--remerge-diff --root --text --no-textconv --no-ext-diff --no-relative --no-renames --no-color $revision" . 2>&1 | tee "$log" || status=$?
@@ -111,6 +150,11 @@ plain="$tmp/gitleaks-plain.log"
 sed $'s/\x1b\\[[0-9;]*m//g' "$log" > "$plain"
 if grep -Eq '^[^ ]+ (ERR|FTL|PNC) |stderr is not empty' "$plain"; then
   echo "gitleaks reported an error, so the history was not fully scanned." >&2
+  exit 3
+fi
+# Exactly one git log, which exited 0.
+if [ ! -f "$tmp/git-log-status" ] || [ "$(cat "$tmp/git-log-status")" != 0 ]; then
+  echo "git log did not finish, so the history was not fully scanned." >&2
   exit 3
 fi
 if ! grep -Eq '(^| )[1-9][0-9]* commits scanned\.' "$plain"; then

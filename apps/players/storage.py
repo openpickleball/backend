@@ -1,11 +1,12 @@
 """The picture storage with DEBUG off and no bucket (#169, ADR 0107).
 
-Pictures may have been on once, with objects in the bucket and
-``PictureDeletion`` rows still waiting. Local files would let each
-deletion "succeed" against an empty folder and drop its row, so the faces
-in the bucket would never be deleted. This storage refuses every call
-with the fixed ``PictureStorageError`` instead, and the rows stay for a
-retry once the bucket variables are set again.
+The app starts without a bucket (ADR 0174), and this storage refuses every
+call with the fixed ``PictureStorageError``: an upload answers 503 and keeps
+nothing. There may have been a bucket before, with objects in it and
+``PictureDeletion`` rows still waiting. Local files would let each deletion
+"succeed" against an empty folder and drop its row, so the faces in the
+bucket would never be deleted. Here the rows stay for a retry once the
+bucket variables are set again.
 """
 
 from typing import Any, NoReturn

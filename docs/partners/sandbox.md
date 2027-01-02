@@ -35,7 +35,7 @@ It prints:
 
 - the base URL, `http://localhost:8000`, and the token URL, `http://localhost:8000/oauth/token/`;
 - `client_id` `open-sandbox-client` and its client secret. Both are published sandbox values, the same for everyone, and they are not secrets;
-- the scopes the application holds: every scope;
+- the scopes the application holds: every scope in the `submitter` Scope Set;
 - for Log in with OPEN: the authorize URL `http://localhost:5173/oauth/authorize/`, the redirect URI `https://localhost:8443/callback`, the scopes a player's token may hold (`eligibility:read profile:read ratings:read`), and the player password. The password is a published sandbox value too, the same for every seeded player;
 - the Organizer's, the Event's, and the Club's OPEN Codes;
 - how to get the rating card of `sandbox-player-1`, the one seeded player who starts linked to your application for it: the operation, their OPEN Code, and the site where the card shows, `http://localhost:8081`. See "Show a rating card" below;
@@ -70,6 +70,8 @@ Save this as `index.html` in an empty folder, with the `card` value from the ans
 Serve the folder with `python3 -m http.server 8081` and open `http://localhost:8081`. The value works for one hour. On your real site, your server asks for a new one each time it builds the page (`docs/partners/rating-card.md`).
 
 With the code of any other seeded player, the card says "Rating not available" until you link that player ("Log in with OPEN" below). On another address, `http://127.0.0.1:8081` included, the browser refuses to show the card. The card's profile link opens the OPEN app, so it works only while you run the app locally.
+
+With the current `compose.yaml`, an image of release v0.3.0 or older says "Rating not available" for every player. Use the `compose.yaml` of that release's tag, or a newer image.
 
 ## Get a token and make a request
 
@@ -187,7 +189,7 @@ The sandbox sends webhook events, and it can send them to a receiver on your own
 The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on, and they can change matches, your own included. A match held as a possible duplicate of an earlier confirmed match is voided after 14 days, and a disputed match, such as the seeded one, after 30 days. A match that only waits for its players, such as each match your application sends here during its trial, is voided by the first daily run (03:00 UTC) after 30 days from when OPEN recorded it, and you get `match.deleted`. About once a week they also recalculate the ratings, which can send you `rating.updated` events. Four things differ:
 
 - the data;
-- the approval: the sandbox application is approved with every scope, to submit matches directly, and for Log in with OPEN, with no review;
+- the approval: the sandbox application is approved with the `submitter` Scope Set, to submit matches directly, and for Log in with OPEN, with no review;
 - the API reference pages, whose Try it out sends every method in the sandbox and only GET requests on production;
 - webhooks: only the sandbox sends test events, and only the sandbox takes `http://host.docker.internal:<port>` as a webhook URL.
 

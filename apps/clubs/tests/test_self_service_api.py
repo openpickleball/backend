@@ -329,7 +329,7 @@ def test_the_invite_answer_is_the_same_for_any_address() -> None:
     assert QueuedEmail.objects.filter(to=with_account.email).count() == 2
     assert QueuedEmail.objects.filter(to="nobody.made-up@example.com").count() == 1
     assert not QueuedEmail.objects.filter(to=member.email).exists()
-    assert OrganizerInvite.objects.count() == 2
+    assert OrganizerInvite.objects.count() == 3
     for event in AuditEvent.objects.filter(action=AuditAction.ORGANIZER_INVITE_CREATE):
         text = json.dumps([event.before, event.after, event.reason])
         assert "@" not in text

@@ -13,6 +13,7 @@ paths:
 - A gap is a point with a `value` of None, never zero and never a missing time (OD21). `spanGaps` stays off.
 - `components.py` makes the text of every value once. The hover value, the summary, and the table all use it, so never format a number in a template or in `charts.js` (axis ticks aside).
 - Every derived element id is `<id>--<part>`. A component id cannot hold a double hyphen, so two components never share an element id.
+- `Heatmap` (hours by day) and `CategoryHeatmap` (names by day) share their levels, key, and texts. Keep it so.
 - Load `charts/head.html` only on pages that show charts, or that a swap can bring charts to.
 - After `OpenCharts.refresh()` on a page with HTMX, call `htmx.process()` on the same element. HTMX does not see the links a refresh adds or changes.
 - `charts.js` is a global, `window.OpenCharts`, on purpose: an `import` under the hashed static names would load a second copy.

@@ -2,7 +2,7 @@
 
 A signal flag holds nothing, so a match with only signal flags is not
 "Disputed or held", and its change page lists no flag row. Moderators see
-these flags only as counts in the Organizer review. Made-up data only.
+these flags only as counts, in the reviews and on the Operations pages. Made-up data only.
 """
 
 from datetime import date

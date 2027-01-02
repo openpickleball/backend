@@ -16,7 +16,6 @@ sign-in, so a way around it is a security bug (CLAUDE.md, hard rule 8).
 from dataclasses import dataclass
 from typing import Final
 
-from django.conf import settings
 from django.core import signing
 
 from apps.partners.linked_apps import linked_app_scopes
@@ -84,6 +83,7 @@ def card_application(client_id: str) -> PartnerApplication | None:
         .only(
             "client_id",
             "client_type",
+            "is_assistant",
             "card_origins",
             "scope_set",
             "is_sandbox",
@@ -119,7 +119,6 @@ def card_player(
     )
     if (
         player is not None
-        and settings.RATING_CARDS_ENABLED is True
         and not card.expired
         # Shown in an iframe, or in a browser that does not say: a copied
         # address opened in a tab, or in a <frame>, shows no rating.

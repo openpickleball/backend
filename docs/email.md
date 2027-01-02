@@ -1,6 +1,6 @@
 # Email sending domain
 
-This page tells a maintainer how to set up the domain OPEN sends email from. It covers the Resend setup, every DNS record, the DMARC rollout, how to check the records, and the app settings. How the app sends email (the outbox, the `email` queue, retries) is in ADR 0016 and the Email section of `README.md`.
+This page tells a maintainer how to set up the domain OPEN sends email from. It covers the Resend setup, every DNS record, the DMARC rollout, how to check the records, and the app settings. How the app sends email (the outbox, the `email` queue, retries) is in ADR 0016 and [Email](development.md#email).
 
 ## Sending domain
 
@@ -125,6 +125,10 @@ Set these in the deploy environment (DigitalOcean App Platform), with `DJANGO_DE
 - `RESEND_API_KEY`: the key from step 7 of [Resend setup](#resend-setup). Set it as an encrypted environment variable in App Platform. It is required with this backend and DEBUG off.
 - `DEFAULT_FROM_EMAIL=OPEN <noreply@mail.openpb.org>`. Required with DEBUG off. `SERVER_EMAIL` follows it.
 
-Optional: `EMAIL_DAILY_BUDGET` (default 100) is the provider plan's daily cap, or a little under it. Match notice digests and rating change emails (ADR 0145) stop for the day at it less `EMAIL_DIGEST_RESERVE` (default 20, or one less than a budget under 21), and other emails always send (ADR 0127). Raise it when the plan grows. OPEN logs a warning (from the web process or the worker, whichever queued the email) at `EMAIL_BUDGET_WARNING_PERCENT` (default 80) of the budget, another at the budget, and one for each of those two kinds when it waits for the next day.
+Optional: `EMAIL_DAILY_BUDGET` (default 100) is the provider plan's daily cap, or a little under it. Match notice digests and rating change emails (ADR 0145) stop for the day at it less `EMAIL_DIGEST_RESERVE` (default 20, or one less than a budget under 21), and other emails always send (ADR 0127). Raise it when the plan grows. OPEN logs a warning (from the web process or the worker, whichever queued the email) at `EMAIL_BUDGET_WARNING_PERCENT` (default 80) of the budget, from which the Delivery tab of the Operations page shows a warning too, another at the budget, and one for each of those two kinds when it waits for the next day.
+
+Optional: `EMAIL_MONTHLY_BUDGET` (default 3000) is the plan's monthly cap (#955). No email waits for it. Raise it when the plan grows, together with `EMAIL_DAILY_BUDGET`.
+
+With `SENTRY_DSN` set, OPEN sends a Sentry event at the warning percent of each budget, at each budget, and when the provider refuses an email for one of its limits. For the month, OPEN uses the provider's own number (the `x-resend-monthly-quota` header of its answer) when it is a plain number. Otherwise it uses its own count of the emails that the provider accepted in the UTC month, which leaves out received emails and emails sent outside OPEN. It also misses emails sent while the counters are paused, which is for 30 seconds after a slow or failed write to Valkey. The [runbook](runbook.md#email-limit-alerts) says what each alert means and which alert rule Sentry needs.
 
 Settings refuse to start when a required value is missing, and the error names the variable, not its value. To check the whole path, sign up with an address you control on a deployment that sends from `mail.openpb.org` and confirm the verification email arrives. In the received message's headers, `Authentication-Results` should show `dkim=pass` with `header.d=mail.openpb.org`, `spf=pass`, and `dmarc=pass`.
