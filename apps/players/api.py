@@ -52,6 +52,10 @@ and the age group (``50+`` or none) while ``age_group_visibility`` does,
 never before 18 (issues #404 and #563, ADR 0132); a Player whose birth year
 and month or gender division were removed shows none of them.
 
+The signed-in Account's own OPEN Code and profile address, and nothing
+else, are at /api/v1/me/player-code (issue #946), for an AI assistant that
+must not read the rest.
+
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
 issue #124). Verifying the login address usually makes it from the
 details stored at signup (ADR 0094). POST creates it, once per Account,
@@ -94,7 +98,9 @@ from django.db.models.functions import Lower
 from django.db.models.lookups import Exact
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.crypto import constant_time_compare
+from django.views.decorators.cache import never_cache
 from ninja import Field, File, Query, Router, Schema, Status, UploadedFile
+from ninja.decorators import decorate_view
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
@@ -133,6 +139,7 @@ from apps.players.picture_api import (
 from apps.players.picture_reports import ReportExists, ReportRefused, report_picture
 from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.schemas import (
+    MyPlayerCodeOut,
     MyPlayerOut,
     PictureReportIn,
     PictureReportOut,
@@ -1081,6 +1088,28 @@ def get_my_player(request: HttpRequest) -> MyPlayerOut:
     privacy setting. 404 when the Account has no Player."""
     player = _own_player(request_account(request))
     return my_player_out(player, player.privacy)
+
+
+@me_router.get(
+    "/player-code",
+    response={200: MyPlayerCodeOut, 404: ErrorResponse},
+    operation_id="get_my_player_code",
+)
+@decorate_view(never_cache)
+def get_my_player_code(request: HttpRequest) -> MyPlayerCodeOut:
+    """Your own OPEN Code and the address of your public profile page, and
+    nothing else. 404 when you have no player.
+    """
+    code = (
+        Player.objects.filter(account=request_account(request))
+        .values_list("public_code", flat=True)
+        .first()
+    )
+    if code is None:
+        raise Http404
+    return MyPlayerCodeOut(
+        player=code, profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{code}"
+    )
 
 
 CLUB_SETTING = "club_visibility"

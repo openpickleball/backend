@@ -70,6 +70,7 @@ OPERATION_IDS: Final = (
     "get_my_month_recap",
     "get_my_partner_application",
     "get_my_player",
+    "get_my_player_code",
     "get_my_season_recap",
     "get_my_signup_details",
     "get_network_status",
