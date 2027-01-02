@@ -49,8 +49,8 @@ warns for each other row. Its client type and requested Scope Set are
 read-only. One action reads an assistant's client ID metadata document
 (#943), from the address typed beside the reason or the one it has, for one
 selected application at a time. The client id and return addresses of an
-assistant that has one are read-only, and no form takes a web address as a
-client id.
+assistant that has one are read-only, and no form takes a client id that
+starts with ``https://``.
 
 App reviews (#560) are read-only here too. A moderator clears open ones
 with a typed reason

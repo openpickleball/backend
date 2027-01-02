@@ -11,8 +11,9 @@ views against one budget per client IP (``config.throttling.
 client_ip_bucket``, so the ``CLIENT_IP_HEADER`` rules apply), with a
 minute and a day window from ``OAUTH_TOKEN_THROTTLE_PER_MINUTE`` and
 ``OAUTH_TOKEN_THROTTLE_PER_DAY``, read on each request. It counts in
-``dispatch``, before anything reads the body or checks the client, so a
-refused request counts too. Past a limit the answer is a 429 with OPEN's
+``dispatch``, before anything checks the client, so a refused request
+counts too. The token endpoint reads the form first, to tell an AI
+assistant's request. Past a limit the answer is a 429 with OPEN's
 ``ErrorResponse`` body (as the body limit's 413 on these paths is), a
 ``Retry-After`` in whole seconds, and ``Cache-Control: no-store``.
 

@@ -125,7 +125,7 @@ What a Partner registers to reach OPEN's APIs through OAuth. An Account with a v
 _Avoid_: client, app (alone), integration.
 
 **Assistant**:
-A Partner Application that is an AI assistant a player connects to OPEN (ADR 0180). A moderator says so before any approval. It cannot change while a first approval is pending, or once the application is approved or revoked. It is a public client: it signs in with no client secret. It has no Scope Set and may hold only `players:read`, always for a player who allowed it. It needs both approvals, production and Log in with OPEN, like any other application. No other application can hold `players:read`. Backend: `partners.PartnerApplication.is_assistant`.
+A Partner Application that is an AI assistant a player connects to OPEN (ADR 0180). A moderator says so before any approval. It cannot change while a first approval is pending, or once the application is approved or revoked. It is a public client: it signs in with no client secret. It has no Scope Set and may hold only `players:read`, always for a player who allowed it. It needs both approvals, production and Log in with OPEN, like any other application. No other application can hold `players:read`. Its tokens are for OPEN's MCP server only, and it asks the player every time it connects (ADR 0188). Its client id may be a web address, whose document a moderator reads. Backend: `partners.PartnerApplication.is_assistant`.
 _Avoid_: bot, agent, AI app.
 
 **Scope Set**:
