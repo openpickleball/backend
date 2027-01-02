@@ -17,7 +17,7 @@ from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from apps.accounts.locks import hold_active_account
+from apps.accounts.social_adapter import lock_account
 from apps.partners import token_exchange
 from apps.partners.auth import PartnerAuth
 from apps.partners.models import AssistantApiToken
@@ -174,13 +174,11 @@ def test_a_secret_revoked_while_the_exchange_runs_is_refused(
 ) -> None:
     raw, _ = player_token()
 
-    def revoke_first(account_id: int) -> bool:
+    def revoke_first(account_id: int) -> None:
         revoke_secrets()
-        return hold_active_account(account_id)
+        lock_account(account_id)
 
-    monkeypatch.setattr(
-        "apps.partners.token_exchange.hold_active_account", revoke_first
-    )
+    monkeypatch.setattr(token_exchange, "lock_account", revoke_first)
 
     response = exchange(raw, secret)
 

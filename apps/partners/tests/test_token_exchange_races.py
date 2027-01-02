@@ -146,6 +146,8 @@ def _waits_on_a_lock() -> bool:
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
         with connection.cursor() as cursor:
+            # A transaction otherwise keeps what it read first.
+            cursor.execute("SELECT pg_stat_clear_snapshot()")
             cursor.execute(
                 "SELECT count(*) FROM pg_stat_activity "
                 "WHERE datname = current_database() "
@@ -196,6 +198,23 @@ def _race(first: Callable[[], Any], second: Callable[[], Any]) -> tuple[Any, Any
     return results["first"], results["second"]
 
 
+def _outcome(work: Callable[[], Any]) -> Any:
+    """What ``work`` returned or raised, for a thread of its own."""
+    try:
+        return work()
+    except Exception as error:
+        return error
+    finally:
+        connection.close()
+
+
+def _without_waiting(lock: Callable[[], bool]) -> bool:
+    """``lock()``, which fails when it has to wait for another connection."""
+    with connection.cursor() as cursor:
+        cursor.execute("SET LOCAL lock_timeout = '2s'")
+    return lock()
+
+
 @pytest.mark.parametrize("end", ENDINGS)
 def test_an_exchange_after_the_end_of_the_token_gives_nothing(
     end: Callable[[World], None], world: World
@@ -218,34 +237,45 @@ def test_an_api_token_made_just_before_the_end_is_dead_after_it(
     assert find_api_token(exchanged.access_token) is None
 
 
-@pytest.mark.parametrize("change", [_change_password, _add_first_two_factor])
-def test_an_exchange_while_a_sign_in_change_runs_is_ended_by_it(
-    change: Callable[[World], None], world: World, monkeypatch: pytest.MonkeyPatch
+def test_an_exchange_that_waits_holds_nothing_a_sign_in_change_needs(
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """It commits after the change began and before the ending holds the
-    Account ``FOR UPDATE``: the change waits for no exchange until then, and
-    looks for what to end only after."""
-    results: list[Exchanged] = []
+    """A password view holds the Account ``FOR NO KEY UPDATE`` before the
+    ending asks for it ``FOR UPDATE``. An exchange that comes between waits,
+    and the change does not wait for it."""
     lock = linked_apps._lock_account
-
-    def run() -> None:
-        try:
-            results.append(world.exchange())
-        finally:
-            connection.close()
+    results: list[Any] = []
+    other = threading.Thread(target=lambda: results.append(_outcome(world.exchange)))
 
     def exchange_then_lock(account_id: Any) -> bool:
-        other = threading.Thread(target=run)
         other.start()
-        other.join(TIMEOUT)
-        return lock(account_id)
+        assert _waits_on_a_lock()
+        return _without_waiting(lambda: lock(account_id))
 
     monkeypatch.setattr(linked_apps, "_lock_account", exchange_then_lock)
 
-    change(world)
+    _change_password(world)
+    other.join(TIMEOUT)
 
-    assert len(results) == 1
-    assert find_api_token(results[0].access_token) is None
+    assert isinstance(results[0], BadPlayerToken), results
+
+
+def test_exchanges_that_wait_for_each_other_do_not_hold_the_account(
+    world: World,
+) -> None:
+    """Else a steady stream of them would never let a removal or a change of
+    password have it."""
+    results: list[Any] = []
+    other = threading.Thread(target=lambda: results.append(_outcome(world.exchange)))
+
+    with transaction.atomic():
+        world.exchange()
+        other.start()
+        assert _waits_on_a_lock()
+        assert _without_waiting(lambda: linked_apps._lock_account(world.account.pk))
+    other.join(TIMEOUT)
+
+    assert isinstance(results[0], Exchanged), results
 
 
 def test_a_secret_revoked_first_gives_nothing(world: World) -> None:

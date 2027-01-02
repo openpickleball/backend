@@ -30,7 +30,7 @@ An AI assistant holds a player's token that is good for OPEN's MCP server only. 
 - A refresh ends the assistant's old token, and its API tokens with it. The server then gets the 401 that makes the assistant send its new one.
 - A change of password and a first two-factor method delete the player's token, and no player's token outlives the 90 days of its connection ([ADR 0191](0191-what-ends-an-ai-assistants-access.md)). Neither needs a rule of its own here.
 
-**It cannot race a removal or a change of password.** The exchange locks the Account, then the application, then the player's token, and reads each again. That is the order a refresh uses, and the order of ADR 0191. Whichever commits first, no working token is left after the end.
+**It cannot race a removal or a change of password.** The exchange locks the Account, then the application, then the player's token, and reads each again. That is the order a refresh uses, and the order of ADR 0191. The exchanges of one player wait for each other at the Account, while they hold nothing. So however many run, a removal or a change of password gets its turn. Whichever commits first, no working token is left after the end.
 
 **The holds of the app apply.** An Account that has to set up two-factor, or to accept new agreements, gets 403 `interaction_required`, with a sentence that the server can show the player. An Account that has two-factor passes: a token has no session to check, and turning two-factor on ends older connections (#944, ADR 0191).
 
@@ -69,7 +69,7 @@ The answers hold `reason`, not `code`, because all staff see the codes of `/oaut
 
 - No operation accepts the API token yet. #946 adds the list. No server has a secret until somebody makes one, so the endpoint refuses everyone.
 - Each request to the MCP server costs one exchange: a few reads, three locks, and one new row. Rows stay until the daily cleanup, or until the player's token is deleted.
-- Two exchanges for one player's token wait for each other for a moment.
+- Two exchanges for one player wait for each other for a moment.
 - The sign-in puts the server's address on each token of an assistant ([ADR 0188](0188-sign-in-rules-for-ai-assistants.md)). The sign-in and the exchange compare it with the same constant.
 - Rotating needs a console on production, and a change of the MCP server's setting within the hour.
 

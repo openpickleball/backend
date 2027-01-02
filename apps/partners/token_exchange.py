@@ -18,14 +18,18 @@ its own:
   90 days (#944, ADR 0191), a refresh, a suspension, Account deletion, or
   ``revoke_secrets``.
 
-**Races.** ``exchange`` locks the Account ``FOR KEY SHARE``, then the
+**Races.** ``exchange`` locks the Account ``FOR NO KEY UPDATE``, then the
 application ``FOR KEY SHARE``, then the player's token ``FOR UPDATE``, the
 order of a refresh (``apps.partners.oauth``), and decides on what it reads
 after that. A removal, suspension, deletion, or change of password that
 commits first is seen here. One that comes later ends the player's token, and
-the API token with it. None asks for the Account or the application ``FOR
-UPDATE`` while it holds that token, so none waits for an exchange that waits
-for it.
+the API token with it.
+
+The exchanges of one player wait for each other at the Account, where they
+hold nothing yet. Never weaken that lock to the ``FOR KEY SHARE`` of a
+refresh: they would hold the Account together while they wait for the token,
+so a steady stream of them would keep a removal or a change of password
+waiting until it fails.
 
 Raw tokens and secrets are never stored, logged, or put in an exception. A
 hash here is one SHA-256: each value is 256 random bits, so a slow password
@@ -47,8 +51,8 @@ from django.utils import timezone
 from oauth2_provider.models import get_access_token_model
 
 from apps.accounts.agreements import agreements_pending
-from apps.accounts.locks import hold_active_account
 from apps.accounts.mfa import mfa_status
+from apps.accounts.social_adapter import lock_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.partners.models import API_TOKEN_SECONDS, AssistantApiToken, McpServerSecret
@@ -169,7 +173,8 @@ def exchange(
     _check(token, timezone.now())
     count(token.user_id)
     with transaction.atomic():
-        if not hold_active_account(token.user_id) or not _stored(token.application):
+        lock_account(token.user_id)
+        if not _stored(token.application):
             raise BadPlayerToken
         # Read again under the locks: nothing read before them counts.
         token = (
