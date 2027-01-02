@@ -30,7 +30,9 @@ class PublicCodeExhausted(RuntimeError):
 _IMMUTABLE_MESSAGE = "Issued codes are permanent: they cannot be changed or deleted."
 
 
-class IssuedCodeQuerySet(models.QuerySet["IssuedCode"]):
+class IssuedCodeQuerySet[ModelT: "IssuedCode" = "IssuedCode", RowT = ModelT](
+    models.QuerySet[ModelT, RowT]
+):
     """Refuses bulk changes and deletes before any SQL runs."""
 
     def update(self, **kwargs: Any) -> NoReturn:
@@ -44,13 +46,13 @@ class IssuedCodeQuerySet(models.QuerySet["IssuedCode"]):
 
     def bulk_create(
         self,
-        objs: Iterable["IssuedCode"],
+        objs: Iterable[ModelT],
         batch_size: int | None = None,
         ignore_conflicts: bool = False,
         update_conflicts: bool = False,
         update_fields: Collection[str] | None = None,
         unique_fields: Collection[str] | None = None,
-    ) -> list["IssuedCode"]:
+    ) -> list[ModelT]:
         # An upsert would update an existing row.
         if update_conflicts:
             raise IssuedCodeImmutable(_IMMUTABLE_MESSAGE)

@@ -281,7 +281,9 @@ class AuditEventImmutable(RuntimeError):
 _IMMUTABLE_MESSAGE = "Audit events are append-only: they cannot be changed or deleted."
 
 
-class AuditEventQuerySet(models.QuerySet["AuditEvent"]):
+class AuditEventQuerySet[ModelT: "AuditEvent" = "AuditEvent", RowT = ModelT](
+    models.QuerySet[ModelT, RowT]
+):
     """Refuses bulk changes and deletes before any SQL runs."""
 
     def update(self, **kwargs: Any) -> NoReturn:
@@ -295,13 +297,13 @@ class AuditEventQuerySet(models.QuerySet["AuditEvent"]):
 
     def bulk_create(
         self,
-        objs: Iterable["AuditEvent"],
+        objs: Iterable[ModelT],
         batch_size: int | None = None,
         ignore_conflicts: bool = False,
         update_conflicts: bool = False,
         update_fields: Collection[str] | None = None,
         unique_fields: Collection[str] | None = None,
-    ) -> list["AuditEvent"]:
+    ) -> list[ModelT]:
         # An upsert would update an existing row.
         if update_conflicts:
             raise AuditEventImmutable(_IMMUTABLE_MESSAGE)

@@ -630,7 +630,8 @@ def _count_the_raw_total(patch: Patch) -> None:
 
     def with_total(**values: Any) -> Any:
         more = disclosure.RoundedCount(at_least=210, fewer_than=None)
-        return published(**values | {"matches": more})
+        values["matches"] = more
+        return published(**values)
 
     patch.setattr(disclosure, "PublishedPredictions", with_total)
 

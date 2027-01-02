@@ -249,8 +249,9 @@ class Day:
         claims = self.claims[sender.application]
         key = f"ext-late{len(self.log)}"
         first, fixed = self.rng.choice(SCORES), self.rng.choice(SCORES)
+        content: dict[str, Any] = self.content(first) | {"played_on": DAY_BEFORE}
         match = record_match(
-            **(self.content(first) | {"played_on": DAY_BEFORE}),
+            **content,
             submitted_by_application=sender.application,
             external_id=f"{key}-{self.players[0].pk}",
             event=sender.event,

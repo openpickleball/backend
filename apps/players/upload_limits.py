@@ -73,5 +73,8 @@ class PictureBodyLimitMiddleware:
                 declared = 0
             if declared > MAX_REQUEST_BYTES:
                 return _too_large()
-            request.upload_handlers.insert(0, PictureUploadHandler(request))
+            request.upload_handlers = [
+                PictureUploadHandler(request),
+                *request.upload_handlers,
+            ]
         return self.get_response(request)

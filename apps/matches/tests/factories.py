@@ -175,7 +175,7 @@ class MatchFactory(DjangoModelFactory[Match]):
                     has_event=False, has_club=kwargs.get("club") is not None
                 )
             )
-        return model_class(*args, **kwargs)
+        return model_class(*args, **kwargs)  # type: ignore[misc]
 
     @classmethod
     def _create(cls, model_class: type[Match], *args: Any, **kwargs: Any) -> Match:

@@ -138,10 +138,12 @@ class ReleaseKind(models.TextChoices):
     WORKER = "worker", "Worker"
 
 
-class ReleaseMarkerQuerySet(models.QuerySet["ReleaseMarker"]):
+class ReleaseMarkerQuerySet[ModelT: "ReleaseMarker" = "ReleaseMarker", RowT = ModelT](
+    models.QuerySet[ModelT, RowT]
+):
     def bulk_create(
-        self, objs: Iterable["ReleaseMarker"], *args: Any, **kwargs: Any
-    ) -> list["ReleaseMarker"]:
+        self, objs: Iterable[ModelT], *args: Any, **kwargs: Any
+    ) -> list[ModelT]:
         rows = list(objs)
         for row in rows:
             _check_release(row.value)

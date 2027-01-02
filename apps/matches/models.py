@@ -53,7 +53,7 @@ is not a ledger row and has no ledger guard: only
 import datetime
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, timedelta
-from typing import Any, ClassVar, NoReturn
+from typing import Any, ClassVar, NoReturn, Self
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -186,7 +186,11 @@ class MatchImmutable(RuntimeError):
         super().__init__(self.message)
 
 
-class LedgerQuerySet[LedgerModelT: models.Model](models.QuerySet[LedgerModelT]):
+# The model and the row are type parameters in each subclass too: django-stubs
+# keeps the fields that ``annotate()`` adds in them, and loses them without.
+class LedgerQuerySet[LedgerModelT: models.Model, RowT = LedgerModelT](
+    models.QuerySet[LedgerModelT, RowT]
+):
     """Refuses bulk changes and deletes of ledger rows before any SQL runs.
 
     ``bulk_create`` still inserts, but an upsert (``update_conflicts``) is
@@ -390,10 +394,12 @@ def holding_flags(flags: "models.QuerySet[MatchFlag]") -> Q:
     return flagged_by(flags, holding_flag_q)
 
 
-class MatchQuerySet(LedgerQuerySet["Match"]):
+class MatchQuerySet[ModelT: "Match" = "Match", RowT = ModelT](
+    LedgerQuerySet[ModelT, RowT]
+):
     """Matches, with the ledger guard."""
 
-    def counted(self) -> "MatchQuerySet":
+    def counted(self) -> Self:
         """The matches that count toward ratings.
 
         A match counts when it is confirmed and no open (unresolved)
@@ -409,23 +415,36 @@ class MatchQuerySet(LedgerQuerySet["Match"]):
         )
 
 
-class MatchParticipantQuerySet(LedgerQuerySet["MatchParticipant"]):
+class MatchParticipantQuerySet[
+    ModelT: "MatchParticipant" = "MatchParticipant",
+    RowT = ModelT,
+](LedgerQuerySet[ModelT, RowT]):
     """Match Participants, with the ledger guard."""
 
 
-class GameQuerySet(LedgerQuerySet["Game"]):
+class GameQuerySet[ModelT: "Game" = "Game", RowT = ModelT](
+    LedgerQuerySet[ModelT, RowT]
+):
     """Games, with the ledger guard."""
 
 
-class MatchConfirmationQuerySet(LedgerQuerySet["MatchConfirmation"]):
+class MatchConfirmationQuerySet[
+    ModelT: "MatchConfirmation" = "MatchConfirmation",
+    RowT = ModelT,
+](LedgerQuerySet[ModelT, RowT]):
     """Match Confirmations, with the ledger guard."""
 
 
-class SubmissionBatchQuerySet(LedgerQuerySet["SubmissionBatch"]):
+class SubmissionBatchQuerySet[
+    ModelT: "SubmissionBatch" = "SubmissionBatch",
+    RowT = ModelT,
+](LedgerQuerySet[ModelT, RowT]):
     """Submission Batches, with the ledger guard."""
 
 
-class MatchVouchQuerySet(LedgerQuerySet["MatchVouch"]):
+class MatchVouchQuerySet[ModelT: "MatchVouch" = "MatchVouch", RowT = ModelT](
+    LedgerQuerySet[ModelT, RowT]
+):
     """Match Vouches, with the ledger guard."""
 
 

@@ -529,7 +529,8 @@ def test_a_later_correction_is_judged_by_the_first_match_of_its_chain(
     actor = member_of(event)
 
     def again(match: Match, days: int, loser: int) -> Match:
-        content = _content(players, ago(days)) | {"games": ((11, loser),)}
+        changed = {"games": ((11, loser),)}
+        content: dict[str, Any] = _content(players, ago(days)) | changed
         return edit_match(
             match, actor=actor, reason=REASON, as_organizer=True, **content
         )

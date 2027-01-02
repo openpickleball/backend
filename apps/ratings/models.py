@@ -220,7 +220,11 @@ class RatingStateWriteRefused(RuntimeError):
         super().__init__(self.message)
 
 
-class _GuardedQuerySet[ModelT: models.Model](models.QuerySet[ModelT]):
+# The model and the row are type parameters in each subclass too: django-stubs
+# keeps the fields that ``annotate()`` adds in them, and loses them without.
+class _GuardedQuerySet[ModelT: models.Model, RowT = ModelT](
+    models.QuerySet[ModelT, RowT]
+):
     """Refuses bulk changes and deletes before any SQL runs.
 
     ``bulk_create`` still inserts, but an upsert (``update_conflicts``) is
@@ -261,7 +265,9 @@ class _GuardedQuerySet[ModelT: models.Model](models.QuerySet[ModelT]):
         )
 
 
-class RatingStateQuerySet(_GuardedQuerySet["RatingState"]):
+class RatingStateQuerySet[ModelT: "RatingState" = "RatingState", RowT = ModelT](
+    _GuardedQuerySet[ModelT, RowT]
+):
     """Rating states, never bulk inserted, bulk changed, or deleted.
 
     A bulk insert would skip ``apply_rating()``'s history row and Audit
@@ -274,13 +280,17 @@ class RatingStateQuerySet(_GuardedQuerySet["RatingState"]):
         self._refuse()
 
 
-class RatingHistoryQuerySet(_GuardedQuerySet["RatingHistory"]):
+class RatingHistoryQuerySet[ModelT: "RatingHistory" = "RatingHistory", RowT = ModelT](
+    _GuardedQuerySet[ModelT, RowT]
+):
     """Rating history rows, append-only."""
 
     refused = RatingHistoryImmutable
 
 
-class RatingReplayQuerySet(_GuardedQuerySet["RatingReplay"]):
+class RatingReplayQuerySet[ModelT: "RatingReplay" = "RatingReplay", RowT = ModelT](
+    _GuardedQuerySet[ModelT, RowT]
+):
     """Replays, append-only."""
 
     refused = RatingHistoryImmutable
@@ -739,7 +749,10 @@ class EngineSnapshotWriteRefused(RuntimeError):
         super().__init__(self.message)
 
 
-class EngineSnapshotQuerySet(_GuardedQuerySet["EngineSnapshot"]):
+class EngineSnapshotQuerySet[
+    ModelT: "EngineSnapshot" = "EngineSnapshot",
+    RowT = ModelT,
+](_GuardedQuerySet[ModelT, RowT]):
     """Engine snapshots, never bulk inserted, bulk changed, or deleted."""
 
     refused = EngineSnapshotWriteRefused
@@ -992,7 +1005,9 @@ class MatchUpdateWriteRefused(RuntimeError):
         super().__init__(self.message)
 
 
-class MatchUpdateQuerySet(_GuardedQuerySet["MatchUpdate"]):
+class MatchUpdateQuerySet[ModelT: "MatchUpdate" = "MatchUpdate", RowT = ModelT](
+    _GuardedQuerySet[ModelT, RowT]
+):
     """Match updates, never changed, and deleted only all at once by a replay."""
 
     refused = MatchUpdateWriteRefused

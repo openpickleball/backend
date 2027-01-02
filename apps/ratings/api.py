@@ -170,7 +170,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.expressions import Combinable
+from django.db.models.expressions import Expression
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.cache import add_never_cache_headers
 from django.views.decorators.cache import never_cache
@@ -587,7 +587,7 @@ def _shown_formats(player: Player, viewer: "_User") -> dict[str, object]:
     return {"rating_format__in": SHARED_KEYS}
 
 
-def _visible_match(player: Player, viewer: "_User") -> Combinable:
+def _visible_match(player: Player, viewer: "_User") -> Expression:
     """The match code of a history row as ``viewer`` may see it.
 
     Only a live update row has a code, for every viewer: the database

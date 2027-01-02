@@ -9,6 +9,7 @@ word all the same. Made-up data only.
 
 from collections.abc import Sequence
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 
@@ -73,7 +74,7 @@ def _fixed(
     case: Case, match: Match, games: Games, *, on: date = DAY, swapped: bool = False
 ) -> Match:
     """The member's correction of ``match``, for the four players."""
-    content = case.content(games) | {"played_on": on}
+    content: dict[str, Any] = case.content(games) | {"played_on": on}
     if swapped:
         content |= {
             "team_a": case.players[2:],
