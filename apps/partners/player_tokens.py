@@ -6,7 +6,8 @@ One rule, shared by the linked apps list and removal
 the Account holds from a Partner Application is live while it has not
 expired, or while its refresh token is not revoked and the refresh
 lifetime (``OAUTH_REFRESH_TOKEN_EXPIRE_DAYS`` after the access token's
-expiry) has not passed. django-oauth-toolkit refuses a refresh token
+expiry) has not passed. An AI assistant's refresh token is live only while
+its connection is (#944, ADR 0191). django-oauth-toolkit refuses a refresh token
 whose access token is gone, so such a token is not live. Client
 credentials tokens have no Account and are never a player's.
 """
@@ -20,6 +21,8 @@ from django.db.models import Q
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model
 
+from apps.partners import assistant_connections
+
 
 def live_player_tokens(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
     """The Account's live player tokens, as access token rows."""
@@ -27,6 +30,9 @@ def live_player_tokens(account_id: Any, now: datetime) -> "models.QuerySet[Any]"
     days = settings.OAUTH_REFRESH_TOKEN_EXPIRE_DAYS
     if days:
         refreshable &= Q(expires__gt=now - timedelta(days=days))
+    refreshable &= Q(application__is_assistant=False) | Q(
+        assistant_connections.is_live(now, "refresh_token__token_family")
+    )
     tokens: models.QuerySet[Any] = (
         get_access_token_model()
         .objects.filter(user_id=account_id, application_id__isnull=False)

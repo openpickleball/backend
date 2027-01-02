@@ -6,7 +6,9 @@ Consent for it (#76), a live player token from it
 authorization code from it not yet exchanged (a consent page whose
 request predates the current linking approval issues one with no
 consent, ADR 0116), or the Account's Player has an ``oauth_linked``
-platform player link with it (#75). Client credentials tokens have no
+platform player link with it (#75). An AI assistant's Link Consent
+approves nothing (ADR 0188), so on its own it links no assistant: an ended
+connection leaves the list at once (#944). Client credentials tokens have no
 Account and never count.
 
 - ``linked_apps`` lists them for one Account, oldest first: the
@@ -60,7 +62,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
-from django.db.models import Max, Min, Q
+from django.db.models import F, Max, Min, Q
 from django.utils import timezone
 from oauth2_provider.models import (
     get_access_token_model,
@@ -117,11 +119,19 @@ def _live_codes(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
     return codes
 
 
+def _platform_consents(account_id: Any) -> "models.QuerySet[LinkConsent]":
+    """The Account's Link Consents that link an app by themselves: every
+    one but an AI assistant's (#944)."""
+    return LinkConsent.objects.filter(
+        account_id=account_id, application__is_assistant=False
+    )
+
+
 def linked_app_scopes(account_id: Any, application_id: Any) -> frozenset[str]:
     """The scopes ``linked_apps`` would list for this one Account and
     application: those of the Link Consent, the live player tokens, and the
-    unexchanged codes together (#717, ADR 0149). Empty when nothing links
-    them, and for the Player's own ``oauth_linked`` link, which holds no
+    unexchanged codes together (#717, ADR 0149), leaving out an AI
+    assistant's consent. Empty when nothing links them, and for the Player's own ``oauth_linked`` link, which holds no
     scope.
 
     One query, always, also for no Account: the rating card must not take
@@ -132,7 +142,7 @@ def linked_app_scopes(account_id: Any, application_id: Any) -> frozenset[str]:
     owner = 0 if account_id is None else account_id
     now = timezone.now()
     held = [
-        LinkConsent.objects.filter(account_id=owner),
+        _platform_consents(owner),
         live_player_tokens(owner, now),
         _live_codes(owner, now),
     ]
@@ -203,17 +213,18 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
     now = timezone.now()
     consents = {
         row.application_id: row
-        for row in LinkConsent.objects.filter(account_id=account.pk).only(
-            "application_id", "scope", "first_granted_at"
-        )
+        for row in LinkConsent.objects.filter(account_id=account.pk)
+        .only("application_id", "scope", "first_granted_at")
+        .annotate(of_assistant=F("application__is_assistant"))
     }
+    linking = {pk for pk, row in consents.items() if not row.of_assistant}
     live: dict[int, set[str]] = {}
     for rows in (live_player_tokens(account.pk, now), _live_codes(account.pk, now)):
         for application_id, scope in rows.values_list("application_id", "scope"):
             live[application_id] = live.get(application_id, set()) | set(scope.split())
     player_id = _player_id(account.pk)
     links = player_link_dates(player_id) if player_id is not None else {}
-    ids = set(consents) | set(live) | set(links)
+    ids = linking | set(live) | set(links)
     if not ids:
         return []
     tokens = (get_access_token_model(), get_refresh_token_model())
@@ -290,9 +301,7 @@ def _is_linked(
     account_id: Any, application_id: Any, player_id: int | None, now: datetime
 ) -> bool:
     return (
-        LinkConsent.objects.filter(
-            account_id=account_id, application_id=application_id
-        ).exists()
+        _platform_consents(account_id).filter(application_id=application_id).exists()
         or live_player_tokens(account_id, now)
         .filter(application_id=application_id)
         .exists()

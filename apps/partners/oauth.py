@@ -66,6 +66,12 @@ consent request (``apps.partners.linking``):
   a second one gets 400 ``invalid_target``. A code or refresh token stored
   for anything else gets 400 ``invalid_grant``: django-oauth-toolkit reads
   an empty stored resource as one that is good anywhere.
+- An AI assistant's sign-in ends 90 days after the player allowed it (#944,
+  ADR 0191, ``apps.partners.assistant_connections``). The exchange stores
+  when the player allowed it, the code's ``created``, for the new token
+  family. A refresh needs that row and at least a second left, or it gets
+  400 ``invalid_grant``, and never moves the end. An access token expires no
+  later than the end, in its row and in ``expires_in``.
 - A refreshed token keeps only the original scopes the application still
   holds: those of ``linking_scopes_for`` for a player's token, the Scope
   Set otherwise. When it holds none of them, or the refresh names a scope
@@ -135,6 +141,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 )
 
 from apps.accounts.locks import hold_active_account
+from apps.partners import assistant_connections
 from apps.partners.scopes import (
     ASSISTANT_RESOURCE,
     ASSISTANT_SCOPES,
@@ -172,6 +179,10 @@ _MATCHED_HASH = "open_matched_secret_hash"
 # assistant that ``authenticate_client_id`` let in with no secret (#942),
 # checked again when its token is saved.
 _ASSISTANT_CLIENT = "open_assistant_client"
+# The oauthlib request attribute holding when the player allowed the AI
+# assistant's sign-in that the code or refresh token belongs to (#944). Set
+# for an assistant only, and read with ``_noted`` only.
+_ALLOWED_AT = "open_allowed_at"
 
 
 class InvalidResource(InvalidRequestError):  # type: ignore[misc]
@@ -559,8 +570,10 @@ class PartnerOAuth2Validator(OAuth2Validator):
 
         An AI assistant's token is stored only for OPEN's MCP server and
         the scope ``players:read`` (#943). The checks before this one
-        refuse anything else, so this is the last line of defence. Then
-        the request is counted against the assistant's own limit, and
+        refuse anything else, so this is the last line of defence. It also
+        needs the noted start of its connection, and ``expires_in``, which
+        the client reads from the same ``token``, is cut to the seconds left
+        (#944). Then the request is counted against the assistant's own limit, and
         ``AssistantLimitReached`` past it undoes the whole request.
         """
         matched = _noted(request, _MATCHED_HASH)
@@ -588,6 +601,12 @@ class PartnerOAuth2Validator(OAuth2Validator):
             and _is_assistant_scope(token.get("scope"))
         ):
             raise ClientNotAuthenticated(request=request)
+        if stored.is_assistant:
+            allowed_at = _noted(request, _ALLOWED_AT)
+            if allowed_at is None:
+                raise ClientNotAuthenticated(request=request)
+            left = assistant_connections.seconds_left(allowed_at)
+            token["expires_in"] = max(0, min(token["expires_in"], left))
         # django-oauth-toolkit reads this one with getattr, which answers with
         # a request parameter of that name when the validator noted none.
         request.refresh_token_instance = _noted(request, "refresh_token_instance")
@@ -595,6 +614,36 @@ class PartnerOAuth2Validator(OAuth2Validator):
         if stored.is_assistant and not assistant_throttle.allow_bucket(str(stored.pk)):
             raise AssistantLimitReached(assistant_throttle.wait())
         return super()._save_bearer_token(token, request, *args, **kwargs)
+
+    def _create_access_token(
+        self, expires: Any, request: Any, token: Any, source_refresh_token: Any = None
+    ) -> Any:
+        """django-oauth-toolkit's row. An AI assistant's expires no later
+        than its connection ends (#944)."""
+        allowed_at = _noted(request, _ALLOWED_AT)
+        if allowed_at is not None:
+            expires = min(expires, assistant_connections.ends_at(allowed_at))
+        return super()._create_access_token(
+            expires, request, token, source_refresh_token=source_refresh_token
+        )
+
+    def _create_refresh_token(
+        self,
+        request: Any,
+        refresh_token_code: Any,
+        access_token: Any,
+        previous_refresh_token: Any,
+    ) -> Any:
+        """django-oauth-toolkit's row. An AI assistant's first one, from its
+        code, starts the connection (#944). A refresh keeps the family and
+        so its connection."""
+        stored = super()._create_refresh_token(
+            request, refresh_token_code, access_token, previous_refresh_token
+        )
+        allowed_at = _noted(request, _ALLOWED_AT)
+        if allowed_at is not None and not previous_refresh_token:
+            assistant_connections.start(stored.token_family, allowed_at)
+        return stored
 
     def validate_redirect_uri(
         self, client_id: str, redirect_uri: str, request: Any, *args: Any, **kwargs: Any
@@ -732,7 +781,8 @@ class PartnerOAuth2Validator(OAuth2Validator):
 
         An AI assistant's code must be for OPEN's MCP server and hold
         ``players:read`` alone, and its request must name both the same
-        way (``_check_assistant_token_request``, #943).
+        way (``_check_assistant_token_request``, #943). Notes when the
+        player allowed it, for the connection (#944).
         """
         if _has_nul(code):
             return False
@@ -766,6 +816,7 @@ class PartnerOAuth2Validator(OAuth2Validator):
             ):
                 return False
             _check_assistant_token_request(request)
+            setattr(request, _ALLOWED_AT, grant.created)
         return True
 
     def confirm_redirect_uri(
@@ -822,8 +873,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
 
         An AI assistant's token must be for OPEN's MCP server and hold
         ``players:read`` alone, and its request must name both the same
-        way (#943). Checked last, so a replayed token still ends its
-        family.
+        way (#943). Its connection must not have ended, and a token with no
+        connection is refused (#944). Checked last, so a replayed token
+        still ends its family.
         """
         checksum = hashlib.sha256(refresh_token.encode("utf-8")).hexdigest()
         if (
@@ -861,6 +913,10 @@ class PartnerOAuth2Validator(OAuth2Validator):
             ):
                 return False
             _check_assistant_token_request(request)
+            allowed_at = assistant_connections.allowed_at(checked.token_family)
+            if allowed_at is None:
+                return False
+            setattr(request, _ALLOWED_AT, allowed_at)
         return True
 
     def get_default_redirect_uri(

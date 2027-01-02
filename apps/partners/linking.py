@@ -43,7 +43,9 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   after the application's current linking approval (a consent page for
   a request made at or before it records nothing): the union of the scopes the player
   allowed since that approval, or a fresh record when the stored one was
-  given before it. Suspension, revocation, and withdrawal of the linking
+  given before it. An AI assistant's is a fresh record each time, so its
+  dates are the last time the player allowed it (#944). Suspension,
+  revocation, and withdrawal of the linking
   approval delete the application's consents
   (``apps.partners.approval.delete_link_consents``), and the player
   removing the app deletes theirs (``apps.partners.linked_apps``, #77).
@@ -418,7 +420,7 @@ def _record_consent(
     transaction and under its application hold (``approved_at`` is the
     value read there): the union with the stored scopes while the stored
     consent is current (given after the linking approval), else a fresh
-    one. Nothing when the request was made at or before the current linking
+    one. Always a fresh one for an AI assistant (#944). Nothing when the request was made at or before the current linking
     approval: the player saw a page from before it."""
     if approved_at is None or link.created_at <= approved_at:
         return
@@ -441,7 +443,7 @@ def _record_consent(
         except IntegrityError:
             # Another approval by the same Account created it meanwhile.
             consent = rows.get()
-    current = consent.granted_at > approved_at
+    current = consent.granted_at > approved_at and not link.application.is_assistant
     kept = set(consent.scope.split()) if current else set()
     consent.scope = " ".join(sorted(kept | set(scopes)))
     if not current:

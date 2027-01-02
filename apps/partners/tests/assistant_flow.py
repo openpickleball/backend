@@ -7,7 +7,8 @@ OPEN's MCP server as its ``resource``, and its codes and tokens carry it
 import base64
 import hashlib
 import secrets
-from datetime import timedelta
+import uuid
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.test import Client
@@ -20,6 +21,7 @@ from oauth2_provider.models import (
 )
 
 from apps.accounts.tests.factories import UserFactory
+from apps.partners import assistant_connections
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.partners.tests.factories import LINKING_REDIRECT_URI
@@ -120,9 +122,12 @@ def stored_tokens(
     scope: str = SCOPE,
     account: "_User | None" = None,
     resource: list[str] | None = None,
+    allowed_at: datetime | None = None,
 ) -> tuple[str, str]:
     """A player's live access and refresh token, stored as
-    django-oauth-toolkit stores them, whatever the application may hold."""
+    django-oauth-toolkit stores them, whatever the application may hold.
+    An assistant's belong to a connection the player allowed at
+    ``allowed_at``, now unless given (#944)."""
     owner = account or UserFactory.create()
     carried = _own_resource(application) if resource is None else resource
     access, raw = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -135,11 +140,18 @@ def stored_tokens(
     )
     set_token_value(token, access)
     token.save()
+    family = uuid.uuid4()
     refresh_token = RefreshToken(
-        application=application, user=owner, access_token=token, resource=carried
+        application=application,
+        user=owner,
+        access_token=token,
+        token_family=family,
+        resource=carried,
     )
     set_token_value(refresh_token, raw)
     refresh_token.save()
+    if application.is_assistant:
+        assistant_connections.start(family, allowed_at or timezone.now())
     return access, raw
 
 

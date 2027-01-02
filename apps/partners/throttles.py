@@ -30,6 +30,7 @@ from django.conf import settings
 from django.utils import timezone
 from oauth2_provider.models import get_grant_model, get_refresh_token_model
 
+from apps.partners import assistant_connections
 from config.throttling import DAY, MINUTE, FixedWindowThrottle, Windows
 
 
@@ -101,8 +102,8 @@ def live_assistant_bucket(data: Mapping[str, str]) -> str | None:
 
     Live as the endpoint itself reads it: issued to the AI assistant with
     that client id, and a code that has not expired (a used one is
-    deleted), or a refresh token that is not revoked (a used one is)
-    and has not expired.
+    deleted), or a refresh token that is not revoked (a used one is),
+    has not expired, and whose connection has not ended (#944).
     """
     if not names_a_credential(data):
         return None
@@ -119,6 +120,7 @@ def live_assistant_bucket(data: Mapping[str, str]) -> str | None:
         # A refresh token's days count from when its access token expires.
         lifetime = timedelta(days=settings.OAUTH_REFRESH_TOKEN_EXPIRE_DAYS)
         rows = get_refresh_token_model().objects.filter(
+            assistant_connections.is_live(now, "token_family"),
             token_checksum=token_checksum(data["refresh_token"]),
             revoked__isnull=True,
             access_token__expires__gt=now - lifetime,
