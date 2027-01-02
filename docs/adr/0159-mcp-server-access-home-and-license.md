@@ -58,7 +58,7 @@ This is the flow platforms use today (authorization code with PKCE, `S256` only)
 
 - An assistant would get `players:read` with exactly that one resource, or nothing. OPEN would refuse a request that names no resource, another one, more than one, or any other scope.
 - OPEN would check this at the authorize step, at the code exchange, at each refresh, and at the token exchange in section 3.
-- The checks must be ours. django-oauth-toolkit treats a token with no resource as good anywhere. When this was written, our consent step also dropped the resource, and the library then accepted any resource at the token endpoint. (Built in #943, ADR 0188.) So the stored request (`LinkRequest`) must keep it and pass it to the code.
+- The checks must be ours. django-oauth-toolkit treats a token with no resource as good anywhere. When this was written, our consent step also dropped the resource, and the library then accepted any resource at the token endpoint. So the stored request (`LinkRequest`) must keep it and pass it to the code. (Built in #943, ADR 0188.)
 
 **The player is asked every time.** A remembered consent ([ADR 0116](0116-remembered-link-consent.md)) would not skip the page for these clients. Connecting is rare. The page would name the assistant and the address it returns to, and tell the player to allow it only if they just started it in that assistant.
 
@@ -192,7 +192,7 @@ This lowers the risk. It cannot remove it, because the assistant decides what to
 
 **Stopping access:**
 
-- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). When this was written, the operation took the client id in its path and answered 404 when that was a web address (#943 changed this, ADR 0188), so each application needs a simple public id for it. Removal also gets its own request limit, so it works when the player's other limits are used up.
+- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). When this was written, the operation took the client id in its path and answered 404 when that was a web address, so each application needs a simple public id for it. (Since #943 this operation takes a web address, until #944 adds that id, ADR 0188.) Removal also gets its own request limit, so it works when the player's other limits are used up.
 - **One assistant.** Suspending it ends its tokens for everyone.
 - **Everything.** Revoking the server's secret stops every read at once. A runbook gives the steps: revoke it, end every `players:read` token, and tell players what happened ([incident response](../security/incident-response.md)).
 

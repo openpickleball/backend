@@ -55,7 +55,7 @@ django-oauth-toolkit treats a token with no `resource` as good anywhere, and OPE
 **When it can change something:**
 
 - The address, only before any approval, and only while the owner's production access request is open. The owner's own operations name an application by client id in the path, which a web address does not fit (#944). For the same reason, a rejection before any approval gives the application an ordinary client id back, which also frees the address.
-- The return addresses, only while no approval or first approval relies on them. Reading a changed document for an approved assistant changes nothing and says so. To take the change, a moderator withdraws Log in with OPEN, reads the document again, and the usual approval follows. The withdrawal ends the players' tokens, and they connect again.
+- The return addresses, only while no first production approval is pending, and no Log in with OPEN approval is given or pending. Otherwise reading a changed document changes nothing and says so. To take the change, a moderator withdraws Log in with OPEN, reads the document again, and the usual approval follows. The withdrawal ends the players' tokens, and they connect again. While a first production approval is pending, a moderator completes or rejects it first.
 
 Each change records one `oauth_app.client_document` Audit Event. It also changes the review version, so an approval from a page opened before it is refused. In the admin, staff cannot edit the client id or the return addresses of such an assistant by hand, or type a client id that starts with `https://`.
 
