@@ -26,6 +26,11 @@ from apps.partners import assistant_connections
 
 def live_player_tokens(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
     """The Account's live player tokens, as access token rows."""
+    return all_live_player_tokens(now).filter(user_id=account_id)
+
+
+def all_live_player_tokens(now: datetime) -> "models.QuerySet[Any]":
+    """Every Account's live player tokens, as access token rows."""
     refreshable = Q(refresh_token__isnull=False, refresh_token__revoked__isnull=True)
     days = settings.OAUTH_REFRESH_TOKEN_EXPIRE_DAYS
     if days:
@@ -35,7 +40,7 @@ def live_player_tokens(account_id: Any, now: datetime) -> "models.QuerySet[Any]"
     )
     tokens: models.QuerySet[Any] = (
         get_access_token_model()
-        .objects.filter(user_id=account_id, application_id__isnull=False)
+        .objects.filter(user_id__isnull=False, application_id__isnull=False)
         .filter(Q(expires__gt=now) | refreshable)
     )
     return tokens

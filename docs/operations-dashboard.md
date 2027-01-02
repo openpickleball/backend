@@ -269,7 +269,7 @@ The tab (#815) shows how many records there are and how that changed. Totals onl
 | Players | Weekly | Every Player, also one whose Account was deleted but whose matches stay | `players.view_player` |
 | Rated players | Daily | The provisional and the settled ratings together, in singles and in doubles. A Player with both ratings is in both | `players.view_player` |
 | New Accounts, Account deletions | Weekly | The whole week before, from Monday to Sunday in UTC | `accounts.view_user` |
-| Linked apps | Weekly | Each pair of an Account and an app once, from the Link Consents and the players' own platform links. Not a link that an Organizer made, and not a token or a code that has no consent | `partners.view_partnerapplication` |
+| Linked apps | Weekly | Each pair of an Account and an app once, from the Link Consents and the players' own platform links. An AI assistant counts while it holds a live token or code of the Account, whatever consent is stored. Not a link that an Organizer made, and not a platform's token or code that has no consent | `partners.view_partnerapplication` |
 | Profile pictures | Weekly | Players with a picture | `players.view_player` |
 | Organizers | Daily | Each in one state: closed, in trial, verified (its trial has ended), or unverified | `clubs.view_organizer` |
 | Partner apps | Weekly | Each in one state. The first that fits counts: revoked, suspended, approved, requested, no open request. A rejected app is in the last | `partners.view_partnerapplication` |

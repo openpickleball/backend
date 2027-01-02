@@ -1255,8 +1255,8 @@ class LinkConsent(models.Model):
     ADR 0117). Write rows only through ``apps.partners.linking`` and
     ``delete_link_consents``; besides them, only Account deletion, the
     linked apps service, and the data export read or delete rows, and the
-    weekly total of linked apps on the staff Operations pages counts them
-    (``apps.operations.collectors``, #815). No admin.
+    weekly total of linked apps on the staff Operations pages counts the
+    platforms' ones (``apps.operations.collectors``, #815). No admin.
     """
 
     account = models.ForeignKey(

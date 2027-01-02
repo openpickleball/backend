@@ -1368,20 +1368,38 @@ def read_account_deletions(now: datetime) -> Iterable[Reading]:
 
 @collector(LINKED_APPS_TOTAL)
 def read_linked_apps(now: datetime) -> Iterable[Reading]:
-    """Each pair of an Account and an app once, though both tables may have
-    it. A link that an Organizer made is not the player's."""
+    """Each pair of an Account and an app once, though several tables may
+    have it. An AI assistant's consent links nothing by itself, so it counts
+    while it holds a live token or code (#944). A link that an Organizer
+    made is not the player's."""
+    from oauth2_provider.models import get_grant_model
+
     from apps.partners.models import LinkConsent
+    from apps.partners.player_tokens import all_live_player_tokens
     from apps.platform_links.models import LinkSource, PlatformPlayerLink
 
-    consents = LinkConsent.objects.order_by().values_list(
-        "account_id", "application_id"
+    consents = (
+        LinkConsent.objects.order_by()
+        .filter(application__is_assistant=False)
+        .values_list("account_id", "application_id")
+    )
+    tokens, codes = (
+        rows.order_by()
+        .filter(application__is_assistant=True)
+        .values_list("user_id", "application_id")
+        for rows in (
+            all_live_player_tokens(now),
+            get_grant_model().objects.filter(expires__gt=now),
+        )
     )
     links = (
         PlatformPlayerLink.objects.order_by()
         .filter(source=LinkSource.OAUTH_LINKED)
         .values_list("player__account_id", "application_id")
     )
-    return [Reading(LINKED_APPS_TOTAL.name, consents.union(links).count())]
+    return [
+        Reading(LINKED_APPS_TOTAL.name, consents.union(tokens, codes, links).count())
+    ]
 
 
 @collector(PROFILE_PICTURES_TOTAL)

@@ -34,7 +34,12 @@ from apps.operations.registry import (
 from apps.operations.services import take_samples
 from apps.operations.tests.registering import restored_registry
 from apps.partners.models import LinkConsent, PartnerApplication
-from apps.partners.tests.factories import PartnerApplicationFactory, approve
+from apps.partners.tests.assistant_flow import AccessToken, stored_code, stored_tokens
+from apps.partners.tests.factories import (
+    PartnerApplicationFactory,
+    approve,
+    assistant_application,
+)
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import PictureDeletion, Player
 from apps.players.tests.factories import PlayerFactory
@@ -315,6 +320,34 @@ def test_linked_apps_are_pairs_of_an_account_and_an_app() -> None:
     with CaptureQueriesContext(connection) as queries:
         assert _one("linked_apps_total") == 3
     assert len(queries) == 1
+
+
+def test_an_assistant_is_a_linked_app_while_it_holds_a_live_token_or_code() -> None:
+    application = assistant_application()
+    connected, ended, asked = UserFactory.create_batch(3)
+    for account in (connected, ended, asked):
+        LinkConsent.objects.create(
+            account=account,
+            application=application,
+            scope="players:read",
+            first_granted_at=NOW,
+            granted_at=NOW,
+        )
+    assert _one("linked_apps_total") == 0
+
+    # Two connections of one Account are one linked app.
+    for _ in range(2):
+        stored_tokens(application, account=connected)
+    stored_code(application, account=connected)
+    stored_code(application, account=asked)
+    now = timezone.now()
+    # Its connection ended, so its refresh token is no longer live.
+    stored_tokens(application, account=ended, allowed_at=now - 91 * DAY)
+    AccessToken.objects.filter(user=ended).update(expires=now - DAY)
+
+    assert _one("linked_apps_total", now) == 2
+    # Two hours on, the code is over and the other connection goes on.
+    assert _one("linked_apps_total", now + timedelta(hours=2)) == 1
 
 
 def test_pictures_that_are_stored_and_that_wait_to_be_deleted() -> None:
