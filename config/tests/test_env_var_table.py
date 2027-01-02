@@ -1,10 +1,10 @@
-"""The README's environment variable table lists every variable settings read (#64).
+"""docs/environment-variables.md lists every variable settings read (#64).
 
 The files that read the process environment at startup are
 ``config/settings.py`` and ``gunicorn.conf.py``. This test reads them as
 source text, finds every variable they read (directly, through a helper
 such as ``_raw`` or ``_days``, or in a loop over names), and checks the
-README table against that list and against ``.do/production.yaml``.
+page's table against that list and against ``.do/production.yaml``.
 """
 
 import ast
@@ -17,12 +17,11 @@ import pytest
 import yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-README = BASE_DIR / "README.md"
+PAGE = BASE_DIR / "docs" / "environment-variables.md"
 APP_SPEC = BASE_DIR / ".do" / "production.yaml"
 DOCKERFILE = BASE_DIR / "Dockerfile"
 READ_FILES = (BASE_DIR / "config" / "settings.py", BASE_DIR / "gunicorn.conf.py")
 
-SECTION_HEADING = "### Environment variables"
 REQUIRED_VALUES = frozenset({"yes", "no", "DEBUG off", "Resend, DEBUG off"})
 SECRET_VALUES = frozenset({"yes", "no"})
 # Where production gets each value: written in the spec, a secret declared
@@ -245,21 +244,13 @@ class Row:
     production: str
 
 
-def _section() -> str:
-    text = README.read_text()
-    start = text.index(SECTION_HEADING)
-    rest = text[start + len(SECTION_HEADING) :]
-    end = re.search(r"^#{1,3} ", rest, re.MULTILINE)
-    return rest[: end.start()] if end else rest
-
-
 def _cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
 
 def _table(header: str) -> list[list[str]]:
-    """The rows of the section's table whose first header cell is ``header``."""
-    lines = _section().splitlines()
+    """The rows of the page's table whose first header cell is ``header``."""
+    lines = PAGE.read_text().splitlines()
     for index, line in enumerate(lines):
         if line.startswith("|") and _cells(line)[0] == header:
             rows = []
@@ -268,7 +259,7 @@ def _table(header: str) -> list[list[str]]:
                     break
                 rows.append(_cells(row))
             return rows
-    raise AssertionError(f"No table headed {header!r} in {SECTION_HEADING}")
+    raise AssertionError(f"No table headed {header!r} in {PAGE.name}")
 
 
 def _unquote(cell: str) -> str:
@@ -379,9 +370,7 @@ def test_settings_reads_are_found() -> None:
 
 def test_every_read_variable_is_in_the_table() -> None:
     missing = settings_variables() - table_rows().keys()
-    assert not missing, (
-        f"Add these to the README's {SECTION_HEADING} table: {sorted(missing)}"
-    )
+    assert not missing, f"Add these to the table in docs/{PAGE.name}: {sorted(missing)}"
 
 
 def test_every_row_is_read() -> None:

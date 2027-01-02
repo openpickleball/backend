@@ -4,7 +4,8 @@
 class. gunicorn's own records (boot, worker starts and exits, errors) go
 through ``config.logging.JsonFormatter`` to stdout instead of plain text
 to stderr. The access log is left as gunicorn has it: off unless asked
-for, and then in its own format (the README's client IP check reads it).
+for, and then in its own format (the client IP check in
+docs/deployment.md reads it).
 The error log also drops query strings, since gunicorn logs
 raw request URIs ("Error handling request <uri>"). Its "Invalid request"
 line quotes what the client sent, so it keeps only the exception's class.

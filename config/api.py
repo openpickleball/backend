@@ -877,7 +877,7 @@ def _document_errors(
 
 
 # The release version, the tag without its "v" (#914). It is written once, in
-# pyproject.toml, and raised only for a release (README, "Releases and
+# pyproject.toml, and raised only for a release (docs/deployment.md, "Releases and
 # deploys"). The project is never installed as a package, so there is no
 # package metadata to read. A missing version stops the app from starting.
 RELEASE_VERSION: str = tomllib.loads(

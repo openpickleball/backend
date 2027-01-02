@@ -6,7 +6,7 @@ name: Deploy
 # reviewer of the production environment, pins every backend component
 # of the live app spec to the image's digest, applies it, waits for the
 # deployment, and checks the API answers. To roll back, run this workflow
-# by hand from an earlier tag (README, "Releases and deploys"). A run by
+# by hand from an earlier tag (docs/deployment.md, "Releases and deploys"). A run by
 # hand from a branch deploys nothing.
 #
 # A tag runs this file as it is at the tagged commit, so a tag ruleset
@@ -141,7 +141,7 @@ jobs:
     name: deploy to production
     needs: image
     # Required reviewers approve here; its deployment rule allows only
-    # v* tags (README, "Environment variables").
+    # v* tags (docs/environment-variables.md, "Environment variables").
     environment: production
     # One deploy at a time, and none is cancelled midway. Set here, not on
     # the workflow, so a run that deploys nothing never takes the slot.

@@ -54,7 +54,7 @@ Expect `['default'] False`. Managed Valkey accepts TLS connections only.
 Three database users, none a superuser:
 
 - `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`), set on the `migrate` job alone, so web, worker, and beat never hold its credentials.
-- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, README, "Before the first deploy") connects as `open_app`.
+- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, docs/deployment.md, "Before the first deploy") connects as `open_app`.
 - `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup team's job connects as it, straight to the database, never through the pool.
 
 Set them up once, in this order:
