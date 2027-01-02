@@ -16,7 +16,7 @@
 # the root .dockerignore lets scripts/offsite_backup.py through and nothing
 # else from scripts/.
 
-FROM postgres:18-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+FROM postgres:18-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates python3 \
