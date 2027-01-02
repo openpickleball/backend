@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-19
 - Updated: 2026-12-19 (accepted by the owner; nothing below is built yet)
-- Updated: 2026-12-29 (openpickleball/clients#13: a maintainer starts the client release by hand with each backend release, and the daily run is the backup. The client run is approved once the deploy is live. The steps are in the README, "Releases and deploys")
+- Updated: 2026-12-29 (openpickleball/clients#13: a maintainer starts the client release by hand with each backend release, and the daily run is the backup. The client run is approved once the deploy is live. The steps are in docs/deployment.md, "Releases and deploys")
 - Updated: 2026-12-30 (#914: from v0.4.0, the document's `info.version` is the same number as the tag)
 
 This answers the decision part of issue #523. It builds on [ADR 0005](0005-api-versioning-and-error-format.md) (one error shape, stable operation IDs), [ADR 0121](0121-partner-api-versioning-and-deprecation.md) (the partner contract), [ADR 0120](0120-github-attestations-for-release-assets.md) (the signed release document), and [ADR 0095](0095-install-the-engine-from-pypi.md) (how the engine is published).

@@ -1,6 +1,6 @@
 # Email sending domain
 
-This page tells a maintainer how to set up the domain OPEN sends email from. It covers the Resend setup, every DNS record, the DMARC rollout, how to check the records, and the app settings. How the app sends email (the outbox, the `email` queue, retries) is in ADR 0016 and the Email section of `README.md`.
+This page tells a maintainer how to set up the domain OPEN sends email from. It covers the Resend setup, every DNS record, the DMARC rollout, how to check the records, and the app settings. How the app sends email (the outbox, the `email` queue, retries) is in ADR 0016 and [Email](development.md#email).
 
 ## Sending domain
 

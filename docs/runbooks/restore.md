@@ -107,7 +107,7 @@ Expect it to finish and print counts. Run it only against a throwaway database, 
 
 Only when production's own cluster is lost or wrong. This changes production: do it with a second maintainer.
 
-1. Stop writes: scale `web`, `worker`, and `beat` to zero in the live spec (README, "Releases and deploys", says how to change the live spec).
+1. Stop writes: scale `web`, `worker`, and `beat` to zero in the live spec (docs/deployment.md, "Releases and deploys", says how to change the live spec).
 2. On the restored cluster: make `open` own the database and tables, recreate `open_app` and the pool `open-pool` for it, run the app user's grants file, and set the trusted sources (`docs/runbooks/data-store-access.md`, sections 1, 3, and 4). Only when the off-platform copy is on, also recreate `open_backup` and run the backup grants file.
 3. In the live spec, point the `pg` database component at the restored cluster (its `cluster_name`), or set the `migrate` job's `DIRECT_DATABASE_URL` to its own connection string. Either way, set the secret `DATABASE_URL` to the restored cluster's pool connection string: it is not bound, so it still names the old pool. Keep `FIELD_ENCRYPTION_KEYS` the keys the backup was taken with. If you changed `cluster_name`, follow [Off-platform backup setup](offsite-backup-setup.md), "When production's cluster changes", for the repository's copy.
 4. Deploy. `migrate` applies any migration newer than the backup. Check `/api/v1/health/ready` and the Operations page.

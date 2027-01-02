@@ -75,7 +75,7 @@ The tests never contact Google and need no credentials.
 ## Turn it on in production
 
 1. In the live app spec, add the three variables at app level, scope `RUN_TIME`, with `GOOGLE_SECRET` as an encrypted secret. Apply them in one change, since settings refuse a half-set provider. To do it in two steps, set both credentials first and `GOOGLE_LOGIN_ENABLED=true` last.
-2. Check that `.do/production.yaml` still matches: it holds the flag and the client id with their values, and `GOOGLE_SECRET` as a secret with no value. The deploy workflow uses the live spec, not this file (see [App Platform](../README.md#app-platform)). `config/tests/test_app_spec.py` pins the values, so change a new client id in both.
+2. Check that `.do/production.yaml` still matches: it holds the flag and the client id with their values, and `GOOGLE_SECRET` as a secret with no value. The deploy workflow uses the live spec, not this file (see [App Platform](deployment.md#app-platform)). `config/tests/test_app_spec.py` pins the values, so change a new client id in both.
 3. Check `https://app.openpb.org/_allauth/browser/v1/config`: the list of providers names `google`.
 4. Try a sign-up, a sign-in, and a cancelled sign-in. A sign-in that completes also shows that Google accepted the PKCE exchange.
 
@@ -185,8 +185,8 @@ Create a separate test app, so the production secret is on no developer's machin
 
 1. In the live app spec, add the three variables at app level, scope `RUN_TIME`, with `FACEBOOK_SECRET` as an encrypted secret. Apply them in one change, or set both credentials first and `FACEBOOK_LOGIN_ENABLED=true` last.
 2. Bring `.do/production.yaml` in line in a pull request: the flag and the App ID with their values, and `FACEBOOK_SECRET` declared as a secret with no value. In the same pull request, change:
-   - The Production column of the three rows in the README's table.
-   - The two lists of secrets set in the console: the comment at the top of `.do/production.yaml`, and the README paragraph that starts "The spec holds no secret values".
+   - The Production column of the three rows in `docs/environment-variables.md`.
+   - The two lists of secrets set in the console: the comment at the top of `.do/production.yaml`, and the paragraph in `docs/deployment.md` that starts "The spec holds no secret values".
    - `config/tests/test_app_spec.py`: the flag and the App ID in `LITERALS`, `FACEBOOK_SECRET` in `SECRETS`, and a made-up `FACEBOOK_SECRET` in `_bound_env`.
    - The test that keeps Facebook out of the file: remove `test_the_production_spec_does_not_turn_facebook_on` from `apps/accounts/tests/test_social_facebook.py`.
 3. Check `https://app.openpb.org/_allauth/browser/v1/config`: the list of providers names `facebook`.

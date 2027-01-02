@@ -109,7 +109,7 @@ def test_bad_web_concurrency_fails_naming_the_variable(
 
 # Logging (#66, ADR 0076): gunicorn's own records are JSON lines on
 # stdout, with the formatter the app uses. There is no access log unless
-# one is asked for (README, the client IP check), and that one keeps
+# one is asked for (docs/deployment.md, the client IP check), and that one keeps
 # gunicorn's format, which the check reads.
 
 

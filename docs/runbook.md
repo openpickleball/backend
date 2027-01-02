@@ -92,11 +92,11 @@ The page is down when OPEN is down. The status page, the App Platform alerts, an
 App Platform alerts (`.do/production.yaml`, ADR 0088):
 
 - `DEPLOYMENT_FAILED`: a deploy did not go live. Read the deploy's logs on the Activity tab, then see [Roll back a deploy](#roll-back-a-deploy).
-- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider (README, [Domains](../README.md#domains)).
+- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider ([Domains](deployment.md#domains)).
 - `CPU_UTILIZATION` or `MEM_UTILIZATION` above 80% for five minutes on `web`, `worker`, or `beat`: check that component's Insights and runtime logs (step 2). Memory that climbs and stays high is the usual cause of a restart.
 - `RESTART_COUNT` above 0.5 in five minutes (at least one restart): the component restarted. On `web` that can be a failed liveness check. On any component it can be an out-of-memory kill. Repeated restarts mean a loop.
 
-The alerts go to the destinations the owner set with doctl (README, [After the app exists](../README.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: Sentry reports it. Keep the alert on the `worker-heartbeat` cron monitor and the one for new issues, and check the Operations page after each deploy.
+The alerts go to the destinations the owner set with doctl ([After the app exists](deployment.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: Sentry reports it. Keep the alert on the `worker-heartbeat` cron monitor and the one for new issues, and check the Operations page after each deploy.
 
 Database alerts are DigitalOcean Insights alert rules, not part of the app spec, so they are not in the repository. They were created on 2026-12-08. Each rule sends to one email notification channel, `open-maintainers-email`, which holds the same maintainer address as the app alerts. The address is set only in DigitalOcean, never in the repository.
 
@@ -133,7 +133,7 @@ Before you turn it on:
 2. In Sentry's organization settings, the Data Processing Addendum is accepted, the pay-as-you-go budget is zero, and the members list names only the people who should read the logs.
 3. The published Privacy Policy says that logs go to Sentry.
 4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. If the two differ, a deploy failed: stop, roll back or fix forward first ([Roll back a deploy](#roll-back-a-deploy)), and start this list again.
-5. It is not the backup window (README, [Releases and deploys](../README.md#releases-and-deploys)).
+5. It is not the backup window ([Releases and deploys](deployment.md#releases-and-deploys)).
 6. Frontend `main` is fit to ship: the change also rebuilds the PWA from its head.
 7. Save any runtime logs that you still need. The change starts a deployment, and the logs from before it are gone.
 
@@ -150,11 +150,11 @@ curl -sS -o /dev/null -D - https://api.openpb.org/api/v1/no-such-path
 4. Search for `task_name:config.heartbeat`. The worker logs one "succeeded" line every 5 minutes.
 5. Search for the text `Sending due task`. Those lines come from beat.
 6. After the next deployment, search for the same request ID again. The line is still there. If that deployment is more than 7 days away, make a new request just before it and search for that one.
-7. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the README's table of environment variables, adds it to `LITERALS` in `config/tests/test_app_spec.py`, and updates the sentences that say the logs are off until the pilot opens (README, this runbook, `docs/adr/README.md`, and `.claude/rules/settings.md`).
+7. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the table in `docs/environment-variables.md`, adds it to `LITERALS` in `config/tests/test_app_spec.py`, and updates the sentences that say the logs are off until the pilot opens (README, this runbook, `docs/adr/README.md`, and `.claude/rules/settings.md`).
 
 After a week, open Stats & Usage in Sentry and look at Logs. Multiply the week's volume by 4.3 and compare it with the 5 GB a month that are included. The estimate before real traffic is about 0.4 GB a month. Past the included amount, Sentry drops logs. If the month would be over about 4 GB, turn the logs off and find out which lines are so many.
 
-To turn it off, first save the runtime logs you still need: this starts a deployment too, and the earlier logs are gone. Then set `SENTRY_ENABLE_LOGS` to `false` in the console. If the digests of step 4 above differ, do not use the console: roll back or fix forward first, then set it there. If it cannot wait, set it through the README's "A spec change" instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": this change also takes production back to that release. What was already sent stays in Sentry until its 30 days end. If it stays off for good, undo the changes of step 7 in a pull request, and say in the same places that the logs are off.
+To turn it off, first save the runtime logs you still need: this starts a deployment too, and the earlier logs are gone. Then set `SENTRY_ENABLE_LOGS` to `false` in the console. If the digests of step 4 above differ, do not use the console: roll back or fix forward first, then set it there. If it cannot wait, set it through "A spec change" in `docs/deployment.md` instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": this change also takes production back to that release. What was already sent stays in Sentry until its 30 days end. If it stays off for good, undo the changes of step 7 in a pull request, and say in the same places that the logs are off.
 
 If a log holds something private, save the runtime logs first: they are evidence, and turning the logs off deletes them. Then turn the logs off and follow [incident response](security/incident-response.md).
 
@@ -181,7 +181,7 @@ When the backup's cron monitor (the check on Healthchecks.io) alerts, the off-pl
 
 ### Roll back a deploy
 
-What a failed Deploy run means depends on where it failed (README, [Releases and deploys](../README.md#releases-and-deploys)):
+What a failed Deploy run means depends on where it failed ([Releases and deploys](deployment.md#releases-and-deploys)):
 
 - The deployment ended `ERROR` (a failed `migrate`) or `CANCELED`: the previous version keeps serving, but the live spec names the failed image, so any later deployment would ship it without approval. Roll back with Deploy from the previous tag, or fix forward, before anything else redeploys.
 - The deployment ended `SUPERSEDED`: a newer deployment took over. Check the Activity tab for what is live.
@@ -189,7 +189,7 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
 
-A rollback to a release before #956 (ADR 0183), v0.3.0 included, sends logs to Sentry with less scrubbing while `SENTRY_ENABLE_LOGS` is on. So set it to `false` first, and turn it on again after rolling forward ([Turn on Sentry logs](#turn-on-sentry-logs)). Changing it starts its own deployment, of the image that the live spec names. After a failed deploy, that can be the failed image. Then set it through the README's "A spec change" instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": a rollback keeps the variables. When that deployment is live, run Deploy from the earlier tag as usual.
+A rollback to a release before #956 (ADR 0183), v0.3.0 included, sends logs to Sentry with less scrubbing while `SENTRY_ENABLE_LOGS` is on. So set it to `false` first, and turn it on again after rolling forward ([Turn on Sentry logs](#turn-on-sentry-logs)). Changing it starts its own deployment, of the image that the live spec names. After a failed deploy, that can be the failed image. Then set it through "A spec change" in `docs/deployment.md` instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": a rollback keeps the variables. When that deployment is live, run Deploy from the earlier tag as usual.
 
 A rollback to a release before #674 (ADR 0064) breaks Organizer verification requests until a release with #674 runs again. The old release still expects a column that migration `clubs.0017` dropped, so every query that loads or adds a request fails:
 
@@ -264,7 +264,7 @@ After it is live:
 2. Run the recompute for parameter set `v2`, also when no match has counted: follow [The release with parameter set `v2`](engine.md#the-release-with-parameter-set-v2). When ratings are stored, match predictions and score simulations answer 503 until it is done.
 3. Merge openpickleball/frontend#986 right away, which publishes the Privacy Policy and the Terms. Once openpb.org shows both new pages, run the "Agreement versions" workflow on `main`.
 4. Check one picture, one match prediction, and the next rating email run (23:20 UTC).
-5. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (README, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
+5. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (docs/deployment.md, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
 
 To undo it, see "Roll back a deploy" above.
 
@@ -383,7 +383,7 @@ A check that runs every 15 minutes opened it because the matches a partner appli
 
 The Delivery tab of the Operations page shows a warning from the same number of emails as the log line below. Its "Email budget" part has the count of the day, taken once an hour.
 
-The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Each of the two lines also sends a Sentry event: see [Email limit alerts](#email-limit-alerts). Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day, and "Rating change emails deferred: N accounts waiting" the same for the daily rating change emails (ADR 0145); nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` and `EMAIL_MONTHLY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change their Production column in the README's settings table to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests and rating change emails wait until it is back.
+The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Each of the two lines also sends a Sentry event: see [Email limit alerts](#email-limit-alerts). Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day, and "Rating change emails deferred: N accounts waiting" the same for the daily rating change emails (ADR 0145); nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` and `EMAIL_MONTHLY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change their Production column in the table in `docs/environment-variables.md` to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests and rating change emails wait until it is back.
 
 ### Email limit alerts
 
@@ -536,17 +536,17 @@ The command names an Account only by a number. It is the number in the address o
 To turn it on:
 
 1. Open the admin with a passkey, and keep that page open until the end.
-2. Set `ADMIN_REQUIRE_PASSKEY=true` in the live app's variables, as in the README's "A spec change" ([Releases and deploys](../README.md#releases-and-deploys)). This starts a deploy.
+2. Set `ADMIN_REQUIRE_PASSKEY=true` in the live app's variables, as in "A spec change" in `docs/deployment.md` ([Releases and deploys](deployment.md#releases-and-deploys)). This starts a deploy.
 3. In a private window, open the admin's login page and enter your email and password. The page must then ask for the passkey, and never for a code. Use the passkey. The admin must open. If it does not, turn the setting off as described below.
 4. Run the command again. It must say `ADMIN_REQUIRE_PASSKEY: on`.
-5. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the README's table of environment variables, and adds it to `LITERALS` in `config/tests/test_app_spec.py`. The tests fail without both. The Deploy workflow does not read `.do/production.yaml`, but the two should agree, so the next person who compares them is not misled.
+5. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the table in `docs/environment-variables.md`, and adds it to `LITERALS` in `config/tests/test_app_spec.py`. The tests fail without both. The Deploy workflow does not read `.do/production.yaml`, but the two should agree, so the next person who compares them is not misled.
 
-To turn it off, for example when nobody can open the admin, the quickest way is the App Platform console. It needs only access to the hosting account. The README's way also needs `doctl`, a checkout, and the image digest from the last successful Deploy run's summary.
+To turn it off, for example when nobody can open the admin, the quickest way is the App Platform console. It needs only access to the hosting account. The way in `docs/deployment.md` also needs `doctl`, a checkout, and the image digest from the last successful Deploy run's summary.
 
-1. Compare the image digest in the live app's spec with the one in the summary of the last successful Deploy run. A change in the console deploys the spec as it is, so it must not name a release that failed or that nobody approved. If the two are the same, go on. If not, use the README's "A spec change" instead of step 2, with the digest from that summary and the corrected variable together. Skip its "roll back first": a rollback keeps the variables.
+1. Compare the image digest in the live app's spec with the one in the summary of the last successful Deploy run. A change in the console deploys the spec as it is, so it must not name a release that failed or that nobody approved. If the two are the same, go on. If not, use "A spec change" in `docs/deployment.md` instead of step 2, with the digest from that summary and the corrected variable together. Skip its "roll back first": a rollback keeps the variables.
 2. Edit the app's environment variables: set `ADMIN_REQUIRE_PASSKEY` to `false`, or remove it. If the app does not start because `ADMIN_WEBAUTHN_ORIGIN` was changed, correct that one too. Change nothing else. Saving starts a deployment.
 3. When the deployment is live, a code opens the admin again for staff with an authenticator app.
-4. If the variable is in `.do/production.yaml`, take it out again in a pull request, with the README row and `LITERALS`.
+4. If the variable is in `.do/production.yaml`, take it out again in a pull request, with its row in `docs/environment-variables.md` and `LITERALS`.
 
 Staff whose only method is a lost passkey still need [the steps above](#a-staff-member-lost-their-two-factor-method).
 
@@ -688,7 +688,7 @@ The Requests tab of the staff Operations page links here when many requests end 
 
 1. Look at "Server errors by area" and at "Most server errors" on the tab: they name the area and the operation. In the second one, "other" is an address outside the API, such as the admin. It leaves out the sign-in area, so for an error there go to step 2.
 2. Open the newest issues in Sentry (step 3), or search the web's log for the errors and their request IDs (step 2).
-3. If they began at a release line in the charts, deploy the release before it: see the README, "Releases and deploys".
+3. If they began at a release line in the charts, deploy the release before it: see docs/deployment.md, "Releases and deploys".
 4. If Postgres or Valkey is down, start with [Common causes](#common-causes).
 
 **The web processes are full.** Each process handles one request at a time. When all are busy, the next request waits, and players see a slow app. "Most requests at once" shows how many were in use, and of how many.
@@ -745,7 +745,7 @@ Never delete rows by hand to make room. The match ledger and the audit log are a
 - Readiness fails on `database` with `QueryCanceled` in the log: the check's query ran past its 2 second bound (ADR 0088), so Postgres is up but slow. Check the cluster's CPU, connections, and long-running queries.
 - The app does not start, and the log names `DATABASE_URL`, `DIRECT_DATABASE_URL`, or `REDIS_URL` with "does not require TLS", "does not use TLS", or "has no password": the URL lost its `sslmode=require`, its `rediss://`, or its password (ADR 0087). Check the variable in the App Platform console; the bound values meet the rules. `DIRECT_DATABASE_URL` is set on the `migrate` job only, so its errors appear in that job's log and fail the deploy.
 - The app does not start, and the log names `DATABASE_URL` or `DIRECT_DATABASE_URL` with "sets host" (or `hostaddr`, `service`) or "query option whose name is not a plain lowercase option name": the URL's query reroutes the connection or has a padded option name (ADR 0087). Remove it from the query.
-- The `migrate` job fails, and the log says `DATABASE_POOLED` is on but `DIRECT_DATABASE_URL` is empty: the job lost its `DIRECT_DATABASE_URL`, so it would have migrated through the pool (#103). Set it on the `migrate` job as `${pg.DATABASE_URL}` (README, "App Platform"), then deploy again. In a web console, which has no `DIRECT_DATABASE_URL`, the read-only `migrate --check` and `migrate --plan` are refused the same way: add `--database default`.
+- The `migrate` job fails, and the log says `DATABASE_POOLED` is on but `DIRECT_DATABASE_URL` is empty: the job lost its `DIRECT_DATABASE_URL`, so it would have migrated through the pool (#103). Set it on the `migrate` job as `${pg.DATABASE_URL}` (docs/deployment.md, "App Platform"), then deploy again. In a web console, which has no `DIRECT_DATABASE_URL`, the read-only `migrate --check` and `migrate --plan` are refused the same way: add `--database default`.
 - The app does not start, and the log says `DATABASE_POOLED` is false but `DIRECT_DATABASE_URL` is set: the two contradict each other (ADR 0038). Set `DATABASE_POOLED` to `true` or leave it empty.
 - The app does not start, and the log says to unset `PGHOSTADDR`, `PGSERVICE`, or `PGSERVICEFILE`: one of libpq's variables is set, which could reroute the connection (ADR 0087). Remove it from the environment.
 - Requests fail with `permission denied for table`: most likely the grants file has not been run (or not since the first migrate), it was run by a role other than the database's owner `open` (it now refuses that), or a table was created by a role other than `open`, so `open`'s default privileges did not cover it. See [Data store access](runbooks/data-store-access.md), section 3.

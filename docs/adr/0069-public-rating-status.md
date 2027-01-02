@@ -27,4 +27,4 @@ The staff Operations page (ADR 0066) already finds the oldest counted Match the 
 - A live update that changes nothing (a Match that no longer counts, or one sent to a replay) can create the snapshot row empty, so on a new database `last_rating_update_at` can name a time with no rating change, and Matches recorded before it are not seen as pending.
 - A Match is dated by when it was recorded, not when it was confirmed, as on the Operations page. A Match confirmed long after it was recorded can show `delayed` for the seconds before its live update commits.
 - The threshold must stay above a replay's normal wait (`RATING_REPLAY_DELAY_SECONDS` plus the 15-minute beat interval), or a busy but working pipeline shows `delayed`.
-- This is the API's first public operation. Like any public operation, it goes live only after the client IP header check (README, "Check the client IP header") passes on production.
+- This is the API's first public operation. Like any public operation, it goes live only after the client IP header check (docs/deployment.md, "Check the client IP header") passes on production.

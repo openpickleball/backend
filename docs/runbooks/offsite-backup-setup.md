@@ -19,7 +19,7 @@ Never paste a password, a key, a connection string, an address, or an id into an
 | Cron monitor | Healthchecks.io, free plan (20 checks) | $0.00 |
 | Total | | $9.00 |
 
-With production's app at about $45 a month, all hosting comes to about $54 a month. Prices are from README, "Monthly cost". The backup does not use Sentry for its monitor: production's `worker-heartbeat` takes the one cron monitor in Sentry's free plan (ADR 0169). The throwaway cluster for the drill (step 11) is billed by the hour while it exists, a few cents for a drill of a few hours; delete it when the drill is done.
+With production's app at about $45 a month, all hosting comes to about $54 a month. Prices are from docs/deployment.md, "Monthly cost". The backup does not use Sentry for its monitor: production's `worker-heartbeat` takes the one cron monitor in Sentry's free plan (ADR 0169). The throwaway cluster for the drill (step 11) is billed by the hour while it exists, a few cents for a drill of a few hours; delete it when the drill is done.
 
 ## 1. The backup team
 
