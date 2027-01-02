@@ -99,7 +99,8 @@ def list_linked_apps(request: HttpRequest) -> list[LinkedAppOut]:
 
 
 @linked_apps_router.delete(
-    "/linked-apps/{client_id}",
+    # A path: an AI assistant's client id can be a web address (#943).
+    "/linked-apps/{path:client_id}",
     response={204: None, 404: ErrorResponse},
     operation_id="revoke_linked_app",
 )

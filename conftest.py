@@ -64,6 +64,8 @@ from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
 from apps.operations.tests.history import empty_the_tables
+from apps.partners import client_documents
+from apps.partners.tests.client_document_host import FakeDocumentHost
 from apps.partners.views import RevokeTokenView, TokenView
 from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
@@ -409,6 +411,17 @@ def webhook_receiver(monkeypatch: pytest.MonkeyPatch) -> FakeReceiver:
     receiver = FakeReceiver()
     monkeypatch.setattr(webhook_delivery, "_post", receiver.post)
     return receiver
+
+
+@pytest.fixture(autouse=True)
+def client_document_host(monkeypatch: pytest.MonkeyPatch) -> FakeDocumentHost:
+    """Every host of a client ID metadata document, replaced for every test
+    (#943). No test reads one over the network. An address answers only what
+    a test publishes there (``client_document_host.publish``).
+    """
+    host = FakeDocumentHost()
+    monkeypatch.setattr(client_documents, "_get", host.get)
+    return host
 
 
 @pytest.fixture(autouse=True)

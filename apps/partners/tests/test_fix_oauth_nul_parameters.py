@@ -14,6 +14,7 @@ from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
 from apps.partners.models import LinkRequest, PartnerApplication
+from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.partners.tests.assistant_flow import (
     REVOKE_URL,
     AccessToken,
@@ -73,6 +74,8 @@ def _forms(kind: str, application: PartnerApplication) -> dict[str, dict[str, st
     client = {"client_id": application.client_id}
     if kind == "platform":
         client["client_secret"] = LINKING_SECRET
+    else:
+        client["resource"] = ASSISTANT_RESOURCE
     return {
         "authorization_code": {
             **client,

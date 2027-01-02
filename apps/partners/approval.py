@@ -130,6 +130,22 @@ confidential one. Nothing but an assistant is ever approved with no Scope
 Set, and an assistant never gets the direct submission approval, which
 needs ``matches:write``.
 
+``read_client_document`` (#943) gives an assistant the client id and the
+return addresses of its client ID metadata document
+(``apps.partners.client_documents``), under the same reason and actor
+rules. Only this call reads one, before its transaction. The address may be
+set or changed only before any approval and while the production access
+request is open, because the owner's own operations cannot name a client id
+that is a web address. The return addresses are written only while no
+review relies on them: no first production approval, and no Log in with
+OPEN approval or pending first one. Otherwise a document that changed is
+refused and nothing changes: a moderator withdraws Log in with OPEN, reads
+it again, and it is approved again. It records one
+``oauth_app.client_document`` event with ``client_id`` and
+``redirect_uris``, and nothing when the document says what is stored. An
+application with one stays an assistant. Rejecting one that was never
+approved gives it a generated client id again.
+
 An app review (#560, ADR 0128, ``apps.partners.reviews``) is cleared with
 ``clear_application_review``, under the same reason and actor rules, with
 one ``application_review.close`` event. Revocation, ``withdraw_direct``,
@@ -162,6 +178,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from oauth2_provider.generators import generate_client_id
 from oauth2_provider.models import (
     get_access_token_model,
     get_device_grant_model,
@@ -183,6 +200,12 @@ from apps.clubs.notices import (
     subject_told,
 )
 from apps.clubs.self_service import _is_admin
+from apps.partners.client_documents import (
+    DocumentRefused,
+    address_problem,
+    is_document_address,
+    read_document,
+)
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
     ASSISTANT_FIELDS,
@@ -225,6 +248,7 @@ __all__ = [
     "is_platform",
     "linking_problem",
     "may_review_application",
+    "read_client_document",
     "reject_application",
     "review_version",
     "revoke_account_tokens",
@@ -290,6 +314,9 @@ _DIRECT_FIRST_FIELDS = ["direct_first_approved_at", "direct_first_approved_by"]
 # What marking an application an AI assistant writes (#942), and the only
 # fields its event holds.
 _ASSISTANT_SNAPSHOT_FIELDS = [*ASSISTANT_FIELDS, "client_type", "requested_scope_set"]
+# What reading a client ID metadata document writes (#943), and the only
+# fields its event holds.
+_DOCUMENT_FIELDS = ["client_id", "redirect_uris"]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
 # A revocation also clears the Log in with OPEN approval, so its event
@@ -388,6 +415,27 @@ ASSISTANT_SETTLED = (
 ASSISTANT_PENDING = (
     "Whether an application is an AI assistant cannot change while its first "
     "approval is pending. Reject it first."
+)
+ASSISTANT_HAS_DOCUMENT = (
+    "This application's client id is the address of its client ID metadata "
+    "document, which only an AI assistant has."
+)
+DOCUMENT_NOT_ASSISTANT = (
+    "Only an AI assistant has a client ID metadata document. Mark it as one first."
+)
+DOCUMENT_NO_ADDRESS = (
+    "Give the address of its client ID metadata document: it has none yet."
+)
+DOCUMENT_ADDRESS_SETTLED = (
+    "The address of the client ID metadata document cannot be set or changed "
+    "once the application has an approval, a first one included."
+)
+DOCUMENT_ADDRESS_TAKEN = "Another application has this address as its client id."
+DOCUMENT_CHANGED = (
+    "The document lists other return addresses than the approved ones. Nothing "
+    "was changed. To use them, complete a pending production approval, "
+    "withdraw Log in with OPEN (which ends its players' tokens), read the "
+    "document again, and approve Log in with OPEN again."
 )
 CHANGED_SINCE_REVIEW = (
     "The application changed after your page loaded. Reload the page and "
@@ -655,7 +703,11 @@ def reject_application(
     clearing any pending first approval and closing an open production
     access request, and record ``oauth_app.reject``.
 
-    The owner may ask again. Refused for a revoked application, and for
+    The owner may ask again. So an AI assistant that was never approved and
+    whose client id is the address of its client ID metadata document gets a
+    new generated one (#943): the owner's operations cannot ask for a client
+    id that is a web address, and the address would stay taken. The event
+    then holds ``client_id`` before and after. Refused for a revoked application, and for
     an approved one with no pending first approval and no open request
     (suspend or revoke it instead). Always records the rejection, which
     is the decision.
@@ -680,8 +732,17 @@ def reject_application(
             _clear_first(locked)
             locked.production_requested_at = None
             locked.save(update_fields=[*_FIRST_FIELDS, *REQUEST_FIELDS])
-        _record(AuditAction.OAUTH_APP_REJECT, locked, account, before, reason)
+        changed: dict[str, str] = {}
+        if locked.approved_at is None and is_document_address(locked.client_id):
+            before["client_id"] = locked.client_id
+            locked.client_id = generate_client_id()
+            locked.save(update_fields=["client_id"])
+            changed["client_id"] = locked.client_id
+        _record(
+            AuditAction.OAUTH_APP_REJECT, locked, account, before, reason, **changed
+        )
     _copy(locked, application)
+    application.client_id = locked.client_id
     return True
 
 
@@ -929,6 +990,8 @@ def set_assistant(
             raise ApprovalRefused(ASSISTANT_PENDING)
         if locked.is_assistant == assistant:
             return False
+        if is_document_address(locked.client_id):
+            raise ApprovalRefused(ASSISTANT_HAS_DOCUMENT)
         before = snapshot(locked, _ASSISTANT_SNAPSHOT_FIELDS)
         locked.is_assistant = assistant
         locked.client_type = (
@@ -950,6 +1013,109 @@ def set_assistant(
         setattr(application, name, getattr(locked, name))
     _copy(locked, application)
     return True
+
+
+def read_client_document(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    address: str,
+    reason: str,
+) -> bool:
+    """Read an AI assistant's client ID metadata document at ``address``, or
+    at the one it has when ``address`` is blank, and store its address as
+    the client id and its return addresses (#943, ADR 0159). False,
+    recording nothing, when it says what is stored.
+
+    Call it with no transaction open: it waits for another host. The actor
+    and the state are checked before the document is read, and again under
+    the lock. See the module docstring."""
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    seen = PartnerApplication.objects.get(pk=application.pk)
+    if _conflicts(seen, account):
+        raise NotAllowedToReview(CONFLICT)
+    wanted = address.strip() or seen.client_id
+    if not is_document_address(wanted) and not address.strip():
+        # Its state first: an application that can have none needs no address.
+        raise ApprovalRefused(
+            _document_problem(seen, seen.client_id) or DOCUMENT_NO_ADDRESS
+        )
+    problem = address_problem(wanted) or _document_problem(seen, wanted)
+    if problem is not None:
+        raise ApprovalRefused(problem)
+    try:
+        uris = read_document(wanted)
+    except DocumentRefused as refused:
+        raise ApprovalRefused(str(refused)) from None
+    with transaction.atomic():
+        locked = _lock(application, account)
+        if locked.client_id != seen.client_id:
+            raise ApprovalRefused(CHANGED_SINCE_REVIEW)
+        problem = _document_problem(locked, wanted)
+        if problem is not None:
+            raise ApprovalRefused(problem)
+        same_addresses = set(locked.redirect_uris.split()) == set(uris)
+        if same_addresses and locked.client_id == wanted:
+            return False
+        if not same_addresses and _addresses_reviewed(locked):
+            raise ApprovalRefused(DOCUMENT_CHANGED)
+        before = snapshot(locked, _DOCUMENT_FIELDS)
+        locked.client_id = wanted
+        if not same_addresses:
+            locked.redirect_uris = " ".join(uris)
+        try:
+            with transaction.atomic():
+                locked.save(update_fields=_DOCUMENT_FIELDS)
+        except IntegrityError:
+            # Another application got this client id since the check.
+            raise ApprovalRefused(DOCUMENT_ADDRESS_TAKEN) from None
+        record_event(
+            action=AuditAction.OAUTH_APP_CLIENT_DOCUMENT,
+            target=locked,
+            actor=account,
+            before=before,
+            after=snapshot(locked, _DOCUMENT_FIELDS),
+            reason=reason,
+        )
+    for name in _DOCUMENT_FIELDS:
+        setattr(application, name, getattr(locked, name))
+    return True
+
+
+def _document_problem(application: PartnerApplication, address: str) -> str | None:
+    """Why ``application`` may not get the client ID metadata document at
+    ``address`` now, as fixed text, or None. Reads only."""
+    if application.revoked_at is not None:
+        return REVOKED
+    if not application.is_assistant:
+        return DOCUMENT_NOT_ASSISTANT
+    if address == application.client_id:
+        return None
+    if application.approved_at is not None or application.first_approved_at is not None:
+        return DOCUMENT_ADDRESS_SETTLED
+    if application.production_requested_at is None:
+        return NO_REQUEST
+    return DOCUMENT_ADDRESS_TAKEN if _address_taken(application, address) else None
+
+
+def _address_taken(application: PartnerApplication, address: str) -> bool:
+    return (
+        PartnerApplication.objects.filter(client_id=address)
+        .exclude(pk=application.pk)
+        .exists()
+    )
+
+
+def _addresses_reviewed(application: PartnerApplication) -> bool:
+    """Whether a review relies on the return addresses: a pending first
+    production approval, or a Log in with OPEN approval or a pending first
+    one."""
+    return (
+        application.first_approved_at is not None
+        or application.linking_approved_at is not None
+        or application.linking_first_approved_at is not None
+    )
 
 
 def set_scope_set(

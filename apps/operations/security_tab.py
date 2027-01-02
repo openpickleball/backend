@@ -65,6 +65,8 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "account": "Requests of a signed-in player",
         "partner": "Partner requests",
         "oauth": "Token, revoke, and authorize endpoints",
+        "oauth_assistant": "Tokens of one AI assistant",
+        "oauth_assistant_player": "Token requests of one player's AI assistant",
         "embed_card": "Rating card",
         "status_email": "Public status of emails",
         "status_webhooks": "Public status of webhooks",

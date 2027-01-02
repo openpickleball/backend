@@ -153,7 +153,7 @@ def test_a_value_nobody_can_read_gets_the_503_and_then_its_refusal(
     assert post(assistant, url, authorization=authorization, **sent).status_code < 500
 
 
-def test_an_assistants_requests_count_against_the_limit(
+def test_only_a_live_code_or_token_passes_the_address_limit(
     assistant: PartnerApplication, settings: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # One minute for every request, however slow the test.
@@ -163,13 +163,14 @@ def test_an_assistants_requests_count_against_the_limit(
     settings.OAUTH_TOKEN_THROTTLE_PER_MINUTE = 2
     code, verifier = stored_code(assistant)
     _, raw = stored_tokens(assistant)
+    _, kept = stored_tokens(assistant)
     assert exchange(assistant, "made-up", verifier).status_code == 400
     assert post(assistant, REVOKE_URL, token="made-up").status_code == 200
     before = live_tokens(assistant)
 
     refused = [
-        exchange(assistant, code, verifier),
-        refresh(assistant, raw),
+        exchange(assistant, "made-up", verifier),
+        refresh(assistant, "made-up"),
         post(assistant, REVOKE_URL, token=raw),
         Client().get(authorize_url(assistant, scope=SCOPE)),
     ]
@@ -177,3 +178,6 @@ def test_an_assistants_requests_count_against_the_limit(
     assert [response.status_code for response in refused] == [429] * 4
     assert live_tokens(assistant) == before
     assert Grant.objects.count() == 1
+    # A live one is the player's own, whatever the address sent (#943).
+    assert exchange(assistant, code, verifier).status_code == 200
+    assert refresh(assistant, kept).status_code == 200

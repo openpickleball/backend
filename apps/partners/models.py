@@ -586,7 +586,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         """Whether ``uri`` is, as the exact string, one of the registered
         redirect URIs, and django-oauth-toolkit allows it too. Its own
         match (``redirect_uri_allowed``) folds the scheme's and host's
-        case, so Log in with OPEN (#75) checks with this instead."""
+        case, so Log in with OPEN (#75) checks with this instead. An AI
+        assistant's must use https too (#943), as its approval required."""
+        if self.is_assistant and not uri.startswith("https://"):
+            return False
         return uri in self.redirect_uris.split() and bool(
             self.redirect_uri_allowed(uri)
         )
@@ -1203,6 +1206,9 @@ class LinkRequest(models.Model):
     redirect_uri = models.TextField(editable=False)
     # Space separated, as django-oauth-toolkit stores a grant's scopes.
     scope = models.TextField(editable=False)
+    # The resource the code is for (RFC 8707, #943): an AI assistant's
+    # always names OPEN's MCP server. Empty for a platform.
+    resource = models.TextField(blank=True, default="", db_default="", editable=False)
     state = models.CharField(max_length=500, blank=True, editable=False)
     code_challenge = models.CharField(max_length=128, editable=False)
     code_challenge_method = models.CharField(
@@ -1237,7 +1243,9 @@ class LinkConsent(models.Model):
     ``linking_approved_at`` and every requested scope is in ``scope``; then
     the authorize step issues the code with no consent page, after the
     same Account and Player checks, with the application row held ``FOR
-    SHARE``. A consent page whose request was made at or before the
+    SHARE``. An AI assistant's never does (#943): it asks every time, and
+    its row is only for the linked apps list and the data export. A consent
+    page whose request was made at or before the
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion

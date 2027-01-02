@@ -53,6 +53,9 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   the same approval: the Account hold, the row lock, the application
   hold, the Player checks, oauthlib's issuance, and the Audit Event, with
   the coverage read again under the locks. It never writes the consent.
+  An AI assistant's request (#943, ADR 0159) is never approved this way,
+  whatever consent is stored: ``consent_covers`` and the approval each
+  refuse it, so the player is asked every time.
   When the consent no longer covers the request or the Player may not
   link, it returns None and the request stays for the consent page. When
   oauthlib will not redirect at all (the client or the redirect URI is no
@@ -170,8 +173,11 @@ def create_link_request(
     scopes: Sequence[str],
     state: str,
     code_challenge: str,
+    resource: str = "",
 ) -> str:
     """Store a pending request for ``account`` and return its handle.
+    ``resource`` is what an AI assistant named (#943), empty for a
+    platform.
 
     The caller checked every value through oauthlib. Deletes the Account's
     expired requests and, past ``MAX_LINK_REQUESTS_PER_ACCOUNT``, its
@@ -188,6 +194,7 @@ def create_link_request(
             application=application,
             redirect_uri=redirect_uri,
             scope=" ".join(scopes),
+            resource=resource,
             state=state,
             code_challenge=code_challenge,
             code_challenge_method=LINK_REQUEST_PKCE_METHOD,
@@ -296,8 +303,11 @@ def consent_covers(
     """Whether the Account's Link Consent for ``application`` covers
     ``scopes``: given after the application's linking approval as
     ``application`` holds it, and holding every one of them. Never for no
-    scopes. Only a precheck: the approval reads it again under its locks.
+    scopes, and never for an AI assistant, which asks every time (#943).
+    Only a precheck: the approval reads it again under its locks.
     """
+    if application.is_assistant:
+        return False
     return _covers(account.pk, application.pk, application.linking_approved_at, scopes)
 
 
@@ -369,8 +379,11 @@ def _approve(
         if not shared_with_partners(player):
             raise LinkNotAllowed(LINK_NOT_ALLOWED_NOT_SHARED)
         scopes = link.scope.split()
-        if remembered and not _covers(
-            account.pk, link.application_id, approved_at, scopes
+        # An AI assistant asks every time (#943). The mark never changes on
+        # an approved application, so the row read with the request is enough.
+        if remembered and (
+            link.application.is_assistant
+            or not _covers(account.pk, link.application_id, approved_at, scopes)
         ):
             return None
         link.delete()
@@ -478,6 +491,9 @@ def _authorization_response(
         "code_challenge_method": link.code_challenge_method,
         "user": account,
     }
+    if link.resource:
+        # As django-oauth-toolkit stores it on the code (#943).
+        credentials["resource"] = [link.resource]
     try:
         headers, _body, _status = core.server.create_authorization_response(
             uri=request.build_absolute_uri(request.path),

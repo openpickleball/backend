@@ -5,8 +5,9 @@
 - Updated: 2026-12-29 (the owner chose a server OPEN hosts, in one $5 container, instead of a package each player runs. Sign-in, registration, token handling, and distribution are rewritten for it. The owner then accepted the record and its five recommendations. A security review of this design the same day changed sections 1 to 3 and 6 to 8 and added section 12)
 - Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below was built yet)
 - Updated: 2026-12-31 (#942 built the kind of application in section 2, the scope in section 3, and section 1's sign-in with no client secret, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
+- Updated: 2027-01-01 (#943 built the `resource`, `state`, and consent rules of section 1, the reviewed metadata documents of section 2, and the token endpoint's limits of section 7, recorded in [ADR 0188](0188-sign-in-rules-for-ai-assistants.md))
 
-This answers issue #250. The project owner has accepted it, and **only three parts are built** (#942, ADR 0180): the kind of application (section 2), its scope (section 3), and signing in with no client secret (section 1, without its other new rules). No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
+This answers issue #250. The project owner has accepted it, and **only some parts are built**: the kind of application (section 2), its scope (section 3), and signing in with no client secret (#942, ADR 0180), and the sign-in rules, the reviewed metadata documents, and the limits at the token endpoint (#943, ADR 0188). Not built: the email when an assistant connects and what else ends a connection (#944), OPEN's own metadata document (#947), the token exchange (#945), and the server. No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
 ## What the owner decided
 
@@ -57,7 +58,7 @@ This is the flow platforms use today (authorization code with PKCE, `S256` only)
 
 - An assistant would get `players:read` with exactly that one resource, or nothing. OPEN would refuse a request that names no resource, another one, more than one, or any other scope.
 - OPEN would check this at the authorize step, at the code exchange, at each refresh, and at the token exchange in section 3.
-- The checks must be ours. django-oauth-toolkit treats a token with no resource as good anywhere. Our consent step also drops the resource today, and the library then accepts any resource at the token endpoint. So the stored request (`LinkRequest`) must keep it and pass it to the code.
+- The checks must be ours. django-oauth-toolkit treats a token with no resource as good anywhere. When this was written, our consent step also dropped the resource, and the library then accepted any resource at the token endpoint. So the stored request (`LinkRequest`) must keep it and pass it to the code. (Built in #943, ADR 0188.)
 
 **The player is asked every time.** A remembered consent ([ADR 0116](0116-remembered-link-consent.md)) would not skip the page for these clients. Connecting is rare. The page would name the assistant and the address it returns to, and tell the player to allow it only if they just started it in that assistant.
 
@@ -166,7 +167,7 @@ OPEN pays for no AI model: the player's assistant runs it. More transfer is $0.0
 
 ### 7. Keeping it safe
 
-**Request limits that a stranger cannot use up.** Today `/oauth/token/` allows 30 requests a minute and 1,000 a day from one IP address, counted before any check. An assistant's provider sends every player's requests from a few addresses, so it needs a limit of its own. But a client id is public, so anyone could send junk under it and spend that limit.
+**Request limits that a stranger cannot use up.** When this was written, `/oauth/token/` allowed 30 requests a minute and 1,000 a day from one IP address, counted before any check. (Changed in #943, ADR 0188.) An assistant's provider sends every player's requests from a few addresses, so it needs a limit of its own. But a client id is public, so anyone could send junk under it and spend that limit.
 
 - A request counts toward an assistant's limit only after its code or refresh token proves valid. Failures count by IP address.
 - The exchange counts valid tokens by player, and failures apart from them.
@@ -191,7 +192,7 @@ This lowers the risk. It cannot remove it, because the assistant decides what to
 
 **Stopping access:**
 
-- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). Today's operation takes the client id in its path and answers 404 when that is a web address, so each application needs a simple public id for it. Removal also gets its own request limit, so it works when the player's other limits are used up.
+- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). When this was written, the operation took the client id in its path and answered 404 when that was a web address, so each application needs a simple public id for it. (Since #943 this operation takes a web address, until #944 adds that id, ADR 0188.) Removal also gets its own request limit, so it works when the player's other limits are used up.
 - **One assistant.** Suspending it ends its tokens for everyone.
 - **Everything.** Revoking the server's secret stops every read at once. A runbook gives the steps: revoke it, end every `players:read` token, and tell players what happened ([incident response](../security/incident-response.md)).
 
