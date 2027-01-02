@@ -137,6 +137,7 @@ from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     InvalidClientError,
+    InvalidGrantError,
     InvalidRequestError,
     InvalidScopeError,
 )
@@ -202,22 +203,30 @@ class WrongAssistantResource(InvalidResource):
     description = "An AI assistant must name one resource, OPEN's MCP server."
 
 
-class ClientNotAuthenticated(InvalidClientError):  # type: ignore[misc]
-    """401 ``invalid_client`` raised from a token save for a request whose
-    client is not, or is no longer, authenticated. Raised from the save,
-    where django-oauth-toolkit answers with only the error's own headers,
-    so it carries the headers oauthlib gives every token error response.
-    """
+class _RaisedFromSave:
+    """Headers for an error raised from a token save, where
+    django-oauth-toolkit answers with only the error's own: those oauthlib
+    gives every token error response."""
 
     @property
     def headers(self) -> dict[str, str]:
-        own: dict[str, str] = super().headers
+        own: dict[str, str] = super().headers  # type: ignore[misc]
         return {
             "Content-Type": "application/json",
             "Cache-Control": "no-store",
             "Pragma": "no-cache",
             **own,
         }
+
+
+class ClientNotAuthenticated(_RaisedFromSave, InvalidClientError):  # type: ignore[misc]
+    """401 ``invalid_client`` raised from a token save for a request whose
+    client is not, or is no longer, authenticated."""
+
+
+class ConnectionEnded(_RaisedFromSave, InvalidGrantError):  # type: ignore[misc]
+    """400 ``invalid_grant`` raised from a token save: the AI assistant's
+    connection ended after its code or refresh token was checked (#944)."""
 
 
 class PreviousSecretEnded(ClientNotAuthenticated):
@@ -574,8 +583,10 @@ class PartnerOAuth2Validator(OAuth2Validator):
         the scope ``players:read`` (#943). The checks before this one
         refuse anything else, so this is the last line of defence. It also
         needs the noted start of its connection, and ``expires_in``, which
-        the client reads from the same ``token``, is cut to the seconds left
-        (#944). Then the request is counted against the assistant's own limit, and
+        the client reads from the same ``token``, is cut to the seconds left.
+        With less than one left, ``ConnectionEnded`` (400
+        ``invalid_grant``) and nothing is stored (#944). Then the request is
+        counted against the assistant's own limit, and
         ``AssistantLimitReached`` past it undoes the whole request.
         """
         matched = _noted(request, _MATCHED_HASH)
@@ -608,7 +619,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
             if allowed_at is None:
                 raise ClientNotAuthenticated(request=request)
             left = assistant_connections.seconds_left(allowed_at)
-            token["expires_in"] = max(0, min(token["expires_in"], left))
+            if left < 1:
+                raise ConnectionEnded(request=request)
+            token["expires_in"] = min(token["expires_in"], left)
         # django-oauth-toolkit reads this one with getattr, which answers with
         # a request parameter of that name when the validator noted none.
         request.refresh_token_instance = _noted(request, "refresh_token_instance")

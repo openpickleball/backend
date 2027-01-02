@@ -18,7 +18,7 @@ A linked app was removed by its client id. An assistant's client id can be a web
 
 - A connection is one sign-in of one assistant by one player. It ends 90 days after the player allowed it. A refresh, a second sign-in, or a new consent never moves that end. The 90 days are fixed in the code, not a setting.
 - The time starts when the player allows it, not when the assistant exchanges the code.
-- An access token never outlives the connection. In the last hour `expires_in` is shorter than usual.
+- An access token never outlives the connection. In the last hour `expires_in` is shorter than usual. With less than a second left, the request is refused with `invalid_grant` and nothing is kept.
 - After the end, a refresh gets `invalid_grant`, and the player connects again.
 - django-oauth-toolkit keeps one family id on every refresh token of a sign-in. `partners.AssistantConnection` stores that id and the time the player allowed it, and nothing else: no Account and no application. A refresh token whose family has no connection is refused.
 - The daily clean-up deletes connections and assistants' consents that are past 90 days.
