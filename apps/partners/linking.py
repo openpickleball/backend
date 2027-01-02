@@ -10,7 +10,8 @@ which calls ``approve_link_request`` or ``deny_link_request``.
 
 - A request lives ``OAUTH_LINK_REQUEST_SECONDS`` (600, fixed). An Account
   keeps at most ``MAX_LINK_REQUESTS_PER_ACCOUNT``: creating one deletes
-  its expired ones and, past the limit, its oldest.
+  its expired ones and, past the limit, its oldest. It holds the Account
+  (``hold_active_account``) before it deletes one, like an approval.
 - Only the Account that started a request finds it (``live_link_request``);
   another Account's, an expired, an unknown, and a malformed handle are
   all the same ``LinkRequestNotFound``.
@@ -184,11 +185,16 @@ def create_link_request(
 
     The caller checked every value through oauthlib. Deletes the Account's
     expired requests and, past ``MAX_LINK_REQUESTS_PER_ACCOUNT``, its
-    oldest live ones.
+    oldest live ones. Holds the Account first: every path that ends an
+    app's access locks it ``FOR UPDATE`` before it deletes the same rows
+    (#944).
     """
     handle = secrets.token_urlsafe(32)
     now = timezone.now()
     with transaction.atomic():
+        # For the lock alone: an inactive Account's request can never be
+        # approved.
+        hold_active_account(account.pk)
         own = LinkRequest.objects.filter(account_id=account.pk)
         own.filter(expires_at__lte=now).delete()
         LinkRequest.objects.create(
