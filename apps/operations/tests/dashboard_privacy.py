@@ -14,7 +14,8 @@ What the checks do not cover:
   ``run_marked_tasks`` fills those of the worker (#807), ``run_marked_calls``
   those of the outside services (#820), ``run_marked_deliveries`` those of the
   emails and pushes (#811), ``run_marked_refusals`` those of what OPEN refused
-  (#816), and ``recorded_cache`` sees them all.
+  (#816), ``run_marked_exchange`` that of the MCP server (#945), and
+  ``recorded_cache`` sees them all.
 """
 
 import hashlib
@@ -139,10 +140,12 @@ from apps.partners.models import (
     OrganizerApplicationGrant,
     PartnerApplication,
 )
+from apps.partners.tests.exchange_flow import exchange
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approved_application,
 )
+from apps.partners.token_exchange import rotate_secret
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players import pictures
 from apps.players.models import (
@@ -1241,6 +1244,17 @@ def _run_and_die() -> None:
         run_task("exit")
 
 
+def run_marked_exchange(at: datetime) -> None:
+    """A failed token exchange of a caller with the MCP server's secret, whose
+    every other value is marked (#945). Without the secret it is another kind
+    of refusal, which ``run_marked_refusals`` has."""
+    secret = rotate_secret().raw
+    with _quiet("django.request"), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(security_counts, "_time", at.timestamp)
+        response = exchange(MARK, secret)
+    assert response.status_code == 400
+
+
 def run_marked_refusals(at: datetime) -> None:
     """One refusal of each kind, through the real views, by a client whose
     every value is marked, and the mark of the readiness check (#816).
@@ -1301,6 +1315,7 @@ def run_marked_refusals(at: datetime) -> None:
                     "grant_type": "client_credentials",
                 },
             )
+            web.post("/oauth/exchange/", {"subject_token": MARK, "grant_type": MARK})
         web.get("/api/v1/partner/matches", headers={"authorization": f"Bearer {MARK}"})
         with suppress(client.DestinationRefused):
             client.request("GET", f"http://{MARK}.example.com/{MARK}")
@@ -1329,6 +1344,7 @@ def run_collectors() -> None:
         run_marked_calls(at)
         run_marked_deliveries(at)
         run_marked_refusals(at)
+        run_marked_exchange(at)
         run_marked_requests(at)
         # The last whole 5 minutes, which the last run stores.
         run_marked_requests(at - timedelta(minutes=5))

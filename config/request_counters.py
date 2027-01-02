@@ -261,7 +261,8 @@ _OAUTH: Final = "oauth/"
 _MOUNTS: Final = (
     ("_allauth/", Area.SIGN_IN),
     # The page that a player opens in Log in with OPEN. The other addresses
-    # under ``oauth/`` are called by a partner's server.
+    # under ``oauth/`` are called by a partner's server or an AI assistant,
+    # and ``oauth/exchange/`` by OPEN's own MCP server (#945).
     ("oauth/authorize/", Area.SIGN_IN),
     (_OAUTH, Area.PARTNER),
     ("embed/", Area.PUBLIC),
@@ -391,7 +392,7 @@ def _known(code: object, codes: frozenset[str]) -> str:
 
 
 def _is_oauth(match: ResolverMatch | None) -> bool:
-    """Whether this is the token or the revoke endpoint."""
+    """Whether this is the token, the revoke, or the exchange endpoint."""
     return match is not None and match.route.startswith(_OAUTH)
 
 

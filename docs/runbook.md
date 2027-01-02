@@ -64,7 +64,7 @@ At `<ADMIN_URL>operations/` (staff with a method that opens the admin: an authen
 - **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** whether emails and webhook events are on time, by the same rule as the public status page, the emails waiting, and how much of today's email budget is used. It also shows what became of emails, pushes, and webhook tries, how fast partners' receivers answer, and how many endpoints rest or fail. Staff who may view webhook endpoints also see how many are on and how many OPEN turned off. It never says whose.
 - **Services:** whether the services OPEN does not run answer: Resend, DigitalOcean Spaces, the breached password check, push, and GitHub. OPEN never calls a service to test it, so the tab knows only what the last real calls did. "Off" means that the settings turn it off. For email it also means that a provider other than Resend is set. "No recent calls" means that OPEN recorded no call for a day (7 days for the password check), so nobody knows if it works. It also follows a cache clear, and calls made while counting was paused are missing. See [An outside service is failing](#an-outside-service-is-failing).
-- **Security:** how many sign-ins, two-factor codes, requests over a limit, partner tokens, outbound requests, and admin visits OPEN refused, by the hour and by reason. Also the staff Accounts with and without two-factor, and without a passkey ("Staff without a passkey", whatever `ADMIN_REQUIRE_PASSKEY` says), when the oldest partner secret that is being replaced ends, and when Valkey's certificate does. Only superusers see this tab. It never shows who caused a refusal, and OPEN does not store it. The certificate is read when the page is loaded, not on a refresh. "No recent calls" on this tile means that no count is stored for the last 3 hours. See [Sign-in failures or refused requests spike](#sign-in-failures-or-refused-requests-spike).
+- **Security:** how many sign-ins, two-factor codes, requests over a limit, partner tokens, token exchanges, outbound requests, and admin visits OPEN refused, by the hour and by reason. Also the staff Accounts with and without two-factor, and without a passkey ("Staff without a passkey", whatever `ADMIN_REQUIRE_PASSKEY` says), when the oldest partner secret that is being replaced ends, and when Valkey's certificate does. Only superusers see this tab. It never shows who caused a refusal, and OPEN does not store it. The certificate is read when the page is loaded, not on a refresh. "No recent calls" on this tile means that no count is stored for the last 3 hours. See [Sign-in failures or refused requests spike](#sign-in-failures-or-refused-requests-spike).
 - **Ratings:** the latest rating change, how many matches are not rated yet and how old the oldest one is (read once an hour, and without a number while they wait for a replay under new parameters), the size of the engine snapshot, the replay requests that wait, the provisional ratings in singles and in doubles, and the last percentile refresh. Charts show how long matches wait for their rating, and mark each change of the engine or its parameters. The ten most recent replays show their versions and run times. Staff who may view matches also see why the replays ran and how many matches they read. The last table compares OPEN with the points at which the rating updates need a redesign (#703).
 - **Matches:** the open disputes, the held matches, the disputes of a void, and the bulk voids that are not finished, each counted once an hour. Also where matches come from, how long players take to confirm them, what the results files did, and how matches ended. Only for staff who may view matches. "How matches ended" needs the permission for the audit log instead.
   - Disputes and holds are never a problem here: the players and the Organizer settle them. "Review" opens the list of both.
@@ -632,6 +632,8 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
 | Failed two-factor codes | A wrong code or passkey in the second step of a sign-in, or when somebody signed in confirms a code or a passkey again, as staff do in the admin | Few |
 | Requests over a limit | A client sent more than OPEN allows | Few. One partner app or one shared network can cause many |
 | Refused partner tokens | An app used a token or a secret that is wrong, expired, or without the scope | Few. An expired token in each hour is normal for some apps |
+| Failed token exchanges | A caller with the MCP server's secret sent a player's token that does not work, or a request that is not valid. A token that only expired does not count | Few |
+| Token exchanges without the server's secret | Somebody called `/oauth/exchange/` without the MCP server's secret, or with a wrong one. Any stranger can do that | Few, or the steady noise of scanners |
 | Refused outbound requests | OPEN was given a URL that it must not call, mostly for a webhook endpoint, or it did not find the host name | None or very few. A receiver that is gone counts again at each retry |
 | Refused admin visits | Somebody signed in without the right to it opened an admin page | None or very few |
 
@@ -642,6 +644,8 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
    - "Partner requests": one app sends too much.
    - "Tokens of one AI assistant": all players of that assistant together reached its limit, so none of them can sign in or refresh until it ends. Raise `OAUTH_ASSISTANT_THROTTLE_PER_MINUTE` or `OAUTH_ASSISTANT_THROTTLE_PER_DAY` if the assistant simply has more players. If not, find out why. A moderator can suspend it, which disconnects all its players.
    - "Token requests of one player's AI assistant": one player's assistant asks too often. Nobody else is affected.
+   - "Token exchanges for one player": the assistants of one player use the MCP server too often. Nobody else is affected.
+   - "Token exchange without the MCP server's secret": see [The MCP server's exchange fails](#the-mcp-servers-exchange-fails).
    - "The host name was not found": OPEN's name lookup is failing, or the receiver of a webhook is gone. See step 3.
    - "The address is not public": somebody tries to make OPEN call an internal address. OPEN refused it.
    - "Staff without two-factor" as a reason: a staff member has no method that opens the admin. The admin gives nobody staff access without one, so the method was removed later, or the access came from a console. While `ADMIN_REQUIRE_PASSKEY` is on there is a third cause: the person got staff access with only an authenticator app, before it was turned on. The count "Staff without two-factor" on the same tab does not include those people. "Staff without a passkey" does.
@@ -656,6 +660,34 @@ The counts do not say who it was, on purpose (ADR 0165). Do not try to work it o
 A gap means that OPEN has no count of that hour: the API or Valkey was down for the whole hour, or the worker or beat stopped for more than about 5 hours. The worker stores each hour after it ended, so when the worker or beat has stopped, the newest hours are missing too. When the API or Valkey was down for a part of the hour, or the cache was cleared in it, the count is there but too low. "A refusal was not counted" in the web or worker log is an error in OPEN's own code. The refusal itself worked as usual. The charts show the usual range once that hour of the day was counted on 10 days. The hours that the status judges are not in it. A spike at the same hour every day becomes usual after 2 or 3 days, and the warning then stops. The chart still shows it, so look there too.
 
 If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOcean. It runs the cluster, so OPEN cannot renew the certificate itself. Nobody has checked when DigitalOcean renews it. OPEN cannot connect to Valkey once it has ended.
+
+### The MCP server's exchange fails
+
+Only OPEN's own MCP server may call `/oauth/exchange/` (#945, ADR 0189). Three errors can come from it. Each means at least 30 in one hour, and, except for the second, more than 3 times what is usual at that hour of the day. There is one error for each hour, and each holds counts only. One never hides the other.
+
+**"The MCP server's exchange fails far more often than usual."** The caller had the server's secret, and sent players' tokens that do not work (`invalid_subject_token`). Look for the cause in this order:
+
+1. Did you suspend an assistant, or withdraw an approval, just before? Then these are its players' tokens, and they stop by themselves.
+2. Is somebody sending junk to the MCP server? It asks OPEN about each token it gets. Look at the server's own log and request counts: many refused requests from a few addresses at the same time mean junk. Its own limits should stop that. No player is affected.
+3. Does the MCP server's log show far fewer exchanges than OPEN counted? Then somebody else has the secret and tries tokens with it. Revoke it: see below.
+
+**"The MCP server's exchange gets requests that OPEN does not know."** This is the most serious one: the caller had the server's secret, and junk cannot cause it. Roll back the MCP server's last release. If it had none, somebody else has the secret: revoke it.
+
+**"Calls to the MCP server's exchange without its secret are far more frequent than usual."** Any stranger can cause this one. Check if an assistant still works:
+
+- It does not: the MCP server has an old or a wrong secret. Change it, see below.
+- It does: a stranger is calling. The limit by IP address holds them, and there is nothing to do.
+
+**Change the secret.** In a console on production, run `python manage.py mcp_server_secret rotate`. It shows the new secret once. Put it in the MCP server's settings within an hour, when the old one stops. `python manage.py mcp_server_secret status` shows the times. Never paste the secret into an issue, a chat, or a log.
+
+Do not run `rotate` again within that hour, unless the server already has the newest secret. At most two secrets work at a time, so a second rotation ends the oldest at once, and that may be the one the server still uses. The command says when this happened. Then give the server the newest secret at once.
+
+**Somebody else has the secret.** Alone, it opens no player's data. Do all of this:
+
+1. Run `python manage.py mcp_server_secret revoke`. It ends every secret and every token made with them at once, and no assistant works after it.
+2. Suspend each approved AI assistant: in the list of Partner applications in the admin, select them, type a reason, and run "Suspend selected (ends their tokens)". This ends the tokens that the players' assistants hold. `revoke` alone does not.
+3. Follow [incident response](security/incident-response.md), which says when and how to tell players.
+4. When the cause is fixed, run `rotate`, give the server the new secret, and unsuspend the assistants. Each player then has to connect theirs again.
 
 ### The status page checks stopped
 

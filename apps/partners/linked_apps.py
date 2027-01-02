@@ -64,9 +64,9 @@ comes after every other row lock but the link row's).
 
 The ending takes the same locks, the applications in primary key order. It
 must take the Account ``FOR UPDATE`` itself: the password views hold it only
-``FOR NO KEY UPDATE``, which does not wait for the ``FOR KEY SHARE`` of an
-exchange, a refresh, or an approval, so one could store new tokens after the
-ending read them. It does so whatever the Account holds: a first assistant
+``FOR NO KEY UPDATE``, which does not wait for the ``FOR KEY SHARE`` of a
+code exchange, a refresh, or an approval, so one could store new tokens after
+the ending read them. It does so whatever the Account holds: a first assistant
 could be allowed while the change runs.
 
 Some rare cycles are left, and each needs staff to act at the moment an

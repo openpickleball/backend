@@ -67,6 +67,8 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "oauth": "Token, revoke, and authorize endpoints",
         "oauth_assistant": "Tokens of one AI assistant",
         "oauth_assistant_player": "Token requests of one player's AI assistant",
+        "token_exchange": "Token exchanges for one player",
+        "token_exchange_client": "Token exchange without the MCP server's secret",
         "embed_card": "Rating card",
         "status_email": "Public status of emails",
         "status_webhooks": "Public status of webhooks",
@@ -109,6 +111,12 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "invalid_target": "Token request with a resource that is not allowed",
         "unauthorized_client": "Token request of an app that may not ask",
         "unsupported_grant_type": "Token request of an unknown kind",
+        OTHER: "Another reason",
+    },
+    Kind.TOKEN_EXCHANGES: {
+        "invalid_request": "The request is not valid",
+        "invalid_subject_token": "The player's token is unknown or may not be used",
+        "unsupported_grant_type": "Another kind of request",
         OTHER: "Another reason",
     },
     Kind.OUTBOUND: {

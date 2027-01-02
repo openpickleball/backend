@@ -99,12 +99,14 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `RANKING_AREA_MINIMUM` | The fewest entries a ranking with a region or city needs before it lists anyone. A Club's ranking has no minimum. Default 5. | no | no | `5` | default |
 | `OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS` | How long an OAuth access token lives, 60 to 3600 seconds (#28). Default 3600. | no | no | `3600` | default |
 | `OAUTH_REFRESH_TOKEN_EXPIRE_DAYS` | How long a refresh token lives after its access token expires, 1 to 36500 days. Default 30. | no | no | `30` | default |
-| `OAUTH_TOKEN_THROTTLE_PER_MINUTE` | Requests per client IP per minute to `/oauth/authorize/`, `/oauth/token/`, and `/oauth/revoke_token/` together. A live code or refresh token of an AI assistant is not counted by IP first. Default 30. | no | no | `30` | default |
-| `OAUTH_TOKEN_THROTTLE_PER_DAY` | Requests per client IP per day to `/oauth/authorize/`, `/oauth/token/`, and `/oauth/revoke_token/` together. A live code or refresh token of an AI assistant is not counted by IP first. Default 1000. | no | no | `1000` | default |
+| `OAUTH_TOKEN_THROTTLE_PER_MINUTE` | Requests per client IP per minute to `/oauth/authorize/`, `/oauth/token/`, and `/oauth/revoke_token/` together, and, in a count of its own, requests to `/oauth/exchange/` without the MCP server's secret (ADR 0189). A live code or refresh token of an AI assistant is not counted by IP first. Default 30. | no | no | `30` | default |
+| `OAUTH_TOKEN_THROTTLE_PER_DAY` | Requests per client IP per day to `/oauth/authorize/`, `/oauth/token/`, and `/oauth/revoke_token/` together, and, in a count of its own, requests to `/oauth/exchange/` without the MCP server's secret (ADR 0189). A live code or refresh token of an AI assistant is not counted by IP first. Default 1000. | no | no | `1000` | default |
 | `OAUTH_ASSISTANT_THROTTLE_PER_MINUTE` | Tokens one AI assistant may get per minute, for all its players together. Default 600. | no | no | `600` | default |
 | `OAUTH_ASSISTANT_THROTTLE_PER_DAY` | Tokens one AI assistant may get per day, for all its players together. Default 100000. | no | no | `100000` | default |
 | `OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE` | Token requests one player may make per minute through one AI assistant. Default 10. | no | no | `10` | default |
 | `OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY` | Token requests one player may make per day through one AI assistant. Default 100. | no | no | `100` | default |
+| `TOKEN_EXCHANGE_THROTTLE_PER_MINUTE` | Token exchanges of OPEN's MCP server for one player per minute, over all of the player's assistants (#945, ADR 0189). Default 60. | no | no | `60` | default |
+| `TOKEN_EXCHANGE_THROTTLE_PER_DAY` | The same per day. Default 3000. | no | no | `3000` | default |
 | `PASSWORD_MIN_LENGTH` | The shortest password allowed, 8 to 128 (ADR 0047). Default 8. | no | no | `8` | default |
 | `PASSWORD_BREACH_TIMEOUT_SECONDS` | The longest wait on the breached password check, 1 to 10. Default 3. | no | no | `3` | default |
 | `SESSION_MAX_AGE_DAYS` | A signed-in session's lifetime. Default 30. | no | no | `30` | default |

@@ -44,6 +44,8 @@ class Kind(StrEnum):
     FAILED_SECOND_FACTORS = "failed_second_factors"
     RATE_LIMITED = "rate_limited"
     PARTNER_TOKENS = "partner_tokens"
+    TOKEN_EXCHANGES = "token_exchanges"  # noqa: S105 - a count's name
+    EXCHANGE_CALLERS = "exchange_callers"
     OUTBOUND = "outbound"
     ADMIN_VISITS = "admin_visits"
 
@@ -73,6 +75,8 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "oauth",
         "oauth_assistant",
         "oauth_assistant_player",
+        "token_exchange",
+        "token_exchange_client",
         "embed_card",
         "status_email",
         "status_webhooks",
@@ -118,6 +122,18 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "unsupported_grant_type",
         OTHER,
     ),
+    # The MCP server's token exchange (apps/partners/exchange_view.py, #945):
+    # failures of a caller with the server's secret. A hold, a limit, and a
+    # player's token that only expired are none.
+    Kind.TOKEN_EXCHANGES: (
+        "invalid_request",
+        "invalid_subject_token",
+        "unsupported_grant_type",
+        OTHER,
+    ),
+    # Calls there without the secret. Any stranger can send them, so they are
+    # a kind of their own: they never hide or excuse the failures above.
+    Kind.EXCHANGE_CALLERS: (),
     # RefusalReason of apps/outbound_http/client.py, which imports this
     # module. A test compares them.
     Kind.OUTBOUND: (

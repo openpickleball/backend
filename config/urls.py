@@ -45,7 +45,8 @@ urlpatterns = [
     # 0149), and the first version, which shows no rating (#96, ADR 0140).
     path("embed/v1/", include("apps.embed.urls")),
     path("embed/v2/", include("apps.embed.urls_v2")),
-    # Only the authorize, token, and revoke views (apps/partners/urls.py).
+    # Only OPEN's own views: authorize, token, and revoke, and the exchange of
+    # its MCP server (apps/partners/urls.py).
     path("oauth/", include("apps.partners.urls")),
     # OPEN's replacements for some allauth headless views, at allauth's own
     # paths, so they must come first (apps/accounts/headless_views.py).

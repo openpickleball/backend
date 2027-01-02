@@ -137,6 +137,7 @@ class MadeUpError(Exception):
     pass
 
 
+@pytest.mark.django_db
 def test_a_failure_raises_fixed_text_only(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

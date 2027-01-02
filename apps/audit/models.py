@@ -121,6 +121,8 @@ class AuditAction(models.TextChoices):
         "oauth_app.card_origins",
         "OAuth application card origins changed",
     )
+    MCP_SECRET_ROTATE = "mcp_secret.rotate", "MCP server secret rotated"
+    MCP_SECRET_REVOKE = "mcp_secret.revoke", "MCP server secrets revoked"
     WEBHOOK_CREATE = "webhook.create", "Webhook endpoint created"
     WEBHOOK_UPDATE = "webhook.update", "Webhook endpoint changed"
     WEBHOOK_DISABLE = "webhook.disable", "Webhook endpoint turned off by OPEN"
