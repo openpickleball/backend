@@ -69,18 +69,26 @@ code exchange, a refresh, or an approval, so one could store new tokens after
 the ending read them. It does so whatever the Account holds: a first assistant
 could be allowed while the change runs.
 
-Some rare cycles are left, and each needs staff to act at the moment an
-Account's access ends:
+Some rare cycles are left. In the first two, one request ends an assistant's
+tokens while another removes that assistant or changes the player's password
+or first two-factor method, and so holds the Account ``FOR UPDATE``:
 
+- No staff needed: a refresh token or an access token revoked at
+  ``/oauth/revoke_token/`` or in the admin, or a used refresh token sent
+  again, which ends its family. It updates a refresh token's row twice, so
+  Postgres checks that row's foreign keys again at commit and wants the
+  Account ``FOR KEY SHARE``, while the other request waits for the row.
+- A moderator suspends or revokes an assistant or withdraws its linking, and
+  so holds the application ``FOR UPDATE``. At commit it wants the Account of
+  every player whose tokens it ended the same way, while the other request, of
+  any one of those players, waits for the application.
 - Staff set a moderator's password, and so hold their own Account too, while
   that moderator tries to remove those staff's own Player
   (``apps.players.underage.remove_underage_player``, always refused).
-- A moderator suspends, revokes, or withdraws the linking of an assistant
-  connected to their own Account, or revokes its tokens in the admin. The
-  Audit Event needs the moderator's Account at commit.
 
-The database may end one of the two requests. That request fails whole and can
-be sent again, so no access outlives a change that committed.
+The database ends one of the two requests, whichever it picks. That request
+fails whole and can be sent again, so no access outlives a change that
+committed.
 """
 
 from dataclasses import dataclass
