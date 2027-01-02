@@ -2846,7 +2846,7 @@
             "type": "string"
           },
           "first_granted_at": {
-            "description": "When the player first allowed it since its current approval.",
+            "description": "When the player first allowed it since its current approval; for an AI assistant, when the player last allowed it.",
             "format": "date-time",
             "title": "First Granted At",
             "type": "string"
