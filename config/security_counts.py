@@ -83,6 +83,8 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "rankings",
         "rating-simulation",
         "data_export",
+        "linked_apps",
+        "linked_app_removal",
         "profile_picture",
         "picture_report",
         "club_members",

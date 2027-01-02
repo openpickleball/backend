@@ -77,6 +77,8 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "rankings": "Rankings",
         "rating-simulation": "Score simulation",
         "data_export": "Data export",
+        "linked_apps": "List of linked apps",
+        "linked_app_removal": "Removal of a linked app",
         "profile_picture": "Profile picture upload",
         "picture_report": "Report of a profile picture",
         "club_members": "Club members",

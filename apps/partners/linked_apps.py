@@ -12,8 +12,8 @@ connection leaves the list at once (#944). Client credentials tokens have no
 Account and never count.
 
 - ``linked_apps`` lists them for one Account, oldest first: the
-  ``client_id``, the name, the owning Organizer (or none, a platform),
-  the scopes (the union of the consent's and those of the live tokens
+  public id (``public_app_id``, #944), the ``client_id``, the name, the
+  owning Organizer (or none, a platform), the scopes (the union of the consent's and those of the live tokens
   and the unexpired codes, #611), when it was linked (the consent's
   ``first_granted_at``; without a consent, the player's own link's
   ``created_at``; without either, the earliest ``created`` of every
@@ -39,9 +39,9 @@ Account and never count.
   scopes, ``after`` the ``client_id`` and ``credentials_ended``. Never a
   platform player ID. An Organizer's link that the player's link
   superseded is left as it is (an open question on #77).
-  An unknown or malformed ``client_id``, an application not linked to
-  the Account, and an inactive Account are all ``LinkedAppNotFound``,
-  and nothing is written.
+  It takes the public id, or the ``client_id``, and looks only among the
+  Account's own linked apps, so anything else, and an inactive Account, is
+  the same ``LinkedAppNotFound``, and nothing is written.
 - ``end_assistant_access`` ends what every AI assistant holds for one
   Account (#944, ADR 0191): the same tokens, codes, consents, and requests
   as a removal. ``end_access_on_sign_in_change`` calls it in the
@@ -72,13 +72,14 @@ ending read them.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from allauth.mfa.models import Authenticator
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
 from django.db.models import F, Max, Min, Q
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from oauth2_provider.models import (
     get_access_token_model,
     get_grant_model,
@@ -92,7 +93,6 @@ from apps.audit.services import record_event
 from apps.partners.approval import revoke_account_tokens
 from apps.partners.models import LinkConsent, LinkRequest, PartnerApplication
 from apps.partners.player_tokens import live_player_tokens
-from apps.partners.registration import is_client_id
 from apps.platform_links.services import player_link_dates, remove_player_link
 from apps.players.models import Player
 
@@ -108,12 +108,27 @@ __all__ = [
     "linked_apps",
     # Exported so a test can delete a row between the list's reads.
     "player_link_dates",
+    "public_app_id",
     "revoke_linked_app",
 ]
 
 
+_ID_SALT: Final = "apps.partners.linked_apps.public_app_id"
+_ID_LENGTH: Final = 32
+
+
+def public_app_id(application: PartnerApplication) -> str:
+    """The id the API shows a linked app by: a keyed hash of its row id. An
+    AI assistant's ``client_id`` can be a web address, which is awkward in a
+    path."""
+    digest: str = salted_hmac(
+        _ID_SALT, str(application.pk), algorithm="sha256"
+    ).hexdigest()
+    return digest[:_ID_LENGTH]
+
+
 class LinkedAppNotFound(Exception):
-    """No app with this ``client_id`` is linked to the Account. Fixed
+    """No app with this id is linked to the Account. Fixed
     text; the API answers it with its one 404."""
 
 
@@ -121,6 +136,7 @@ class LinkedAppNotFound(Exception):
 class LinkedApp:
     """One app linked to the Account, as the connected apps page shows it."""
 
+    id: str
     application: str
     name: str
     owner_organizer: str | None
@@ -278,6 +294,7 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
         organizer = application.organizer
         items.append(
             LinkedApp(
+                id=public_app_id(application),
                 application=application.client_id,
                 name=application.name,
                 owner_organizer=None if organizer is None else organizer.public_code,
@@ -316,34 +333,40 @@ def _hold_application(application_id: Any) -> bool:
         return cursor.fetchone() is not None
 
 
-def _is_linked(
-    account_id: Any, application_id: Any, player_id: int | None, now: datetime
-) -> bool:
-    return (
-        _platform_consents(account_id).filter(application_id=application_id).exists()
-        or live_player_tokens(account_id, now)
-        .filter(application_id=application_id)
-        .exists()
-        or _live_codes(account_id, now).filter(application_id=application_id).exists()
-        or (player_id is not None and application_id in player_link_dates(player_id))
+def _linked_ids(account_id: Any, player_id: int | None, now: datetime) -> set[int]:
+    """The applications linked to the Account, by row id."""
+    held = (
+        _platform_consents(account_id),
+        live_player_tokens(account_id, now),
+        _live_codes(account_id, now),
     )
+    ids = {pk for rows in held for pk in rows.values_list("application_id", flat=True)}
+    return ids if player_id is None else ids | set(player_link_dates(player_id))
 
 
-def revoke_linked_app(account: "_User", client_id: str) -> None:
-    """Remove the app with ``client_id`` from ``account``'s linked apps.
-    Raises ``LinkedAppNotFound`` and writes nothing for an unknown or
-    malformed ``client_id``, an app not linked to the Account, or an
-    inactive Account. See the module docstring."""
-    if not is_client_id(client_id):
-        raise LinkedAppNotFound
+def _named(app: str, ids: set[int]) -> PartnerApplication | None:
+    """The application among ``ids`` that ``app`` names: by its public id,
+    else by its ``client_id``, which app versions from before #944 send."""
+    rows = list(PartnerApplication.objects.filter(pk__in=ids))
+    by_id = {public_app_id(row): row for row in rows}
+    return by_id.get(app) or {row.client_id: row for row in rows}.get(app)
+
+
+def revoke_linked_app(account: "_User", app: str) -> None:
+    """Remove the app that ``app``, its public id or ``client_id``, names
+    from ``account``'s linked apps. Raises ``LinkedAppNotFound`` and writes
+    nothing when it names no app linked to the Account, or the Account is
+    inactive. See the module docstring."""
     with transaction.atomic():
         if not _lock_account(account.pk):
             raise LinkedAppNotFound
-        application = PartnerApplication.objects.filter(client_id=client_id).first()
+        player_id = _player_id(account.pk)
+        linked = _linked_ids(account.pk, player_id, timezone.now())
+        application = _named(app, linked)
         if application is None or not _hold_application(application.pk):
             raise LinkedAppNotFound
-        player_id = _player_id(account.pk)
-        if not _is_linked(account.pk, application.pk, player_id, timezone.now()):
+        # Again under the hold: a moderator may have ended it meanwhile.
+        if application.pk not in _linked_ids(account.pk, player_id, timezone.now()):
             raise LinkedAppNotFound
         ended = _end_access(application, account.pk)
         remove_player_link(application, account)

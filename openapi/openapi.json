@@ -5336,6 +5336,10 @@
             "title": "Application",
             "type": "string"
           },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
           "last_used_at": {
             "anyOf": [
               {
@@ -5369,6 +5373,7 @@
           }
         },
         "required": [
+          "id",
           "application",
           "name",
           "owner",
@@ -23645,17 +23650,17 @@
         ]
       }
     },
-    "/api/v1/me/linked-apps/{client_id}": {
+    "/api/v1/me/linked-apps/{app}": {
       "delete": {
-        "description": "Remove an app you linked. Its tokens and codes for you stop working\nat once, your consent is forgotten, so it must ask you again, and its\nown player ID for you is removed. An app not linked to you, or an\nunknown client ID, is a 404.",
+        "description": "Remove an app you linked, by the `id` the list gives it. Its tokens\nand codes for you stop working at once, your consent is forgotten, so it\nmust ask you again, and its own player ID for you is removed. An app not\nlinked to you, or an unknown id, is a 404. The app's client ID works\ntoo.",
         "operationId": "revoke_linked_app",
         "parameters": [
           {
             "in": "path",
-            "name": "client_id",
+            "name": "app",
             "required": true,
             "schema": {
-              "title": "Client Id",
+              "title": "App",
               "type": "string"
             }
           }

@@ -105,6 +105,7 @@ _LIMITS: Final = (
     *("oauth_assistant", "oauth_assistant_player"),
     *("embed_card", "status_email", "status_webhooks", "status_network"),
     *("status_ratings", "list_listed_organizers", "player_search", "rankings"),
+    *("linked_apps", "linked_app_removal"),
     *("rating-simulation", "data_export", "profile_picture", "picture_report"),
     *("club_members", "club_invite", "club_report", "club_picture"),
     *("club_picture_report", "organizer_invite", "organizer_report"),
