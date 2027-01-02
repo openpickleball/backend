@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2027-01-01
+- Updated: 2027-01-02 (the production route is a `prefix` rule, because App Platform refuses an `exact` path)
 - Amended by: [ADR 0191](0191-what-ends-an-ai-assistants-access.md) (#944: the document names the revoke endpoint)
 - Amends: [ADR 0061](0061-pwa-and-subdomain-layout.md) and [ADR 0063](0063-api-hosts-routes-and-admin.md) (one more path on `app.openpb.org` goes to Django)
 
@@ -25,7 +26,7 @@ The document names an `issuer`. Every sign-in answer carries the same value as `
 
 **The route is not one of the toolkit's.** The toolkit takes `iss` from its own route for this document when there is one. Under `/oauth/`, `iss` would become `https://app.openpb.org/oauth`. A test checks that the route does not exist.
 
-**Production routes exactly this one path to Django,** with an `exact` rule before the PWA's catch-all. Every other path under `/.well-known/` stays with the PWA.
+**Production routes this path to Django,** with a `prefix` rule before the PWA's catch-all. This record first chose an `exact` rule, but App Platform refused it on 2027-01-02: "App Ingress path routing only supports prefix matching". So the paths below this one reach Django too, and it answers them with a 404. The PWA has no page there. Every other path under `/.well-known/` stays with the PWA.
 
 **No cache keeps it** (`Cache-Control: no-store`), so an old copy never outlives a release. It has no CORS header, like the token endpoint.
 
@@ -41,4 +42,4 @@ The document names an `issuer`. Every sign-in answer carries the same value as `
 - **The toolkit's view with some values replaced.** Its defaults would come back with an upgrade, and each new field would have to be checked.
 - **Listing what platforms may do too.** One document for everyone, but an assistant could then pick a method it is refused for.
 - **Serving it on both hosts with one fixed issuer.** RFC 8414 says the issuer must match the address the document was read from, so a client would refuse the copy on `api.openpb.org`.
-- **A `prefix` rule.** It would also take every path below this one from the PWA.
+- **An `exact` rule.** It would leave the paths below this one with the PWA, but App Platform does not support it.

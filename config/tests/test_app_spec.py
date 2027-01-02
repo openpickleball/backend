@@ -204,7 +204,7 @@ API_HOST = "api.openpb.org"
 APP_HOST = "app.openpb.org"
 # The paths Django answers on the PWA's host (ADR 0061).
 APP_HOST_PREFIXES = ("/api/", "/_allauth/", "/oauth/")
-# The one single path Django answers there (#947, ADR 0190).
+# The one address under /.well-known/ that Django answers there (#947, ADR 0190).
 SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server"
 
 # The PWA's static site (#304). A git source, not github: the repository
@@ -547,8 +547,8 @@ def test_the_app_answers_on_the_api_and_pwa_hosts() -> None:
 
 
 def _route(rule: dict[str, Any]) -> tuple[str, str, str]:
-    """The rule's host, how it matches a path (``prefix`` or ``exact``),
-    and the path."""
+    """The rule's host, how it matches a path (always ``prefix``), and the
+    path."""
     ((kind, path),) = rule["match"]["path"].items()
     return (rule["match"]["authority"]["exact"], kind, path)
 
@@ -557,13 +557,12 @@ def _component(host: str, path: str) -> str:
     """The component that answers ``path`` on ``host``, the same whether
     App Platform takes the first rule that matches or the closest one."""
     matches = [
-        (kind == "exact", len(routed), rule["component"]["name"])
+        (len(routed), rule["component"]["name"])
         for rule in _rules()
-        for routed_host, kind, routed in [_route(rule)]
-        if routed_host == host
-        and (path == routed if kind == "exact" else path.startswith(routed))
+        for routed_host, _, routed in [_route(rule)]
+        if routed_host == host and path.startswith(routed)
     ]
-    first, closest = matches[0][2], max(matches)[2]
+    first, closest = matches[0][1], max(matches)[1]
     assert first == closest, (host, path)
     return str(first)
 
@@ -575,7 +574,8 @@ def test_every_rule_names_its_host_and_keeps_the_path() -> None:
     for rule in _rules():
         assert set(rule["match"]) == {"authority", "path"}, rule
         assert set(rule["match"]["authority"]) == {"exact"}, rule
-        assert set(rule["match"]["path"]) in ({"prefix"}, {"exact"}), rule
+        # App Platform refuses a whole spec that has an exact path.
+        assert set(rule["match"]["path"]) == {"prefix"}, rule
         assert rule["component"]["name"] in {"web", "app"}, rule
         assert rule["component"]["preserve_path_prefix"] is True, rule
         assert set(rule["component"]) == {"name", "preserve_path_prefix"}
@@ -595,11 +595,9 @@ def test_no_rule_is_shadowed_by_an_earlier_one() -> None:
     # prefix give the same result.
     routes = [_route(r) for r in _rules()]
     for i, (host, _, path) in enumerate(routes):
-        for earlier_host, earlier_kind, earlier_path in routes[:i]:
+        for earlier_host, _, earlier_path in routes[:i]:
             if earlier_host == host:
-                assert path != earlier_path, (host, path)
-                if earlier_kind == "prefix":
-                    assert not path.startswith(earlier_path), (host, path)
+                assert not path.startswith(earlier_path), (host, path)
 
 
 def test_every_path_on_each_host_is_routed() -> None:
@@ -617,7 +615,7 @@ def test_django_answers_only_the_api_paths_on_the_pwa_host() -> None:
 
     assert routed == {
         *((APP_HOST, "prefix", prefix) for prefix in APP_HOST_PREFIXES),
-        (APP_HOST, "exact", SERVER_METADATA_PATH),
+        (APP_HOST, "prefix", SERVER_METADATA_PATH),
         (API_HOST, "prefix", "/"),
     }
 
@@ -630,9 +628,6 @@ def test_the_server_metadata_path_goes_to_django_on_the_pwa_host() -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        f"{SERVER_METADATA_PATH}/",
-        f"{SERVER_METADATA_PATH}/x",
-        f"{SERVER_METADATA_PATH}x",
         "/.well-known/security.txt",
         "/.well-known/openid-configuration",
         "/.well-known/assetlinks.json",
@@ -650,14 +645,13 @@ def test_the_admin_path_is_never_routed_on_the_pwa_host() -> None:
     # Django on the PWA's host, so the admin answers on api.openpb.org
     # only (ADR 0063).
     routes = [_route(r) for r in _rules() if r["component"]["name"] == "web"]
-    on_pwa_host = [(kind, path) for host, kind, path in routes if host == APP_HOST]
-    segments = {path.strip("/") for kind, path in on_pwa_host if kind == "prefix"}
-    single_paths = [path for kind, path in on_pwa_host if kind == "exact"]
+    paths = {path for host, _, path in routes if host == APP_HOST}
+    segments = {path.strip("/") for path in paths - {SERVER_METADATA_PATH}}
 
+    assert SERVER_METADATA_PATH in paths
     assert segments <= _RESERVED_ADMIN_SEGMENTS
-    # A single path is one that no ADMIN_URL can be or hold.
-    for path in single_paths:
-        assert not _ADMIN_URL_SHAPE.fullmatch(f"{path.strip('/')}/"), path
+    # No ADMIN_URL can start with the metadata path: it has a dot.
+    assert not _ADMIN_URL_SHAPE.match(f"{SERVER_METADATA_PATH.strip('/')}/")
 
 
 def test_allowed_hosts_are_the_two_hosts_and_no_origin_is_trusted() -> None:

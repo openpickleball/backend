@@ -236,6 +236,17 @@ def test_any_other_address_has_no_document(host: str) -> None:
 
 
 @pytest.mark.usefixtures("production")
+@pytest.mark.parametrize("rest", ["/", "/x", "x"])
+def test_no_path_below_it_has_a_document(rest: str) -> None:
+    # The production rule is a prefix, so these reach Django too.
+    response = Client().get(
+        f"{PATH}{rest}", headers={"Host": APP_HOST, "X-Forwarded-Proto": "https"}
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.usefixtures("production")
 def test_an_unknown_host_is_refused() -> None:
     assert _on("other.example.com").status_code == 400
 
