@@ -12,11 +12,11 @@ An AI assistant holds a player's token that is good for OPEN's MCP server only. 
 
 ## Decision
 
-**One endpoint, `POST /oauth/exchange/`.** It follows OAuth's token exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). It is not part of `/oauth/token/`: that endpoint counts every request by IP address before any check, so one server's traffic would use the limit up. The token endpoint still refuses this kind of request.
+**One endpoint, `POST /oauth/exchange/`.** It follows OAuth's token exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). It is not part of `/oauth/token/`: that endpoint would count each of these requests by IP address before any check, so one server's traffic would use the limit up. The token endpoint still refuses this kind of request.
 
 **The server proves itself first.** It sends HTTP Basic with the fixed client id `open-mcp` and its secret. Without a working secret, every request gets the same 401 before OPEN reads the body. So a stranger with a player's token learns nothing about it here.
 
-**Then the player's token.** It has to be live, hold `players:read` and nothing else, name `https://mcp.openpb.org/mcp` and nothing else, and belong to an assistant that is still approved. Its Account has to be active, with a Player who could still connect an app. A platform can name the same address when it signs a player in, and its token then carries it, so the address alone proves nothing. Any other token gets one answer, `invalid_subject_token`, which does not say why.
+**Then the player's token.** It has to be live, hold `players:read` and nothing else, name `https://mcp.openpb.org/mcp` and nothing else, and belong to an assistant that is still approved. Its Account has to be active, with a Player who could still connect an app. A platform can name the same address when it gets a player's token at `/oauth/token/`, and that token then carries it, so the address alone proves nothing. Any other token gets one answer, `invalid_subject_token`, which does not say why.
 
 **Nobody can ask for more.** The request holds three fixed parameters, once each. OPEN refuses any other one, so nothing asks for a longer life, another scope, or another audience.
 
