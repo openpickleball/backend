@@ -42,6 +42,14 @@ Account and never count.
   An unknown or malformed ``client_id``, an application not linked to
   the Account, and an inactive Account are all ``LinkedAppNotFound``,
   and nothing is written.
+- ``end_assistant_access`` ends what every AI assistant holds for one
+  Account (#944, ADR 0191): the same tokens, codes, consents, and requests
+  as a removal. ``end_access_on_sign_in_change`` calls it in the
+  transaction of every change of a password and of a first two-factor
+  method, so somebody who briefly had the Account does not keep reading it
+  through an assistant. Platforms keep their access. One ``oauth_link.end``
+  Audit Event for each assistant that held something: no actor, the same
+  target and ``before`` as a removal, and ``change`` in ``after``.
 
 Lock order of the removal: the Account ``FOR UPDATE`` first, so a code
 exchange, a refresh, a consent approval, and the player's own link
@@ -54,12 +62,19 @@ Account's token, code, consent, and request rows, which it ends; then
 the Player ``FOR KEY SHARE``, the platform player ID, and the link row,
 in ``apps.platform_links.services``' order (the platform player ID lock
 comes after every other row lock but the link row's).
+
+The ending takes the same locks, the applications in primary key order. It
+must take the Account ``FOR UPDATE`` itself: the password views hold it only
+``FOR NO KEY UPDATE``, which does not wait for the ``FOR KEY SHARE`` of an
+exchange, a refresh, or an approval, so one could store new tokens after the
+ending read them.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from allauth.mfa.models import Authenticator
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
 from django.db.models import F, Max, Min, Q
@@ -70,6 +85,8 @@ from oauth2_provider.models import (
     get_refresh_token_model,
 )
 
+from apps.accounts.mfa import MFA_METHOD_TYPES
+from apps.accounts.sign_in_methods import SignInMethodChange
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.partners.approval import revoke_account_tokens
@@ -85,6 +102,8 @@ if TYPE_CHECKING:
 __all__ = [
     "LinkedApp",
     "LinkedAppNotFound",
+    "end_access_on_sign_in_change",
+    "end_assistant_access",
     "linked_app_scopes",
     "linked_apps",
     # Exported so a test can delete a row between the list's reads.
@@ -326,31 +345,137 @@ def revoke_linked_app(account: "_User", client_id: str) -> None:
         player_id = _player_id(account.pk)
         if not _is_linked(account.pk, application.pk, player_id, timezone.now()):
             raise LinkedAppNotFound
-        consent = (
-            LinkConsent.objects.filter(
-                account_id=account.pk, application_id=application.pk
-            )
-            .only("scope")
-            .first()
-        )
-        scopes = sorted(set(consent.scope.split())) if consent is not None else []
-        ended = revoke_account_tokens(application, account.pk)
-        LinkConsent.objects.filter(
-            account_id=account.pk, application_id=application.pk
-        ).delete()
-        LinkRequest.objects.filter(
-            account_id=account.pk, application_id=application.pk
-        ).delete()
+        ended = _end_access(application, account.pk)
         remove_player_link(application, account)
-        target: models.Model = (
-            Player.objects.only("pk").get(pk=player_id)
-            if player_id is not None
-            else account
-        )
         record_event(
             action=AuditAction.OAUTH_LINK_REVOKE,
-            target=target,
+            target=_target(account.pk, player_id),
             actor=account,
-            before={"client_id": application.client_id, "scopes": scopes},
-            after={"client_id": application.client_id, "credentials_ended": ended},
+            before={"client_id": application.client_id, "scopes": ended.scopes},
+            after={
+                "client_id": application.client_id,
+                "credentials_ended": ended.credentials,
+            },
         )
+
+
+@dataclass(frozen=True)
+class _Ended:
+    """What an application lost for one Account."""
+
+    scopes: list[str]
+    credentials: int
+    consent: bool
+    requests: int
+
+
+def _end_access(application: PartnerApplication, account_id: Any) -> _Ended:
+    """End every token and code the application holds for the Account and
+    delete its Link Consent and Link Requests. Call it in a transaction,
+    under the Account ``FOR UPDATE`` and the application ``FOR KEY SHARE``."""
+    own = {"account_id": account_id, "application_id": application.pk}
+    consent = LinkConsent.objects.filter(**own).only("scope").first()
+    credentials = revoke_account_tokens(application, account_id)
+    LinkConsent.objects.filter(**own).delete()
+    requests, _ = LinkRequest.objects.filter(**own).delete()
+    return _Ended(
+        scopes=[] if consent is None else sorted(set(consent.scope.split())),
+        credentials=credentials,
+        consent=consent is not None,
+        requests=requests,
+    )
+
+
+def _target(account_id: Any, player_id: int | None) -> models.Model:
+    """Whom an Audit Event is about: the Player, else the Account."""
+    if player_id is not None:
+        return Player.objects.only("pk").get(pk=player_id)
+    account: models.Model = get_user_model()._default_manager.get(pk=account_id)
+    return account
+
+
+def _assistants_with_rows(account_id: Any) -> list[int]:
+    """The AI assistants that hold a token, a code, a consent, or a request
+    of the Account, in primary key order.
+
+    One statement, so one snapshot: an exchange that commits meanwhile turns
+    a code into tokens, and two statements could miss both."""
+    holders: list[tuple[Any, str]] = [
+        (get_access_token_model(), "user_id"),
+        (get_refresh_token_model(), "user_id"),
+        (get_grant_model(), "user_id"),
+        (LinkConsent, "account_id"),
+        (LinkRequest, "account_id"),
+    ]
+    first, *rest = (
+        model._default_manager.filter(
+            **{owner: account_id}, application__is_assistant=True
+        )
+        .order_by()
+        .values_list("application_id", flat=True)
+        for model, owner in holders
+    )
+    return sorted(first.union(*rest))
+
+
+def end_assistant_access(account_id: int, change: SignInMethodChange) -> None:
+    """End every AI assistant's access to the Account (#944, ADR 0191).
+
+    Call it in the transaction of ``change``. Locks nothing for an Account
+    with no assistant. See the module docstring."""
+    if not _assistants_with_rows(account_id):
+        return
+    _lock_account(account_id)
+    player_id = _player_id(account_id)
+    # Read again: what committed while this waited for the lock is here too.
+    for application_id in _assistants_with_rows(account_id):
+        if not _hold_application(application_id):
+            continue
+        application = PartnerApplication.objects.get(pk=application_id)
+        ended = _end_access(application, account_id)
+        if not (ended.credentials or ended.consent or ended.requests):
+            continue
+        record_event(
+            action=AuditAction.OAUTH_LINK_END,
+            target=_target(account_id, player_id),
+            before={"client_id": application.client_id, "scopes": ended.scopes},
+            after={
+                "client_id": application.client_id,
+                "credentials_ended": ended.credentials,
+                "change": change.value,
+            },
+        )
+
+
+_PASSWORD_CHANGES = frozenset(
+    {
+        SignInMethodChange.PASSWORD_CHANGED,
+        SignInMethodChange.PASSWORD_SET,
+        SignInMethodChange.PASSWORD_RESET,
+        SignInMethodChange.PASSWORD_TURNED_OFF,
+    }
+)
+_METHOD_ADDED = frozenset(
+    {SignInMethodChange.TOTP_ADDED, SignInMethodChange.PASSKEY_ADDED}
+)
+
+
+def _turned_on_two_factor(account_id: int, change: SignInMethodChange) -> bool:
+    """Whether ``change`` added the Account's first two-factor method. The
+    method is stored already when the signal comes."""
+    return (
+        change in _METHOD_ADDED
+        and Authenticator.objects.filter(
+            user_id=account_id, type__in=MFA_METHOD_TYPES
+        ).count()
+        <= 1
+    )
+
+
+def end_access_on_sign_in_change(
+    sender: object, *, account_id: int, change: SignInMethodChange, **kwargs: Any
+) -> None:
+    """``sign_in_method_changed`` receiver. It raises on an error, so the
+    change and the ending commit together or not at all."""
+    if change in _PASSWORD_CHANGES or _turned_on_two_factor(account_id, change):
+        end_assistant_access(account_id, change)

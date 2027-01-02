@@ -47,6 +47,9 @@ class OAuth2Validator:
     def _save_bearer_token(
         self, token: Any, request: Any, *args: Any, **kwargs: Any
     ) -> Any: ...
+    def validate_bearer_token(
+        self, token: str | None, scopes: list[str], request: Any
+    ) -> bool: ...
     def _create_access_token(
         self, expires: Any, request: Any, token: Any, source_refresh_token: Any = None
     ) -> Any: ...
