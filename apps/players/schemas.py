@@ -536,6 +536,13 @@ class SignupDetailsOut(Schema):
     estimated_rating: str | None = Field(description=_ESTIMATED_RATING_WAITING)
 
 
+class MyPlayerCodeOut(Schema):
+    """The signed-in Account's own Player, by its public code."""
+
+    player: str = Field(description="Your OPEN Code.")
+    profile_url: str = Field(description="Your public profile page.")
+
+
 class MyPlayerOut(Schema):
     """The signed-in Account's own Player, with every profile field.
 

@@ -4,7 +4,9 @@ rankings at /api/v1/rankings (#259), and the public rating status at
 
 Every operation on ``router`` needs sign-in (``account_auth``) and shares
 the per-Account throttle of every signed-in operation
-(``account_throttle``, ADR 0030).
+(``account_throttle``, ADR 0030). The rating lookup and the rating history
+also take an AI assistant's API token, which counts apart (issue #946, ADR
+0192).
 
 The rating lookup (``get_player_ratings``) shows a player's current
 Ratings to every signed-in, active Account while the player's Account is
@@ -187,8 +189,10 @@ from apps.matches.played_range import ActivityRangeRefused, activity_range
 from apps.matches.schemas import player_out
 from apps.matches.services import MatchValidationError
 from apps.matches.submission_format import PlatformPlayerId
+from apps.partners.assistant_auth import assistant_read_auth
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
+from apps.partners.throttles import AppOrAssistantThrottle
 from apps.players.models import Player
 from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.sharing import (
@@ -345,6 +349,8 @@ _VIEW_AS_QUERY = QueryParam(None, description=VIEW_AS_DESCRIPTION)
     "/{code}/ratings",
     response={200: PlayerRatingLookupOut, 404: ErrorResponse},
     operation_id="get_player_ratings",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 def get_player_ratings(
     request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
@@ -513,6 +519,8 @@ def get_player_peak_ratings(
     "/{code}/rating-history",
     response={200: list[RatingHistoryItemOut], 404: ErrorResponse},
     operation_id="list_player_rating_history",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 @paginate(RatingHistoryPagination)
 def list_player_rating_history(

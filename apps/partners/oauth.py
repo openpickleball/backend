@@ -879,7 +879,10 @@ class PartnerOAuth2Validator(OAuth2Validator):
         then the refresh token row ``FOR UPDATE``, the row
         django-oauth-toolkit locks again (with its access token) when it
         saves. Account deletion locks the Account first and then deletes
-        its tokens, so the two never deadlock.
+        its tokens, so it and a refresh that gets this far never deadlock. A
+        used token does not get this far: django-oauth-toolkit's check ends
+        its family before any hold, which can deadlock with a deletion
+        (``apps.partners.linked_apps``, "Some rare cycles").
 
         django-oauth-toolkit's check ran before the holds, and its save
         does not check ``revoked`` again, so the token row is read again

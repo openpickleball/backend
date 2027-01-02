@@ -74,6 +74,11 @@ Adding an app's endpoints (usually one router per app):
 
        api.add_router("<prefix>/", <app>_router)
 
+A new operation takes the app's session or a partner's token. Only the reads
+in ``apps.partners.assistant_auth.ASSISTANT_OPERATIONS`` also take an AI
+assistant's API token (#946, ADR 0192). The last lines of this module raise when
+any other one does, so the API does not load.
+
 The signed-in Account's notifications and push subscriptions
 (`apps.notifications.api.me_router`, #369) are at /api/v1/me/, and the
 push config (`apps.notifications.api.push_router`) at /api/v1/push/.
@@ -166,11 +171,13 @@ operation's schema names.
 Throttles (ADR 0030): a router whose operations need sign-in passes
 `throttle=config.throttling.account_throttle` next to its `auth`, so they
 share one per-Account budget. An operation's own `throttle=` replaces its
-router's: player search keeps only its `SearchThrottle`, and reporting
-an Organizer or a Club only its `OrganizerReportThrottle` or
-`ClubReportThrottle`, and so do the picture uploads and reports, and a
-Club's member list, its ranking, and its matches only the one
-`ClubMembersThrottle` they share. A public
+router's: a read that an AI assistant may make has one
+`AppOrAssistantThrottle` (`apps.partners.throttles`), which counts the app's
+session in that same budget, or search's in its own `SearchThrottle`, and an
+assistant apart from both (#946). Reporting an Organizer or a Club keeps only
+its `OrganizerReportThrottle` or `ClubReportThrottle`, the picture uploads and
+reports keep only theirs, and a Club's member list, its ranking, and its
+matches keep only the one `ClubMembersThrottle` they share. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
@@ -224,6 +231,7 @@ from apps.notifications.api import me_router as notifications_me_router
 from apps.notifications.api import push_router
 from apps.partners.api import me_router as partners_me_router
 from apps.partners.api import partner_router as partners_partner_router
+from apps.partners.assistant_auth import check_assistant_operations
 from apps.partners.auth import PartnerAuth
 from apps.partners.club_api import club_router as partners_club_router
 from apps.partners.linked_apps_api import (
@@ -943,3 +951,8 @@ api.add_router("rating-cards", rating_cards_router)
 # and gender division GET /api/v1/me/eligibility (#563), and the platform's
 # link PUT /api/v1/me/platform-link.
 api.add_router("me", linked_player_router)
+
+# The reads that an AI assistant may make are a fixed list (#946, ADR 0192).
+# Raises when the operations differ from it: `manage.py check` fails, and a
+# server answers every request with a 500 and never becomes ready.
+check_assistant_operations(api)

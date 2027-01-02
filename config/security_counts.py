@@ -46,6 +46,7 @@ class Kind(StrEnum):
     PARTNER_TOKENS = "partner_tokens"
     TOKEN_EXCHANGES = "token_exchanges"  # noqa: S105 - a count's name
     EXCHANGE_CALLERS = "exchange_callers"
+    API_TOKENS = "api_tokens"
     OUTBOUND = "outbound"
     ADMIN_VISITS = "admin_visits"
 
@@ -83,7 +84,9 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
         "status_network",
         "status_ratings",
         "list_listed_organizers",
+        "assistant_reads",
         "player_search",
+        "assistant_search",
         "rankings",
         "rating-simulation",
         "data_export",
@@ -134,6 +137,9 @@ REASONS: Final[Mapping[Kind, tuple[str, ...]]] = {
     # Calls there without the secret. Any stranger can send them, so they are
     # a kind of their own: they never hide or excuse the failures above.
     Kind.EXCHANGE_CALLERS: (),
+    # Bearer tokens that an operation for AI assistants refused
+    # (apps/partners/assistant_auth.py, #946). Any stranger can send those too.
+    Kind.API_TOKENS: (),
     # RefusalReason of apps/outbound_http/client.py, which imports this
     # module. A test compares them.
     Kind.OUTBOUND: (

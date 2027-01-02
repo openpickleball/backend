@@ -105,6 +105,7 @@ _LIMITS: Final = (
     *("provider_callback", "webauthn_login", "account", "partner", "oauth"),
     *("oauth_assistant", "oauth_assistant_player"),
     *("token_exchange", "token_exchange_client"),
+    *("assistant_reads", "assistant_search"),
     *("embed_card", "status_email", "status_webhooks", "status_network"),
     *("status_ratings", "list_listed_organizers", "player_search", "rankings"),
     *("linked_apps", "linked_app_removal"),
@@ -326,6 +327,7 @@ REVIEWED_METRICS: Final = {
             "partner_tokens": "One total of all apps, never which one.",
             "exchange_callers": "One total, never who called or from where.",
             "token_exchanges": "One total of OPEN's own server, never whose token.",
+            "api_tokens": "One total, never whose token it was or where from.",
             "outbound": "One total, never the URL, its host, or who gave it.",
             "admin_visits": "One total, never the page or the Account.",
         }.items()

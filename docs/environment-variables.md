@@ -55,7 +55,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged and a Sentry event is sent, once a day, and from which the Delivery tab of the Operations page shows a warning. The monthly budget uses the same percent. 1 to 100. Empty means 80. | no | no | `80` | default |
 | `EMAIL_MONTHLY_BUDGET` | Emails a month that the provider's plan allows (#955). It only sends alerts, at the percent above and at the budget, once a UTC month each for the same budget: no email waits for it. 1 to 1000000. Empty means 3000. | no | no | `3000` | default |
 | `CLIENT_IP_HEADER` | The header the proxy sets to the client IP, for throttling. Default `do-connecting-ip`. | no | no | `do-connecting-ip` | default |
-| `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030). Default 120. | no | no | `120` | default |
+| `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030), without those of the player's AI assistants. Default 120. | no | no | `120` | default |
 | `API_ACCOUNT_THROTTLE_PER_DAY` | API requests per Account per day. Default 10000. | no | no | `10000` | default |
 | `API_CLIENT_IP_THROTTLE_PER_MINUTE` | API requests per client IP per minute. Default 60. | no | no | `60` | default |
 | `API_CLIENT_IP_THROTTLE_PER_DAY` | API requests per client IP per day. Default 3000. | no | no | `3000` | default |
@@ -69,6 +69,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_CLUB_PICTURE_THROTTLE_PER_DAY` | Club picture uploads per Account per day (ADR 0172). Default 10. | no | no | `10` | default |
 | `API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY` | Reports of Club pictures per Account per day (ADR 0172). Default 5. | no | no | `5` | default |
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
+| `API_ASSISTANT_THROTTLE_PER_MINUTE` | Reads with an AI assistant's API token for one player per minute, over all of the player's assistants, counted apart from the player's own requests in the app (#946, ADR 0192). Default 30. | no | no | `30` | default |
+| `API_ASSISTANT_THROTTLE_PER_DAY` | The same per day. Default 1000. | no | no | `1000` | default |
 | `API_LINKED_APPS_THROTTLE_PER_MINUTE` | Reads of a player's linked apps per session per minute, and the same number of removals, each counted apart (ADR 0191). Default 30. | no | no | `30` | default |
 | `API_LINKED_APPS_THROTTLE_PER_DAY` | The same per day. Default 500. | no | no | `500` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |

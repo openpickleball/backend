@@ -7666,6 +7666,27 @@
         "title": "MyMatchesQuery",
         "type": "object"
       },
+      "MyPlayerCodeOut": {
+        "description": "The signed-in Account's own Player, by its public code.",
+        "properties": {
+          "player": {
+            "description": "Your OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          },
+          "profile_url": {
+            "description": "Your public profile page.",
+            "title": "Profile Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "profile_url"
+        ],
+        "title": "MyPlayerCodeOut",
+        "type": "object"
+      },
       "MyPlayerOut": {
         "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nstored name did not split (ADR 0062). A client that needs the full\nname joins the two (ADR 0119). ``home_club`` is null when the player has\nnone (issue #157), and while OPEN moderators have the Club taken down\n(#888): the choice is kept.",
         "properties": {
@@ -15162,6 +15183,11 @@
       }
     },
     "securitySchemes": {
+      "AssistantApiAuth": {
+        "description": "OPEN's MCP server only. A token of at most 60 seconds that the server gets for a player's AI assistant. Partners use PartnerAuth.",
+        "scheme": "bearer",
+        "type": "http"
+      },
       "PartnerAuth": {
         "description": "An OAuth 2.0 access token issued to an approved Partner Application, sent as `Authorization: Bearer <token>`. Get one with POST /oauth/token/: the `client_credentials` grant with your client ID, client secret, and the `scope` you need, or, for Log in with OPEN, the authorization code grant with PKCE from /oauth/authorize/. Each operation lists the scopes its token must hold. On the API reference page (/api/v1/docs), choose Authorize and paste only the token; the page keeps it in memory, never in storage. Step by step: https://partner.openpb.org/guides/integration/#2-get-an-access-token",
         "scheme": "bearer",
@@ -15186,7 +15212,7 @@
       "name": "OPEN",
       "url": "https://github.com/openpickleball/.github/blob/main/SUPPORT.md"
     },
-    "description": "The free and open API of OPEN, the Open Pickleball Evaluation Network.\n\n**Start here.** Connect your app with the [quick start](https://partner.openpb.org/guides/quick-start/). To send matches, follow the [integration steps](https://partner.openpb.org/guides/integration/#the-steps). The [partner docs](https://partner.openpb.org/) have the rest. Every error code a partner can get is in the [error code reference](https://partner.openpb.org/error-codes/).\n\n**No OPEN rating is live yet.** Every rating this API serves carries `demonstration: true`: it is not final and can change. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.\n\n**The partner contract** is the operations that accept PartnerAuth, with the /oauth/ endpoints (/oauth/token/, /oauth/authorize/, and /oauth/revoke_token/), the error codes, the match submission format, the webhook events, and the rating card's /embed/v2/ addresses and `open-rating-card` tag with its attributes. From the release the policy names, a breaking change to it is announced at least six months ahead, except a security or privacy fix ([versioning and deprecation policy](https://github.com/openpickleball/backend/blob/main/docs/adr/0121-partner-api-versioning-and-deprecation.md)). The contract can be stable while the ratings are not final: a change to the numbers is not a change to the contract. The other operations serve the OPEN app and may change without notice; their tags say so.\n\n**Try it out** sends only GET requests on api.openpb.org, since every request reaches real records, so the POST rating lookup and every write can be tried only in the [partner sandbox](https://partner.openpb.org/guides/sandbox/), which runs on your own computer and sends every method.\n\n**Authorize.** Get an access token from POST /oauth/token/ (see PartnerAuth under Authorize), choose Authorize, and paste only the token. The page keeps it in memory, never in storage.\n\nService status: [status.openpb.org](https://status.openpb.org/). Account sign-up, login, and email verification have their own [account API reference](https://api.openpb.org/_allauth/openapi.html). Report a security problem as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says, never in a public issue.\n",
+    "description": "The free and open API of OPEN, the Open Pickleball Evaluation Network.\n\n**Start here.** Connect your app with the [quick start](https://partner.openpb.org/guides/quick-start/). To send matches, follow the [integration steps](https://partner.openpb.org/guides/integration/#the-steps). The [partner docs](https://partner.openpb.org/) have the rest. Every error code a partner can get is in the [error code reference](https://partner.openpb.org/error-codes/).\n\n**No OPEN rating is live yet.** Every rating this API serves carries `demonstration: true`: it is not final and can change. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.\n\n**The partner contract** is the operations that accept PartnerAuth, with the /oauth/ endpoints (/oauth/token/, /oauth/authorize/, and /oauth/revoke_token/), the error codes, the match submission format, the webhook events, and the rating card's /embed/v2/ addresses and `open-rating-card` tag with its attributes. From the release the policy names, a breaking change to it is announced at least six months ahead, except a security or privacy fix ([versioning and deprecation policy](https://github.com/openpickleball/backend/blob/main/docs/adr/0121-partner-api-versioning-and-deprecation.md)). The contract can be stable while the ratings are not final: a change to the numbers is not a change to the contract. The other operations serve the OPEN app and may change without notice; their tags say so. OPEN's own MCP server may call the few that accept AssistantApiAuth.\n\n**Try it out** sends only GET requests on api.openpb.org, since every request reaches real records, so the POST rating lookup and every write can be tried only in the [partner sandbox](https://partner.openpb.org/guides/sandbox/), which runs on your own computer and sends every method.\n\n**Authorize.** Get an access token from POST /oauth/token/ (see PartnerAuth under Authorize), choose Authorize, and paste only the token. The page keeps it in memory, never in storage.\n\nService status: [status.openpb.org](https://status.openpb.org/). Account sign-up, login, and email verification have their own [account API reference](https://api.openpb.org/_allauth/openapi.html). Report a security problem as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says, never in a public issue.\n",
     "license": {
       "name": "Apache-2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0"
@@ -21720,6 +21746,9 @@
           },
           {
             "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
           }
         ],
         "summary": "List My Memberships",
@@ -26663,6 +26692,108 @@
           }
         ],
         "summary": "Create My Player",
+        "tags": [
+          "players"
+        ]
+      }
+    },
+    "/api/v1/me/player-code": {
+      "get": {
+        "description": "Your own OPEN Code and the address of your public profile page, and\nnothing else. 404 when you have no player.",
+        "operationId": "get_my_player_code",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPlayerCodeOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload or its preview a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `unavailable`: OPEN cannot answer right now. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before sending the request again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
+          }
+        ],
+        "summary": "Get My Player Code",
         "tags": [
           "players"
         ]
@@ -36676,6 +36807,9 @@
           },
           {
             "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
           }
         ],
         "summary": "Search Players",
@@ -36822,6 +36956,9 @@
           },
           {
             "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
           }
         ],
         "summary": "Get Player",
@@ -36992,6 +37129,9 @@
           },
           {
             "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
           }
         ],
         "summary": "List Player Matches",
@@ -37615,6 +37755,9 @@
           },
           {
             "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
           }
         ],
         "summary": "List Player Rating History",
@@ -37761,6 +37904,9 @@
           },
           {
             "SessionAuth": []
+          },
+          {
+            "AssistantApiAuth": []
           }
         ],
         "summary": "Get Player Ratings",

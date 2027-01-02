@@ -275,7 +275,16 @@ def test_the_stats_are_documented_with_sign_in(document: dict[str, Any]) -> None
 
     assert operation["operationId"] == "get_player_stats"
     assert _statuses(operation) == {"200", "401", "403", "404", "422", "429", "503"}
-    assert operation["security"] == document["paths"][LOOKUP]["get"]["security"]
+    # The app's session only. The lookup takes an AI assistant's token too.
+    session: list[dict[str, list[str]]] = [
+        {"SessionTokenAuth": []},
+        {"SessionAuth": []},
+    ]
+    assert operation["security"] == session
+    assert document["paths"][LOOKUP]["get"]["security"] == [
+        *session,
+        {"AssistantApiAuth": []},
+    ]
     for status in ("401", "403", "404", "422", "429", "503"):
         content = operation["responses"][status]["content"]["application/json"]
         assert content["schema"] == ERROR_REF, status

@@ -16,6 +16,7 @@ from django.core.cache import cache
 from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
+from apps.partners.throttles import AppOrAssistantThrottle
 from apps.players.api import router
 
 pytestmark = pytest.mark.django_db
@@ -38,9 +39,12 @@ def _clear_cache() -> Iterator[None]:
 
 
 def _throttles() -> list[Any]:
-    """The throttle objects the served search operation checks."""
+    """The throttles the served search operation checks for the app's session.
+    An AI assistant's are in ``test_assistant_reads_limits.py`` (#946)."""
     (operation,) = router.path_operations["/search"].operations
-    return list(operation.throttle_objects)
+    (throttle,) = operation.throttle_objects
+    assert isinstance(throttle, AppOrAssistantThrottle)
+    return [throttle.app]
 
 
 @pytest.fixture

@@ -104,6 +104,19 @@ _MALFORMED_QUERY = "Invalid hex encoding in query string."
 
 # Where PartnerAuth leaves its challenge for the 401 handler.
 _CHALLENGE_ATTRIBUTE = "open_bearer_challenge"
+# Set on a request that an AI assistant's API token signed in (#946).
+_ASSISTANT_ATTRIBUTE = "open_assistant_request"
+
+
+def mark_assistant_request(request: HttpRequest) -> None:
+    """Note that an API token signed ``request`` in, not the app's session.
+    Only ``apps.partners.assistant_auth`` calls it."""
+    setattr(request, _ASSISTANT_ATTRIBUTE, True)
+
+
+def is_assistant_request(request: HttpRequest) -> bool:
+    """Whether an AI assistant's API token signed ``request`` in (#946)."""
+    return getattr(request, _ASSISTANT_ATTRIBUTE, False) is True
 
 
 def bearer_challenge(error: str | None = None, scopes: Iterable[str] = ()) -> str:
@@ -176,7 +189,7 @@ def _declared_scopes(scopes: Iterable[Scope | str]) -> tuple[Scope, ...]:
     return tuple(dict.fromkeys(declared))
 
 
-def _bearer_token(request: HttpRequest) -> str | None:
+def bearer_token(request: HttpRequest) -> str | None:
     """The token in the ``Authorization`` header, or None without one.
 
     None when the header is absent or names another scheme. A Bearer
@@ -242,7 +255,7 @@ class PartnerAuth(HttpOAuth2):
         self.alternatives = alternatives
 
     def __call__(self, request: HttpRequest) -> Any | None:
-        token = _bearer_token(request)
+        token = bearer_token(request)
         if token is None:
             # No token is no refused token, so it is not counted.
             self._challenge(request, None)

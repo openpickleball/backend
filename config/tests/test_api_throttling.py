@@ -15,7 +15,9 @@ ranking, and its matches, which share one ``ClubMembersThrottle`` (#884,
 #886, #887). Every partner operation (one with a
 ``PartnerAuth``) has only the per-application ``partner_throttle``
 (#119). The public operations (the rating status,
-#140) need no sign-in and have only a client IP throttle. The health
+#140) need no sign-in and have only a client IP throttle. An operation that
+takes an AI assistant's API token too (#946) has one throttle that counts the
+app's session in that same Account throttle, or in search's own. The health
 checks are never throttled.
 A refused request gets a 429 ``ErrorResponse`` with code ``throttled``
 and a ``Retry-After`` header, and the OpenAPI document says so on every
@@ -46,10 +48,12 @@ from apps.clubs.club_api import (
     ClubReportThrottle,
 )
 from apps.exports.api import DataExportThrottle
+from apps.partners.assistant_auth import ASSISTANT_OPERATIONS, assistant_read_auth
 from apps.partners.auth import PartnerAuth
 from apps.partners.linked_apps_api import LinkedAppsThrottle
 from apps.partners.linking_api import browser_auth
 from apps.partners.scopes import Scope
+from apps.partners.throttles import AppOrAssistantThrottle
 from apps.players.api import SearchThrottle
 from apps.players.club_api import ClubMembersThrottle
 from apps.ratings.api import RankingThrottle, RatingSimulationThrottle
@@ -158,6 +162,12 @@ def test_every_signed_in_operation_shares_the_account_throttle() -> None:
         ):
             continue
         expected: list[object]
+        if operation_id in ASSISTANT_OPERATIONS:
+            assert operation.auth_callbacks == assistant_read_auth, operation_id
+            [throttle] = operation.throttle_objects
+            assert isinstance(throttle, AppOrAssistantThrottle), operation_id
+            assert throttle.app is account_throttle, operation_id
+            continue
         if operation_id in BROWSER_ONLY_OPERATIONS:
             expected = list(browser_auth)
         elif operation_id in UNHELD_OPERATIONS:
@@ -237,9 +247,15 @@ def _ok(request: HttpRequest) -> dict[str, bool]:
 def test_search_has_only_its_own_throttle() -> None:
     operation = _by_id()["search_players"]
 
-    assert len(operation.throttle_objects) == 1
-    assert isinstance(operation.throttle_objects[0], SearchThrottle)
-    assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+    [throttle] = operation.throttle_objects
+    assert isinstance(throttle, AppOrAssistantThrottle)
+    assert isinstance(throttle.app, SearchThrottle)
+    assert not isinstance(throttle.app, AccountThrottle)
+    # An AI assistant's searches have counters of their own.
+    [_, extra] = throttle.assistant
+    assert isinstance(extra, SearchThrottle)
+    assert extra is not throttle.app
+    assert extra.scope != throttle.app.scope
 
 
 def test_rankings_have_only_their_own_throttle() -> None:

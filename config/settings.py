@@ -2128,7 +2128,8 @@ CLUB_INVITE_DAYS = _days("CLUB_INVITE_DAYS", 7)
 # API throttling (#34, ADR 0030)
 
 # Requests per Account to every first-party operation that needs sign-in,
-# except player search, which has its own fixed limits (ADR 0018).
+# except those with limits of their own, such as player search (ADR 0018).
+# An AI assistant's requests do not count here (API_ASSISTANT_THROTTLE_*).
 API_ACCOUNT_THROTTLE_PER_MINUTE = _rate("API_ACCOUNT_THROTTLE_PER_MINUTE", 120)
 API_ACCOUNT_THROTTLE_PER_DAY = _rate("API_ACCOUNT_THROTTLE_PER_DAY", 10_000)
 # Requests per client IP to public operations (the rating status).
@@ -2157,6 +2158,11 @@ API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY = _rate(
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
+# Reads with an AI assistant's API token for one player, over all of the
+# player's assistants and every operation that takes one (#946, ADR 0192),
+# apart from the Account throttle: an assistant never uses up the app's limit.
+API_ASSISTANT_THROTTLE_PER_MINUTE = _rate("API_ASSISTANT_THROTTLE_PER_MINUTE", 30)
+API_ASSISTANT_THROTTLE_PER_DAY = _rate("API_ASSISTANT_THROTTLE_PER_DAY", 1_000)
 # Reads of a player's linked apps, and removals of one, per session, each
 # counted apart from the other and from the Account throttle (#944, ADR
 # 0191): a player can always remove an app.

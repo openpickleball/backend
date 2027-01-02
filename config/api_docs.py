@@ -37,7 +37,9 @@ PUBLISHED_API_ORIGIN = "https://api.openpb.org"
 # Seconds a client or the edge may reuse the document before asking again.
 DOCUMENT_MAX_AGE = 300
 
-# The last sentence of every tag whose operations serve only the OPEN app.
+# The last sentence of every tag whose operations serve the OPEN app, not
+# partners. A few of them also take the token of OPEN's own MCP server (#946),
+# which their security entry names.
 APP_ONLY = (
     "Used by the OPEN app. Not part of the partner contract; may change without notice."
 )
@@ -73,7 +75,8 @@ announced at least six months ahead, except a security or privacy fix \
 ([versioning and deprecation policy]({_VERSIONING})). The contract can be \
 stable while the ratings are not final: a change to the numbers is not a \
 change to the contract. The other operations serve the OPEN app and may \
-change without notice; their tags say so.
+change without notice; their tags say so. OPEN's own MCP server may call the \
+few that accept AssistantApiAuth.
 
 **Try it out** sends only GET requests on api.openpb.org, since every \
 request reaches real records, so the POST rating lookup and every write \

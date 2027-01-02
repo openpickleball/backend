@@ -8,7 +8,8 @@ caller, and a session whose Account is no longer active.
 Each request sends no body and made-up path values. A 401 therefore comes from
 authentication, before the path and body are checked, which would be a 404 or
 a 422. A partner token is sent both ways: the application's own, and one it
-holds for a player who uses Log in with OPEN. Made-up data only.
+holds for a player who uses Log in with OPEN. An AI assistant's API token is in
+``test_assistant_operations.py``. Made-up data only.
 """
 
 import re

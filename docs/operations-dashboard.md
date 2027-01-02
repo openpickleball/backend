@@ -168,6 +168,7 @@ The tab (#816) shows how often OPEN refused something, for superusers only. It n
 | Refused partner tokens | `apps/partners/auth.py`, `apps/partners/views.py` for the token and the revoke endpoint, and `apps/webhooks/api.py` | Four of our own, and the errors of OAuth |
 | Failed token exchanges | `apps/partners/exchange_view.py`, for OPEN's own MCP server (#945) | Three of our own. Only failures of a caller with the server's secret. A player who has to do something in OPEN first, a limit, and a player's token that only expired are no failure |
 | Token exchanges without the server's secret | The same file | None. Any stranger can send these, so they never share a count with the failures |
+| Refused API tokens of AI assistants | `apps/partners/assistant_auth.py`, on the reads that take one (#946) | None. Any stranger can send junk, so they never share a count with the two above |
 | Refused outbound requests | `apps/outbound_http/client.py`: `request()` and `validate_destination()`. `count_refusal()` is for a caller that gives up a send or a registration on its own `validate_url()` | `RefusalReason` |
 | Refused admin visits | `config/admin.py` | Not staff, no method that the admin takes, or no permission |
 

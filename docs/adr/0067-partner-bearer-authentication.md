@@ -7,6 +7,7 @@
 - Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: a token with an Account is capped by the linking scopes, not the Scope Set, and needs a confidential application)
 - Amended by: [ADR 0118](0118-organizer-application-grants-self-service.md) (#231: `PartnerAuth(any_of=...)` accepts a token that holds every scope of at least one alternative; its 403 names every scope of every alternative, and the OpenAPI document lists one security requirement per alternative)
 - Amended by: [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) (#942: `PartnerAuth` refuses every token of an AI assistant)
+- Amended by: [ADR 0192](0192-reads-of-an-ai-assistant.md) (#946: a second kind of bearer token, an AI assistant's API token, works on seven of the app's own reads. `PartnerAuth` never takes it)
 
 ## Context
 

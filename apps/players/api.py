@@ -30,6 +30,10 @@ A search by name only needs at least three characters and lists at most
 ``SEARCH_MAX_LIMIT`` players; those and a per-Account throttle
 (``SearchThrottle``) keep it from listing every player.
 
+An AI assistant may call the match history, search, the profile, and the own
+OPEN Code for its player, with an API token (issue #946, ADR 0192). It gets
+the same answers, and its requests count apart.
+
 A search may name a region, and a city in it, instead of or with ``q``
 (issue #384, ADR 0018 as amended). It matches the stored text as the area
 rankings do (ADR 0074), and only a player who is in search and shows their
@@ -51,6 +55,10 @@ setting says. It shows the gender division while
 and the age group (``50+`` or none) while ``age_group_visibility`` does,
 never before 18 (issues #404 and #563, ADR 0132); a Player whose birth year
 and month or gender division were removed shows none of them.
+
+The signed-in Account's own OPEN Code and profile address, and nothing
+else, are at /api/v1/me/player-code (issue #946), for an AI assistant that
+must not read the rest.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
 issue #124). Verifying the login address usually makes it from the
@@ -94,7 +102,9 @@ from django.db.models.functions import Lower
 from django.db.models.lookups import Exact
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.crypto import constant_time_compare
+from django.views.decorators.cache import never_cache
 from ninja import Field, File, Query, Router, Schema, Status, UploadedFile
+from ninja.decorators import decorate_view
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
@@ -114,6 +124,8 @@ from apps.matches.pagination import (
 )
 from apps.matches.player_matches import PlayerMatchOut, PlayerMatchPagination
 from apps.matches.schemas import with_match_details
+from apps.partners.assistant_auth import assistant_read_auth
+from apps.partners.throttles import AppOrAssistantThrottle
 from apps.players import pictures
 from apps.players.estimate import format_estimated_rating
 from apps.players.models import (
@@ -133,6 +145,7 @@ from apps.players.picture_api import (
 from apps.players.picture_reports import ReportExists, ReportRefused, report_picture
 from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.schemas import (
+    MyPlayerCodeOut,
     MyPlayerOut,
     PictureReportIn,
     PictureReportOut,
@@ -231,6 +244,8 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
     "/{code}/matches",
     response={200: list[PlayerMatchOut], 404: ErrorResponse},
     operation_id="list_player_matches",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 @paginate(PlayerMatchPagination)
 def list_player_matches(
@@ -302,7 +317,9 @@ class SearchThrottle(FixedWindowThrottle):
 
     Search's operation passes this throttle itself, which replaces the
     router's per-Account throttle, so a search never counts against the
-    Account's budget for other operations.
+    Account's budget for other operations. An AI assistant's searches have a
+    second instance, with counters of their own (#946, ADR 0192), so an
+    assistant never uses up the player's searches in the app.
     """
 
     windows: ClassVar[Windows] = (
@@ -640,7 +657,11 @@ def _shown_ratings(
     "/search",
     response={200: PlayerSearchOut, 429: ErrorResponse},
     operation_id="search_players",
-    throttle=SearchThrottle("player_search"),
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(
+        SearchThrottle("player_search"),
+        assistant_extra=SearchThrottle("assistant_search"),
+    ),
 )
 def search_players(
     request: HttpRequest, query: Query[PlayerSearchQuery]
@@ -700,6 +721,8 @@ def search_players(
     "/{code}",
     response={200: PlayerProfileOut, 404: ErrorResponse},
     operation_id="get_player",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 def get_player(
     request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
@@ -1081,6 +1104,30 @@ def get_my_player(request: HttpRequest) -> MyPlayerOut:
     privacy setting. 404 when the Account has no Player."""
     player = _own_player(request_account(request))
     return my_player_out(player, player.privacy)
+
+
+@me_router.get(
+    "/player-code",
+    response={200: MyPlayerCodeOut, 404: ErrorResponse},
+    operation_id="get_my_player_code",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
+)
+@decorate_view(never_cache)
+def get_my_player_code(request: HttpRequest) -> MyPlayerCodeOut:
+    """Your own OPEN Code and the address of your public profile page, and
+    nothing else. 404 when you have no player.
+    """
+    code = (
+        Player.objects.filter(account=request_account(request))
+        .values_list("public_code", flat=True)
+        .first()
+    )
+    if code is None:
+        raise Http404
+    return MyPlayerCodeOut(
+        player=code, profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{code}"
+    )
 
 
 CLUB_SETTING = "club_visibility"

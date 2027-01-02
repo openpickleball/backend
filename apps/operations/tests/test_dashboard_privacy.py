@@ -464,6 +464,7 @@ def test_od3_the_refusal_counters_hold_no_personal_data(
         "partner_tokens:invalid_token",
         "rate_limited:token_exchange_client",
         "exchange_callers",
+        "api_tokens",
         "outbound:scheme",
         "admin_visits:not_staff",
     }
