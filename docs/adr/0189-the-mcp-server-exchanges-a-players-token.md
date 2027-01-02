@@ -16,7 +16,7 @@ An AI assistant holds a player's token that is good for OPEN's MCP server only. 
 
 **The server proves itself first.** It sends HTTP Basic with the fixed client id `open-mcp` and its secret. Without a working secret, every request gets the same 401 before OPEN reads the body. So a stranger with a player's token learns nothing about it here.
 
-**Then the player's token.** It has to be live, hold `players:read` and nothing else, name `https://mcp.openpb.org/mcp` and nothing else, and belong to an assistant that is still approved. Its Account has to be active, with a Player who could still connect an app. Any other token gets one answer, `invalid_subject_token`, which does not say why.
+**Then the player's token.** It has to be live, hold `players:read` and nothing else, name `https://mcp.openpb.org/mcp` and nothing else, and belong to an assistant that is still approved. Its Account has to be active, with a Player who could still connect an app. A platform can name the same address when it signs a player in, and its token then carries it, so the address alone proves nothing. Any other token gets one answer, `invalid_subject_token`, which does not say why.
 
 **Nobody can ask for more.** The request holds three fixed parameters, once each. OPEN refuses any other one, so nothing asks for a longer life, another scope, or another audience.
 
@@ -69,7 +69,7 @@ The answers hold `reason`, not `code`, because all staff see the codes of `/oaut
 - No operation accepts the API token yet. #946 adds the list. No server has a secret until somebody makes one, so the endpoint refuses everyone.
 - Each request to the MCP server costs one exchange: a few reads, three locks, and one new row. Rows stay until the daily cleanup, or until the player's token is deleted.
 - Two exchanges for one player's token wait for each other for a moment.
-- OPEN must store the server's address on a player's token before any exchange can work (#943).
+- The sign-in puts the server's address on each token of an assistant ([ADR 0188](0188-sign-in-rules-for-ai-assistants.md)). The sign-in and the exchange compare it with the same constant.
 - Rotating needs a console on production, and a change of the MCP server's setting within the hour.
 
 ## Alternatives considered
