@@ -1,6 +1,6 @@
-"""Only the token and revoke views and OPEN's own authorize view (#75)
-are routed under /oauth/. The server metadata is at the root
-(test_server_metadata.py)."""
+"""Only the token and revoke views, OPEN's own authorize view (#75), and the
+exchange of its MCP server (#945, test_token_exchange_endpoint.py) are routed
+under /oauth/. The server metadata is at the root (test_server_metadata.py)."""
 
 import base64
 
