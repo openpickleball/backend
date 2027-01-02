@@ -152,7 +152,7 @@ ISSUED_GRANT_TYPES = frozenset(
     {"client_credentials", "authorization_code", "refresh_token"}
 )
 # The grants that issue a token for a player (Log in with OPEN, #75).
-_PLAYER_GRANTS = frozenset({"authorization_code", "refresh_token"})
+PLAYER_GRANTS = frozenset({"authorization_code", "refresh_token"})
 # The only PKCE method a code is exchanged with (RFC 9700).
 _PKCE_METHOD = "S256"
 # django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL.
@@ -284,7 +284,7 @@ def _may_send_no_secret(request: Any) -> bool:
     if _sends_a_secret(request):
         return False
     if _at_token_endpoint(request):
-        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        return getattr(request, "grant_type", None) in PLAYER_GRANTS
     return _at(request, "revoke-token")
 
 
@@ -337,7 +337,7 @@ def _for_player(request: Any) -> bool:
     only ``code`` is served there, and a ``grant_type`` parameter never
     picks the rules (the authorize view refuses one)."""
     if _at_token_endpoint(request):
-        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        return getattr(request, "grant_type", None) in PLAYER_GRANTS
     return True
 
 
@@ -345,7 +345,7 @@ def _saves_player_token(request: Any) -> bool:
     """Whether the token being saved is for a player: a player grant, or
     any token with an Account."""
     return (
-        getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        getattr(request, "grant_type", None) in PLAYER_GRANTS
         or getattr(request, "user", None) is not None
     )
 
@@ -569,7 +569,7 @@ class PartnerOAuth2Validator(OAuth2Validator):
             raise ClientNotAuthenticated(request=request)
         if matched is None and (
             _noted(request, _ASSISTANT_CLIENT) != application.pk
-            or request.grant_type not in _PLAYER_GRANTS
+            or request.grant_type not in PLAYER_GRANTS
         ):
             raise ClientNotAuthenticated(request=request)
         stored = _stored(application)
@@ -621,7 +621,7 @@ class PartnerOAuth2Validator(OAuth2Validator):
         application = _application(request.client)
         if application is None or not application.is_approved:
             return False
-        if grant_type in _PLAYER_GRANTS:
+        if grant_type in PLAYER_GRANTS:
             # The Log in with OPEN approval is the gate (#75), not the
             # grant type the application was registered for: registration
             # makes every application a client credentials one, and a

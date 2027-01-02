@@ -198,6 +198,16 @@ ingress:
       component:
         name: web
         preserve_path_prefix: true
+    # One path only, for AI assistants (#947, ADR 0190). A prefix would
+    # also take the paths below it from the PWA.
+    - match:
+        authority:
+          exact: app.openpb.org
+        path:
+          exact: /.well-known/oauth-authorization-server
+      component:
+        name: web
+        preserve_path_prefix: true
     - match:
         authority:
           exact: app.openpb.org

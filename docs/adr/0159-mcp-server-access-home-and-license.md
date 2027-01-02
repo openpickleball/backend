@@ -6,8 +6,9 @@
 - Updated: 2026-12-30 (the owner chose when to start, the first assistant, the first tools, who approves an assistant, and that Claude does the security review. Sections 2, 3, and 12 and Consequences say so. Nothing below was built yet)
 - Updated: 2026-12-31 (#942 built the kind of application in section 2, the scope in section 3, and section 1's sign-in with no client secret, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
 - Updated: 2027-01-01 (#943 built the `resource`, `state`, and consent rules of section 1, the reviewed metadata documents of section 2, and the token endpoint's limits of section 7, recorded in [ADR 0188](0188-sign-in-rules-for-ai-assistants.md))
+- Updated: 2027-01-01 (#947 built OPEN's own metadata document of section 2, recorded in [ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md))
 
-This answers issue #250. The project owner has accepted it, and **only some parts are built**: the kind of application (section 2), its scope (section 3), and signing in with no client secret (#942, ADR 0180), and the sign-in rules, the reviewed metadata documents, and the limits at the token endpoint (#943, ADR 0188). Not built: the email when an assistant connects and what else ends a connection (#944), OPEN's own metadata document (#947), the token exchange (#945), and the server. No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
+This answers issue #250. The project owner has accepted it, and **only some parts are built**: the kind of application (section 2), its scope (section 3), and signing in with no client secret (#942, ADR 0180), and the sign-in rules, the reviewed metadata documents, and the limits at the token endpoint (#943, ADR 0188), and OPEN's own metadata document (#947, ADR 0190). Not built: the email when an assistant connects and what else ends a connection (#944), the token exchange (#945), and the server. No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
 ## What the owner decided
 
@@ -259,7 +260,7 @@ This record and the server's code are public, and so is this list. The protectio
   - Backend, sign-in: assistants as their own kind of application with the `players:read` scope (#942), and the sign-in rules (#943).
   - Backend, tokens: the exchange (#945), and the listed operations that accept its token, with the new operation and limits (#946).
   - Backend, ending access: #944.
-  - Discovery: `/.well-known/oauth-authorization-server` on `app.openpb.org`, which goes to the PWA today, so production's routes need a rule for it (#947).
+  - Discovery: `/.well-known/oauth-authorization-server` on `app.openpb.org`, which went to the PWA, so production's routes need a rule for it (#947, built in ADR 0190. A maintainer adds the rule to the live app after the release).
   - PWA: the new consent text (openpickleball/frontend#1031).
   - Hosting: #949.
   - Privacy Policy: the wording section 4 asks for, collected on openpickleball/frontend#778.

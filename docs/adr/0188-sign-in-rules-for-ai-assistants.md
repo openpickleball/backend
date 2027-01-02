@@ -66,7 +66,7 @@ Each change records one `oauth_app.client_document` Audit Event. It also changes
 - A change of an assistant's return addresses disconnects its players. That should be rare.
 - A revoked application keeps its client id, so its address cannot be used again. Revocation is permanent.
 - A player can remove such an assistant from Connected apps: that one operation takes a web address in its path until #944 gives each application a simple public id.
-- The metadata document that tells assistants about all this is #947. The email when an assistant connects, and what else ends a connection, are #944.
+- The metadata document that tells assistants about all this is #947 ([ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md)). The email when an assistant connects, and what else ends a connection, are #944.
 
 ## Alternatives considered
 

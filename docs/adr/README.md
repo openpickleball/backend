@@ -235,3 +235,4 @@ Add each record here when it merges.
 - [0186. Admins list and cancel open invites](0186-admins-list-and-cancel-open-invites.md) (issue #978; built)
 - [0187. Sign-up and a login can tell if an address has an Account](0187-sign-up-and-login-can-tell-if-an-address-has-an-account.md) (issue #978; accepts how it works today)
 - [0188. The sign-in rules for AI assistants](0188-sign-in-rules-for-ai-assistants.md) (issue #943; built)
+- [0190. Publish the OAuth server metadata for AI assistants](0190-publish-the-oauth-server-metadata-for-ai-assistants.md) (issue #947; built, and its production route is added by hand after the release)

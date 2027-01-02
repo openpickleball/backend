@@ -1,7 +1,8 @@
 """Django on the API host and the PWA's host (issue #183, ADR 0063).
 
 App Platform routes api.openpb.org, and app.openpb.org's /api/,
-/_allauth/, and /oauth/, to the web component (.do/production.yaml).
+/_allauth/, /oauth/, and /.well-known/oauth-authorization-server, to the
+web component (.do/production.yaml).
 These tests take the hosts and trusted origins from the spec, with the
 production cookie names, and send https requests as the proxy forwards
 them. The PWA's calls are same-origin, so they need no CORS and no
