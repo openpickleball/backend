@@ -492,6 +492,18 @@ def test_without_the_cache_it_says_nothing_about_the_token(
     assert exchange(raw, secret).status_code == 200
 
 
+@pytest.mark.parametrize(
+    "junk", ["", "x", "a" * 42, "a" * 44, "a" * 42 + "!", "a" * 43 + "\n"]
+)
+def test_a_secret_of_another_shape_costs_no_query(junk: str, secret: str) -> None:
+    """Any stranger can send one, past the limit too."""
+    with CaptureQueriesContext(connection) as queries:
+        response = exchange("made-up", junk)
+
+    assert response.status_code == 401
+    assert len(queries) == 0
+
+
 # What is counted
 
 

@@ -663,15 +663,15 @@ If Valkey's certificate ends in less than 14 days, open a ticket with DigitalOce
 
 ### The MCP server's exchange fails
 
-Only OPEN's own MCP server may call `/oauth/exchange/` (#945, ADR 0189). Two errors can come from it. Each means at least 30 in one hour, and more than 3 times what is usual at that hour of the day. There is one error for each hour, and each holds counts only. One never hides the other.
+Only OPEN's own MCP server may call `/oauth/exchange/` (#945, ADR 0189). Three errors can come from it. Each means at least 30 in one hour, and, except for the second, more than 3 times what is usual at that hour of the day. There is one error for each hour, and each holds counts only. One never hides the other.
 
-**"The MCP server's exchange fails far more often than usual."** This is the serious one: the caller had the server's secret. The most common reason comes first in the message:
+**"The MCP server's exchange fails far more often than usual."** The caller had the server's secret, and sent players' tokens that do not work (`invalid_subject_token`). Look for the cause in this order:
 
-- **`invalid_subject_token`:** the server sent players' tokens that do not work. Look for the cause in this order:
-  1. Did you suspend an assistant, or withdraw an approval, just before? Then these are its players' tokens, and they stop by themselves.
-  2. Is somebody sending junk to the MCP server? It asks OPEN about each token it gets. Look at the server's own log and request counts: many refused requests from a few addresses at the same time mean junk. Its own limits should stop that. No player is affected.
-  3. Does the MCP server's log show far fewer exchanges than OPEN counted? Then somebody else has the secret and tries tokens with it. Revoke it: see below.
-- **`invalid_request` or `unsupported_grant_type`:** a caller with the secret sends a request that OPEN does not know. Junk cannot cause this. Roll back the MCP server's last release. If it had none, somebody else has the secret: revoke it.
+1. Did you suspend an assistant, or withdraw an approval, just before? Then these are its players' tokens, and they stop by themselves.
+2. Is somebody sending junk to the MCP server? It asks OPEN about each token it gets. Look at the server's own log and request counts: many refused requests from a few addresses at the same time mean junk. Its own limits should stop that. No player is affected.
+3. Does the MCP server's log show far fewer exchanges than OPEN counted? Then somebody else has the secret and tries tokens with it. Revoke it: see below.
+
+**"The MCP server's exchange gets requests that OPEN does not know."** This is the most serious one: the caller had the server's secret, and junk cannot cause it. Roll back the MCP server's last release. If it had none, somebody else has the secret: revoke it.
 
 **"Calls to the MCP server's exchange without its secret are far more frequent than usual."** Any stranger can cause this one. Check if an assistant still works:
 

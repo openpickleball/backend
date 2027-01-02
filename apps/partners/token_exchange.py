@@ -37,6 +37,7 @@ hash would protect nothing more, and it would run on every request.
 """
 
 import hashlib
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -67,6 +68,9 @@ CLEANUP_BATCH: Final = 1000
 SECRET_OVERLAP: Final = timedelta(hours=1)
 
 _TOKEN_BYTES: Final = 32
+# What ``secrets.token_urlsafe(_TOKEN_BYTES)`` gives: 43 characters of the
+# URL-safe base64 alphabet.
+_RAW_SECRET: Final = re.compile(r"[A-Za-z0-9_-]{43}")
 # Serializes changes of the secrets: two rotations at once would otherwise
 # both see the same current one.
 _LOCK_KEY: Final = int.from_bytes(
@@ -122,7 +126,10 @@ def _secret_is_live(now: datetime, prefix: str = "") -> Q:
 
 def live_secret(raw: str) -> McpServerSecret | None:
     """The stored secret ``raw`` is, while it works: the current one, or the
-    one before it during the overlap."""
+    one before it during the overlap. Anything that no ``rotate_secret`` could
+    have made costs no query: any stranger can send it."""
+    if not _RAW_SECRET.fullmatch(raw):
+        return None
     return McpServerSecret.objects.filter(
         _secret_is_live(timezone.now()), secret_hash=_hash(raw)
     ).first()

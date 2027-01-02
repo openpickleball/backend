@@ -14,7 +14,7 @@ from django.core.cache import cache
 
 from apps.operations.collectors import SECURITY_TOTALS
 from apps.operations.models import Sample
-from apps.partners import tasks
+from apps.partners import exchange_alert, tasks
 from apps.partners.exchange_alert import check_failed_exchanges
 from apps.partners.tests.exchange_flow import send
 from config import security_counts
@@ -79,16 +79,55 @@ def _alerts(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_a_jump_is_one_error_with_counts_and_reasons_only(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _failed(NOW, 25, monkeypatch)
-    _failed(NOW, 5, monkeypatch, "invalid_request")
+    _failed(NOW, 30, monkeypatch)
 
     check_failed_exchanges(NOW)
 
     assert _alerts(caplog) == [
         "The MCP server's exchange fails far more often than usual: 30 failures in "
         "the hour from 2026-03-09 12:00 UTC, with no usual range yet "
-        "(invalid_subject_token 25, invalid_request 5)."
+        "(invalid_subject_token 30)."
     ]
+
+
+def test_requests_that_open_does_not_know_are_an_error_of_their_own(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _failed(NOW, 25, monkeypatch, "invalid_request")
+    _failed(NOW, 5, monkeypatch, "unsupported_grant_type")
+
+    check_failed_exchanges(NOW)
+    check_failed_exchanges(NOW + timedelta(minutes=15))
+
+    [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert json.loads(JsonFormatter().format(record))["message"] == (
+        "The MCP server's exchange gets requests that OPEN does not know: 30 in "
+        "the hour from 2026-03-09 12:00 UTC, where none are usual (invalid_request 25, unsupported_grant_type 5)."
+    )
+
+
+def test_junk_never_hides_the_requests_that_need_the_secret(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Junk came first in the hour, and comes each day."""
+    _usual(TWELVE, 1000)
+    _failed(NOW, 3001, monkeypatch)
+    check_failed_exchanges(NOW)
+    assert len(_alerts(caplog)) == 1
+
+    _failed(NOW, 30, monkeypatch, "invalid_request")
+    check_failed_exchanges(NOW + timedelta(minutes=15))
+
+    assert len(_alerts(caplog)) == 2
+    assert "(invalid_request 30)" in _alerts(caplog)[1]
+
+
+def test_every_failure_with_the_secret_is_in_one_alert() -> None:
+    alerts = [a for a in exchange_alert._ALERTS if a.kind is Kind.TOKEN_EXCHANGES]
+
+    reasons = [reason for alert in alerts for reason in alert.reasons]
+
+    assert sorted(reasons) == sorted(security_counts.REASONS[Kind.TOKEN_EXCHANGES])
 
 
 def test_a_jump_of_strangers_is_an_error_of_its_own(
@@ -154,10 +193,11 @@ def test_steady_failures_never_raise_the_line_of_the_strangers(
     assert "without its secret" in alert
 
 
-def test_two_halves_of_a_jump_are_none(
+def test_parts_of_a_jump_are_none(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, settings: Any
 ) -> None:
     _failed(NOW, 29, monkeypatch)
+    _failed(NOW, 29, monkeypatch, "invalid_request")
     _strangers(NOW, 29, monkeypatch, settings)
 
     check_failed_exchanges(NOW)
@@ -236,10 +276,11 @@ def test_an_older_hour_is_not_read(
 
 
 @pytest.mark.usefixtures("sentry_on")
-def test_sentry_gets_one_issue_for_each_kind_and_hour(
+def test_sentry_gets_one_issue_for_each_alert_and_hour(
     monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
     _failed(NOW, 40, monkeypatch)
+    _failed(NOW, 40, monkeypatch, "invalid_request")
     _strangers(NOW, 40, monkeypatch, settings)
 
     check_failed_exchanges(NOW)
@@ -247,6 +288,7 @@ def test_sentry_gets_one_issue_for_each_kind_and_hour(
     assert sorted(event["fingerprint"] for event in items("event")) == [
         ["token-exchange-callers", "2026-03-09T12:00:00+00:00"],
         ["token-exchange-failures", "2026-03-09T12:00:00+00:00"],
+        ["token-exchange-requests", "2026-03-09T12:00:00+00:00"],
     ]
 
 

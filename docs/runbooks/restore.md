@@ -110,9 +110,15 @@ Only when production's own cluster is lost or wrong. This changes production: do
 1. Stop writes: scale `web`, `worker`, and `beat` to zero in the live spec (docs/deployment.md, "Releases and deploys", says how to change the live spec).
 2. On the restored cluster: make `open` own the database and tables, recreate `open_app` and the pool `open-pool` for it, run the app user's grants file, and set the trusted sources (`docs/runbooks/data-store-access.md`, sections 1, 3, and 4). Only when the off-platform copy is on, also recreate `open_backup` and run the backup grants file.
 3. In the live spec, point the `pg` database component at the restored cluster (its `cluster_name`), or set the `migrate` job's `DIRECT_DATABASE_URL` to its own connection string. Either way, set the secret `DATABASE_URL` to the restored cluster's pool connection string: it is not bound, so it still names the old pool. Keep `FIELD_ENCRYPTION_KEYS` the keys the backup was taken with. If you changed `cluster_name`, follow [Off-platform backup setup](offsite-backup-setup.md), "When production's cluster changes", for the repository's copy.
-4. Deploy. `migrate` applies any migration newer than the backup. Check `/api/v1/health/ready` and the Operations page.
-5. Run again every Account deletion and every removal of a player under 13 made after the restore point (above).
-6. Only when the MCP server ever had a secret: run `python manage.py mcp_server_secret rotate --no-overlap`, and give the server the new one ([runbook](../runbook.md#the-mcp-servers-exchange-fails)). A restored database can bring a revoked secret back, or miss the newest.
+4. Only when the MCP server ever had a secret, and before anything serves from the restored database: a backup can bring a revoked secret back, or miss the newest. Add your address to the restored cluster's trusted sources. From a checkout of the release you will deploy, run `mcp_server_secret rotate --no-overlap` with the restored cluster's direct connection string as `open`:
+
+   ```bash
+   DATABASE_URL='<the restored cluster, as open, port 25060>' DIRECT_DATABASE_URL= DATABASE_POOLED= uv run python manage.py mcp_server_secret rotate --no-overlap
+   ```
+
+   It ends every older secret, and every token made with them. Keep the new one for after the deploy. If it says that a table does not exist, the backup is older than the secrets: none can come back, so run `rotate` after the deploy instead. Then remove your address.
+5. Deploy. `migrate` applies any migration newer than the backup. Check `/api/v1/health/ready` and the Operations page.
+6. Run again every Account deletion and every removal of a player under 13 made after the restore point (above). Then give the MCP server its new secret ([runbook](../runbook.md#the-mcp-servers-exchange-fails)).
 7. Recreate the three Postgres Insights alert rules (CPU, memory, and disk above 80%) for the restored cluster: the old rules are scoped to the old cluster's id and do not cover the new one ([runbook](../runbook.md#5-alerts), Alerts). If its disk has another size, change `OPERATIONS_POSTGRES_DISK_GIB` too.
 8. Only when the off-platform copy is on: on the backup Droplet, update `BACKUP_DATABASE_URL` in `/etc/open-backup/backup.env` to the restored cluster, and replace `/etc/open-backup/ca.pem` with the restored cluster's CA certificate (both stay root-only, mode 600). In production's team, not the backup team, add the Droplet's `ip_addr` rule to the restored cluster's trusted sources. Then check the next scheduled backup's heartbeat.
 9. Delete the old cluster only once the restored one has served for a while, and never before the next off-platform copy exists.

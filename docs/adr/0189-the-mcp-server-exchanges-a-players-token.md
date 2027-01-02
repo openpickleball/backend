@@ -61,7 +61,7 @@ There is no admin page: a page would show the secret in a browser. Each change i
 
 A hold or a limit is no failure. Neither is a player's token that only expired: each one does, every hour, and its next use comes here. Its answer is that of any bad token.
 
-A task looks every 15 minutes, and logs an error once for each kind and hour with at least 30 and more than 3 times the usual number, the rule of that tab. It names counts and reasons only.
+A task looks every 15 minutes, and logs an error once an hour for each of three counts: failures for a bad player's token, other failures with the secret, and calls without it. The rule is that tab's: at least 30, and more than 3 times the usual number. Junk sent to the MCP server causes the first count and can never cause the second. So the two are apart, and the second has no usual number: 30 are enough. It names counts and reasons only.
 
 The answers hold `reason`, not `code`, because all staff see the codes of `/oauth/`, and refused tokens are for superusers.
 
