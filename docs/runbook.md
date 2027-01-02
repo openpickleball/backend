@@ -645,6 +645,7 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
    - "Tokens of one AI assistant": all players of that assistant together reached its limit, so none of them can sign in or refresh until it ends. Raise `OAUTH_ASSISTANT_THROTTLE_PER_MINUTE` or `OAUTH_ASSISTANT_THROTTLE_PER_DAY` if the assistant simply has more players. If not, find out why. A moderator can suspend it, which disconnects all its players.
    - "Token requests of one player's AI assistant": one player's assistant asks too often. Nobody else is affected.
    - "Token exchanges for one player": the assistants of one player use the MCP server too often. Nobody else is affected.
+   - "Reads of one player's AI assistants" or "Player search of one player's AI assistants": the same, one step later, when the server reads OPEN for that player. The player's own requests in the app have limits of their own, so the app still works for them.
    - "Token exchange without the MCP server's secret": see [The MCP server's exchange fails](#the-mcp-servers-exchange-fails).
    - "The host name was not found": OPEN's name lookup is failing, or the receiver of a webhook is gone. See step 3.
    - "The address is not public": somebody tries to make OPEN call an internal address. OPEN refused it.

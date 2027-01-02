@@ -105,6 +105,7 @@ _LIMITS: Final = (
     *("provider_callback", "webauthn_login", "account", "partner", "oauth"),
     *("oauth_assistant", "oauth_assistant_player"),
     *("token_exchange", "token_exchange_client"),
+    *("assistant_reads", "assistant_search"),
     *("embed_card", "status_email", "status_webhooks", "status_network"),
     *("status_ratings", "list_listed_organizers", "player_search", "rankings"),
     *("linked_apps", "linked_app_removal"),

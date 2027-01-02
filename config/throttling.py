@@ -55,6 +55,10 @@ to twice a limit across a window edge. Accepted.
   gives the bucket (``allow_bucket``), not the request. So does that of
   ``TokenExchangeThrottle`` (``apps.partners.exchange_view``, #945), which
   limits the MCP server's token exchanges for each player.
+- ``AppOrAssistantThrottle`` (``apps.partners.throttles``, #946) is the one
+  throttle of an operation that takes an AI assistant's API token beside the
+  session. It counts the token in ``AssistantReadThrottle``, by the player's
+  Account, and the session in the throttle it is given.
 
 Rates are read from settings on every request, so ``override_settings``
 and a changed environment take effect at once.

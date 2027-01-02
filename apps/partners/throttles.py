@@ -1,7 +1,8 @@
-"""The limits of an AI assistant's requests to the token endpoint (issue
-#943, ADR 0159).
+"""The limits of AI assistants: at the token endpoint (issue #943, ADR
+0159), and on the operations that take their API token (issue #946, ADR
+0192).
 
-An assistant sends no secret, so anybody can send junk under its client id,
+**The token endpoint.** An assistant sends no secret, so anybody can send junk under its client id,
 and every player of one assistant comes from a few addresses of its
 provider. So the endpoint's limit per client IP
 (``apps.partners.views.oauth_endpoint_throttle``) does not fit its players:
@@ -20,18 +21,33 @@ provider. So the endpoint's limit per client IP
   the last step before the token is stored, and raises
   ``AssistantLimitReached`` past the limit, so the whole request rolls back
   and its code or refresh token still works later.
+
+**The listed operations** (``apps.partners.assistant_auth``). Each has one
+``AppOrAssistantThrottle``: the app's session counts in the app's throttle,
+and an API token in ``assistant_read_throttle``, which all of them share, by
+the player's Account. So neither can use up the other's limit.
 """
 
 import hashlib
+import threading
 from collections.abc import Mapping
 from datetime import timedelta
 
 from django.conf import settings
+from django.http import HttpRequest
 from django.utils import timezone
+from ninja.throttling import BaseThrottle
 from oauth2_provider.models import get_grant_model, get_refresh_token_model
 
 from apps.partners import assistant_connections
-from config.throttling import DAY, MINUTE, FixedWindowThrottle, Windows
+from apps.partners.auth import is_assistant_request
+from config.throttling import (
+    DAY,
+    MINUTE,
+    FixedWindowThrottle,
+    Windows,
+    account_bucket,
+)
 
 
 class AssistantPlayerThrottle(FixedWindowThrottle):
@@ -56,6 +72,64 @@ class AssistantThrottle(FixedWindowThrottle):
 
 assistant_player_throttle = AssistantPlayerThrottle("oauth_assistant_player")
 assistant_throttle = AssistantThrottle("oauth_assistant")
+
+
+class AssistantReadThrottle(FixedWindowThrottle):
+    """Requests with an AI assistant's API token, per player, over all of the
+    player's assistants (#946)."""
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (
+            ("minute", settings.API_ASSISTANT_THROTTLE_PER_MINUTE, MINUTE),
+            ("day", settings.API_ASSISTANT_THROTTLE_PER_DAY, DAY),
+        )
+
+
+# One instance for every listed operation, so asking them in turn gains nothing.
+assistant_read_throttle = AssistantReadThrottle("assistant_reads")
+
+
+class AppOrAssistantThrottle(BaseThrottle):
+    """The one throttle of an operation that takes the app's session or an AI
+    assistant's API token (#946).
+
+    A session counts in ``app`` only. An API token counts in
+    ``assistant_read_throttle``, and then in ``assistant_extra``, for an
+    operation with a lower limit of its own, such as search. ``wait()``
+    answers for the one that refused, kept in a ``threading.local``
+    (``config.throttling``).
+    """
+
+    def __init__(
+        self,
+        app: FixedWindowThrottle,
+        *,
+        assistant_extra: FixedWindowThrottle | None = None,
+    ) -> None:
+        self.app = app
+        self.assistant = (
+            (assistant_read_throttle,)
+            if assistant_extra is None
+            else (assistant_read_throttle, assistant_extra)
+        )
+        self._refused = threading.local()
+
+    def allow_request(self, request: HttpRequest) -> bool:
+        self._refused.by = None
+        for throttle in (
+            self.assistant if is_assistant_request(request) else (self.app,)
+        ):
+            if not throttle.allow_request(request):
+                self._refused.by = throttle
+                return False
+        return True
+
+    def wait(self) -> float | None:
+        by: FixedWindowThrottle | None = getattr(self._refused, "by", None)
+        return None if by is None else by.wait()
 
 
 class AssistantLimitReached(Exception):

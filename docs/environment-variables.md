@@ -69,6 +69,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_CLUB_PICTURE_THROTTLE_PER_DAY` | Club picture uploads per Account per day (ADR 0172). Default 10. | no | no | `10` | default |
 | `API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY` | Reports of Club pictures per Account per day (ADR 0172). Default 5. | no | no | `5` | default |
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
+| `API_ASSISTANT_THROTTLE_PER_MINUTE` | Reads with an AI assistant's API token for one player per minute, over all of the player's assistants, counted apart from the player's own requests in the app (#946, ADR 0192). Default 30. | no | no | `30` | default |
+| `API_ASSISTANT_THROTTLE_PER_DAY` | The same per day. Default 1000. | no | no | `1000` | default |
 | `API_LINKED_APPS_THROTTLE_PER_MINUTE` | Reads of a player's linked apps per session per minute, and the same number of removals, each counted apart (ADR 0191). Default 30. | no | no | `30` | default |
 | `API_LINKED_APPS_THROTTLE_PER_DAY` | The same per day. Default 500. | no | no | `500` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |
