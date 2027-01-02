@@ -82,8 +82,8 @@ commit:
 - A moderator suspends or revokes an assistant or withdraws its linking. At
   commit it wants the Account of every player whose tokens it ended, the same
   way. It also wants the moderator's own, for the Audit Event, so their own
-  Account can be the one held when it has only a consent or an unexchanged
-  code from that assistant.
+  Account can be the one held even when it has no token from that assistant,
+  only a consent, a code, or a waiting link request.
 - Staff set a moderator's password, and so hold their own Account too, while
   that moderator tries to remove those staff's own Player
   (``apps.players.underage.remove_underage_player``, always refused).

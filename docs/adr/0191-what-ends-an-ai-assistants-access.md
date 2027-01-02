@@ -54,7 +54,7 @@ A linked app was removed by its client id. An assistant's client id can be a web
 - After a deploy, a refresh token that an assistant got before it has no connection and is refused. No assistant is approved yet.
 - A few rare deadlocks are known. In each, two requests wait for each other, and the database ends one of them. That request fails whole and can be sent again, and it never leaves access behind.
   - One request locks a player's account and then needs the tokens of an assistant, such as a removal of it, a change of password, or the deletion of the account. At that moment one of those tokens is revoked, or a used refresh token is sent again. No staff are needed for this one.
-  - The same, at the moment a moderator suspends or revokes that assistant, or withdraws its linking. It can be any player of that assistant, and also the moderator, even with only a consent or an unused code from it. If the suspension shows an error, send it again.
+  - The same, at the moment a moderator suspends or revokes that assistant, or withdraws its linking. It can be any player of that assistant, and also the moderator, even with no token from it, only a consent, a code, or a waiting request. If the suspension shows an error, send it again.
   - Staff set a moderator's password while that moderator tries to remove those staff's own Player as under 13, which is always refused.
 - The id depends on `SECRET_KEY`. After a new key the ids change, and the page loads the new ones with the list.
 

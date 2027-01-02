@@ -174,11 +174,10 @@ share one per-Account budget. An operation's own `throttle=` replaces its
 router's: a read that an AI assistant may make has one
 `AppOrAssistantThrottle` (`apps.partners.throttles`), which counts the app's
 session in that same budget, or search's in its own `SearchThrottle`, and an
-assistant apart from both (#946). Reporting
-an Organizer or a Club only its `OrganizerReportThrottle` or
-`ClubReportThrottle`, and so do the picture uploads and reports, and a
-Club's member list, its ranking, and its matches only the one
-`ClubMembersThrottle` they share. A public
+assistant apart from both (#946). Reporting an Organizer or a Club keeps only
+its `OrganizerReportThrottle` or `ClubReportThrottle`, the picture uploads and
+reports keep only theirs, and a Club's member list, its ranking, and its
+matches keep only the one `ClubMembersThrottle` they share. A public
 operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. A partner operation
 (`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
