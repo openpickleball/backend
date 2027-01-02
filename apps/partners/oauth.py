@@ -125,10 +125,11 @@ before the application lost a scope reaches nothing it lost.
 import copy
 import hashlib
 from contextvars import ContextVar
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from django.db import connection
+from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 from oauth2_provider.models import get_grant_model, get_refresh_token_model
@@ -142,6 +143,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 
 from apps.accounts.locks import hold_active_account
 from apps.partners import assistant_connections
+from apps.partners.emails import send_assistant_connected_email
 from apps.partners.scopes import (
     ASSISTANT_RESOURCE,
     ASSISTANT_SCOPES,
@@ -635,14 +637,23 @@ class PartnerOAuth2Validator(OAuth2Validator):
         previous_refresh_token: Any,
     ) -> Any:
         """django-oauth-toolkit's row. An AI assistant's first one, from its
-        code, starts the connection (#944). A refresh keeps the family and
-        so its connection."""
+        code, starts the connection and emails the player once the exchange
+        commits (#944). A refresh keeps the family and so its connection."""
         stored = super()._create_refresh_token(
             request, refresh_token_code, access_token, previous_refresh_token
         )
         allowed_at = _noted(request, _ALLOWED_AT)
         if allowed_at is not None and not previous_refresh_token:
             assistant_connections.start(stored.token_family, allowed_at)
+            transaction.on_commit(
+                partial(
+                    send_assistant_connected_email,
+                    stored.application_id,
+                    stored.user_id,
+                    timezone.now(),
+                    assistant_connections.ends_at(allowed_at),
+                )
+            )
         return stored
 
     def validate_redirect_uri(
