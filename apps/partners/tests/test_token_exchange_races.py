@@ -22,7 +22,10 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.accounts.deletion import delete_account
-from apps.partners import token_exchange
+from apps.accounts.sign_in_methods import SignInMethodChange, report_sign_in_change
+from apps.accounts.social_adapter import lock_account
+from apps.accounts.tests.factories import enroll_totp
+from apps.partners import linked_apps, token_exchange
 from apps.partners.approval import revoke_tokens
 from apps.partners.linked_apps import revoke_linked_app
 from apps.partners.models import (
@@ -114,7 +117,22 @@ def _revoke_as_staff(world: World) -> None:
     RefreshToken.objects.get(user=world.account).revoke()
 
 
+def _change_password(world: World) -> None:
+    """What a password view does around its signal (#944)."""
+    with transaction.atomic():
+        lock_account(world.account.pk)
+        report_sign_in_change(world.account.pk, SignInMethodChange.PASSWORD_CHANGED)
+
+
+def _add_first_two_factor(world: World) -> None:
+    with transaction.atomic():
+        enroll_totp(world.account)
+        report_sign_in_change(world.account.pk, SignInMethodChange.TOTP_ADDED)
+
+
 ENDINGS = [
+    _change_password,
+    _add_first_two_factor,
     _remove,
     _suspend,
     _delete,
@@ -198,6 +216,36 @@ def test_an_api_token_made_just_before_the_end_is_dead_after_it(
     assert isinstance(exchanged, Exchanged), exchanged
     assert ended is None
     assert find_api_token(exchanged.access_token) is None
+
+
+@pytest.mark.parametrize("change", [_change_password, _add_first_two_factor])
+def test_an_exchange_while_a_sign_in_change_runs_is_ended_by_it(
+    change: Callable[[World], None], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It commits after the change began and before the ending holds the
+    Account ``FOR UPDATE``: the change waits for no exchange until then, and
+    looks for what to end only after."""
+    results: list[Exchanged] = []
+    lock = linked_apps._lock_account
+
+    def run() -> None:
+        try:
+            results.append(world.exchange())
+        finally:
+            connection.close()
+
+    def exchange_then_lock(account_id: Any) -> bool:
+        other = threading.Thread(target=run)
+        other.start()
+        other.join(TIMEOUT)
+        return lock(account_id)
+
+    monkeypatch.setattr(linked_apps, "_lock_account", exchange_then_lock)
+
+    change(world)
+
+    assert len(results) == 1
+    assert find_api_token(results[0].access_token) is None
 
 
 def test_a_secret_revoked_first_gives_nothing(world: World) -> None:
