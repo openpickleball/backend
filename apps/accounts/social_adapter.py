@@ -147,7 +147,11 @@ def lock_accounts(pks: Iterable[int]) -> None:
     and a password reset (``remove_passkeys_after_reset``) do take ``FOR
     UPDATE`` before they end sessions, so ending a session from the session
     list, a password change (#859), and setting a password in the admin,
-    take this lock first too (#833).
+    take this lock first too (#833). Every change of a password then takes
+    ``FOR UPDATE`` as well, when its signal ends the access of AI assistants
+    (``apps.partners.linked_apps.end_assistant_access``, #944): a caller that
+    sends it should hold no row that a transaction holding the Account ``FOR
+    KEY SHARE`` may wait for. That module lists the rare cycles left.
     """
     list(
         get_user_model()

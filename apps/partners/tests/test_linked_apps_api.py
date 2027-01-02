@@ -1,8 +1,9 @@
 """The linked apps operations (issue #77): ``GET /api/v1/me/linked-apps``
-and ``DELETE /api/v1/me/linked-apps/{client_id}``.
+and ``DELETE /api/v1/me/linked-apps/{app}``.
 
-A signed-in Account sees only its own linked apps and removes one; every
-other ``client_id`` is the same 404. Tokens come from the real Log in
+A signed-in Account sees only its own linked apps and removes one, here by
+its ``client_id`` (by its public id in ``test_linked_app_ids.py``); every
+other value is the same 404. Tokens come from the real Log in
 with OPEN flow. Made-up data only.
 """
 
@@ -102,6 +103,7 @@ def test_the_list_shows_each_linked_app(
         "name": organizer.name,
     }
     assert set(first) == {
+        "id",
         "application",
         "name",
         "owner",

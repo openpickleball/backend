@@ -121,6 +121,7 @@ GROUPS: Final[Mapping[AuditAction, AuditGroup]] = {
     AuditAction.OAUTH_APP_DIRECT_TRIAL_END: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_LINK_AUTHORIZE: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_LINK_REVOKE: AuditGroup.PARTNER_APPS,
+    AuditAction.OAUTH_LINK_END: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_SECRET_ROTATE: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_SECRET_REVOKE: AuditGroup.PARTNER_APPS,
     AuditAction.OAUTH_APP_CARD_ORIGINS: AuditGroup.PARTNER_APPS,

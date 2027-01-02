@@ -105,6 +105,10 @@ class AuditAction(models.TextChoices):
         "oauth_link.revoke",
         "Log in with OPEN app removed by the player",
     )
+    OAUTH_LINK_END = (
+        "oauth_link.end",
+        "AI assistant's access ended by a sign-in change",
+    )
     OAUTH_APP_SECRET_ROTATE = (
         "oauth_app.secret_rotate",
         "OAuth application client secret rotated",

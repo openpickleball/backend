@@ -7,8 +7,9 @@
 - Updated: 2026-12-31 (#942 built the kind of application in section 2, the scope in section 3, and section 1's sign-in with no client secret, recorded in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md))
 - Updated: 2027-01-01 (#943 built the `resource`, `state`, and consent rules of section 1, the reviewed metadata documents of section 2, and the token endpoint's limits of section 7, recorded in [ADR 0188](0188-sign-in-rules-for-ai-assistants.md))
 - Updated: 2027-01-01 (#947 built OPEN's own metadata document of section 2, recorded in [ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md))
+- Updated: 2027-01-01 (#944 built the 90 days, what else ends a connection, and the email of section 1, and the simple id and the removal's own limit of section 7, recorded in [ADR 0191](0191-what-ends-an-ai-assistants-access.md))
 
-This answers issue #250. The project owner has accepted it, and **only some parts are built**: the kind of application (section 2), its scope (section 3), and signing in with no client secret (#942, ADR 0180), and the sign-in rules, the reviewed metadata documents, and the limits at the token endpoint (#943, ADR 0188), and OPEN's own metadata document (#947, ADR 0190). Not built: the email when an assistant connects and what else ends a connection (#944), the token exchange (#945), and the server. No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
+This answers issue #250. The project owner has accepted it, and **only some parts are built**: the kind of application (section 2), its scope (section 3), and signing in with no client secret (#942, ADR 0180), and the sign-in rules, the reviewed metadata documents, and the limits at the token endpoint (#943, ADR 0188), and OPEN's own metadata document (#947, ADR 0190), and the email when an assistant connects and what ends a connection (#944, ADR 0191). Not built: the token exchange (#945) and the server. No assistant is approved yet. OPEN would run the server at `https://mcp.openpb.org/mcp`. A player adds that address to their AI assistant, signs in to OPEN, and asks about it ("how has my rating moved since September?").
 
 ## What the owner decided
 
@@ -69,7 +70,7 @@ This is the flow platforms use today (authorization code with PKCE, `S256` only)
 - An assistant is approved only after a test shows that it refuses an answer in a browser that did not start the sign-in.
 - OPEN would email the player each time an assistant connects, with how to remove it.
 
-**Token lifetimes.** As today ([ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md)), an access token lasts one hour. A refresh token is replaced on each use and ends after about 30 days unused. If an old one comes back, that whole sign-in ends. New for assistants: **a connection ends 90 days after the player allowed it**, however often it is used, and the player connects again.
+**Token lifetimes.** As today ([ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md)), an access token lasts one hour. A refresh token is replaced on each use and ends after about 30 days unused. If an old one comes back, that whole sign-in ends. New for assistants: **a connection ends 90 days after the player allowed it**, however often it is used, and the player connects again. (Built in #944, ADR 0191.)
 
 **What else ends it.** A password reset, a password change, and turning on two-factor each end every assistant's tokens for that player. Otherwise someone who briefly had the Account could keep reading it after the player took it back. Platforms' tokens keep today's rules.
 
@@ -193,7 +194,7 @@ This lowers the risk. It cannot remove it, because the assistant decides what to
 
 **Stopping access:**
 
-- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). When this was written, the operation took the client id in its path and answered 404 when that was a web address, so each application needs a simple public id for it. (Since #943 this operation takes a web address, until #944 adds that id, ADR 0188.) Removal also gets its own request limit, so it works when the player's other limits are used up.
+- **One player.** Removing the assistant under Connected apps ends its tokens at once ([ADR 0117](0117-player-removes-a-linked-app.md)). When this was written, the operation took the client id in its path and answered 404 when that was a web address, so each application needs a simple public id for it. (Built in #944, ADR 0191.) Removal also gets its own request limit, so it works when the player's other limits are used up.
 - **One assistant.** Suspending it ends its tokens for everyone.
 - **Everything.** Revoking the server's secret stops every read at once. A runbook gives the steps: revoke it, end every `players:read` token, and tell players what happened ([incident response](../security/incident-response.md)).
 

@@ -1244,8 +1244,9 @@ class LinkConsent(models.Model):
     the authorize step issues the code with no consent page, after the
     same Account and Player checks, with the application row held ``FOR
     SHARE``. An AI assistant's never does (#943): it asks every time, and
-    its row is only for the linked apps list and the data export. A consent
-    page whose request was made at or before the
+    its row is only for the linked apps list and the data export, holds only
+    the last time the player allowed it, and is deleted 90 days after that
+    (#944). A consent page whose request was made at or before the
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
@@ -1254,8 +1255,8 @@ class LinkConsent(models.Model):
     ADR 0117). Write rows only through ``apps.partners.linking`` and
     ``delete_link_consents``; besides them, only Account deletion, the
     linked apps service, and the data export read or delete rows, and the
-    weekly total of linked apps on the staff Operations pages counts them
-    (``apps.operations.collectors``, #815). No admin.
+    weekly total of linked apps on the staff Operations pages counts the
+    platforms' ones (``apps.operations.collectors``, #815). No admin.
     """
 
     account = models.ForeignKey(
@@ -1286,3 +1287,21 @@ class LinkConsent(models.Model):
 
     def __str__(self) -> str:
         return f"Link consent {self.pk}"
+
+
+class AssistantConnection(models.Model):
+    """When a player allowed one sign-in of an AI assistant (#944, ADR
+    0191), so that its tokens end 90 days later.
+
+    ``token_family`` is the value django-oauth-toolkit puts on every refresh
+    token of the sign-in. The row names no Account and no application, and
+    gives no access by itself: once the tokens are gone it does nothing.
+    The daily token sweep deletes it when the connection ends. Write rows
+    only through ``apps.partners.assistant_connections``. No admin.
+    """
+
+    token_family = models.UUIDField(unique=True, editable=False)
+    allowed_at = models.DateTimeField(db_index=True, editable=False)
+
+    def __str__(self) -> str:
+        return f"Assistant connection {self.pk}"

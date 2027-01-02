@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2027-01-01
+- Amended by: [ADR 0191](0191-what-ends-an-ai-assistants-access.md) (#944: the document names the revoke endpoint)
 - Amends: [ADR 0061](0061-pwa-and-subdomain-layout.md) and [ADR 0063](0063-api-hosts-routes-and-admin.md) (one more path on `app.openpb.org` goes to Django)
 
 This answers issue #947. It builds the metadata document that [ADR 0159](0159-mcp-server-access-home-and-license.md), section 2, asks for. The rules it describes are in [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) and [ADR 0188](0188-sign-in-rules-for-ai-assistants.md).
@@ -16,7 +17,7 @@ The document names an `issuer`. Every sign-in answer carries the same value as `
 
 **The document describes AI assistants only.** They are its one audience. It names the scope `players:read`, the code and refresh grants, PKCE with `S256`, and no client secret. A client may pick any value the document lists, and an assistant that uses a platform's secret or client credentials is refused. So platforms' methods are left out. RFC 8414 lets a server leave out scopes. Partners read their rules in the partner docs.
 
-**It names only what OPEN accepts from an assistant.** Tests read its lists and drive the real endpoints with them. It has no registration endpoint and no `offline_access`. It does not name the revoke endpoint, which an assistant may also use (ADR 0180). Issue #947 did not ask for it, and it can be added with #944. The lists whose default under RFC 8414 is something OPEN refuses are always written out.
+**It names only what OPEN accepts from an assistant.** Tests read its lists and drive the real endpoints with them. It has no registration endpoint and no `offline_access`. It names the revoke endpoint, which takes an assistant's own token with no secret (added in #944, ADR 0191). The lists whose default under RFC 8414 is something OPEN refuses are always written out.
 
 **It is served on the sign-in origin only,** `FRONTEND_URL`. On `api.openpb.org`, or with a port or another spelling of the host, it is a 404. A document there would name an issuer that no answer after the consent page carries. It also means no `Host` header can change what the document says.
 

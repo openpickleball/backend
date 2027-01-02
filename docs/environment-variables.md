@@ -69,6 +69,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_CLUB_PICTURE_THROTTLE_PER_DAY` | Club picture uploads per Account per day (ADR 0172). Default 10. | no | no | `10` | default |
 | `API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY` | Reports of Club pictures per Account per day (ADR 0172). Default 5. | no | no | `5` | default |
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
+| `API_LINKED_APPS_THROTTLE_PER_MINUTE` | Reads of a player's linked apps per session per minute, and the same number of removals, each counted apart (ADR 0191). Default 30. | no | no | `30` | default |
+| `API_LINKED_APPS_THROTTLE_PER_DAY` | The same per day. Default 500. | no | no | `500` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |
 | `API_PICTURE_REPORT_THROTTLE_PER_DAY` | Profile picture reports per Account per day (ADR 0107). Default 5. | no | no | `5` | default |
 | `PROFILE_PICTURES_BUCKET` | The private Space that holds profile pictures and Club pictures. Empty means local files under `var/profile-pictures` with DEBUG on (development); with DEBUG off, empty makes every picture call fail, uploads with 503 (ADR 0174), and any of the other four without it stops startup. Once a picture was stored, keep all five picture storage variables set: removed pictures are deleted from the Space only while it is reachable. | no | no | `open-pictures` | spec |

@@ -1,0 +1,10 @@
+{% extends "emails/base_message.html" %}
+{% block title %}An AI assistant connected to your OPEN account{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">The AI assistant {{ name }} connected to your OPEN account on {{ connected_at }}.</p>
+<p style="margin: 0 0 16px;">It can read what you see in OPEN, until {{ ends_on }} at the latest. It cannot change anything.</p>
+<p style="margin: 0;">If you connected it, there is nothing to do. You can remove it at any time on your connected apps page.</p>
+{% include "emails/action_link.html" with url=connected_apps_url label="See your connected apps" %}
+<p style="margin: 0;">If you did not connect it, remove it there, then change your password. A new password ends the access of every AI assistant. If you need help, contact OPEN at {{ contact }}.</p>
+{% endblock content %}
+{% block reason %}You received this email because an AI assistant connected to your OPEN account.{% endblock reason %}

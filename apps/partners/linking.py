@@ -10,7 +10,8 @@ which calls ``approve_link_request`` or ``deny_link_request``.
 
 - A request lives ``OAUTH_LINK_REQUEST_SECONDS`` (600, fixed). An Account
   keeps at most ``MAX_LINK_REQUESTS_PER_ACCOUNT``: creating one deletes
-  its expired ones and, past the limit, its oldest.
+  its expired ones and, past the limit, its oldest. It holds the Account
+  (``hold_active_account``) before it deletes one, like an approval.
 - Only the Account that started a request finds it (``live_link_request``);
   another Account's, an expired, an unknown, and a malformed handle are
   all the same ``LinkRequestNotFound``.
@@ -43,7 +44,9 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   after the application's current linking approval (a consent page for
   a request made at or before it records nothing): the union of the scopes the player
   allowed since that approval, or a fresh record when the stored one was
-  given before it. Suspension, revocation, and withdrawal of the linking
+  given before it. An AI assistant's is a fresh record each time, so its
+  dates are the last time the player allowed it (#944). Suspension,
+  revocation, and withdrawal of the linking
   approval delete the application's consents
   (``apps.partners.approval.delete_link_consents``), and the player
   removing the app deletes theirs (``apps.partners.linked_apps``, #77).
@@ -93,6 +96,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.partners import assistant_connections
 from apps.partners.models import (
     LINK_REQUEST_PKCE_METHOD,
     LinkConsent,
@@ -181,11 +185,16 @@ def create_link_request(
 
     The caller checked every value through oauthlib. Deletes the Account's
     expired requests and, past ``MAX_LINK_REQUESTS_PER_ACCOUNT``, its
-    oldest live ones.
+    oldest live ones. Holds the Account first: every path that ends an
+    app's access locks it ``FOR UPDATE`` before it deletes the same rows
+    (#944).
     """
     handle = secrets.token_urlsafe(32)
     now = timezone.now()
     with transaction.atomic():
+        # For the lock alone: an inactive Account's request can never be
+        # approved.
+        hold_active_account(account.pk)
         own = LinkRequest.objects.filter(account_id=account.pk)
         own.filter(expires_at__lte=now).delete()
         LinkRequest.objects.create(
@@ -233,6 +242,16 @@ def live_link_request(
 def delete_expired_link_requests() -> None:
     """Delete every expired request (the daily token sweep)."""
     LinkRequest.objects.filter(expires_at__lte=timezone.now()).delete()
+
+
+def delete_ended_assistant_consents() -> None:
+    """Delete every consent for an AI assistant whose connection ended (the
+    daily token sweep, #944). Each approval writes ``granted_at`` again, and
+    it never lets a later request through, so nothing relies on an old one."""
+    LinkConsent.objects.filter(
+        application__is_assistant=True,
+        granted_at__lte=timezone.now() - assistant_connections.CONNECTION_LIFETIME,
+    ).delete()
 
 
 def issuer(request: HttpRequest) -> str:
@@ -418,7 +437,7 @@ def _record_consent(
     transaction and under its application hold (``approved_at`` is the
     value read there): the union with the stored scopes while the stored
     consent is current (given after the linking approval), else a fresh
-    one. Nothing when the request was made at or before the current linking
+    one. Always a fresh one for an AI assistant (#944). Nothing when the request was made at or before the current linking
     approval: the player saw a page from before it."""
     if approved_at is None or link.created_at <= approved_at:
         return
@@ -441,7 +460,7 @@ def _record_consent(
         except IntegrityError:
             # Another approval by the same Account created it meanwhile.
             consent = rows.get()
-    current = consent.granted_at > approved_at
+    current = consent.granted_at > approved_at and not link.application.is_assistant
     kept = set(consent.scope.split()) if current else set()
     consent.scope = " ".join(sorted(kept | set(scopes)))
     if not current:

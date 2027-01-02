@@ -47,6 +47,7 @@ from apps.clubs.club_api import (
 )
 from apps.exports.api import DataExportThrottle
 from apps.partners.auth import PartnerAuth
+from apps.partners.linked_apps_api import LinkedAppsThrottle
 from apps.partners.linking_api import browser_auth
 from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
@@ -82,6 +83,8 @@ OWN_THROTTLE_OPERATIONS = {
     "report_organizer",
     "report_club",
     "request_data_export",
+    "list_linked_apps",
+    "revoke_linked_app",
     "invite_organizer_member",
     "invite_club_admin",
     "list_rankings",
@@ -330,6 +333,24 @@ def test_data_export_request_has_only_its_own_throttle() -> None:
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], DataExportThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "scope"),
+    [
+        ("list_linked_apps", "linked_apps"),
+        ("revoke_linked_app", "linked_app_removal"),
+    ],
+)
+def test_a_linked_app_operation_has_only_its_own_throttle(
+    operation_id: str, scope: str
+) -> None:
+    operation = _by_id()[operation_id]
+
+    assert operation.auth_callbacks == account_auth
+    [throttle] = operation.throttle_objects
+    assert isinstance(throttle, LinkedAppsThrottle)
+    assert throttle.scope == scope
 
 
 def test_operation_throttle_replaces_the_router_throttle() -> None:

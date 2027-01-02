@@ -2139,6 +2139,11 @@ API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY = _rate(
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
+# Reads of a player's linked apps, and removals of one, per session, each
+# counted apart from the other and from the Account throttle (#944, ADR
+# 0191): a player can always remove an app.
+API_LINKED_APPS_THROTTLE_PER_MINUTE = _rate("API_LINKED_APPS_THROTTLE_PER_MINUTE", 30)
+API_LINKED_APPS_THROTTLE_PER_DAY = _rate("API_LINKED_APPS_THROTTLE_PER_DAY", 500)
 # Profile picture uploads per Account per day (#169, ADR 0107), the upload
 # operation's own throttle, apart from the Account throttle: each upload
 # decodes an image on web.

@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2027-01-01
+- Updated: 2027-01-01 (#944 built the simple id of a linked app, the email at each connection, and what else ends one, [ADR 0191](0191-what-ends-an-ai-assistants-access.md))
 - Amends: [ADR 0115](0115-log-in-with-open.md) (an assistant must send a `resource` and a `state`), [ADR 0116](0116-remembered-link-consent.md) (a remembered consent never skips the page for an assistant), and [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md) (how the token endpoint limits an assistant's requests)
 
 This answers issue #943. It builds most of the sign-in rules of [ADR 0159](0159-mcp-server-access-home-and-license.md), sections 1, 2, and 7, which the project owner accepted, for the kind of application [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) added. It records the details ADR 0159 left open.
@@ -54,7 +55,7 @@ django-oauth-toolkit treats a token with no `resource` as good anywhere, and OPE
 
 **When it can change something:**
 
-- The address, only before any approval, and only while the owner's production access request is open. The owner's own operations name an application by client id in the path, which a web address does not fit (#944). For the same reason, a rejection before any approval gives the application an ordinary client id back, which also frees the address.
+- The address, only before any approval, and only while the owner's production access request is open. The owner's own operations name an application by client id in the path, which a web address does not fit. For the same reason, a rejection before any approval gives the application an ordinary client id back, which also frees the address.
 - The return addresses, only while no first production approval is pending, and no Log in with OPEN approval is given or pending. Otherwise reading a changed document changes nothing and says so. To take the change, a moderator withdraws Log in with OPEN, reads the document again, and the usual approval follows. The withdrawal ends the players' tokens, and they connect again. While a first production approval is pending, a moderator completes or rejects it first.
 
 Each change records one `oauth_app.client_document` Audit Event. It also changes the review version, so an approval from a page opened before it is refused. In the admin, staff cannot edit the client id or the return addresses of such an assistant by hand, or type a client id that starts with `https://`.
@@ -65,8 +66,8 @@ Each change records one `oauth_app.client_document` Audit Event. It also changes
 - A consent page open during the deploy has a request without the address, so an assistant's is refused, and the player starts again. No assistant is approved yet.
 - A change of an assistant's return addresses disconnects its players. That should be rare.
 - A revoked application keeps its client id, so its address cannot be used again. Revocation is permanent.
-- A player can remove such an assistant from Connected apps: that one operation takes a web address in its path until #944 gives each application a simple public id.
-- The metadata document that tells assistants about all this is #947 ([ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md)). The email when an assistant connects, and what else ends a connection, are #944.
+- A player can remove such an assistant from Connected apps: that operation takes the simple id the list gives it, and still a web address (#944, ADR 0191).
+- The metadata document that tells assistants about all this is #947 ([ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md)). The email when an assistant connects, and what else ends a connection, came with #944 (ADR 0191).
 
 ## Alternatives considered
 

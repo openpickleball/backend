@@ -31,6 +31,7 @@ GROUPS = {
     "matches/email/void_dispute_notice": EmailGroup.MATCH,
     "matches/email/void_notice": EmailGroup.MATCH,
     "partners/email/application_approved": EmailGroup.OTHER,
+    "partners/email/assistant_connected": EmailGroup.OTHER,
     "players/email/picture_removed": EmailGroup.OTHER,
     "ratings/email/rating_change": EmailGroup.MATCH,
     "webhooks/email/endpoint_disabled": EmailGroup.OTHER,
