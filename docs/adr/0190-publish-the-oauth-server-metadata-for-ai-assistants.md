@@ -16,7 +16,7 @@ The document names an `issuer`. Every sign-in answer carries the same value as `
 
 **The document describes AI assistants only.** They are its one audience. It names the scope `players:read`, the code and refresh grants, PKCE with `S256`, and no client secret. A client may pick any value the document lists, and an assistant that uses a platform's secret or client credentials is refused. So platforms' methods are left out. RFC 8414 lets a server leave out scopes. Partners read their rules in the partner docs.
 
-**It names only what OPEN accepts from an assistant.** Tests read its lists and drive the real endpoints with them. It has no registration endpoint and no `offline_access`. The lists whose default under RFC 8414 is something OPEN refuses are always written out.
+**It names only what OPEN accepts from an assistant.** Tests read its lists and drive the real endpoints with them. It has no registration endpoint and no `offline_access`. It does not name the revoke endpoint, which an assistant may also use (ADR 0180). Issue #947 did not ask for it, and it can be added with #944. The lists whose default under RFC 8414 is something OPEN refuses are always written out.
 
 **It is served on the sign-in origin only,** `FRONTEND_URL`. On `api.openpb.org`, or with a port or another spelling of the host, it is a 404. A document there would name an issuer that no answer after the consent page carries. It also means no `Host` header can change what the document says.
 
