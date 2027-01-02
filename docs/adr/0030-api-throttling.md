@@ -17,6 +17,7 @@
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's member list has its own throttle, with player search's fixed limits, in place of the Account throttle)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: a Club's member list and its ranking share one throttle, `ClubMembersThrottle`, in place of the Account throttle)
 - Amended by: [ADR 0176](0176-a-club-lists-its-matches.md) (#887: a Club's match list shares `ClubMembersThrottle` too, so three operations count together)
+- Amended by: [ADR 0191](0191-what-ends-an-ai-assistants-access.md) (#944: listing the linked apps and removing one each have their own throttle, `LinkedAppsThrottle`, counted by session, in place of the Account throttle)
 - Amended by: issue #933, 2026-12-30 (when Valkey does not answer, a counted request gets a 503 with `Retry-After`, not a 500, and the cache waits 2 seconds, not 5)
 
 ## Context

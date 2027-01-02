@@ -27,13 +27,16 @@ To follow one request: every API response carries an `X-Request-ID` header. Ask 
 doctl apps logs <app-id> web --type run | grep '"request_id": "<the id>"'
 ```
 
+When the runtime logs are gone, search Sentry's logs for the same ID (step 3), if they are on.
+
 To follow one task, search the worker logs for its `task_id` the same way. To find failures, search for `"level": "ERROR"` or for an `exc_type`.
 
 ### 3. Sentry
 
 Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
 
-- Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
+- Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). An issue does not show the request ID, so match an issue to log lines by its time and path. Both write the admin's path as `/[admin]`.
+- Logs: once `SENTRY_ENABLE_LOGS` is on, Explore, Logs holds a copy of the app's log lines, which outlives a deployment (ADR 0183). It is off until the pilot opens. Search for `request_id:<the id>`, `task_id:<the id>`, `task_name:<the name>`, or `exc_type:<the class>`. A log has the same message as the runtime line, but not its `stack` field. Only lines logged inside a task have its name and id. The worker's "received" line and beat's "Sending due task" line do not, so search their text. See [Turn on Sentry logs](#turn-on-sentry-logs) for what these logs leave out.
 - Email limits: an issue whose text starts with "Email:" and that has the tag `limit_alert` says that the email provider's limit is near or used up. See [Email limit alerts](#email-limit-alerts).
 - Crons: one monitor, `worker-heartbeat`, which runs every 5 minutes (ADR 0169). A missed or failed check-in means that beat is down, or that no worker ran the task. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker. One long task (a rating replay, for example) that holds the one worker can also delay a check-in or drop it. That is harmless if it ends with the long task. No other beat entry has a monitor: Sentry's free plan includes one. A single job that is late or keeps failing is an issue instead: see [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing).
 
@@ -41,7 +44,7 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 
 ### 4. The staff Operations page
 
-At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, Unavailable, Off, or No recent calls, with the reason in one line and a link to the area's tab. A warning, a problem, or "Unavailable" on a tab links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. "Off" and "No recent calls" have no link. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
+At `<ADMIN_URL>operations/` (staff with a method that opens the admin: an authenticator app or a passkey, or only a passkey while `ADMIN_REQUIRE_PASSKEY` is on; #141, #806, ADR 0165). It reads only. The overview has a tile for each area: OK, Warning, Problem, Unavailable, Off, or No recent calls, with the reason in one line and a link to the area's tab. A warning, a problem, or "Unavailable" on a tab links to the section of this runbook that helps, when `OPERATIONS_RUNBOOK_URL` is set. "Off" and "No recent calls" have no link. The page refreshes every 60 seconds, unless it is paused or hidden, until the admin session ends.
 
 - **Requests:** how many requests the web handles, how many end in a server error, how fast each area answers, and how full the web processes are (#808). The status looks at about the past 15 minutes: the last three whole 5 minutes and the one that is going on. See [The web server is slow, failing, or full](#the-web-server-is-slow-failing-or-full).
   - The totals leave out the sign-in area, and say so. For that area the page shows only its server errors and how fast it answers.
@@ -61,7 +64,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, #806, A
 - **Release:** the commit that the web and the worker run, and when each first reported it. Also the migrations that are not applied, the versions, which switches are on, which optional services are set, and the last successful check of the status page. See [A release is not complete](#a-release-is-not-complete). It never shows the value of a setting. The migrations and the version of Valkey are read when the page is loaded, not on a refresh. "Not checked" means that `STATUS_CHECKS_ALERT_ENABLED` is off, so OPEN does not ask.
 - **Delivery:** whether emails and webhook events are on time, by the same rule as the public status page, the emails waiting, and how much of today's email budget is used. It also shows what became of emails, pushes, and webhook tries, how fast partners' receivers answer, and how many endpoints rest or fail. Staff who may view webhook endpoints also see how many are on and how many OPEN turned off. It never says whose.
 - **Services:** whether the services OPEN does not run answer: Resend, DigitalOcean Spaces, the breached password check, push, and GitHub. OPEN never calls a service to test it, so the tab knows only what the last real calls did. "Off" means that the settings turn it off. For email it also means that a provider other than Resend is set. "No recent calls" means that OPEN recorded no call for a day (7 days for the password check), so nobody knows if it works. It also follows a cache clear, and calls made while counting was paused are missing. See [An outside service is failing](#an-outside-service-is-failing).
-- **Security:** how many sign-ins, two-factor codes, requests over a limit, partner tokens, outbound requests, and admin visits OPEN refused, by the hour and by reason. Also the staff Accounts with and without two-factor, when the oldest partner secret that is being replaced ends, and when Valkey's certificate does. Only superusers see this tab. It never shows who caused a refusal, and OPEN does not store it. The certificate is read when the page is loaded, not on a refresh. "No recent calls" on this tile means that no count is stored for the last 3 hours. See [Sign-in failures or refused requests spike](#sign-in-failures-or-refused-requests-spike).
+- **Security:** how many sign-ins, two-factor codes, requests over a limit, partner tokens, outbound requests, and admin visits OPEN refused, by the hour and by reason. Also the staff Accounts with and without two-factor, and without a passkey ("Staff without a passkey", whatever `ADMIN_REQUIRE_PASSKEY` says), when the oldest partner secret that is being replaced ends, and when Valkey's certificate does. Only superusers see this tab. It never shows who caused a refusal, and OPEN does not store it. The certificate is read when the page is loaded, not on a refresh. "No recent calls" on this tile means that no count is stored for the last 3 hours. See [Sign-in failures or refused requests spike](#sign-in-failures-or-refused-requests-spike).
 - **Ratings:** the latest rating change, how many matches are not rated yet and how old the oldest one is (read once an hour, and without a number while they wait for a replay under new parameters), the size of the engine snapshot, the replay requests that wait, the provisional ratings in singles and in doubles, and the last percentile refresh. Charts show how long matches wait for their rating, and mark each change of the engine or its parameters. The ten most recent replays show their versions and run times. Staff who may view matches also see why the replays ran and how many matches they read. The last table compares OPEN with the points at which the rating updates need a redesign (#703).
 - **Matches:** the open disputes, the held matches, the disputes of a void, and the bulk voids that are not finished, each counted once an hour. Also where matches come from, how long players take to confirm them, what the results files did, and how matches ended. Only for staff who may view matches. "How matches ended" needs the permission for the audit log instead.
   - Disputes and holds are never a problem here: the players and the Organizer settle them. "Review" opens the list of both.
@@ -89,11 +92,11 @@ The page is down when OPEN is down. The status page, the App Platform alerts, an
 App Platform alerts (`.do/production.yaml`, ADR 0088):
 
 - `DEPLOYMENT_FAILED`: a deploy did not go live. Read the deploy's logs on the Activity tab, then see [Roll back a deploy](#roll-back-a-deploy).
-- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider (README, [Domains](../README.md#domains)).
+- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider ([Domains](deployment.md#domains)).
 - `CPU_UTILIZATION` or `MEM_UTILIZATION` above 80% for five minutes on `web`, `worker`, or `beat`: check that component's Insights and runtime logs (step 2). Memory that climbs and stays high is the usual cause of a restart.
 - `RESTART_COUNT` above 0.5 in five minutes (at least one restart): the component restarted. On `web` that can be a failed liveness check. On any component it can be an out-of-memory kill. Repeated restarts mean a loop.
 
-The alerts go to the destinations the owner set with doctl (README, [After the app exists](../README.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: Sentry reports it. Keep the alert on the `worker-heartbeat` cron monitor and the one for new issues, and check the Operations page after each deploy.
+The alerts go to the destinations the owner set with doctl ([After the app exists](deployment.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: Sentry reports it. Keep the alert on the `worker-heartbeat` cron monitor and the one for new issues, and check the Operations page after each deploy.
 
 Database alerts are DigitalOcean Insights alert rules, not part of the app spec, so they are not in the repository. They were created on 2026-12-08. Each rule sends to one email notification channel, `open-maintainers-email`, which holds the same maintainer address as the app alerts. The address is set only in DigitalOcean, never in the repository.
 
@@ -114,9 +117,57 @@ A cluster created again (after a restore into a new cluster, for example) has a 
 
 ### Log retention
 
-ADR 0009 keeps runtime logs at most 30 days, and OPEN does not forward them to an outside provider. So App Platform keeps a component's runtime logs only until the next deployment: a deploy, a rollback, or a spec or environment variable change that redeploys starts a new one, and the earlier logs are gone. Build and deploy logs, on the Activity tab, are kept 90 days (DigitalOcean's retention). Logs hold no personal data either way (ADR 0009, step 2).
+App Platform keeps a component's runtime logs only until the next deployment. A deploy, a rollback, or a spec or environment variable change that redeploys starts a new one, and the earlier logs are gone. Build and deploy logs, on the Activity tab, are kept 90 days (DigitalOcean's retention). Logs hold no personal data either way (ADR 0009, step 2).
 
-For an incident, the evidence beyond the current deployment's runtime logs is the audit log (staff admin) and Sentry's issues (step 3). Forwarding logs would need a processor review first (ADR 0009); revisit it only if real traffic or an incident shows the need.
+Until the pilot opens, `SENTRY_ENABLE_LOGS` is off and no copy of the runtime logs exists. For an incident, the evidence beyond the current deployment's logs is then the audit log (staff admin) and Sentry's issues (step 3).
+
+Once it is on, Sentry keeps a copy of the app's log lines for 30 days, the limit in ADR 0009. Plan on searching only the last 7 days, and export what you need for longer before then ([ADR 0183](adr/0183-application-logs-go-to-sentry-from-the-pilot.md)).
+
+### Turn on Sentry logs
+
+Do this once, when the pilot opens (#956, [ADR 0183](adr/0183-application-logs-go-to-sentry-from-the-pilot.md)). Sentry then gets a copy of the log lines of `web`, `worker`, and `beat`. The `migrate` job and `manage.py` commands run in a console send theirs too.
+
+Before you turn it on:
+
+1. The release with #956 is deployed. Earlier releases send logs without a request ID, and with less scrubbing. So before a later rollback past it, read [Roll back a deploy](#roll-back-a-deploy).
+2. In Sentry's organization settings, the Data Processing Addendum is accepted, the pay-as-you-go budget is zero, and the members list names only the people who should read the logs.
+3. The published Privacy Policy says that logs go to Sentry.
+4. In the App Platform console, the last deployment is Active and none is in progress. The image digest in the live app's spec is the one in the summary of the last successful Deploy run: a change in the console deploys the spec as it is. If the two differ, a deploy failed: stop, roll back or fix forward first ([Roll back a deploy](#roll-back-a-deploy)), and start this list again.
+5. It is not the backup window ([Releases and deploys](deployment.md#releases-and-deploys)).
+6. Frontend `main` is fit to ship: the change also rebuilds the PWA from its head.
+7. Save any runtime logs that you still need. The change starts a deployment, and the logs from before it are gone.
+
+To turn it on:
+
+1. In the App Platform console, open `open-backend-production`, Settings, and the app-level environment variables. Add `SENTRY_ENABLE_LOGS`, or change it if it is there, with the value `true` and the scope Run Time. Change nothing else, and save. Never apply `.do/production.yaml` for this: it has no secret values.
+2. When the deployment is live, make a request that fails, and copy its `x-request-id`:
+
+```bash
+curl -sS -o /dev/null -D - https://api.openpb.org/api/v1/no-such-path
+```
+
+3. In Sentry, open Explore, Logs, and search for `request_id:<the id>`. Within about a minute there is one warning, "Not Found: /api/v1/no-such-path".
+4. Search for `task_name:config.heartbeat`. The worker logs one "succeeded" line every 5 minutes.
+5. Search for the text `Sending due task`. Those lines come from beat.
+6. After the next deployment, search for the same request ID again. The line is still there. If that deployment is more than 7 days away, make a new request just before it and search for that one.
+7. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the table in `docs/environment-variables.md`, adds it to `LITERALS` in `config/tests/test_app_spec.py`, and updates the sentences that say the logs are off until the pilot opens (README, this runbook, `docs/adr/README.md`, and `.claude/rules/settings.md`).
+
+After a week, open Stats & Usage in Sentry and look at Logs. Multiply the week's volume by 4.3 and compare it with the 5 GB a month that are included. The estimate before real traffic is about 0.4 GB a month. Past the included amount, Sentry drops logs. If the month would be over about 4 GB, turn the logs off and find out which lines are so many.
+
+To turn it off, first save the runtime logs you still need: this starts a deployment too, and the earlier logs are gone. Then set `SENTRY_ENABLE_LOGS` to `false` in the console. If the digests of step 4 above differ, do not use the console: roll back or fix forward first, then set it there. If it cannot wait, set it through "A spec change" in `docs/deployment.md` instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": this change also takes production back to that release. What was already sent stays in Sentry until its 30 days end. If it stays off for good, undo the changes of step 7 in a pull request, and say in the same places that the logs are off.
+
+If a log holds something private, save the runtime logs first: they are evidence, and turning the logs off deletes them. Then turn the logs off and follow [incident response](security/incident-response.md).
+
+Sentry's copy is not complete. It does not hold:
+
+- App Platform's own messages (deploys, failed health checks, restarts), and build and deploy logs;
+- output from before Sentry starts, such as a settings error that stops startup, and the lines of gunicorn's master process, such as "Worker failed to boot";
+- Celery's startup banner, and other output that is not a log record;
+- the `stack` field;
+- lines about a host outside `DJANGO_ALLOWED_HOSTS`, and lines from `urllib3`, `boto3`, `botocore`, and `s3transfer`;
+- lines from the last seconds before a process was killed, lines over the quota, and lines from a time when Sentry could not be reached.
+
+For those, use the runtime logs and the Activity tab (step 2).
 
 ### Data store access
 
@@ -124,19 +175,21 @@ Who may reach the Postgres and Valkey clusters, TLS, the three database users (`
 
 ### Backups and restore
 
-Managed backups (seven days, point-in-time recovery) and the daily encrypted off-platform copy on a Droplet in the separate backup account (ADR 0089; not on yet, it starts before the pilot opens, or when the first real player signs up if that comes first), how to restore either into a new cluster, the checks a restore must pass (`manage.py check_restore`), and the drill are in [Restore](runbooks/restore.md). Never restore over the live database.
+Managed backups (seven days, point-in-time recovery) and the daily encrypted off-platform copy on a Droplet in the backup's own DigitalOcean team (ADR 0089; not on yet, it starts before the pilot opens, or when the first real player signs up if that comes first), how to restore either into a new cluster, the checks a restore must pass (`manage.py check_restore`), and the drill are in [Restore](runbooks/restore.md). Never restore over the live database.
 
-When the backup's cron monitor (in Sentry, or the check-in service the owner chose) alerts, the off-platform backup failed or did not run. Open SSH to the backup Droplet from your address only (its cloud firewall has no inbound rule otherwise), and read `journalctl -u open-backup.service`: the job's lines name the step that failed, never a value. `systemctl list-timers open-backup.timer` shows whether the timer is on. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the Droplet's address, a settings file the wrapper refuses (missing, or readable by group or others), a missing `open-backup:current` image, a leftover `open-backup` container that holds the name (`docker ps -a --filter name=open-backup`; remove it with `docker rm -f open-backup`; the service also removes one before each run), `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
+When the backup's cron monitor (the check on Healthchecks.io) alerts, the off-platform backup failed or did not run. Open SSH to the backup Droplet from your address only (its cloud firewall has no inbound rule otherwise), and read `journalctl -u open-backup.service`: the job's lines name the step that failed, never a value. `systemctl list-timers open-backup.timer` shows whether the timer is on. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the Droplet's address, a settings file the wrapper refuses (missing, or readable by group or others), a missing `open-backup:current` image, a leftover `open-backup` container that holds the name (`docker ps -a --filter name=open-backup`; remove it with `docker rm -f open-backup`; the service also removes one before each run), `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
 
 ### Roll back a deploy
 
-What a failed Deploy run means depends on where it failed (README, [Releases and deploys](../README.md#releases-and-deploys)):
+What a failed Deploy run means depends on where it failed ([Releases and deploys](deployment.md#releases-and-deploys)):
 
 - The deployment ended `ERROR` (a failed `migrate`) or `CANCELED`: the previous version keeps serving, but the live spec names the failed image, so any later deployment would ship it without approval. Roll back with Deploy from the previous tag, or fix forward, before anything else redeploys.
 - The deployment ended `SUPERSEDED`: a newer deployment took over. Check the Activity tab for what is live.
 - The readiness check failed, or the wait timed out: the new version may be live. Check the Activity tab and the runtime logs, and roll back if needed.
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
+
+A rollback to a release before #956 (ADR 0183), v0.3.0 included, sends logs to Sentry with less scrubbing while `SENTRY_ENABLE_LOGS` is on. So set it to `false` first, and turn it on again after rolling forward ([Turn on Sentry logs](#turn-on-sentry-logs)). Changing it starts its own deployment, of the image that the live spec names. After a failed deploy, that can be the failed image. Then set it through "A spec change" in `docs/deployment.md` instead, with the digest from the last successful Deploy run's summary. Skip its "roll back first": a rollback keeps the variables. When that deployment is live, run Deploy from the earlier tag as usual.
 
 A rollback to a release before #674 (ADR 0064) breaks Organizer verification requests until a release with #674 runs again. The old release still expects a column that migration `clubs.0017` dropped, so every query that loads or adds a request fails:
 
@@ -183,7 +236,7 @@ A rollback to a release before #900 (ADR 0174) also reads the feature switches a
 - On v0.3.0, which is before #885, the daily sweep at 04:50 UTC deletes every Club picture that is more than a day old, because that release does not know them (ADR 0172). They cannot be restored: their Clubs' admins upload them again. Roll forward before 04:50 UTC to keep them.
 - v0.3.0 is before #884 too, so the effects above apply, and `repair_club_members` runs after rolling forward.
 
-A rollback to a release before #863 (ADR 0170), v0.3.0 included, shows wrong ratings once a match has counted under parameter set `v2`. Fix forward with a new tag instead if you can. That release sends a stored rating as it is, also one below 2.0. It also has engine 1.1.0 and parameter set `v1`, whose ratings are in other units, so its ratings need their own recompute. The `v2` rows stay in the rating history for good, and that release sends them as they are stored. So do the `v1` rows that the recompute adds. Its `rating.updated` webhooks can have a `v2` `old_rating` beside a `v1` `rating`, because that release does not check the set. After rolling forward, run the recompute again. [The engine document](engine.md#the-release-with-parameter-set-v2) has the steps and what else you see.
+A rollback to a release before #863 (ADR 0170), v0.3.0 included, shows wrong ratings once a match has counted under parameter set `v2`. Fix forward with a new tag instead if you can. That release sends a stored rating as it is, also one below 2.0. It also has engine 1.1.0 and parameter set `v1`, whose ratings are in other units, so its ratings need their own recompute. The `v2` rows stay in the rating history for good, and that release sends them as they are stored. So do the `v1` rows that the recompute adds. Its `rating.updated` webhooks can have a `v2` `old_rating` beside a `v1` `rating`, because that release does not check the set. Such a release also stores `1.0.0rc1`, a spec version that was never published, with every rating and replay it writes, for good (ADR 0181). After rolling forward, run the recompute again. [The engine document](engine.md#the-release-with-parameter-set-v2) has the steps and what else you see.
 
 A rollback to a release before #717 (ADR 0149) breaks each player's own profile until a release with #717 runs again. The old release still expects a column that the players migration `0032_remove_public_card` dropped, so every query that loads a player's privacy settings fails: the player's own profile and its changes, sign-up, other players' profiles and search, a data export (tried again about hourly), and an Account deletion (nothing is deleted, so it can be tried again). Roll forward to recover, rather than reverse the migration.
 
@@ -211,7 +264,7 @@ After it is live:
 2. Run the recompute for parameter set `v2`, also when no match has counted: follow [The release with parameter set `v2`](engine.md#the-release-with-parameter-set-v2). When ratings are stored, match predictions and score simulations answer 503 until it is done.
 3. Merge openpickleball/frontend#986 right away, which publishes the Privacy Policy and the Terms. Once openpb.org shows both new pages, run the "Agreement versions" workflow on `main`.
 4. Check one picture, one match prediction, and the next rating email run (23:20 UTC).
-5. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (README, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
+5. Leave the variable `PROFILE_PICTURES_ENABLED` in the live app until nobody would roll back to v0.3.0. That release reads it, and turns pictures off without it. Until then, keep it when you change the live spec (docs/deployment.md, "Releases and deploys"), although `.do/production.yaml` no longer has it. Once nobody would roll back, delete it from the live spec. Never apply the repository's file itself. The other six were never set.
 
 To undo it, see "Roll back a deploy" above.
 
@@ -229,20 +282,108 @@ A run that still shows "queued or running" after that, and whose counts do not m
 
 `python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`
 
+### Unusual submissions opened a review
+
+OPEN sends moderators an email, "Review needed", when a review opens (ADR 0184). A check every 15 minutes opens a review when the matches of a verified organizer, or the matches a partner application sent with no Event, get 3 unusual submission flags in the review window. A review of an organizer also opens when somebody becomes an admin of it in the app, by accepting an invite or by a promotion. A change that staff make in the admin opens none. If the organizer's matches get 3 flags while a review for an added admin is open, the same review stays open and OPEN sends a second email, which names both causes. Nothing has changed for the organizer, the application, or their matches, and OPEN has not told them. Do not tell them about the review before you know who you are talking to.
+
+Each moderator who may act on the review gets the email. A member of the organizer does not, and for an application neither its owner nor a member of the organizer that owns it does. For an application, go on with [An app review is open](#an-app-review-is-open), and use the table below. For an organizer, follow these steps.
+
+**Who can do what.** A moderator can open the review, remove the verification, and void matches. Only a superuser, or staff with those permissions, can open Events, Audit events, and Users. If you cannot, ask one to do those steps with you.
+
+1. In the admin, open Organizer rereviews, filter by open, and open the review. "Trigger" says why it opened, and "Flag count" says whether flags are a cause too. "An admin member was added" with a flag count means both: do every step below.
+2. Click the organizer's code to open its page. "Moderator review" shows the open reports, the disputes, and the signal flags of the last 90 days. "Signal flags" there also counts the flags of a new organizer's first matches, which open no review, so it can be higher than the number in the email. Look at it even when the review has no flag count: there may be one or two flags that did not reach 3.
+3. Find the matches. The number in the address of the organizer's page is its row number. Open Events and add `?organizer__id__exact=` and that number to the address. For each event, take the number in the address of its page, open Matches, and add `?event__id__exact=` and that number. Look at every event that has recent matches, not only the newest: an old event that gets new matches is a sign of a takeover. Without access to Events, ask a superuser for the codes of its events: a match's page shows the code of its event, but not whose event it is.
+4. Open some of the matches and compare them with this table.
+
+| Look at | A large tournament | An account that someone took over |
+| --- | --- | --- |
+| The event, and its page on the organizer's own site | It was announced, and its dates fit the matches | Nobody has heard of it, or it is an old event that gets new matches |
+| "Played on" and "Created at" (in UTC) on the match's page | The results came during the event or just after it | Many matches from different dates came at once, or at an hour that is odd for the organizer |
+| "Teams" in several matches | Many different players, each in a few matches | The same few players win again and again |
+| "Scores" | Varied | The same score many times, or nearly all one-sided |
+| Disputes and open reports on the organizer's page | Few | Several since the matches came |
+| Who sent the matches: "Actor user" of the match's first event in Audit events (which event: see below the table) | It is who always sends them | It is another member, or one who never did it before |
+| Audit events of that Account: "Password change", "MFA change", "Organizer member added" | Nothing new | A change shortly before the matches came |
+
+   To see who sent a match, take the number in the address of its page, and look at "Organizer trial" and "Application trial" on that page. Open Audit events, filter by the action below, and search for the number. This needs the permission to view audit events, which the Moderator group does not have. The search also finds longer numbers that contain it, so look for the row whose target is exactly that number.
+
+   - **Neither is ticked:** filter by "Match confirmed", and take the oldest.
+   - **One is ticked:** filter by "Trial match recorded". Do not use "Match confirmed" for such a match: it names somebody else, the player who confirmed it or the moderator who released it. This depends on the match, not on whether the organizer is on trial now.
+   - **"Corrects" names another match, whatever is ticked:** this match is a correction. See below.
+
+   The "Actor user" of that event sent the match, whether by a results file or one at a time. For an application, open the event: "Actor application" names it.
+
+   **Corrections.** "Submitted by" on a correction usually still means the sender of the first match, not who corrected it, so never act on it. Open the match that "Corrects" names, and search Audit events for that match's number with the action "Manual match edit". If there is none, use "Void dispute outcome". The actor of that event made the correction.
+
+   A flag only says that a number is high: more than 100 matches in one upload, more than 200 from one sender in a day, more than 30 for one player in a day, or the same scores sent twice. A large event does all of these. One sign from the right column proves nothing. If you are not sure, ask the organizer's admins about the event through a contact you already trust, such as the phone number on their own site. Do not use an address that changed lately.
+
+5. **When an admin was added** (the "Trigger" says so, with or without a flag count): a superuser sees the members on the organizer's page, and who invited the new admin under "Organizer member invited" in Audit events. Check with an admin you already know that they meant to add this person. If nobody did, treat it as a takeover. If they did, look at "Signal flags" on the organizer's page once more before you clear the review (step 6). Clearing discards the flags so far, also those that did not reach 3, so check their matches first (steps 3 and 4).
+
+**If the matches are real:**
+
+6. Go back to the list of Organizer rereviews, select the review, type a reason, and run "Clear selected re-reviews". The same flags do not open it again. New flags do, and send another email, so for an event that is still sending results, wait until it is over.
+
+**If someone took over an account,** work in this order. Stop new matches first, then close the way in, then repair.
+
+1. **Remove the verification.** In Organizers, select the organizer, type a reason, and run "Remove verification from selected". From then on nobody can record matches for its events, and an application that acts for it cannot either. It also closes the review and the organizer's open reports, and its admins get an email that the verification was removed. The matches that already count stay. A member of the organizer cannot do this.
+2. **Close the account.** First find who sent the matches, or made the corrections, as the text below the table in step 4 above says. Go by that event, never by "Submitted by" on a correction. If it is an Account, a superuser opens it in Users and does both of these, in this order:
+   1. Turn off "Active", and save. That refuses every session, the password, and every passkey at once. It ends nothing: turning "Active" on again would bring the old sessions and the old password back.
+   2. Open the Account again, click "Reset password" by its password ("Set password" for an Account that has none, because its owner signed up with Google or Facebook), and set a new random password that you do not keep. That ends every session, in the browser and in the apps, for good.
+
+   Leave "Active" off. That page removes no passkey, no authenticator app, and no connected Google or Facebook account, so these would work again once "Active" is on. Step 4 takes care of them.
+
+   If it is an application, suspend that application instead, because its secret may have leaked: in the list of Partner applications, select it, type a reason, and run "Suspend selected (ends their tokens)".
+3. **Void the matches in bulk.** This works after the verification is removed, and any moderator may do it. Find the earliest wrong match, by "Created at", that the account sent itself after it was taken over. Never start from a match that its owner sent before that: the void would take every good match since then, and a void cannot be undone. Never select a correction ("Corrects" names another match): the void would take the matches of the first match's sender. In Matches, search for its OPEN Code, select it, type a reason, and run one of these:
+   - "Void every match in the selected match's upload batch", for one results file. Do it once for each file.
+   - "Void every match its submitter recorded on or after the selected match's day (UTC)", for everything this sender recorded since then. It starts at the day the selected match was recorded, not the day it was played, so a later match would leave the earlier ones. It takes the sender's matches for other organizers and their own self-reported ones too, so check the number on the next page.
+
+   The page shows how many matches it will void. Confirm it. The void runs in the background, and "Bulk void runs" on the match's page shows the result. It leaves out a match that you played in: another moderator voids that one. Ratings are calculated again by themselves. See also [A bulk void stopped partway](#a-bulk-void-stopped-partway).
+
+   **Corrections of other senders' matches stay.** Neither action voids them, and a moderator has no action for a single match. To list them, a superuser opens Audit events and adds `?action__exact=match.edit&actor_user__id__exact=` and the number in the address of the Account's page in Users. "After" on each event names the correction. What can be done:
+   - A player in the match can dispute it in the app, with no deadline, but only once for each match. It then stops counting at once. If nobody settles the dispute, OPEN voids the match after 30 days.
+   - The organizer can void or correct it only when it is verified again, its new trial is over, and its event ended at most 30 days ago. The trial alone usually takes longer than that, so do not count on it.
+
+   So write the list down, and ask the organizer's admins, once you know who they are, to tell those players.
+4. **Give the account back to its owner.** Check who they are on a call where you see and know the person, or face to face. Check that the Account's address is still theirs, and that nobody else can read that mailbox. Then, for an Account that is not staff:
+   1. Have the owner open the app's page for a forgotten password, and their mailbox. OPEN sends no reset email while "Active" is off.
+   2. The superuser turns "Active" on. The owner asks for the reset email at once, opens its link, and sets a new password. Stay on the call until it is done. If it does not work within a few minutes, turn "Active" off again.
+   3. The reset ends every session, and removes every passkey and every connected Google or Facebook account. It does not remove an authenticator app. The owner signs in, checks their two-factor methods and the apps they linked, and removes what is not theirs. If the sign-in asks for a code that the owner does not have, turn "Active" off again: someone else added an authenticator app, and the admin has no way to remove it.
+
+   **A short moment remains.** Between turning "Active" on and the end of the reset, someone who added a passkey or connected a Google or Facebook account can sign in with it. Their old sessions and the old password do not work. The reset ends a session they start in that moment. Afterwards, look in Audit events for changes by this Account in those minutes.
+
+   For staff, a reset removes no passkey. Leave "Active" off and follow [A staff member lost their two-factor method](#a-staff-member-lost-their-two-factor-method), which removes the passkeys and the authenticator app from the console. Turn "Active" on only after that.
+5. **Check the members of the organizer.** A superuser removes, on the organizer's page, every member that the admins do not know. Look too at the applications the organizer granted.
+6. **Write it down.** Follow [incident response](security/incident-response.md), also for who to tell. The organizer can ask for verification again when this is done. It then starts a new trial, and only flags after the new verification count.
+
+**If you expected an email and got none:** look at the lists in the admin, which show the open reviews as they are now. They leave out a review that you are tied to, also for a superuser. The review queues on the Activity tab of the Operations page count every open review, but as it was at the start of the hour. Then look for the cause:
+
+- The review opened less than 15 minutes ago, or was closed before the check.
+- You are a member of the organizer, own the application, or are a member of the organizer that owns it, so OPEN leaves you out.
+- Flags came while the review was open. Only the first 3 flags on a review for an added admin send a second email. No others do.
+- Your Account is not staff, lacks a permission, has no two-factor method that opens the admin, or has a login address that is not verified. When this is so for every moderator, the worker logs "Open reviews with no moderator who can be emailed" once a day, which is a Sentry issue. OPEN sends the emails at the next check after you correct it.
+- Moderators were already told 10 times on this UTC day, or 5 times of a review with no flags, which only an added admin opened. The worker logs "Open reviews waiting for a later day", and OPEN sends the emails after midnight UTC. So many reviews at once are a sign of their own: work through the list now.
+- The emails could not be queued. The worker logs "Could not queue the emails of", and the next check tries again.
+- The provider refused the email, for example because its limit is used up. OPEN does not send it again. See [Email limit alerts](#email-limit-alerts) and [Emails are late](#emails-are-late).
+- The task does not run. See [A scheduled job is late or failing](#a-scheduled-job-is-late-or-failing), for `open-unusual-reviews`.
+
+### Someone says a club is theirs
+
+Anyone can create a club with any name, so a club's real owner may find that somebody else made it. Follow [Hand a club over to its real owner](runbooks/club-handover.md): it says what proof to ask for, what to write to each side, and how to change the admins. Until you have read it, do not tell the person who the club's admins are, and do not say whether anybody reported the club.
+
 ### An app review is open
 
-The daily task opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Nothing has changed for the application or its matches.
+A check that runs every 15 minutes opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Moderators got an email about it: see [Unusual submissions opened a review](#unusual-submissions-opened-a-review). Nothing has changed for the application or its matches.
 
 1. In the admin, open Application reviews, filter by open, and open the review. A moderator who owns the application, or is a member of its organizer, does not see the review: another moderator takes it.
 2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch (each match's page shows both), and for players with many matches on one date. A large league day can be real.
 3. If the matches look right, go back to the list, select the review, type a reason, and run "Clear selected app reviews". The same flags do not open it again.
-4. If they do not, act on the application's page: suspend it while you find out more (the review stays open), withdraw direct submission, or revoke it for good. The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
+4. If they do not, go to the list of Partner applications, select the application, type a reason, and run one of these: "Suspend selected (ends their tokens)" while you find out more (the review stays open), "Withdraw direct submission", or "Revoke selected for good (ends their tokens)". The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
 
 ### Email budget warnings
 
 The Delivery tab of the Operations page shows a warning from the same number of emails as the log line below. Its "Email budget" part has the count of the day, taken once an hour.
 
-The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Each of the two lines also sends a Sentry event: see [Email limit alerts](#email-limit-alerts). Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day, and "Rating change emails deferred: N accounts waiting" the same for the daily rating change emails (ADR 0145); nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` and `EMAIL_MONTHLY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change their Production column in the README's settings table to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests and rating change emails wait until it is back.
+The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Each of the two lines also sends a Sentry event: see [Email limit alerts](#email-limit-alerts). Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day, and "Rating change emails deferred: N accounts waiting" the same for the daily rating change emails (ADR 0145); nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` and `EMAIL_MONTHLY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change their Production column in the table in `docs/environment-variables.md` to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests and rating change emails wait until it is back.
 
 ### Email limit alerts
 
@@ -347,11 +488,14 @@ If the weekly charts are more than a week old, or the monthly ones are still fro
 
 A password reset never removes the TOTP or the passkeys of a staff member or a superuser (ADR 0158), so that someone with only their mailbox cannot open the admin. Most need nothing from you:
 
-- With another method, such as a second passkey: they sign in with it and remove the lost one in the app.
-- With a recovery code and the password: they sign in with both and set up a new method in the app.
-- With a security key that has no PIN: they set a PIN on the key, or use a code.
+- With a second passkey: they sign in with it and remove the lost one in the app.
+- With an authenticator app: while `ADMIN_REQUIRE_PASSKEY` is off, they sign in with a code and remove the lost passkey in the app.
+- With a recovery code and the password: while `ADMIN_REQUIRE_PASSKEY` is off, they sign in with both and set up a new method in the app.
+- With a security key that has no PIN: they set a PIN on the key. While `ADMIN_REQUIRE_PASSKEY` is off, they can also use a code.
 
-Someone who lost the method and the recovery codes is locked out. A person with console access then removes the lost method. This leaves the Account protected by its password alone until a new method is set up, so an attacker would ask for the same thing.
+While `ADMIN_REQUIRE_PASSKEY` is on, a code from an authenticator app or a recovery code still signs in to the app, but it does not open the admin. It can neither add another passkey nor remove the lost one. Only another passkey does that. Someone who has a passkey on the Account but cannot use any of them needs the steps below. Someone who lost only the authenticator app signs in with a passkey and replaces it in the app.
+
+Someone who lost the method and the recovery codes is locked out. So is someone whose only passkey is lost while `ADMIN_REQUIRE_PASSKEY` is on. A person with console access then removes the lost method. This leaves the Account protected by its password alone until a new method is set up, so an attacker would ask for the same thing.
 
 1. Check who is asking, on a call where you see and know the person, or face to face. Never act on an email or a message alone. If you are not sure, or the device was stolen rather than lost, first have a superuser turn off `is_active` on the Account.
 2. Stay on the call, so they can set up the new method at once.
@@ -364,12 +508,49 @@ account = get_user_model().objects.get_by_natural_key(input("address: "))
 remove_lost_method(account.pk, "webauthn", "Lost phone, checked on a video call")
 ```
 
-It removes every passkey (or the authenticator app), and the recovery codes when no method is left, and ends every session of the Account. If it was the last method, the other admins of the person's organizers and clubs get a security notice. An error means that nothing changed, and says why.
+It removes every passkey (or the authenticator app), and the recovery codes when no method is left, and ends every session of the Account. The person gets an email that says OPEN staff removed it, unless `is_active` is off or their address is not verified. If it was the last method, the other admins of the person's organizers and clubs get a security notice. An error means that nothing changed, and says why.
 
-4. Have the person sign in to the app with their password, set up a new method, and save the new recovery codes. If they lost the password too, they reset it by email first. If you turned off `is_active`, turn it on just before this step.
+4. Have the person sign in to the app with their password (and a code, if they still have an authenticator app), set up a new method, and save the new recovery codes. While `ADMIN_REQUIRE_PASSKEY` is on, the new method must be a passkey, or the admin stays closed to them. If they lost the password too, they reset it by email first. If you turned off `is_active`, turn it on just before this step.
 5. Check in the audit log that the Account has the `mfa.change` events you expect: `removed` with no actor and your reason, then `added` by the Account a moment later. If someone else added a method first, turn off `is_active` at once and follow [incident response](security/incident-response.md).
 
-Two passkeys on different devices, or a passkey and an authenticator app, avoid all of this. Before `ADMIN_WEBAUTHN_ORIGIN` is cleared, make sure that a superuser has an authenticator app: the admin then takes only codes.
+Two passkeys on different devices avoid all of this. So does a passkey and an authenticator app, but only while `ADMIN_REQUIRE_PASSKEY` is off. Before `ADMIN_WEBAUTHN_ORIGIN` is cleared, turn `ADMIN_REQUIRE_PASSKEY` off, or the deploy fails, and make sure that a superuser has an authenticator app: the admin then takes only codes.
+
+Anyone with access to the hosting account can use the console, so they can reset any staff Account. Protect that access at least as well as the admin: a passkey or a security key, and recovery codes that are not only on the device that holds the passkey.
+
+### Require a passkey for staff in the admin
+
+With `ADMIN_REQUIRE_PASSKEY` on, the admin takes only a passkey (ADR 0158, #979). A code can be typed into a fake page, and a passkey cannot. It is off until somebody turns it on. Turning it on locks out every staff member who has no passkey, so check first.
+
+Before you turn it on:
+
+1. The release with this setting is deployed, and `ADMIN_WEBAUTHN_ORIGIN` is set in production.
+2. Each staff member has added a passkey in the OPEN app, and has opened the production admin with it. Two passkeys on different devices are best, so a lost one locks nobody out.
+3. "Staff without a passkey" on the Security tab of the Operations page is 0. Only a superuser sees it.
+4. In a console on the `web` component, run `python manage.py check_staff_passkeys`. It changes nothing. It lists the active staff and superusers with the number of passkeys each has, and ends with an error when one of them has none or never used one. Do not go on until it ends without an error. A use that it counts may have been in the app, or a touch without a PIN from before the person was staff, which the admin refuses. So opening the production admin with the passkey (step 2) is the real check: ask each person.
+5. Right before you turn it on, each staff member opens the passkey list in the OPEN app, removes any passkey they do not recognize, and compares the number with the command's line for them. Somebody with a phished password and code could have added one while a code was enough, and it stays trusted afterwards. If there was one, follow [incident response](security/incident-response.md). After any removal, do step 4 again: the passkey that is left may never have been used.
+
+Before you make somebody staff, at any time, ask them to look through their own passkey list in the same way: their passkeys open the admin from then on. The command does not list them yet, so there is no number to compare.
+
+The command names an Account only by a number. It is the number in the address of the Account's page in the admin: `<ADMIN_URL>accounts/user/<number>/change/`.
+
+To turn it on:
+
+1. Open the admin with a passkey, and keep that page open until the end.
+2. Set `ADMIN_REQUIRE_PASSKEY=true` in the live app's variables, as in "A spec change" in `docs/deployment.md` ([Releases and deploys](deployment.md#releases-and-deploys)). This starts a deploy.
+3. In a private window, open the admin's login page and enter your email and password. The page must then ask for the passkey, and never for a code. Use the passkey. The admin must open. If it does not, turn the setting off as described below.
+4. Run the command again. It must say `ADMIN_REQUIRE_PASSKEY: on`.
+5. Open a pull request that adds the variable to `.do/production.yaml`. The same pull request changes `default` to `spec` in its row of the table in `docs/environment-variables.md`, and adds it to `LITERALS` in `config/tests/test_app_spec.py`. The tests fail without both. The Deploy workflow does not read `.do/production.yaml`, but the two should agree, so the next person who compares them is not misled.
+
+To turn it off, for example when nobody can open the admin, the quickest way is the App Platform console. It needs only access to the hosting account. The way in `docs/deployment.md` also needs `doctl`, a checkout, and the image digest from the last successful Deploy run's summary.
+
+1. Compare the image digest in the live app's spec with the one in the summary of the last successful Deploy run. A change in the console deploys the spec as it is, so it must not name a release that failed or that nobody approved. If the two are the same, go on. If not, use "A spec change" in `docs/deployment.md` instead of step 2, with the digest from that summary and the corrected variable together. Skip its "roll back first": a rollback keeps the variables.
+2. Edit the app's environment variables: set `ADMIN_REQUIRE_PASSKEY` to `false`, or remove it. If the app does not start because `ADMIN_WEBAUTHN_ORIGIN` was changed, correct that one too. Change nothing else. Saving starts a deployment.
+3. When the deployment is live, a code opens the admin again for staff with an authenticator app.
+4. If the variable is in `.do/production.yaml`, take it out again in a pull request, with its row in `docs/environment-variables.md` and `LITERALS`.
+
+Staff whose only method is a lost passkey still need [the steps above](#a-staff-member-lost-their-two-factor-method).
+
+Do not clear `ADMIN_WEBAUTHN_ORIGIN` while it is on. The app refuses to start without it, so the deploy fails in the `migrate` job and the release before it keeps serving. To repair that, follow the steps for turning it off, or put the origin back the same way.
 
 ### A scheduled job is late or failing
 
@@ -448,7 +629,7 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
 | Count | What it means | What is normal |
 | --- | --- | --- |
 | Failed sign-ins | A wrong password, an address without an Account, or a refused passkey, at sign-in and when a player confirms the password again | Some in every hour with many sign-ins |
-| Failed two-factor codes | A wrong code or passkey in the second step of a sign-in, or when somebody signed in confirms a code again, as staff do in the admin | Few |
+| Failed two-factor codes | A wrong code or passkey in the second step of a sign-in, or when somebody signed in confirms a code or a passkey again, as staff do in the admin | Few |
 | Requests over a limit | A client sent more than OPEN allows | Few. One partner app or one shared network can cause many |
 | Refused partner tokens | An app used a token or a secret that is wrong, expired, or without the scope | Few. An expired token in each hour is normal for some apps |
 | Refused outbound requests | OPEN was given a URL that it must not call, mostly for a webhook endpoint, or it did not find the host name | None or very few. A receiver that is gone counts again at each retry |
@@ -459,10 +640,12 @@ The Security tab of the staff Operations page (#816) warns for 3 hours when OPEN
    - "Sign-in" and "Sign-in after too many failures" together with many failed sign-ins: somebody is trying passwords. The limits slow this down.
    - "Token or revoke request with a wrong client ID or secret" or "Access token unknown, expired, or malformed": often one app after it rotated its secret. The page shows only the old secrets that still work. To see whether one has just ended, open the Audit Events in the admin and look at those with the action `oauth_app.secret_rotate`: `overlap_ends_at` after the change is when the old secret was due to stop, and empty means that it stopped at once. It stopped sooner if a later `oauth_app.secret_revoke` ended it, which ended the app's tokens too, or if the app rotated again before that time.
    - "Partner requests": one app sends too much.
+   - "Tokens of one AI assistant": all players of that assistant together reached its limit, so none of them can sign in or refresh until it ends. Raise `OAUTH_ASSISTANT_THROTTLE_PER_MINUTE` or `OAUTH_ASSISTANT_THROTTLE_PER_DAY` if the assistant simply has more players. If not, find out why. A moderator can suspend it, which disconnects all its players.
+   - "Token requests of one player's AI assistant": one player's assistant asks too often. Nobody else is affected.
    - "The host name was not found": OPEN's name lookup is failing, or the receiver of a webhook is gone. See step 3.
    - "The address is not public": somebody tries to make OPEN call an internal address. OPEN refused it.
-   - "Staff without two-factor": a staff member has no method that opens the admin. The admin gives nobody staff access without one, so the method was removed later, or the access came from a console.
-     - They sign in to the OPEN app and set up an authenticator app or a passkey. While `ADMIN_WEBAUTHN_ORIGIN` is empty, only an authenticator app opens the admin.
+   - "Staff without two-factor" as a reason: a staff member has no method that opens the admin. The admin gives nobody staff access without one, so the method was removed later, or the access came from a console. While `ADMIN_REQUIRE_PASSKEY` is on there is a third cause: the person got staff access with only an authenticator app, before it was turned on. The count "Staff without two-factor" on the same tab does not include those people. "Staff without a passkey" does.
+     - They sign in to the OPEN app and set up an authenticator app or a passkey. While `ADMIN_WEBAUTHN_ORIGIN` is empty, only an authenticator app opens the admin. While `ADMIN_REQUIRE_PASSKEY` is on, only a passkey does.
      - If nobody knows why the method is gone, look at the Audit Events with the action `mfa.change`.
 3. If most refused outbound requests say "The host name was not found", a failing name lookup is likelier than an attack. Each retry of a webhook event counts again, so a few events can make many. Look at the tries in the admin under "Webhook deliveries" (see [A partner says webhook events do not arrive](#a-partner-says-webhook-events-do-not-arrive)). When only some endpoints fail with `dns`, their receivers are gone or their DNS is wrong, and the partner fixes that. When the Services tab shows that OPEN cannot connect to other services either, the name lookup of App Platform is failing: check [DigitalOcean's status](https://status.digitalocean.com).
 4. Many failed two-factor codes are the most serious sign: whoever sends them is past the first step. They have a password that works or a Google or Facebook sign-in, or they use a session that is already signed in.
@@ -505,7 +688,7 @@ The Requests tab of the staff Operations page links here when many requests end 
 
 1. Look at "Server errors by area" and at "Most server errors" on the tab: they name the area and the operation. In the second one, "other" is an address outside the API, such as the admin. It leaves out the sign-in area, so for an error there go to step 2.
 2. Open the newest issues in Sentry (step 3), or search the web's log for the errors and their request IDs (step 2).
-3. If they began at a release line in the charts, deploy the release before it: see the README, "Releases and deploys".
+3. If they began at a release line in the charts, deploy the release before it: see docs/deployment.md, "Releases and deploys".
 4. If Postgres or Valkey is down, start with [Common causes](#common-causes).
 
 **The web processes are full.** Each process handles one request at a time. When all are busy, the next request waits, and players see a slow app. "Most requests at once" shows how many were in use, and of how many.
@@ -562,7 +745,7 @@ Never delete rows by hand to make room. The match ledger and the audit log are a
 - Readiness fails on `database` with `QueryCanceled` in the log: the check's query ran past its 2 second bound (ADR 0088), so Postgres is up but slow. Check the cluster's CPU, connections, and long-running queries.
 - The app does not start, and the log names `DATABASE_URL`, `DIRECT_DATABASE_URL`, or `REDIS_URL` with "does not require TLS", "does not use TLS", or "has no password": the URL lost its `sslmode=require`, its `rediss://`, or its password (ADR 0087). Check the variable in the App Platform console; the bound values meet the rules. `DIRECT_DATABASE_URL` is set on the `migrate` job only, so its errors appear in that job's log and fail the deploy.
 - The app does not start, and the log names `DATABASE_URL` or `DIRECT_DATABASE_URL` with "sets host" (or `hostaddr`, `service`) or "query option whose name is not a plain lowercase option name": the URL's query reroutes the connection or has a padded option name (ADR 0087). Remove it from the query.
-- The `migrate` job fails, and the log says `DATABASE_POOLED` is on but `DIRECT_DATABASE_URL` is empty: the job lost its `DIRECT_DATABASE_URL`, so it would have migrated through the pool (#103). Set it on the `migrate` job as `${pg.DATABASE_URL}` (README, "App Platform"), then deploy again. In a web console, which has no `DIRECT_DATABASE_URL`, the read-only `migrate --check` and `migrate --plan` are refused the same way: add `--database default`.
+- The `migrate` job fails, and the log says `DATABASE_POOLED` is on but `DIRECT_DATABASE_URL` is empty: the job lost its `DIRECT_DATABASE_URL`, so it would have migrated through the pool (#103). Set it on the `migrate` job as `${pg.DATABASE_URL}` (docs/deployment.md, "App Platform"), then deploy again. In a web console, which has no `DIRECT_DATABASE_URL`, the read-only `migrate --check` and `migrate --plan` are refused the same way: add `--database default`.
 - The app does not start, and the log says `DATABASE_POOLED` is false but `DIRECT_DATABASE_URL` is set: the two contradict each other (ADR 0038). Set `DATABASE_POOLED` to `true` or leave it empty.
 - The app does not start, and the log says to unset `PGHOSTADDR`, `PGSERVICE`, or `PGSERVICEFILE`: one of libpq's variables is set, which could reroute the connection (ADR 0087). Remove it from the environment.
 - Requests fail with `permission denied for table`: most likely the grants file has not been run (or not since the first migrate), it was run by a role other than the database's owner `open` (it now refuses that), or a table was created by a role other than `open`, so `open`'s default privileges did not cover it. See [Data store access](runbooks/data-store-access.md), section 3.

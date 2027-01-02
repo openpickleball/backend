@@ -1,5 +1,5 @@
 # DigitalOcean App Platform spec for OPEN's production backend (issue #61).
-# README.md, "App Platform", explains how to deploy it and what is still
+# docs/deployment.md, "App Platform", explains how to deploy it and what is still
 # set by hand. This file holds no secret values: DATABASE_URL,
 # DJANGO_SECRET_KEY, FIELD_ENCRYPTION_KEYS, VAPID_PRIVATE_KEY,
 # VAPID_SUBJECT, RESEND_API_KEY, ADMIN_URL, SENTRY_DSN, the two
@@ -157,7 +157,7 @@ envs:
 # api.openpb.org is the partners' API host; app.openpb.org is the PWA's
 # host, where Django answers only the paths below (ADR 0061, ADR 0063).
 # DNS for both is a CNAME to the app's ondigitalocean.app host, kept
-# unproxied, at the openpb.org DNS provider (README, "Domains").
+# unproxied, at the openpb.org DNS provider (docs/deployment.md, "Domains").
 domains:
   - domain: api.openpb.org
     type: PRIMARY
@@ -198,6 +198,17 @@ ingress:
       component:
         name: web
         preserve_path_prefix: true
+    # For AI assistants (#947, ADR 0190). App Platform matches paths by
+    # prefix only and refuses an exact path, so the paths below this one
+    # reach Django too, which answers them with a 404.
+    - match:
+        authority:
+          exact: app.openpb.org
+        path:
+          prefix: /.well-known/oauth-authorization-server
+      component:
+        name: web
+        preserve_path_prefix: true
     - match:
         authority:
           exact: app.openpb.org
@@ -219,7 +230,7 @@ ingress:
 # placeholder: no main tag is published, so applying this file as it is
 # fails its deploy and the previous version keeps serving. Deploys pin a
 # digest instead (#63). To apply this file, pin it first with
-# scripts/deploy_image.py (README, "Releases and deploys").
+# scripts/deploy_image.py (docs/deployment.md, "Releases and deploys").
 services:
   - name: web
     image:
@@ -386,7 +397,7 @@ databases:
 # failed domain alerts as a new app's defaults. A list here is expected,
 # unchecked, to replace them, so both are listed; that is harmless
 # either way. No destinations here: emails and webhook URLs never go in
-# this public file. The owner sets them with doctl (README, "After the
+# this public file. The owner sets them with doctl (docs/deployment.md, "After the
 # app exists").
 alerts:
   - rule: DEPLOYMENT_FAILED

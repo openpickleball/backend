@@ -6,7 +6,15 @@ to write the review fields (``REVIEW_FIELDS``): approve, reject, suspend,
 unsuspend, revoke, and set the Scope Set. The same service is the only way
 to say that an application is an AI assistant (``set_assistant``).
 
-Every call takes a reason (1 to ``REASON_MAX_LENGTH`` characters) and an
+One suspension has no moderator (ADR 0185): ``suspend_for_former_admin``
+suspends the approved applications that an Organizer owns when the
+Account that owns them stops being its admin, in the transaction that
+ends the admin role (``OrganizerMember.access_changed``). It checks no
+actor and takes no reason from a caller. That is safe because it only
+takes authority away, and a moderator's ``unsuspend_application`` is the
+only way back, which needs the owner to be an admin again.
+
+Every other call takes a reason (1 to ``REASON_MAX_LENGTH`` characters) and an
 actor that is an active Account with ``partners.review_partnerapplication``
 and MFA (``apps.accounts.mfa.has_mfa``), read again from the database.
 Under the application's row lock, the actor must not be the application's
@@ -122,13 +130,29 @@ confidential one. Nothing but an assistant is ever approved with no Scope
 Set, and an assistant never gets the direct submission approval, which
 needs ``matches:write``.
 
+``read_client_document`` (#943) gives an assistant the client id and the
+return addresses of its client ID metadata document
+(``apps.partners.client_documents``), under the same reason and actor
+rules. Only this call reads one, before its transaction. The address may be
+set or changed only before any approval and while the production access
+request is open, because the owner's own operations cannot name a client id
+that is a web address. The return addresses are written only while no
+review relies on them: no first production approval, and no Log in with
+OPEN approval or pending first one. Otherwise a document that changed is
+refused and nothing changes: a moderator withdraws Log in with OPEN, reads
+it again, and it is approved again. It records one
+``oauth_app.client_document`` event with ``client_id`` and
+``redirect_uris``, and nothing when the document says what is stored. An
+application with one stays an assistant. Rejecting one that was never
+approved gives it a generated client id again.
+
 An app review (#560, ADR 0128, ``apps.partners.reviews``) is cleared with
 ``clear_application_review``, under the same reason and actor rules, with
 one ``application_review.close`` event. Revocation, ``withdraw_direct``,
 and a Scope Set without ``matches:write`` close an open one in their own
 transaction, with that event besides their own; a suspension leaves it
 open. The application row is locked
-before the review row, as the daily count that opens one does.
+before the review row, as the flag count that opens one does.
 
 The four approving calls (``approve_application``,
 ``unsuspend_application``, ``approve_linking``, and ``approve_direct``)
@@ -154,6 +178,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from oauth2_provider.generators import generate_client_id
 from oauth2_provider.models import (
     get_access_token_model,
     get_device_grant_model,
@@ -167,7 +192,20 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerMember
+from apps.clubs.notices import (
+    ORGANIZER,
+    NoticeKind,
+    SecurityNotice,
+    schedule_notice,
+    subject_told,
+)
 from apps.clubs.self_service import _is_admin
+from apps.partners.client_documents import (
+    DocumentRefused,
+    address_problem,
+    is_document_address,
+    read_document,
+)
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
     ASSISTANT_FIELDS,
@@ -186,6 +224,8 @@ from apps.partners.scopes import GRANTED_SCOPE_SETS, SCOPE_SETS, Scope, ScopeSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
+
+    from apps.audit.access import Actor
 
 __all__ = [
     "CHANGED_SINCE_REVIEW",
@@ -207,6 +247,8 @@ __all__ = [
     "direct_state_problem",
     "is_platform",
     "linking_problem",
+    "may_review_application",
+    "read_client_document",
     "reject_application",
     "review_version",
     "revoke_account_tokens",
@@ -216,6 +258,7 @@ __all__ = [
     "set_assistant",
     "set_scope_set",
     "suspend_application",
+    "suspend_for_former_admin",
     "unsuspend_application",
     "withdraw_direct",
     "withdraw_linking",
@@ -271,6 +314,9 @@ _DIRECT_FIRST_FIELDS = ["direct_first_approved_at", "direct_first_approved_by"]
 # What marking an application an AI assistant writes (#942), and the only
 # fields its event holds.
 _ASSISTANT_SNAPSHOT_FIELDS = [*ASSISTANT_FIELDS, "client_type", "requested_scope_set"]
+# What reading a client ID metadata document writes (#943), and the only
+# fields its event holds.
+_DOCUMENT_FIELDS = ["client_id", "redirect_uris"]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
 # A revocation also clears the Log in with OPEN approval, so its event
@@ -303,6 +349,10 @@ NO_SECURITY_CONTACT = "The application has no security contact address."
 NO_SHARING_RULES = "The partner has not accepted the sharing rules."
 OWNER_NOT_ORGANIZER_ADMIN = (
     "The owner account is no longer an admin of the owning organizer."
+)
+# The reason of a suspension with no moderator (ADR 0185).
+FORMER_ADMIN_REASON = (
+    "The application's owner is no longer an admin of the organizer that owns it."
 )
 ORGANIZER_CHANGED = (
     "The application's owning organizer changed during the review. Try again."
@@ -365,6 +415,27 @@ ASSISTANT_SETTLED = (
 ASSISTANT_PENDING = (
     "Whether an application is an AI assistant cannot change while its first "
     "approval is pending. Reject it first."
+)
+ASSISTANT_HAS_DOCUMENT = (
+    "This application's client id is the address of its client ID metadata "
+    "document, which only an AI assistant has."
+)
+DOCUMENT_NOT_ASSISTANT = (
+    "Only an AI assistant has a client ID metadata document. Mark it as one first."
+)
+DOCUMENT_NO_ADDRESS = (
+    "Give the address of its client ID metadata document: it has none yet."
+)
+DOCUMENT_ADDRESS_SETTLED = (
+    "The address of the client ID metadata document cannot be set or changed "
+    "once the application has an approval, a first one included."
+)
+DOCUMENT_ADDRESS_TAKEN = "Another application has this address as its client id."
+DOCUMENT_CHANGED = (
+    "The document lists other return addresses than the approved ones. Nothing "
+    "was changed. To use them, complete a pending production approval, "
+    "withdraw Log in with OPEN (which ends its players' tokens), read the "
+    "document again, and approve Log in with OPEN again."
 )
 CHANGED_SINCE_REVIEW = (
     "The application changed after your page loaded. Reload the page and "
@@ -632,7 +703,11 @@ def reject_application(
     clearing any pending first approval and closing an open production
     access request, and record ``oauth_app.reject``.
 
-    The owner may ask again. Refused for a revoked application, and for
+    The owner may ask again. So an AI assistant that was never approved and
+    whose client id is the address of its client ID metadata document gets a
+    new generated one (#943): the owner's operations cannot ask for a client
+    id that is a web address, and the address would stay taken. The event
+    then holds ``client_id`` before and after. Refused for a revoked application, and for
     an approved one with no pending first approval and no open request
     (suspend or revoke it instead). Always records the rejection, which
     is the decision.
@@ -657,8 +732,17 @@ def reject_application(
             _clear_first(locked)
             locked.production_requested_at = None
             locked.save(update_fields=[*_FIRST_FIELDS, *REQUEST_FIELDS])
-        _record(AuditAction.OAUTH_APP_REJECT, locked, account, before, reason)
+        changed: dict[str, str] = {}
+        if locked.approved_at is None and is_document_address(locked.client_id):
+            before["client_id"] = locked.client_id
+            locked.client_id = generate_client_id()
+            locked.save(update_fields=["client_id"])
+            changed["client_id"] = locked.client_id
+        _record(
+            AuditAction.OAUTH_APP_REJECT, locked, account, before, reason, **changed
+        )
     _copy(locked, application)
+    application.client_id = locked.client_id
     return True
 
 
@@ -683,28 +767,84 @@ def suspend_application(
             raise ApprovalRefused(NOT_APPROVED)
         if locked.suspended_at is not None:
             return False
-        before = snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS)
-        locked.suspended_at = timezone.now()
-        _clear_first(locked)
-        _clear_direct_first(locked)
-        locked.save(
-            update_fields=["suspended_at", *_FIRST_FIELDS, *_DIRECT_FIRST_FIELDS]
-        )
-        ended = revoke_tokens(locked)
-        delete_link_consents(locked)
-        record_event(
-            action=AuditAction.OAUTH_APP_SUSPEND,
-            target=locked,
-            actor=account,
-            before=before,
-            after={
-                **snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS),
-                "credentials_ended": ended,
-            },
-            reason=reason,
-        )
+        _suspend(locked, actor=account, reason=reason)
     _copy(locked, application)
     return True
+
+
+def _suspend(locked: PartnerApplication, *, actor: "Actor", reason: str) -> None:
+    """Suspend an approved application and record it. Call inside the
+    caller's transaction, under the application's row lock."""
+    before = snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS)
+    locked.suspended_at = timezone.now()
+    _clear_first(locked)
+    _clear_direct_first(locked)
+    locked.save(update_fields=["suspended_at", *_FIRST_FIELDS, *_DIRECT_FIRST_FIELDS])
+    ended = revoke_tokens(locked)
+    delete_link_consents(locked)
+    record_event(
+        action=AuditAction.OAUTH_APP_SUSPEND,
+        target=locked,
+        actor=actor,
+        before=before,
+        after={
+            **snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS),
+            "credentials_ended": ended,
+        },
+        reason=reason,
+    )
+
+
+def suspend_for_former_admin(
+    organizer_id: int, account_id: int, *, actor: "Actor"
+) -> int:
+    """Suspend each approved application that the Organizer owns and the
+    Account registered, now that the Account is no longer its admin (ADR
+    0185). Returns how many.
+
+    Only ``OrganizerMember.access_changed`` calls it, in the transaction
+    that ends the admin role, with the actor of that change. It checks no
+    moderator (see the module docstring). Each suspension is recorded like
+    a moderator's, with ``FORMER_ADMIN_REASON``, and tells the
+    Organizer's admins, the actor included, and the former one unless they
+    are the actor or their Account is not active.
+
+    Every application of the pair is locked, in id order, whatever its
+    state: a moderator's call that holds one is waited for, and the state
+    it leaves is the one read here. The Organizer comes before them, as in
+    ``_lock``: each caller holds it (``AUDIT_LOCK_FIRST``).
+    """
+    suspended = 0
+    with transaction.atomic():
+        applications = list(
+            PartnerApplication.objects.select_for_update()
+            .filter(organizer_id=organizer_id, user_id=account_id)
+            .order_by("pk")
+        )
+        for locked in applications:
+            if (
+                locked.approved_at is None
+                or locked.suspended_at is not None
+                or locked.revoked_at is not None
+            ):
+                continue
+            _suspend(locked, actor=actor, reason=FORMER_ADMIN_REASON)
+            suspended += 1
+        if suspended:
+            code = Organizer.objects.values_list("public_code", flat=True).get(
+                pk=organizer_id
+            )
+            for _ in range(suspended):
+                schedule_notice(
+                    SecurityNotice(
+                        kind=NoticeKind.APPLICATION_SUSPENDED,
+                        scope=ORGANIZER,
+                        scope_id=organizer_id,
+                        code=code,
+                        told=subject_told(actor, account_id),
+                    )
+                )
+    return suspended
 
 
 def unsuspend_application(
@@ -850,6 +990,8 @@ def set_assistant(
             raise ApprovalRefused(ASSISTANT_PENDING)
         if locked.is_assistant == assistant:
             return False
+        if is_document_address(locked.client_id):
+            raise ApprovalRefused(ASSISTANT_HAS_DOCUMENT)
         before = snapshot(locked, _ASSISTANT_SNAPSHOT_FIELDS)
         locked.is_assistant = assistant
         locked.client_type = (
@@ -871,6 +1013,109 @@ def set_assistant(
         setattr(application, name, getattr(locked, name))
     _copy(locked, application)
     return True
+
+
+def read_client_document(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    address: str,
+    reason: str,
+) -> bool:
+    """Read an AI assistant's client ID metadata document at ``address``, or
+    at the one it has when ``address`` is blank, and store its address as
+    the client id and its return addresses (#943, ADR 0159). False,
+    recording nothing, when it says what is stored.
+
+    Call it with no transaction open: it waits for another host. The actor
+    and the state are checked before the document is read, and again under
+    the lock. See the module docstring."""
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    seen = PartnerApplication.objects.get(pk=application.pk)
+    if _conflicts(seen, account):
+        raise NotAllowedToReview(CONFLICT)
+    wanted = address.strip() or seen.client_id
+    if not is_document_address(wanted) and not address.strip():
+        # Its state first: an application that can have none needs no address.
+        raise ApprovalRefused(
+            _document_problem(seen, seen.client_id) or DOCUMENT_NO_ADDRESS
+        )
+    problem = address_problem(wanted) or _document_problem(seen, wanted)
+    if problem is not None:
+        raise ApprovalRefused(problem)
+    try:
+        uris = read_document(wanted)
+    except DocumentRefused as refused:
+        raise ApprovalRefused(str(refused)) from None
+    with transaction.atomic():
+        locked = _lock(application, account)
+        if locked.client_id != seen.client_id:
+            raise ApprovalRefused(CHANGED_SINCE_REVIEW)
+        problem = _document_problem(locked, wanted)
+        if problem is not None:
+            raise ApprovalRefused(problem)
+        same_addresses = set(locked.redirect_uris.split()) == set(uris)
+        if same_addresses and locked.client_id == wanted:
+            return False
+        if not same_addresses and _addresses_reviewed(locked):
+            raise ApprovalRefused(DOCUMENT_CHANGED)
+        before = snapshot(locked, _DOCUMENT_FIELDS)
+        locked.client_id = wanted
+        if not same_addresses:
+            locked.redirect_uris = " ".join(uris)
+        try:
+            with transaction.atomic():
+                locked.save(update_fields=_DOCUMENT_FIELDS)
+        except IntegrityError:
+            # Another application got this client id since the check.
+            raise ApprovalRefused(DOCUMENT_ADDRESS_TAKEN) from None
+        record_event(
+            action=AuditAction.OAUTH_APP_CLIENT_DOCUMENT,
+            target=locked,
+            actor=account,
+            before=before,
+            after=snapshot(locked, _DOCUMENT_FIELDS),
+            reason=reason,
+        )
+    for name in _DOCUMENT_FIELDS:
+        setattr(application, name, getattr(locked, name))
+    return True
+
+
+def _document_problem(application: PartnerApplication, address: str) -> str | None:
+    """Why ``application`` may not get the client ID metadata document at
+    ``address`` now, as fixed text, or None. Reads only."""
+    if application.revoked_at is not None:
+        return REVOKED
+    if not application.is_assistant:
+        return DOCUMENT_NOT_ASSISTANT
+    if address == application.client_id:
+        return None
+    if application.approved_at is not None or application.first_approved_at is not None:
+        return DOCUMENT_ADDRESS_SETTLED
+    if application.production_requested_at is None:
+        return NO_REQUEST
+    return DOCUMENT_ADDRESS_TAKEN if _address_taken(application, address) else None
+
+
+def _address_taken(application: PartnerApplication, address: str) -> bool:
+    return (
+        PartnerApplication.objects.filter(client_id=address)
+        .exclude(pk=application.pk)
+        .exists()
+    )
+
+
+def _addresses_reviewed(application: PartnerApplication) -> bool:
+    """Whether a review relies on the return addresses: a pending first
+    production approval, or a Log in with OPEN approval or a pending first
+    one."""
+    return (
+        application.first_approved_at is not None
+        or application.linking_approved_at is not None
+        or application.linking_first_approved_at is not None
+    )
 
 
 def set_scope_set(
@@ -1420,6 +1665,16 @@ def _check_scope_set(scope_set: object) -> ScopeSet:
     if not isinstance(scope_set, str) or scope_set not in GRANTED_SCOPE_SETS:
         raise ValueError(SCOPE_SET_MESSAGE)
     return ScopeSet(scope_set)
+
+
+def may_review_application(
+    account: "_User | AnonymousUser", application: PartnerApplication
+) -> bool:
+    """Whether ``account`` may act on ``application`` as a moderator, by the
+    rules of every call here. Reads only and takes no lock, so it is for
+    telling people (#977), never in place of a call's own check."""
+    fresh = _reviewer(account.pk)
+    return fresh is not None and not _conflicts(application, fresh)
 
 
 def _check_actor(actor: "_User | AnonymousUser") -> "_User":

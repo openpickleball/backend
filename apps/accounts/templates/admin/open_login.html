@@ -5,7 +5,9 @@ OPEN's admin login (issue #101, issue #466). It takes no password itself:
 its script (accounts/admin_login.js) signs in through allauth's headless
 browser client, the password and then a code, or a passkey, or in code
 mode confirms a code or a passkey for a signed-in session. The passkey
-button is there only when ADMIN_WEBAUTHN_ORIGIN is set (ADR 0158).
+button is there only when ADMIN_WEBAUTHN_ORIGIN is set (ADR 0158). With
+ADMIN_REQUIRE_PASSKEY on, data-passkey-only keeps the code step hidden; the
+password step stays, for a passkey the browser does not list.
 No inline script or style (the CSP refuses them).
 The form posts (a native submit gets 405) and its inputs have no names,
 so without the script nothing typed is sent anywhere.
@@ -30,7 +32,7 @@ so without the script nothing typed is sent anywhere.
 
 {% block content %}
 <div id="content-main">
-<form id="open-admin-login" method="post" data-base="{{ allauth_base }}" data-mode="{{ mode }}" data-next="{{ next }}" data-csrf-cookie="{{ csrf_cookie_name }}" novalidate>
+<form id="open-admin-login" method="post" data-base="{{ allauth_base }}" data-mode="{{ mode }}" data-next="{{ next }}" data-csrf-cookie="{{ csrf_cookie_name }}"{% if passkey_only %} data-passkey-only{% endif %} novalidate>
   {% csrf_token %}
   <p class="errornote" id="open-admin-error" role="alert" hidden></p>
   {% if mode == "code" %}
@@ -42,6 +44,9 @@ so without the script nothing typed is sent anywhere.
   <p>Enter a code from your authenticator app, or a recovery code, to continue.</p>
   {% endif %}
   {% else %}
+  {% if passkey_only %}
+  <p id="open-admin-passkey-help">The admin needs a passkey. If your browser does not list yours, enter your email and password first. No passkey yet? Add one in the OPEN app.</p>
+  {% endif %}
   <div class="form-row" id="open-admin-credentials">
     <label class="required" for="open-admin-email">Email:</label>
     <input type="email" id="open-admin-email" autocomplete="username" required autofocus>

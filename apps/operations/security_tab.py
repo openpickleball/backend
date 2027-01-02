@@ -2,7 +2,7 @@
 
 - what OPEN refused, by the hour, from the stored samples of
   ``config.security_counts``;
-- how many staff Accounts have two-factor;
+- how many staff Accounts have two-factor, and how many have no passkey;
 - how long until a partner secret that is being replaced ends, and until
   Valkey's certificate does.
 
@@ -59,11 +59,14 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "reauthenticate": "Confirming the password again",
         "change_password": "Changing the password",
         "manage_email": "Changing the email address",
+        "change_sign_in_method": "Changing two-factor methods or provider accounts",
         "provider_callback": "Return from Google or Facebook",
         "webauthn_login": "Sign-in with a passkey",
         "account": "Requests of a signed-in player",
         "partner": "Partner requests",
         "oauth": "Token, revoke, and authorize endpoints",
+        "oauth_assistant": "Tokens of one AI assistant",
+        "oauth_assistant_player": "Token requests of one player's AI assistant",
         "embed_card": "Rating card",
         "status_email": "Public status of emails",
         "status_webhooks": "Public status of webhooks",
@@ -74,6 +77,8 @@ REASON_NAMES: Final[Mapping[Kind, Mapping[str, str]]] = {
         "rankings": "Rankings",
         "rating-simulation": "Score simulation",
         "data_export": "Data export",
+        "linked_apps": "List of linked apps",
+        "linked_app_removal": "Removal of a linked app",
         "profile_picture": "Profile picture upload",
         "picture_report": "Report of a profile picture",
         "club_members": "Club members",
@@ -180,9 +185,10 @@ def _spike_text(kind: Kind, count: float, high: float | None) -> str:
 
 def _staff(view: View) -> dict[str, int]:
     # Not at the top: it loads the models.
-    from apps.accounts.mfa import accounts_with_mfa
+    from apps.accounts.mfa import accounts_with_mfa, accounts_with_passkey
 
     has_mfa = Q(pk__in=accounts_with_mfa())
+    has_passkey = Q(pk__in=accounts_with_passkey())
 
     def read() -> dict[str, int]:
         accounts = get_user_model().objects.filter(
@@ -191,6 +197,7 @@ def _staff(view: View) -> dict[str, int]:
         found: dict[str, int] = accounts.aggregate(
             with_mfa=Count("pk", filter=has_mfa),
             without_mfa=Count("pk", filter=~has_mfa),
+            without_passkey=Count("pk", filter=~has_passkey),
         )
         return found
 
@@ -251,6 +258,12 @@ FACTS: Final = (
         "Staff without two-factor",
         SUPERUSERS,
         lambda v: f"{_staff(v)['without_mfa']:,}",
+    ),
+    # They lose the admin once ADMIN_REQUIRE_PASSKEY is on (#979).
+    Fact(
+        "Staff without a passkey",
+        SUPERUSERS,
+        lambda v: f"{_staff(v)['without_passkey']:,}",
     ),
     Fact("Oldest partner secret being replaced", SUPERUSERS, _replaced_secret_text),
     Fact("Valkey's certificate", SUPERUSERS, _certificate_text),

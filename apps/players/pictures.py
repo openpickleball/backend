@@ -27,7 +27,10 @@ takes the Account, the Player, then report rows (ADR 0048).
 ``process_upload`` turns an uploaded file into the stored images: it
 accepts only what Pillow decodes as one frame of JPEG, PNG, or WebP,
 within ``MAX_UPLOAD_BYTES`` and ``MAX_PIXELS``, and never reads the file
-name or content type. It shrinks first (a JPEG decodes at a reduced
+name or content type. It limits the work too, not only the size: a JPEG of
+more than ``MAX_JPEG_SCANS`` scans is refused before any pixel loads, and
+a decode that is still reading after ``MAX_DECODE_SECONDS`` is refused.
+It shrinks first (a JPEG decodes at a reduced
 scale, and the centered square is reduced band by band to under
 ``2 * _WORKING_SIDE`` pixels), then applies the EXIF orientation,
 converts to sRGB from an ICC profile that fits (dropping one that does
@@ -44,6 +47,7 @@ import logging
 import re
 import secrets
 import struct
+import time
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -79,8 +83,17 @@ logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES: Final = 5 * 1024 * 1024
 MAX_PIXELS: Final = 25_000_000
+# Each scan of a progressive JPEG is one more pass over the whole picture,
+# and can take as little as ten bytes. Encoders write about 10, and 18 for
+# CMYK. Pillow has no such limit.
+MAX_JPEG_SCANS: Final = 32
+# Well under gunicorn's ``timeout`` (``gunicorn.conf.py``), which kills the
+# worker.
+MAX_DECODE_SECONDS: Final = 10
 SIZES: Final = (128, 512)
 FORMATS: Final = ("JPEG", "PNG", "WEBP")
+# What Pillow calls a JPEG: an MPO is one with more pictures after it.
+_JPEG_FORMATS: Final = frozenset({"JPEG", "MPO"})
 WEBP_QUALITY: Final = 85
 CONTENT_TYPE: Final = "image/webp"
 
@@ -125,6 +138,64 @@ class PictureTooLarge(PictureRefused):
         super().__init__(PICTURE_TOO_LARGE_MESSAGE)
 
 
+# The time a decode is measured with.
+_clock = time.monotonic
+
+
+class _TimedFile(io.BytesIO):
+    """The upload's bytes, which Pillow can read for ``MAX_DECODE_SECONDS``.
+
+    Pillow reads a JPEG or PNG a block at a time while it decodes, so a
+    slow decode stops at its next block. It decodes a WebP in one call
+    after the last read, which this cannot stop: ``MAX_PIXELS`` limits it.
+    """
+
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self._deadline = _clock() + MAX_DECODE_SECONDS
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        if _clock() > self._deadline:
+            raise PictureRefused
+        return super().read(size)
+
+
+# A JPEG marker other than fill (FF), a stuffed byte (00), TEM (01), and the
+# restarts (D0 to D7), which carry no length.
+_JPEG_MARKER: Final = re.compile(rb"\xff([^\x00\x01\xd0-\xd7\xff])")
+_JPEG_SOI: Final = 0xD8
+_JPEG_EOI: Final = 0xD9
+_JPEG_SOS: Final = 0xDA
+
+
+def _jpeg_scans(data: bytes) -> int:
+    """How many scans the first picture in the JPEG ``data`` has, or
+    ``MAX_JPEG_SCANS + 1`` when it has more.
+
+    Steps from marker to marker as libjpeg does, over each segment by its
+    length, so a thumbnail inside a segment and anything after the end of
+    the picture (an MPO's other frames, a phone's short video) do not
+    count. No scan can hide from it: libjpeg also finds the next marker
+    after any data that it does not expect.
+    """
+    scans = 0
+    position = 0
+    while (marker := _JPEG_MARKER.search(data, position)) is not None:
+        position = marker.end()
+        kind = marker[1][0]
+        if kind == _JPEG_SOI:
+            continue
+        if kind == _JPEG_EOI:
+            break
+        if kind == _JPEG_SOS:
+            scans += 1
+            if scans > MAX_JPEG_SCANS:
+                break
+        # The length counts its own two bytes. libjpeg takes less as two.
+        position += max(2, int.from_bytes(data[position : position + 2]))
+    return scans
+
+
 def process_upload(file: IO[bytes]) -> dict[int, bytes]:
     """The stored WebP images of ``file``, by size, or ``PictureRefused``.
 
@@ -141,7 +212,7 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data), formats=FORMATS) as image:
+            with Image.open(_TimedFile(data), formats=FORMATS) as image:
                 # An MPO (a phone photo with a gain map or depth image) is
                 # a JPEG whose first frame is the photo: only that loads.
                 # Any other picture of more than one frame is animated.
@@ -150,6 +221,8 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
                 width, height = image.size
                 # From the header, before any pixel loads.
                 if width < 1 or height < 1 or width * height > MAX_PIXELS:
+                    raise PictureRefused
+                if image.format in _JPEG_FORMATS and _jpeg_scans(data) > MAX_JPEG_SCANS:
                     raise PictureRefused
                 _draft(image)
                 image.load()
@@ -186,7 +259,7 @@ _ORIENTATION: Final = {
 def _draft(image: Image.Image) -> None:
     """Ask a JPEG to decode at the smallest scale that keeps the square
     at least ``_WORKING_SIDE`` pixels. Other formats ignore it."""
-    if image.format not in {"JPEG", "MPO"}:
+    if image.format not in _JPEG_FORMATS:
         return
     width, height = image.size
     side = min(width, height)

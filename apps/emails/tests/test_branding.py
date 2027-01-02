@@ -65,7 +65,12 @@ CONTEXT: dict[str, Any] = {
     "club_code": "C-MADE",
     "organizer_code": "O-MADE",
     "role_label": "an admin",
+    "admin_added": True,
+    "flag_count": 3,
+    "opened_at": "2 November 2026 at 14:05 UTC",
     "client_id": "made-up-client-id",
+    "connected_at": "2 November 2026 at 14:05 UTC",
+    "connected_apps_url": _URL,
     "endpoint_code": "W-MADE",
     "scope_set_label": "Read only",
     "summary": "A made-up summary.",
@@ -165,12 +170,14 @@ def test_every_email_is_found() -> None:
 
     assert "account/email/email_confirmation_signup" in prefixes
     assert "accounts/email/email_changed" in prefixes
+    assert "accounts/email/sign_in_changed" in prefixes
     assert "matches/email/recorded_notice" in prefixes
     assert "matches/email/void_notice" in prefixes
     assert "matches/email/notice_digest" in prefixes
     assert "matches/email/void_dispute_notice" in prefixes
+    assert "partners/email/assistant_connected" in prefixes
     assert "ratings/email/rating_change" in prefixes
-    assert len(prefixes) == 22, prefixes
+    assert len(prefixes) == 25, prefixes
 
 
 @pytest.mark.parametrize("prefix", _email_prefixes())

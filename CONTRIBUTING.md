@@ -2,7 +2,7 @@
 
 This guide covers the workflow for this repository. It adds to the [organization contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md), which still applies: read it first. If you use AI tools, follow its [AI-assisted contributions](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#ai-assisted-contributions) section, which also explains `CLAUDE.md`. Report security problems privately, as described in the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md), never in a public issue.
 
-To set up the project and run the tests, follow [Setup and tests](README.md#setup-and-tests) in the README.
+To set up the project and run the tests, follow the [quick start](README.md#quick-start) in the README, then [Development](docs/development.md).
 
 ## Two rules that are never negotiable
 
@@ -44,6 +44,8 @@ A pull request merges only when these checks pass:
 `partner-contract` also runs on every pull request. It fails when the pull request breaks the partner contract without the `breaking-change-approved` label (see "API schema" below), and runs again when a label is added or removed. It is meant to be a required check but is not in the `main` ruleset today, so a maintainer checks it before merging.
 
 `agreement-versions` runs when a pull request changes `config/settings.py` or the check itself, on every push to `main`, and every day. It fails when the default Terms of Service or Privacy Policy version in the settings is not the one openpb.org shows, or when it cannot read a page. It is not a required check, because it depends on a website. Run it yourself with `python3 scripts/check_agreement_versions.py`.
+
+`rating-spec` runs when a pull request changes `scripts/check_rating_spec.py`, its test, or its workflow, on every push to `main`, and every day. It fails when a rating spec recorded in that script has no tag in openpickleball/rating-spec, when the tag names another commit, or when it cannot read the tags. It is not a required check, because it depends on another repository. Run it yourself with `python3 scripts/check_rating_spec.py`.
 
 `fuzz` runs when a pull request changes a parser the fuzz targets cover, a fuzz target, `uv.lock`, or the workflow itself, and every week (see "Fuzzing" below). It is not a required check, because it tries new input each time and can find an old bug your change did not cause. If that happens, open an issue for it, or report it privately when it is a security problem.
 
@@ -95,7 +97,7 @@ uv run pre-commit install
 uv run pre-commit run --all-files
 ```
 
-The README section [Lint, types, and git hooks](README.md#lint-types-and-git-hooks) explains what mypy needs to run. If a rule can be checked by ruff, enable the ruff rule instead of adding it here. These conventions are the ones a tool cannot check:
+The section [Lint, types, and git hooks](docs/development.md#lint-types-and-git-hooks) explains what mypy needs to run. If a rule can be checked by ruff, enable the ruff rule instead of adding it here. These conventions are the ones a tool cannot check:
 
 - **Names come from [`CONTEXT.md`](CONTEXT.md).** Use its terms for models, endpoints, fields, tests, and docs: Player, Account, Match, Organizer, and so on. Say "player", "match", and "organizer", not "user" or "entity". If you need a new term, add it to `CONTEXT.md` in the same pull request.
 - **Apps live under `apps/`.** Each first-party Django app is a package in `apps/<app>/`, with its tests in `apps/<app>/tests/` and its API operations on a `Router` in `apps/<app>/api.py`. The `config/api.py` docstring shows how to mount a router.
@@ -107,7 +109,7 @@ Every change to behavior needs tests that would fail without it. A bug fix needs
 
 - Write tests with [pytest](https://docs.pytest.org/): plain functions, plain `assert`, `pytest.raises`, and fixtures. Do not use `self.assert*` or `assertRaises`. Ruff's pytest-style rules (`PT`) check this.
 - Build test records with the [factory_boy](https://factoryboy.readthedocs.io/) factories, such as `UserFactory` in `apps/accounts/tests/factories.py`. They fill in made-up [Faker](https://faker.readthedocs.io/) data. When you add a model, consider adding a factory for it.
-- Tests run against Postgres, not SQLite. Start the local services as the README describes before you run them.
+- Tests run against Postgres, not SQLite. Start the [local services](docs/development.md#local-services) before you run them.
 - `uv run pytest` fails when total coverage drops below `fail_under` in `pyproject.toml`. Do not lower the floor to make a pull request pass.
 - The floor counts all of `apps` and `config`, so a narrow run (one file, or `-k`) usually fails it. Add `--no-cov` to those runs:
 
@@ -191,7 +193,7 @@ This repository has an entry at bestpractices.dev for the OpenSSF Best Practices
 uv run python manage.py export_openapi_schema
 ```
 
-- `info.version` is the release version, read from `pyproject.toml`. Raise it only for a release (README, "Releases and deploys").
+- `info.version` is the release version, read from `pyproject.toml`. Raise it only for a release (docs/deployment.md, "Releases and deploys").
 - Run the export and the check with `DJANGO_DEBUG` on, as `.env.example` sets it. With it off, the document names the session cookie `__Host-sessionid`, so the export rewrites the file and the check fails.
 - CI runs `export_openapi_schema --check` and fails when the committed file differs from the API. The test suite checks it too. Run the check yourself before you push:
 

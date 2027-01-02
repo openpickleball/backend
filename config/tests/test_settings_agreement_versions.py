@@ -32,8 +32,8 @@ def _versions(values: dict[str, str]) -> object:
 
 @pytest.mark.parametrize("value", ["", "  "])
 def test_unset_means_the_published_versions(value: str) -> None:
-    # Terms of Service "Version 9", Privacy Policy "Version 31" (#177).
-    assert _versions({TERMS: value, PRIVACY: value}) == [9, 31]
+    # Terms of Service "Version 10" (#711), Privacy Policy "Version 32" (#862).
+    assert _versions({TERMS: value, PRIVACY: value}) == [10, 32]
 
 
 def test_the_readme_gives_the_default_versions() -> None:
@@ -44,8 +44,8 @@ def test_the_readme_gives_the_default_versions() -> None:
 
 @pytest.mark.parametrize(("value", "version"), [("1", 1), (" 4 ", 4), ("12", 12)])
 def test_a_whole_number_sets_each_version(value: str, version: int) -> None:
-    assert _versions({TERMS: value}) == [version, 31]
-    assert _versions({PRIVACY: value}) == [9, version]
+    assert _versions({TERMS: value}) == [version, 32]
+    assert _versions({PRIVACY: value}) == [10, version]
 
 
 @pytest.mark.parametrize("name", [TERMS, PRIVACY])

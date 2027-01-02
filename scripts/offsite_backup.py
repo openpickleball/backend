@@ -1,7 +1,7 @@
 """Take an encrypted, off-platform copy of production's database (#67).
 
 The off-platform backup job (ADR 0089) runs this daily in the backup
-image (`backup/Dockerfile`), in a separate DigitalOcean account. It
+image (`backup/Dockerfile`), in a DigitalOcean team of its own. It
 imports only the standard library: the image runs it with Debian's
 python3, with no virtualenv.
 
@@ -42,14 +42,15 @@ Settings:
   password, and database name. The only query option allowed is sslmode
   (require, verify-ca, or verify-full); the job uses verify-full anyway.
 - BACKUP_DATABASE_CA_CERT: the database's CA certificate, in PEM.
-- BACKUP_AGE_RECIPIENT: the age public key (age1...). The private key is
-  never in this account's job.
+- BACKUP_AGE_RECIPIENT: the post-quantum age public key (age1pq1...), made
+  with `age-keygen -pq` (age 1.3.0 or later). The older X25519 kind is
+  refused. The private key is never in this team's job.
 - BACKUP_S3_ENDPOINT: https://host[:port], such as the Spaces region's
   endpoint. Requests are path style: /bucket/key.
 - BACKUP_S3_REGION, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID,
   BACKUP_S3_SECRET_ACCESS_KEY: the bucket and its key.
 - BACKUP_HEARTBEAT_URL, BACKUP_HEARTBEAT_FAIL_URL: optional check-in URLs,
-  such as a Sentry cron monitor's.
+  such as a Healthchecks.io check's.
 
 Logs name the steps, the object key, and the size. They never hold a
 password, a key, or a URL with credentials. pg_dump's own errors, which
@@ -84,7 +85,11 @@ UPLOAD_TIMEOUT = 60.0
 HEARTBEAT_TIMEOUT = 10.0
 APP_NAME = "open-offsite-backup"
 TLS_MODES = frozenset({"require", "verify-ca", "verify-full"})
-AGE_RECIPIENT = re.compile(r"age1[02-9ac-hj-np-z]{58}")
+# A post-quantum (ML-KEM-768 and X25519) recipient: 1,216 bytes of key and
+# a 6 character checksum, in bech32. Then the older X25519 one, known only
+# to refuse it with a message of its own.
+AGE_RECIPIENT = re.compile(r"age1pq1[02-9ac-hj-np-z]{1952}")
+X25519_RECIPIENT = re.compile(r"age1[02-9ac-hj-np-z]{58}")
 BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 REGION = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 # Libpq variables kept from the parent environment: none. Every PG*
@@ -207,8 +212,16 @@ def load_config(environ: Mapping[str, str]) -> Config:
     if "-----BEGIN CERTIFICATE-----" not in ca_cert:
         raise BackupError("BACKUP_DATABASE_CA_CERT is not a PEM certificate")
     recipient = _required(environ, "BACKUP_AGE_RECIPIENT").strip()
+    if X25519_RECIPIENT.fullmatch(recipient):
+        raise BackupError(
+            "BACKUP_AGE_RECIPIENT is an X25519 key, which the backup does not "
+            "accept: make a post-quantum key pair with `age-keygen -pq` "
+            "(age 1.3.0 or later)"
+        )
     if not AGE_RECIPIENT.fullmatch(recipient):
-        raise BackupError("BACKUP_AGE_RECIPIENT is not an age public key (age1...)")
+        raise BackupError(
+            "BACKUP_AGE_RECIPIENT is not a post-quantum age public key (age1pq1...)"
+        )
     s3_host, s3_port = _endpoint(_required(environ, "BACKUP_S3_ENDPOINT"))
     region = _required(environ, "BACKUP_S3_REGION").strip()
     if not REGION.fullmatch(region):

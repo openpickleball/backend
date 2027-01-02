@@ -586,7 +586,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         """Whether ``uri`` is, as the exact string, one of the registered
         redirect URIs, and django-oauth-toolkit allows it too. Its own
         match (``redirect_uri_allowed``) folds the scheme's and host's
-        case, so Log in with OPEN (#75) checks with this instead."""
+        case, so Log in with OPEN (#75) checks with this instead. An AI
+        assistant's must use https too (#943), as its approval required."""
+        if self.is_assistant and not uri.startswith("https://"):
+            return False
         return uri in self.redirect_uris.split() and bool(
             self.redirect_uri_allowed(uri)
         )
@@ -1113,7 +1116,7 @@ class ApplicationReview(_LinkMessagesModel):
     """A Partner Application approved for direct submission that moderators
     must look at again (#560, ADR 0128): an app review.
 
-    Only ``apps.partners.reviews`` opens one, when the daily task counts
+    Only ``apps.partners.reviews`` opens one, when the flag check counts
     enough unusual submission flags on the application's direct matches.
     A moderator clears it with a reason
     (``apps.partners.approval.clear_application_review``), and the approval
@@ -1131,9 +1134,12 @@ class ApplicationReview(_LinkMessagesModel):
         related_name="app_reviews",
         error_messages=_APPLICATION_MESSAGES,
     )
-    # How many unusual submission flags the daily task counted.
+    # How many unusual submission flags the flag check counted.
     flag_count = models.PositiveIntegerField()
     opened_at = models.DateTimeField(auto_now_add=True)
+    # When OPEN queued the moderators' emails about it (#977, ADR 0184).
+    # Empty: not yet. Only apps.clubs.review_emails sets it.
+    moderators_told_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     # What closed it; empty while open.
     close_rule = models.CharField(
@@ -1200,6 +1206,9 @@ class LinkRequest(models.Model):
     redirect_uri = models.TextField(editable=False)
     # Space separated, as django-oauth-toolkit stores a grant's scopes.
     scope = models.TextField(editable=False)
+    # The resource the code is for (RFC 8707, #943): an AI assistant's
+    # always names OPEN's MCP server. Empty for a platform.
+    resource = models.TextField(blank=True, default="", db_default="", editable=False)
     state = models.CharField(max_length=500, blank=True, editable=False)
     code_challenge = models.CharField(max_length=128, editable=False)
     code_challenge_method = models.CharField(
@@ -1234,7 +1243,10 @@ class LinkConsent(models.Model):
     ``linking_approved_at`` and every requested scope is in ``scope``; then
     the authorize step issues the code with no consent page, after the
     same Account and Player checks, with the application row held ``FOR
-    SHARE``. A consent page whose request was made at or before the
+    SHARE``. An AI assistant's never does (#943): it asks every time, and
+    its row is only for the linked apps list and the data export, holds only
+    the last time the player allowed it, and is deleted 90 days after that
+    (#944). A consent page whose request was made at or before the
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
@@ -1243,8 +1255,8 @@ class LinkConsent(models.Model):
     ADR 0117). Write rows only through ``apps.partners.linking`` and
     ``delete_link_consents``; besides them, only Account deletion, the
     linked apps service, and the data export read or delete rows, and the
-    weekly total of linked apps on the staff Operations pages counts them
-    (``apps.operations.collectors``, #815). No admin.
+    weekly total of linked apps on the staff Operations pages counts the
+    platforms' ones (``apps.operations.collectors``, #815). No admin.
     """
 
     account = models.ForeignKey(
@@ -1275,3 +1287,21 @@ class LinkConsent(models.Model):
 
     def __str__(self) -> str:
         return f"Link consent {self.pk}"
+
+
+class AssistantConnection(models.Model):
+    """When a player allowed one sign-in of an AI assistant (#944, ADR
+    0191), so that its tokens end 90 days later.
+
+    ``token_family`` is the value django-oauth-toolkit puts on every refresh
+    token of the sign-in. The row names no Account and no application, and
+    gives no access by itself: once the tokens are gone it does nothing.
+    The daily token sweep deletes it when the connection ends. Write rows
+    only through ``apps.partners.assistant_connections``. No admin.
+    """
+
+    token_family = models.UUIDField(unique=True, editable=False)
+    allowed_at = models.DateTimeField(db_index=True, editable=False)
+
+    def __str__(self) -> str:
+        return f"Assistant connection {self.pk}"

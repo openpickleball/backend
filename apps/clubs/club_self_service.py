@@ -14,8 +14,9 @@ Organizer's members with MFA still submit counted matches.
   an active Account with MFA (ADR 0043) with an admin Club Role there,
   read from the database. Anyone else gets ``NotFound``, the same as an
   unknown Club, so the answer never says who is an admin.
-- ``update_club``, ``invite_admin``, ``list_admins``, ``remove_admin``,
-  ``list_grants``, ``grant_organizer``, ``remove_grant``.
+- ``update_club``, ``invite_admin``, ``list_invites``, ``cancel_invite``
+  (ADR 0186), ``list_admins``, ``remove_admin``, ``list_grants``,
+  ``grant_organizer``, ``remove_grant``.
 - ``accept_club_invite``: the invited Account, signed in with the
   invited login address, verified, and with a Player, becomes an admin,
   while the invite's sender is still an admin there by the same rule
@@ -23,8 +24,8 @@ Organizer's members with MFA still submit counted matches.
 
 A Club a moderator took down (#888, ADR 0171) refuses its admins a
 profile change, a new admin, and a new grant (``Conflict``, only after the
-admin check); they still read and remove its admins and grants, and
-remove its picture (``apps.clubs.club_pictures``, #885). No invite
+admin check); they still read and remove its admins, open invites, and grants,
+and remove its picture (``apps.clubs.club_pictures``, #885). No invite
 to it is accepted until it is put back.
 
 On these paths a Club always keeps one active admin with MFA
@@ -70,9 +71,12 @@ from apps.clubs.emails import CLUB_INVITE, render_club_invite
 from apps.clubs.invites import (
     find_open_invite,
     hash_invite_key,
+    invite_by_handle,
     invite_matches_account,
+    lock_invites,
     new_invite_key,
     normalized_invite_email,
+    refuses_account,
 )
 from apps.clubs.models import (
     Club,
@@ -82,7 +86,13 @@ from apps.clubs.models import (
     ClubRoleKind,
     Organizer,
 )
-from apps.clubs.self_service import AddressNotVerified, Conflict, NotFound
+from apps.clubs.self_service import (
+    AddressNotVerified,
+    Conflict,
+    InviteView,
+    NotFound,
+    invite_view,
+)
 from apps.emails.services import queue_email
 from apps.events.models import Event
 from apps.matches.models import Match
@@ -101,7 +111,8 @@ CREATE_LIMIT_MESSAGE: Final = (
     "This account is already an admin of as many clubs as it may create."
 )
 OPEN_INVITES_MESSAGE: Final = (
-    "This club has too many open invites. Wait until some are accepted or expire."
+    "This club has too many open invites. Cancel one, or wait until some are "
+    "accepted or expire."
 )
 LAST_ADMIN_MESSAGE: Final = (
     "A club must keep at least one admin with two-factor authentication."
@@ -288,11 +299,12 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
     Raises ``InvalidInviteEmail`` before any lookup, ``NotFound`` for an
     actor who is not its admin, and ``Conflict`` when a new address would
     pass ``CLUB_OPEN_INVITES_LIMIT`` (re-inviting an address whose earlier
-    invite expired counts as new). Otherwise returns the same way whether
-    or not the address has an Account: an address that is an admin's
-    login gets nothing; any other replaces its earlier invite to this
-    Club, stores the new key's hash, records one ``club_invite.create``
-    event (the Club's OPEN Code), and queues one email with the link.
+    invite expired counts as new). Otherwise does the same for every
+    address, whether or not it has an Account or is an admin's (ADR 0186):
+    replaces its earlier invite to this Club, stores the new key's hash,
+    and records one ``club_invite.create`` event (the Club's OPEN Code).
+    Then it queues one email with the link, except to an address that is
+    an admin's login.
     """
     address = normalized_invite_email(email)
     now = timezone.now()
@@ -310,8 +322,6 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
             ).count()
             if open_count >= settings.CLUB_OPEN_INVITES_LIMIT:
                 raise Conflict(ConflictCode.OPEN_INVITES_LIMIT, OPEN_INVITES_MESSAGE)
-        if _admin_address(club.pk, address):
-            return
         if earlier is not None:
             earlier.delete()
         key = new_invite_key()
@@ -329,6 +339,10 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
             # The OPEN Code, never the address (ADR 0009).
             after={"club": club.public_code},
         )
+        if _admin_address(club.pk, address):
+            # An admin needs no link: the key is kept nowhere, so nobody
+            # can accept this invite.
+            return
         queue_email(
             render_club_invite(
                 address,
@@ -351,13 +365,48 @@ def _admin_address(club_id: int, address: str) -> bool:
     )
 
 
+def list_invites(club_id: int, *, actor: "_User") -> list[InviteView]:
+    """The Club's open invites, newest first (ADR 0186): who sent each and
+    when it ends. Never the invited address. For a taken-down Club too."""
+    with transaction.atomic():
+        club = _admin_club(club_id, actor)
+        invites = (
+            ClubInvite.objects.filter(club_id=club.pk, expires_at__gt=timezone.now())
+            .select_related("invited_by__player")
+            .order_by("-created_at", "-pk")
+        )
+        return [invite_view(invite, actor) for invite in invites]
+
+
+def cancel_invite(club_id: int, handle: str, *, actor: "_User") -> None:
+    """End the open invite ``handle`` names, whoever sent it (ADR 0186).
+
+    ``NotFound`` when no open invite to this Club has that handle. Records
+    one ``club_invite.cancel`` event with the OPEN Code, never the
+    address. For a taken-down Club too.
+    """
+    with transaction.atomic():
+        club = _admin_club(club_id, actor)
+        invite = invite_by_handle(ClubInvite.objects.filter(club_id=club.pk), handle)
+        if invite is None:
+            raise NotFound
+        record_event(
+            action=AuditAction.CLUB_INVITE_CANCEL,
+            target=invite,
+            actor=actor,
+            before={"club": club.public_code},
+        )
+        invite.delete()
+
+
 def accept_club_invite(key: str, *, actor: "_User") -> ClubRole:
     """Make ``actor`` an admin of the invite's Club; delete the invite.
 
     ``NotFound`` for an unknown, malformed, or expired key, another
-    address, an unverified login address, an Account with no Player, and
-    an invite whose sender is no longer an admin there (active, admin,
-    with MFA), and while the Club is taken down (#888: the invite stays). ``Conflict``
+    address, an unverified login address, an Account with no Player, an
+    invite whose sender is no longer an admin there (active, admin, with
+    MFA), an Account removed from the Club while the invite was open (ADR
+    0186), and while the Club is taken down (#888: the invite stays). ``Conflict``
     when ``actor`` is already an admin; the invite is deleted then too.
     """
     found = find_open_invite(ClubInvite.objects.all(), key)
@@ -382,6 +431,8 @@ def accept_club_invite(key: str, *, actor: "_User") -> ClubRole:
         if invite.invited_by_id != found.invited_by_id:
             raise NotFound
         if not invite_matches_account(invite, actor):
+            raise NotFound
+        if refuses_account(invite, actor):
             raise NotFound
         # The invite gives no more authority than its sender holds now.
         if not _is_club_admin(invite.invited_by_id, club.pk):
@@ -459,6 +510,8 @@ def remove_admin(club_id: int, player_code: str, *, actor: "_User") -> None:
         )
         if others == 0:
             raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
+        # The ones it sent go, and the removal is noted on the others.
+        lock_invites(ClubInvite.objects.filter(club_id=club.pk))
         ClubInvite.objects.filter(
             club_id=club.pk, invited_by_id=role.account_id
         ).delete()

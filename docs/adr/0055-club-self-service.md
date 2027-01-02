@@ -11,6 +11,7 @@
 - Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: players report a Club, and a moderator renames it, takes its page down, or puts it back; the admins of a Club that is taken down cannot change it, and a moderator's rename locks the name)
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a Club admin with MFA also sets and removes the Club's picture, with no recent two-factor step)
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's members and home players no longer stop a rename; an Event, a match, or a moderator's rename still does)
+- Amended by: [ADR 0186](0186-admins-list-and-cancel-open-invites.md) (admins list and cancel open invites; an invite to a Club admin's address is stored like any other; a removed Account cannot accept an invite that was open then)
 
 This applies [ADR 0054](0054-organizer-self-service.md)'s invite rules to Clubs, and amends [ADR 0030](0030-api-throttling.md) (inviting a Club admin has its own day throttle), [ADR 0048](0048-account-deletion.md) (deletion also removes Club Invites; the new events keep an Account row), and [ADR 0051](0051-player-data-export.md) (Club Invites are left out of the export).
 

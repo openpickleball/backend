@@ -147,8 +147,10 @@ def _notified(account: "_User", kind: str) -> set[str]:
     mail.outbox.clear()
     with TestCase.captureOnCommitCallbacks(execute=True):
         remove_lost_method(account.pk, kind, REASON)
-    assert {to for message in mail.outbox for to in message.to} <= {other.email}
-    return {to for message in mail.outbox for to in message.to}
+    # The staff member's own email is test_sign_in_notice.py's (#976).
+    told = {to for message in mail.outbox for to in message.to} - {account.email}
+    assert told <= {other.email}
+    return told
 
 
 def test_the_last_method_tells_the_other_admins_of_an_organizer() -> None:

@@ -21,6 +21,7 @@
 - Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: deletion also closes and deletes the Club Reports the Account filed, without locking a Club)
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: deletion also closes and deletes the Club Picture Reports the Account filed, without locking a Club; a Club picture the Account uploaded stays)
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: deletion also deletes the Player's Club memberships, under the Player lock and without locking a Club)
+- Amended by: [ADR 0185](0185-suspend-an-application-when-its-owner-stops-being-an-admin.md) (deletion also suspends the applications the Account registered for an Organizer it was an admin of)
 
 ## Context
 

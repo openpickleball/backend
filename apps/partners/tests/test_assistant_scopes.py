@@ -223,13 +223,18 @@ def test_a_stored_code_edited_to_the_other_kinds_scope_gives_no_token(
 
 @pytest.mark.parametrize(("kind", "scope"), WRONG)
 def test_a_refresh_never_keeps_the_other_kinds_scope(kind: str, scope: str) -> None:
+    """A platform's refresh keeps its own scopes. An assistant's token holds
+    one scope, so one with any other is refused whole (#943)."""
     application = _application(kind)
     _, raw = stored_tokens(application, scope)
-    own = [name for name in scope.split() if (name == PLAYERS) == (kind == "assistant")]
+    own = [name for name in scope.split() if name != PLAYERS]
 
     response = refresh(application, raw, authorization=_basic(application))
 
-    if own:
+    if kind == "assistant":
+        assert response.status_code == 400, response.content
+        assert response.json()["error"] == "invalid_grant"
+    elif own:
         assert response.status_code == 200, response.content
         assert response.json()["scope"].split() == own
     else:

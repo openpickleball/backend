@@ -204,7 +204,8 @@ def _out_of_step(agreement: Agreement, default: int, published: int) -> str:
     )
     if default < published:
         return (
-            f"{message} Raise the default, and the numbers in README.md, "
+            f"{message} Raise the default, and the numbers in "
+            "docs/environment-variables.md, "
             "ADR 0026, and the tests."
         )
     return (

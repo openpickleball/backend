@@ -25,6 +25,7 @@ from apps.accounts.devices import (
     read_tags,
     render_sign_in_alert,
 )
+from apps.accounts.models import NewDeviceNotice
 from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
 from apps.accounts.tests.headless import APP, BROWSER, PASSWORD, HeadlessSession
 from apps.emails.models import QueuedEmail
@@ -178,7 +179,9 @@ def test_a_tampered_or_foreign_token_counts_as_a_new_device() -> None:
     foreign.login(EMAIL)
     tampered.login(EMAIL)
 
-    assert len(_sent_alerts()) == 2
+    # The second within the hour waits for the next email.
+    assert len(_sent_alerts()) == 1
+    assert NewDeviceNotice.objects.get().waiting == 1
 
 
 def test_the_marker_holds_keyed_hashes_only() -> None:

@@ -10,7 +10,11 @@ reauthentication, and passkey login.
 Audit. Each MFA change records one ``mfa.change`` Audit Event in the
 change's own transaction (``apps.accounts.mfa.record_mfa_change``), so
 the change and its event commit together or not at all. allauth's own
-signals for these changes run after commit, which is too late.
+signals for adding TOTP and making codes run after the commit, which is too
+late. Each change also sends ``sign_in_method_changed`` in that transaction
+(``apps.accounts.sign_in_methods``, #976): this module reports adding TOTP
+and making new codes, and allauth's signals, sent inside the transaction,
+report an added passkey and every removal.
 
 - ``ManageTOTPView``: adding TOTP records ``added totp``, and
   ``added recovery_codes`` when the first method made the codes.
@@ -55,11 +59,24 @@ session's latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
 must be a second factor step (``reauthenticated_with_mfa``, #464, ADR
 0105), so the password cannot add a factor or turn MFA off and then change
 the login email. Unseen recovery codes older than that timeout need a TOTP or
-passkey reauthentication too (``_may_see_unseen_codes``). A first method keeps allauth's recent reauthentication of
+passkey reauthentication too (``_may_see_unseen_codes``). With
+``ADMIN_REQUIRE_PASSKEY`` on, a staff or superuser Account that has a passkey
+needs that step to be a passkey one to add or remove a passkey, the creation
+options included (``needs_passkey_step``, #979, ADR 0158): a code is no
+longer enough, and the 401 offers only the passkey. A first method keeps allauth's recent reauthentication of
 any kind. Adding
 TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
+
+Limits (#976, ``over_change_limit``). Each change sends the player an email,
+so adding a method and making new codes have an hourly limit for the
+Account. Those and every removal also have one for the session, shared with a
+provider disconnect, so another session can never use up the player's
+removals. A change is counted once every check has let the request through
+and before anything is written, so a refused request does not count. Over a
+limit the answer is allauth's 429, and nothing changes, is recorded, or is
+sent.
 
 Ended sessions (#859, ADR 0047). A signed-in request may wait for the
 Account lock while another request ends its session, changes the password,
@@ -175,6 +192,7 @@ from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
     accounts_with_mfa,
     has_mfa,
+    needs_passkey_step,
     reauthenticated_with_mfa,
     record_mfa_change,
     session_passed_mfa,
@@ -192,12 +210,20 @@ from apps.accounts.passkeys import (
     request_options,
 )
 from apps.accounts.sessions import end_other_sessions, signed_in_account
+from apps.accounts.sign_in_methods import (
+    SignInMethodChange,
+    over_change_limit,
+    report_sign_in_change,
+)
+from apps.accounts.sign_in_notice import one_notice
 from apps.accounts.stages import AuthenticateStage
 from config.security_counts import Kind
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
     from django.http import HttpRequest, HttpResponse, HttpResponseBase
+
+_PASSKEY: tuple[str, ...] = (Authenticator.Type.WEBAUTHN,)
 
 # allauth's flow id for a reauthentication with an MFA code.
 _MFA_REAUTHENTICATE_FLOW = "mfa_reauthenticate"
@@ -355,6 +381,14 @@ class MFAReauthenticationResponse(ReauthenticationResponse):
         return [flow for flow in flows if flow.get("id") == _MFA_REAUTHENTICATE_FLOW]
 
 
+class PasskeyReauthenticationResponse(MFAReauthenticationResponse):
+    """The same 401, offering only a passkey, never a code (#979)."""
+
+    def _get_flows(self, request: "HttpRequest", user: Any) -> list[Any]:
+        flows = super()._get_flows(request, user)
+        return [{**flow, "types": list(_PASSKEY)} for flow in flows]
+
+
 class _LocksSignedInAccount:
     """Lock the signed-in Account's row first, inside the atomic dispatch,
     and refuse a request whose session ended while it waited (#859), before
@@ -404,7 +438,10 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
     whose latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
     was a second factor step (``reauthenticated_with_mfa``, #464, ADR
     0105), so the password alone can neither add a factor nor turn MFA
-    off. ``reauthentication_first`` methods also need allauth's recent
+    off. ``passkey_changes`` methods (adding or removing a passkey) need that
+    step to be a passkey one for an Account that ``needs_passkey_step`` (#979,
+    ADR 0158). It is checked first, so the app asks once, for the passkey.
+    ``reauthentication_first`` methods also need allauth's recent
     reauthentication before the input is validated. Each refusal is
     allauth's 401 offering only ``mfa_reauthenticate``, except allauth's
     own, which lists every flow.
@@ -412,6 +449,7 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
 
     session_checked: ClassVar[frozenset[str]] = frozenset()
     mfa_changes: ClassVar[frozenset[str]] = frozenset()
+    passkey_changes: ClassVar[frozenset[str]] = frozenset()
     reauthentication_first: ClassVar[frozenset[str]] = frozenset()
 
     def handle(
@@ -420,6 +458,14 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
         method = request.method or ""
         if request.user.is_authenticated:
             account = _account(request.user)
+            if (
+                method in self.passkey_changes
+                and needs_passkey_step(account)
+                and not reauthenticated_with_mfa(
+                    request.session, account, types=_PASSKEY
+                )
+            ):
+                return PasskeyReauthenticationResponse(request)
             guarded = method in self.session_checked or method in self.mfa_changes
             enrolled = guarded and has_mfa(account)
             if (
@@ -488,11 +534,16 @@ class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
     reauthentication_first = frozenset({"POST", "DELETE"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        limited = over_change_limit(request, adds=True)
+        if limited is not None:
+            return limited
         # allauth's own steps, since activate_totp's second result (the
         # recovery codes it made, if any) decides the second event.
         totp, recovery_codes = totp_flows.activate_totp(request, self.input)
         account = _account(request.user)
         record_mfa_change(account, "added", Authenticator.Type.TOTP)
+        # allauth's own signal comes after the commit (#976).
+        report_sign_in_change(account.pk, SignInMethodChange.TOTP_ADDED)
         if recovery_codes is not None:
             record_mfa_change(account, "added", Authenticator.Type.RECOVERY_CODES)
         # The enrolling session has passed the second factor it just set up.
@@ -511,6 +562,9 @@ class ManageTOTPView(CountsFailures, _GuardsMFAChanges, BaseManageTOTPView):
         last_method, refusal = _check_method_removal(account, [totp.pk])
         if refusal is not None:
             return refusal
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         # The codes go with the last method (allauth's
         # delete_dangling_recovery_codes).
         codes_go = (
@@ -558,10 +612,14 @@ class ManageRecoveryCodesView(_GuardsMFAChanges, BaseManageRecoveryCodesView):
         return response
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        limited = over_change_limit(request, adds=True)
+        if limited is not None:
+            return limited
         response: HttpResponse = super().post(request, *args, **kwargs)
-        record_mfa_change(
-            _account(request.user), "regenerated", Authenticator.Type.RECOVERY_CODES
-        )
+        account = _account(request.user)
+        record_mfa_change(account, "regenerated", Authenticator.Type.RECOVERY_CODES)
+        # allauth's own signal comes after the commit (#976).
+        report_sign_in_change(account.pk, SignInMethodChange.RECOVERY_CODES_MADE)
         return response
 
 
@@ -623,6 +681,7 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
     # The creation options (GET) start an add; a rename (PUT) changes no
     # method.
     mfa_changes = frozenset({"GET", "POST", "DELETE"})
+    passkey_changes = mfa_changes
     reauthentication_first = frozenset({"GET", "POST", "PUT", "DELETE"})
 
     def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
@@ -636,6 +695,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         return cast("HttpResponse", mfa_response.AddWebAuthnResponse(request, options))
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        limited = over_change_limit(request, adds=True)
+        if limited is not None:
+            return limited
         # allauth's own steps, since add_authenticator's second result
         # (the recovery codes it made, if any) decides the second event.
         passkey, recovery_codes = webauthn_flows.add_authenticator(
@@ -676,6 +738,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         )
         if refusal is not None:
             return refusal
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         # The codes go with the last method (allauth's
         # delete_dangling_recovery_codes).
         codes_go = (
@@ -688,8 +753,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
             ).exists()
         )
         # A savepoint: a refusal raised inside it rolls the events back
-        # before allauth turns it into its 401.
-        with transaction.atomic():
+        # before allauth turns it into its 401. One email for every passkey
+        # removed (#976): allauth sends its signal for each.
+        with transaction.atomic(), one_notice():
             for _ in passkeys:
                 record_mfa_change(account, "removed", Authenticator.Type.WEBAUTHN)
             if codes_go:

@@ -79,6 +79,7 @@ from apps.clubs.schemas import (
     ClubCreateIn,
     ClubInviteAcceptIn,
     ClubInviteIn,
+    ClubInviteOut,
     ClubInviteSentOut,
     ClubOrganizerGrantIn,
     ClubOrganizerGrantOut,
@@ -548,8 +549,10 @@ def invite_club_admin(
     The answer is the same whether or not the address has an OPEN
     Account, is already an admin, or was invited before: an invite email
     with a link that works once goes to any address that is not an
-    admin's, replacing an earlier invite to it. The invitee accepts
-    while signed in with that address (`accept_club_invite`). 409 when
+    admin's, replacing an earlier invite to it. An invite to any address
+    is listed (`list_club_invites`) and counts as an open invite. The
+    invitee accepts while signed in with that address
+    (`accept_club_invite`). 409 when
     the Club has too many open invites, or OPEN moderators took it down.
     Limited per Account to a number
     of invites a day; past that the answer is 429 with a Retry-After
@@ -570,6 +573,67 @@ def invite_club_admin(
     except self_service.Conflict as error:
         raise Conflict(error.code, str(error)) from None
     return Status(202, ClubInviteSentOut(message=INVITE_SENT_MESSAGE))
+
+
+@club_router.get(
+    "/{code}/invites",
+    response={200: list[ClubInviteOut], 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="list_club_invites",
+)
+def list_club_invites(request: HttpRequest, code: ClubCode) -> list[ClubInviteOut]:
+    """The Club's open invites, newest first. For a Club admin with MFA.
+
+    Each with who sent it and when it expires, whoever sent it. It never
+    shows the invited address. An invite to an address that is already an
+    admin's is listed like any other. An invite that was accepted, was
+    canceled, or has expired is not listed.
+    """
+    account = _mfa_admin(request)
+    club_id = _club_id(code)
+    try:
+        invites = club_self_service.list_invites(club_id, actor=account)
+    except NotFound:
+        raise Http404 from None
+    return [
+        ClubInviteOut(
+            invite=invite.invite,
+            invited_by=invite.invited_by,
+            invited_by_name=invite.invited_by_name,
+            you=invite.you,
+            created_at=invite.created_at,
+            expires_at=invite.expires_at,
+        )
+        for invite in invites
+    ]
+
+
+@club_router.delete(
+    "/{code}/invites/{invite}",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="cancel_club_invite",
+)
+def cancel_club_invite(
+    request: HttpRequest, code: ClubCode, invite: str
+) -> Status[None]:
+    """Cancel an open invite, whoever sent it. For a Club admin with MFA.
+
+    ``invite`` is the value `list_club_invites` gives. The link in its
+    email stops working at once. An invite that is unknown, expired,
+    already used, or another Club's gets the same 404 as an unknown code.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again
+    (`auth/2fa/reauthenticate` with a code, or
+    `auth/webauthn/reauthenticate` with a passkey), then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    club_id = _club_id(code)
+    try:
+        club_self_service.cancel_invite(club_id, invite, actor=account)
+    except NotFound:
+        raise Http404 from None
+    return Status(204, None)
 
 
 @club_router.get(
@@ -610,8 +674,10 @@ def remove_club_admin(
 
     ``player`` is the admin's player OPEN Code; one that is not an admin
     of this Club gets the same 404 as an unknown code. 409 when it would
-    leave the Club with no admin with two-factor authentication. The invites that admin sent to this
-    Club stop working.
+    leave the Club with no admin with two-factor authentication. The
+    invites that admin sent to this Club stop working, and the
+    removed person cannot accept an invite to it that was open at the
+    removal. A new invite works.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again

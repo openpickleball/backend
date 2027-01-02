@@ -1,5 +1,5 @@
 # DigitalOcean App Platform spec for OPEN's static sites (issue #304).
-# README.md, "Sites app", describes it. An app with only
+# docs/deployment.md, "Sites app", describes it. An app with only
 # static sites is free (up to 3 per team, 1 GiB outbound a month each),
 # so this app must never hold a service, worker, job, or database. The
 # PWA is not here: it shares its host with the API, so it is in
@@ -7,7 +7,7 @@
 name: open-sites
 
 # openpb.org is canonical; www redirects to it (ADR 0061). DNS stays at
-# the openpb.org DNS provider, so no zone is set (README, "Sites app").
+# the openpb.org DNS provider, so no zone is set (docs/deployment.md, "Sites app").
 domains:
   - domain: openpb.org
     type: PRIMARY
@@ -61,7 +61,7 @@ ingress:
 # these repositories puts that site live at once. A git source cannot
 # deploy on push. The production app's PWA keeps a git source.
 # Static sites cannot set response headers, so cache headers and framing
-# protection cannot be set here (README, "Sites app").
+# protection cannot be set here (docs/deployment.md, "Sites app").
 static_sites:
   # The public site (openpickleball/frontend, site/).
   - name: site

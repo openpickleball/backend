@@ -21,6 +21,7 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.events.models import Event
+from apps.events.tests.factories import EventFactory
 from apps.matches.models import (
     Match,
     MatchFormat,
@@ -594,6 +595,20 @@ def test_the_organizer_list_leaves_out_what_the_member_cannot_settle(
         assert _codes(account, ORGANIZER) == []
     back_to_trial(event.organizer)
     assert _codes(member, ORGANIZER) == []
+
+
+def test_the_lists_leave_out_other_players_and_organizers(
+    disputed: Match, players: list[Player], member: User
+) -> None:
+    elsewhere: Event = EventFactory.create(organizer=verified_organizer())
+    outsiders = [PlayerFactory.create().account, member_of(elsewhere)]
+
+    for account in outsiders:
+        assert _codes(account, MINE) == []
+        assert _codes(account, ORGANIZER) == []
+
+    assert _codes(players[0].account, MINE) == [disputed.public_code]
+    assert _codes(member, ORGANIZER) == [disputed.public_code]
 
 
 def test_the_other_lists_do_not_change(

@@ -27,7 +27,7 @@ What exists today:
 - `PartnerApplication.is_sandbox` is true by default, and approval sets it to false. The token endpoint refuses any application that is not approved (`validate_grant_type` in `apps/partners/oauth.py`), so a sandbox application gets no token in production.
 - The Ledger is append-only (hard rule 3), and nothing deletes a counted Match. So a made-up Match that counted in production would stay there for good. Production held no matches on 2026-12-29 (#711).
 - `seed_dev_data` runs only with DEBUG on. factory_boy and Faker are development dependencies, and CI checks that the production image holds no development package.
-- Production costs $45.15 a month at the smallest sizes (#61, README "Monthly cost").
+- Production costs $45.15 a month at the smallest sizes (#61, docs/deployment.md "Monthly cost").
 
 Every option had to meet one rule, called the isolation rule below: **a sandbox application never reaches production data or gets production grants.** Production data is every Account, Player, Match, rating, Audit Event, and Partner Application in production. Production grants are approval, a Scope Set, and an Organizer Application Grant in production. This is a security-sensitive boundary (hard rule 8): a sandbox token that reaches production data could read real players or move real ratings.
 

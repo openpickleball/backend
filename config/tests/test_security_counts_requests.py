@@ -53,6 +53,7 @@ ACCOUNT_LIMITS = {
     "reauthenticate",
     "change_password",
     "manage_email",
+    "change_sign_in_method",
     "provider_callback",
     "webauthn_login",
 }

@@ -5,13 +5,17 @@ django-oauth-toolkit registers its own admin for the swapped Application
 model. This module runs after it (``apps.partners`` follows
 ``oauth2_provider`` in ``INSTALLED_APPS``) and replaces it.
 
+It replaces the toolkit's admins of access tokens, refresh tokens, grants,
+and ID tokens too: each is for reading, and only a superuser revokes a
+token there (#978).
+
 The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again. The
 purpose and security contact are read-only once given (#430), and
 the open production access request is shown read-only and filtered.
 Approval, the Scope Set, the Log in with OPEN approval (#75), the
 direct submission approval (#554), and the rest of the review state are
-read-only, and so is whether it is an AI assistant (#942): twelve actions
+read-only, and so is whether it is an AI assistant (#942): thirteen actions
 change them through
 the approval service (``apps.partners.approval``, #29), each with a typed
 reason, shown only to an Account with
@@ -36,13 +40,17 @@ never opened that page, or whose entry was pushed out or lost to two
 tabs writing the session at once, is held to the list's version only. The service refuses a row whose version changed
 since, and a row posted without one (such as one selected with "select
 all" across pages) is refused here. Both warn by ``client_id`` with fixed
-text; the rest of the selection goes through. The other eight actions take
+text; the rest of the selection goes through. The other nine actions take
 no version.
 
 An AI assistant (#942, ADR 0159) is approved with the Scope Set left
 blank: approve then goes through for the assistants in the selection and
 warns for each other row. Its client type and requested Scope Set are
-read-only.
+read-only. One action reads an assistant's client ID metadata document
+(#943), from the address typed beside the reason or the one it has, for one
+selected application at a time. The client id and return addresses of an
+assistant that has one are read-only, and no form takes a client id that
+starts with ``https://``.
 
 App reviews (#560) are read-only here too. A moderator clears open ones
 with a typed reason
@@ -78,8 +86,20 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.safestring import SafeString
-from oauth2_provider.admin import ApplicationAdmin
+from oauth2_provider.admin import (
+    AccessTokenAdmin,
+    ApplicationAdmin,
+    GrantAdmin,
+    IDTokenAdmin,
+    RefreshTokenAdmin,
+)
 from oauth2_provider.forms import ApplicationForm
+from oauth2_provider.models import (
+    get_access_token_model,
+    get_grant_model,
+    get_id_token_model,
+    get_refresh_token_model,
+)
 
 from apps.accounts.deletion import is_deleted_email
 from apps.accounts.locks import hold_active_account
@@ -102,6 +122,7 @@ from apps.partners.approval import (
     direct_problem,
     direct_state_problem,
     linking_problem,
+    read_client_document,
     reject_application,
     review_version,
     revoke_application,
@@ -112,6 +133,7 @@ from apps.partners.approval import (
     withdraw_direct,
     withdraw_linking,
 )
+from apps.partners.client_documents import is_document_address
 from apps.partners.models import (
     ASSISTANT_FIELDS,
     DIRECT_FIELDS,
@@ -187,20 +209,31 @@ _LINKING_REVIEWED = ("redirect_uris", "client_type")
 # Read-only on an AI assistant (#942): the approval service set them with
 # the mark, and a check constraint holds them.
 _ASSISTANT_SHAPE = ("client_type", "requested_scope_set")
+# Read-only on an AI assistant with a client ID metadata document (#943):
+# both come from it.
+_FROM_DOCUMENT = ("client_id", "redirect_uris")
 # Registration data, read-only once given (#430, the owner's decision 3);
 # staff may fill an empty one on an application made before #430 while
 # its owner is active, never after Account deletion cleared it. The requested Scope Set stays editable (see
 # get_readonly_fields).
 _REGISTRATION_DATA = ("purpose", "security_contact_email")
 
-admin.site.unregister(PartnerApplication)
+for _model in (
+    PartnerApplication,
+    get_access_token_model(),
+    get_refresh_token_model(),
+    get_grant_model(),
+    get_id_token_model(),
+):
+    admin.site.unregister(_model)
 
 
 class PartnerApplicationActionForm(ReasonActionForm):
-    """The reason, plus the Scope Set for approve and set Scope Set.
+    """The reason, plus the Scope Set for approve and set Scope Set, and the
+    address for reading a client ID metadata document (#943).
 
     Not required or checked here (an invalid action form makes Django say
-    only "No action selected."): those two actions check it.
+    only "No action selected."): those actions check them.
     """
 
     # A select, but a plain text field, so a posted value outside the
@@ -215,8 +248,19 @@ class PartnerApplicationActionForm(ReasonActionForm):
             ]
         ),
     )
+    client_document = forms.CharField(required=False, label="Client document address:")
 
 
+# The form's refusal of a web address as a client id (#943), and the texts
+# of the action that reads a document.
+DOCUMENT_CLIENT_ID_MESSAGE = (
+    "Use the action that reads a client ID metadata document to give an "
+    "application a web address as its client id."
+)
+DOCUMENT_ONE_APPLICATION = (
+    "Select exactly one application to read its client ID metadata document."
+)
+DOCUMENT_UNCHANGED = "The document says what OPEN has. Nothing was changed."
 # The add form's refusal of an owner a deletion cleared (#633).
 DELETED_OWNER_MESSAGE = "This Account was deleted. Choose another owner."
 
@@ -227,7 +271,19 @@ class PartnerApplicationForm(ApplicationForm):
     deletion cleared (#633): its new application would hold registration
     data that no deletion clears. An Account that staff only deactivated
     is accepted, as on the change form, where ``_refuse_stale_save``
-    checks a new owner."""
+    checks a new owner. Refuses a typed client id that is a web address too
+    (#943): only reading the document there may give one."""
+
+    def clean_client_id(self) -> Any:
+        client_id = self.cleaned_data.get("client_id")
+        typed = self.instance.pk is None or client_id != self.instance.client_id
+        if (
+            typed
+            and isinstance(client_id, str)
+            and is_document_address(client_id.lower())
+        ):
+            raise forms.ValidationError(DOCUMENT_CLIENT_ID_MESSAGE, code="address")
+        return client_id
 
     def clean_user(self) -> Any:
         owner = self.cleaned_data.get("user")
@@ -427,6 +483,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "set_scope_set_selected",
         "mark_assistant_selected",
         "unmark_assistant_selected",
+        "read_client_document_selected",
         "approve_linking_selected",
         "withdraw_linking_selected",
         "approve_direct_selected",
@@ -520,7 +577,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         correct it once its direct approval is withdrawn.
 
         The client type and the requested Scope Set of an AI assistant
-        (#942): it is a public client with no Scope Set.
+        (#942): it is a public client with no Scope Set. Its client id and
+        redirect URIs too, when they come from a client ID metadata document
+        (#943).
 
         ``save_model`` reads these again on the stored row, so a field
         listed here is also safe from a save that overlaps the change that
@@ -548,6 +607,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             fields = (*fields, *_LINKING_REVIEWED)
         if obj is not None and obj.is_assistant:
             fields = (*fields, *_ASSISTANT_SHAPE)
+            if is_document_address(obj.client_id):
+                fields = (*fields, *_FROM_DOCUMENT)
         if obj is not None and obj.first_approved_at is not None:
             # A platform's pending first approval approved these (#631):
             # the second moderator completes what the first saw.
@@ -954,6 +1015,34 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     @audited_by_service
     @admin.action(
         permissions=["review"],
+        description="Read the client ID metadata document (AI assistants)",
+    )
+    def read_client_document_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        """For one application at a time: each waits for another host."""
+        if queryset.count() != 1:
+            self.message_user(request, DOCUMENT_ONE_APPLICATION, messages.WARNING)
+            return
+        address = request.POST.get("client_document", "")
+        results = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: read_client_document(
+                app, actor=actor, address=address, reason=reason
+            ),
+        )
+        if results == [True]:
+            self.message_user(
+                request,
+                "1 application(s) updated from their client ID metadata document.",
+            )
+        elif results == [False]:
+            self.message_user(request, DOCUMENT_UNCHANGED)
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"],
         description="Approve Log in with OPEN (first approval for a platform)",
     )
     def approve_linking_selected(
@@ -1106,8 +1195,9 @@ class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
     the viewer is a member of, are left out of the list, the change page,
     and the clear action (``get_queryset``). A moderator clears one with a
     typed reason (``apps.partners.approval.clear_application_review``), or
-    suspends, withdraws, or revokes the application from its own page. A
-    review changes nothing on its own.
+    suspends it, withdraws its direct submission, or revokes it with the
+    actions of the Partner applications list. A review changes nothing on
+    its own.
     """
 
     # The first column links the row's own page, so it must not be the
@@ -1248,3 +1338,51 @@ class ClubApplicationGrantAdmin(
     list_select_related = ("club", "application")
     raw_id_fields = ("club", "application")
     readonly_fields = ("created_at",)
+
+
+class _ReadOnlyTokenAdmin(admin.ModelAdmin[Any]):
+    """A token or grant the OAuth flows made: staff with its permission read
+    it, and nobody adds, changes, or deletes one, superusers included.
+
+    A revoke action, where the toolkit has one, is a superuser's. It records
+    one ``admin.action`` Audit Event per row, as any admin action does.
+    """
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_revoke_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["revoke"]`` only
+        where this is True, and refuses it elsewhere."""
+        user = request.user
+        return user.is_active and user.is_superuser
+
+
+@admin.register(get_access_token_model())
+class ReadOnlyAccessTokenAdmin(_ReadOnlyTokenAdmin, AccessTokenAdmin):
+    @admin.action(permissions=["revoke"], description="Revoke selected access tokens")
+    def revoke_tokens(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
+        super().revoke_tokens(request, queryset)
+
+
+@admin.register(get_refresh_token_model())
+class ReadOnlyRefreshTokenAdmin(_ReadOnlyTokenAdmin, RefreshTokenAdmin):
+    @admin.action(permissions=["revoke"], description="Revoke selected refresh tokens")
+    def revoke_tokens(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
+        super().revoke_tokens(request, queryset)
+
+
+@admin.register(get_grant_model())
+class ReadOnlyGrantAdmin(_ReadOnlyTokenAdmin, GrantAdmin):
+    pass
+
+
+@admin.register(get_id_token_model())
+class ReadOnlyIDTokenAdmin(_ReadOnlyTokenAdmin, IDTokenAdmin):
+    pass

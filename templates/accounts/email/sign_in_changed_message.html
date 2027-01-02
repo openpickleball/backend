@@ -1,0 +1,10 @@
+{% extends "emails/base_message.html" %}
+{% block title %}Your OPEN sign-in details changed{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">The way you sign in to your OPEN account changed on {{ changed_at }}.</p>
+{% for change in changes %}<p style="margin: 0 0 16px;">{{ change }}</p>
+{% endfor %}{% if by_staff %}<p style="margin: 0 0 16px;">If you asked OPEN for this change, there is nothing to do.</p>
+<p style="margin: 0;">If you did not ask for it, contact OPEN at {{ contact }} right away.</p>{% else %}<p style="margin: 0 0 16px;">If you made this change, there is nothing to do.</p>
+<p style="margin: 0;">If you did not make this change, contact OPEN at {{ contact }} right away.</p>{% endif %}
+{% endblock content %}
+{% block reason %}You received this email because the way you sign in to your OPEN account changed.{% endblock reason %}

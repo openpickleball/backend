@@ -201,7 +201,7 @@ def test_new_history_rows_carry_the_new_spec_version() -> None:
     _seeded()
     old = RatingHistory.objects.count()
     assert set(RatingState.objects.values_list("spec_version", flat=True)) == {
-        "1.0.0rc1"
+        "pilot-1"
     }
 
     with override_settings(OPEN_RATING_SPEC_VERSION="1.0.0"):
@@ -218,9 +218,9 @@ def test_new_history_rows_carry_the_new_spec_version() -> None:
 def test_the_spec_version_option_naming_the_setting_is_allowed() -> None:
     _seeded()
 
-    _run("--spec-version", "1.0.0rc1")
+    _run("--spec-version", "pilot-1")
 
-    assert RatingReplay.objects.get().spec_version == "1.0.0rc1"
+    assert RatingReplay.objects.get().spec_version == "pilot-1"
 
 
 # Re-running
@@ -309,7 +309,7 @@ def test_a_dry_run_narrows_to_one_format() -> None:
     assert result.changes
     assert {change.rating_format for change in result.changes} == {"mixed_doubles"}
     out = _run("--dry-run", "--format", "singles")
-    assert "spec version 1.0.0rc1, singles." in out
+    assert "spec version pilot-1, singles." in out
 
 
 def test_a_dry_run_takes_an_earlier_date_and_another_spec_version() -> None:

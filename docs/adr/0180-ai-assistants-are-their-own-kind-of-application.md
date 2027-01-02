@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-31
 - Amends: [ADR 0067](0067-partner-bearer-authentication.md) (partner operations refuse an assistant's token), [ADR 0115](0115-log-in-with-open.md) (public clients are refused, except an approved assistant), [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md) (the token endpoint takes an approved assistant with no client secret), and [ADR 0064](0064-organizer-and-application-vetting.md) (an assistant is approved with no Scope Set)
+- Updated: 2027-01-01 (#943 built the `resource` and `state` checks, asking every time, and metadata documents, [ADR 0188](0188-sign-in-rules-for-ai-assistants.md). #944 built the email at each connection and what else ends one, [ADR 0191](0191-what-ends-an-ai-assistants-access.md))
 
 This answers issue #942. It builds three parts of [ADR 0159](0159-mcp-server-access-home-and-license.md), which the project owner accepted: the kind of application (section 2), its scope (section 3), and signing in with no client secret (section 1, without its other new rules), and records the details that record left open.
 
@@ -42,7 +43,7 @@ An assistant that sends a client secret is refused, its own included. Client cre
 - The review version covers the new field, so it changes once for every application at the deploy. A moderator with an approval page open at that moment has to reload it.
 - Suspending, revoking, or withdrawing Log in with OPEN ends an assistant's tokens for every player, through the code that does it for platforms.
 - To turn an approved application into an assistant, its owner registers a new one.
-- The rest of ADR 0159's sign-in rules are not here: the `resource` and `state` checks, asking the player every time, and metadata documents (#943), and what else ends a connection (#944). Until #943, a remembered consent ([ADR 0116](0116-remembered-link-consent.md)) can skip the page for an assistant too. No assistant is approved before ADR 0159's list for the first release is done (#950).
+- The rest of ADR 0159's sign-in rules are not here: the `resource` and `state` checks, asking the player every time, and metadata documents (#943), and what else ends a connection (#944, ADR 0191). Until #943, a remembered consent ([ADR 0116](0116-remembered-link-consent.md)) can skip the page for an assistant too. No assistant is approved before ADR 0159's list for the first release is done (#950).
 
 ## Alternatives considered
 

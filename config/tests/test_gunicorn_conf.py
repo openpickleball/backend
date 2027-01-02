@@ -41,6 +41,16 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert conf["workers"] == 2
 
 
+def test_the_worker_timeout_is_set_and_leaves_room_for_a_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.players.pictures import MAX_DECODE_SECONDS
+
+    conf = _load(monkeypatch)
+    assert conf["timeout"] == 30
+    assert conf["timeout"] > MAX_DECODE_SECONDS * 2
+
+
 @pytest.mark.parametrize("blank", ["", "  "])
 def test_blank_port_means_unset(monkeypatch: pytest.MonkeyPatch, blank: str) -> None:
     conf = _load(monkeypatch, PORT=blank)
@@ -99,7 +109,7 @@ def test_bad_web_concurrency_fails_naming_the_variable(
 
 # Logging (#66, ADR 0076): gunicorn's own records are JSON lines on
 # stdout, with the formatter the app uses. There is no access log unless
-# one is asked for (README, the client IP check), and that one keeps
+# one is asked for (docs/deployment.md, the client IP check), and that one keeps
 # gunicorn's format, which the check reads.
 
 

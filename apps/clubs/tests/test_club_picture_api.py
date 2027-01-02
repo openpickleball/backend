@@ -40,6 +40,7 @@ from apps.players.storage import UnavailableStorage
 from apps.players.tests.factories import PlayerFactory
 from apps.players.tests.picture_support import (
     jpeg_bytes,
+    many_scans_jpeg,
     picture_storage,
     stored_names,
 )
@@ -210,6 +211,19 @@ def test_a_file_that_is_not_a_picture_is_422(club_pictures_on: InMemoryStorage) 
     [error] = response.json()["errors"]
     assert error["message"] == NOT_A_PICTURE_MESSAGE
     assert stored_names(club_pictures_on) == set()
+
+
+def test_a_small_jpeg_with_many_scans_is_422(club_pictures_on: InMemoryStorage) -> None:
+    club = ClubFactory.create()
+    client = _client(club_admin(club))
+
+    response = _upload(client, club.public_code, many_scans_jpeg(1000))
+
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["message"] == NOT_A_PICTURE_MESSAGE
+    assert stored_names(club_pictures_on) == set()
+    accepted = _upload(client, club.public_code, many_scans_jpeg(10))
+    assert accepted.status_code == 200
 
 
 def test_a_file_that_is_too_large_is_413(club_pictures_on: InMemoryStorage) -> None:

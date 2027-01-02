@@ -10,7 +10,8 @@ transaction:
   verified Organizer, read under its lock. ``apps.clubs.self_service``
   calls ``open_rereview`` inside that change. A staff change in the admin
   opens none (staff are trusted; a known limit).
-- ``unusual_flags``: the daily task (``open_flag_rereviews``) counts the
+- ``unusual_flags``: the 15 minute check (``open_flag_rereviews``, run by
+  ``apps.clubs.tasks.open_unusual_reviews``, #977) counts the
   signal flags (``SIGNAL_FLAG_REASONS``, leaving out ``first_matches``,
   a trial marker) on matches of the Organizer's
   Events since the latest of the window start
@@ -19,17 +20,25 @@ transaction:
   ``ORGANIZER_REREVIEW_FLAG_COUNT``.
 
 At most one is open per Organizer (checked under the Organizer lock, with
-a partial unique constraint behind it); a trigger while one is open does
-nothing. A moderator (``apps.clubs.reports.may_close``) clears one with a
+a partial unique constraint behind it), and a trigger while one is open
+opens no second. Flags that reach the threshold while one for an added
+admin is open are stored on it once (``flag_count``), with one
+``organizer_rereview.flags`` Audit Event (no actor), because whoever took
+over an admin's Account can add an admin first. Any other trigger while one
+is open does nothing. A moderator (``apps.clubs.reports.may_close``) clears one with a
 required reason (``clear_rereview``, rule ``moderator``), and
 ``unverify_organizer`` closes the open one under its Organizer lock
 (``close_open_rereviews``, rule ``organizer_unverified``), each with one
 ``organizer_rereview.close`` Audit Event. A re-review changes nothing
-else: no Organizer, Match, flag, or rating field, and no authority. It
-sends no email.
+else: no Organizer, Match, flag, or rating field, and no authority.
+Opening one sends nothing. The same check then emails the moderators who
+may act on it, once, and once more when flags are found later on one for an
+added admin (``apps.clubs.review_emails``, ADR 0184). The Organizer is never
+told.
 
 Lock order: ``open_rereview`` runs under the caller's Organizer lock
-(``FOR UPDATE``); the daily task locks only the Organizer row;
+(``FOR UPDATE``); the flag check locks the Organizer row, then its open
+re-review, as ``unverify_organizer`` does;
 ``clear_rereview`` locks only the re-review row, never the Organizer, as
 ``close_report`` does.
 """
@@ -40,7 +49,7 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from apps.audit.models import AuditAction
@@ -61,6 +70,8 @@ RULE_ORGANIZER_UNVERIFIED = "organizer_unverified"
 _NOT_ALLOWED = "Only a moderator who is not a member of the organizer may clear it."
 _REASON_REQUIRED = "Give a reason to clear the re-review."
 _CLOSE_FIELDS = ["closed_at", "close_rule"]
+# An open re-review that flags found later are stored on.
+_TAKES_FLAGS = Q(trigger=RereviewTrigger.ADMIN_ADDED, flag_count__isnull=True)
 
 
 class NotAllowedToClearRereview(PermissionError):
@@ -145,7 +156,8 @@ def rereview_flag_count(organizer: Organizer, *, now: datetime) -> int:
 
 def open_flag_rereviews(now: datetime | None = None) -> int:
     """Open a re-review of each verified Organizer whose signal flags reach
-    ``ORGANIZER_REREVIEW_FLAG_COUNT``. Returns how many opened.
+    ``ORGANIZER_REREVIEW_FLAG_COUNT``, or store the count on the open one
+    that an added admin opened. Returns how many opened.
 
     Each in its own transaction, under the Organizer lock, checked again
     with the same ``verified_at``. Safe to run twice. A database error on
@@ -157,9 +169,9 @@ def open_flag_rereviews(now: datetime | None = None) -> int:
     candidates = list(
         Organizer.objects.filter(verified_at__isnull=False)
         .exclude(
-            pk__in=OrganizerRereview.objects.filter(closed_at__isnull=True).values(
-                "organizer_id"
-            )
+            pk__in=OrganizerRereview.objects.filter(closed_at__isnull=True)
+            .exclude(_TAKES_FLAGS)
+            .values("organizer_id")
         )
         .order_by("pk")
     )
@@ -186,12 +198,36 @@ def _open_one(candidate: Organizer, threshold: int, now: datetime) -> bool:
             return False
         if locked.verified_at is None or locked.verified_at != candidate.verified_at:
             return False
+        rereview = (
+            OrganizerRereview.objects.select_for_update()
+            .filter(organizer_id=locked.pk, closed_at__isnull=True)
+            .first()
+        )
+        # Counted after both locks: a clear that came first starts a new count.
         count = rereview_flag_count(locked, now=now)
         if count < threshold:
             return False
-        return open_rereview(
-            locked, trigger=RereviewTrigger.UNUSUAL_FLAGS, flag_count=count
-        )
+        if rereview is None:
+            return open_rereview(
+                locked, trigger=RereviewTrigger.UNUSUAL_FLAGS, flag_count=count
+            )
+        if (
+            rereview.trigger == RereviewTrigger.ADMIN_ADDED
+            and rereview.flag_count is None
+        ):
+            _store_flags(rereview, locked, count)
+    return False
+
+
+def _store_flags(rereview: OrganizerRereview, organizer: Organizer, count: int) -> None:
+    rereview.flag_count = count
+    rereview.save(update_fields=["flag_count"])
+    record_event(
+        action=AuditAction.ORGANIZER_REREVIEW_FLAGS,
+        target=rereview,
+        # The Organizer's OPEN Code, never its name (ADR 0009).
+        after={"organizer": organizer.public_code, "flag_count": count},
+    )
 
 
 def clear_rereview(

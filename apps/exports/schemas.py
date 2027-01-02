@@ -395,12 +395,14 @@ class ExportOAuthRecordOut(Schema):
 
 class ExportLinkConsentOut(Schema):
     """The player's remembered consent to one Partner Application (#76,
-    ADR 0116): the scopes it may get without the consent page again."""
+    ADR 0116): the scopes it may get without the consent page again. An AI
+    assistant always shows the page again."""
 
     application: str = Field(description="The application's client_id.")
     scope: str = Field(description="The allowed scopes, sorted, space separated.")
     first_granted_at: datetime = Field(
-        description="When the player first allowed it since its current approval."
+        description="When the player first allowed it since its current approval; "
+        "for an AI assistant, when the player last allowed it."
     )
     granted_at: datetime = Field(description="When the player last allowed it.")
 

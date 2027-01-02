@@ -85,7 +85,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.CLUB_TAKEN_DOWN: "OPEN moderators took this Club down.",
     ConflictCode.CLUB_LIMIT: "you are already in as many Clubs as a player may be in.",
-    ConflictCode.OPEN_INVITES_LIMIT: "there are too many open invites.",
+    ConflictCode.OPEN_INVITES_LIMIT: (
+        "there are too many open invites. Cancel one, or wait until some are "
+        "accepted or expire."
+    ),
     ConflictCode.ALREADY_MEMBER: "you are already a member of this Organizer.",
     ConflictCode.ALREADY_ADMIN: "you are already an admin of this Club.",
     ConflictCode.LAST_ADMIN: (

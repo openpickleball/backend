@@ -10,6 +10,8 @@
 - Amended by: [ADR 0171](0171-players-report-clubs-and-moderators-act-on-them.md) (#888: a moderator's rename or take down of a Club sends its admins a security notice, which names OPEN's contact address)
 - Date: 2026-11-27
 - Amended by: [ADR 0172](0172-a-club-has-a-picture.md) (#885: a moderator's removal of a Club's picture sends its admins a security notice, which says whether uploads are blocked too)
+- Amended by: [ADR 0185](0185-suspend-an-application-when-its-owner-stops-being-an-admin.md) (#978: the notice that an application was suspended because its owner stopped being an admin also goes to the admin who made the change)
+- Amended by: [ADR 0186](0186-admins-list-and-cancel-open-invites.md) (#978: canceling an open invite also needs the step-up)
 
 This amends [ADR 0054](0054-organizer-self-service.md) (a new member of a verified Organizer no longer gets authority at once), [ADR 0055](0055-club-self-service.md) (the last Club admin must have MFA), [ADR 0047](0047-account-security-limits-and-sessions.md) (shorter sessions for members and Club admins), and [ADR 0021](0021-organizers-are-the-trusted-submitters.md)'s threat model (a taken-over admin Account is now named and bounded).
 

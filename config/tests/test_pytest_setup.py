@@ -88,6 +88,7 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         "ADMIN_URL",
         "STATUS_CHECKS_ALERT_ENABLED",
         "ADMIN_WEBAUTHN_ORIGIN",
+        "ADMIN_REQUIRE_PASSKEY",
     }
     assert set(_TEST_OVERRIDES) - may_match <= changed
 

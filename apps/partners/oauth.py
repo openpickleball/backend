@@ -58,6 +58,20 @@ consent request (``apps.partners.linking``):
   exchanges of one code never both get a token and none deadlocks.
   The redirect URI must be named and be the code's stored one as the
   exact string. A refresh locks its Account and application first too.
+- An AI assistant gets a token only for OPEN's MCP server (#943, ADR
+  0159): one ``resource``, ``ASSISTANT_RESOURCE`` as the whole string, and
+  the scope ``players:read`` alone. Each step checks it: authorize and
+  consent approval (``validate_scopes``, which also needs a ``state``),
+  the exchange, each refresh, and the save. Another ``resource``, none, or
+  a second one gets 400 ``invalid_target``. A code or refresh token stored
+  for anything else gets 400 ``invalid_grant``: django-oauth-toolkit reads
+  an empty stored resource as one that is good anywhere.
+- An AI assistant's sign-in ends 90 days after the player allowed it (#944,
+  ADR 0191, ``apps.partners.assistant_connections``). The exchange stores
+  when the player allowed it, the code's ``created``, for the new token
+  family. A refresh needs that row and at least a second left, or it gets
+  400 ``invalid_grant``, and never moves the end. An access token expires no
+  later than the end, in its row and in ``expires_in``.
 - A refreshed token keeps only the original scopes the application still
   holds: those of ``linking_scopes_for`` for a player's token, the Scope
   Set otherwise. When it holds none of them, or the refresh names a scope
@@ -111,10 +125,11 @@ before the application lost a scope reaches nothing it lost.
 import copy
 import hashlib
 from contextvars import ContextVar
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from django.db import connection
+from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 from oauth2_provider.models import get_grant_model, get_refresh_token_model
@@ -122,12 +137,22 @@ from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     InvalidClientError,
+    InvalidGrantError,
     InvalidRequestError,
     InvalidScopeError,
 )
 
 from apps.accounts.locks import hold_active_account
-from apps.partners.scopes import SCOPE_DESCRIPTIONS, linking_scopes_for, scopes_for
+from apps.partners import assistant_connections
+from apps.partners.emails import send_assistant_connected_email
+from apps.partners.scopes import (
+    ASSISTANT_RESOURCE,
+    ASSISTANT_SCOPES,
+    SCOPE_DESCRIPTIONS,
+    linking_scopes_for,
+    scopes_for,
+)
+from apps.partners.throttles import AssistantLimitReached, assistant_throttle
 
 if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
@@ -137,7 +162,7 @@ ISSUED_GRANT_TYPES = frozenset(
     {"client_credentials", "authorization_code", "refresh_token"}
 )
 # The grants that issue a token for a player (Log in with OPEN, #75).
-_PLAYER_GRANTS = frozenset({"authorization_code", "refresh_token"})
+PLAYER_GRANTS = frozenset({"authorization_code", "refresh_token"})
 # The only PKCE method a code is exchanged with (RFC 9700).
 _PKCE_METHOD = "S256"
 # django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL.
@@ -157,6 +182,10 @@ _MATCHED_HASH = "open_matched_secret_hash"
 # assistant that ``authenticate_client_id`` let in with no secret (#942),
 # checked again when its token is saved.
 _ASSISTANT_CLIENT = "open_assistant_client"
+# The oauthlib request attribute holding when the player allowed the AI
+# assistant's sign-in that the code or refresh token belongs to (#944). Set
+# for an assistant only, and read with ``_noted`` only.
+_ALLOWED_AT = "open_allowed_at"
 
 
 class InvalidResource(InvalidRequestError):  # type: ignore[misc]
@@ -167,22 +196,37 @@ class InvalidResource(InvalidRequestError):  # type: ignore[misc]
     description = "A resource must be a valid absolute URI."
 
 
-class ClientNotAuthenticated(InvalidClientError):  # type: ignore[misc]
-    """401 ``invalid_client`` raised from a token save for a request whose
-    client is not, or is no longer, authenticated. Raised from the save,
-    where django-oauth-toolkit answers with only the error's own headers,
-    so it carries the headers oauthlib gives every token error response.
-    """
+class WrongAssistantResource(InvalidResource):
+    """400 ``invalid_target`` for an AI assistant's request that does not
+    name OPEN's MCP server once, and nothing else (#943)."""
+
+    description = "An AI assistant must name one resource, OPEN's MCP server."
+
+
+class _RaisedFromSave:
+    """Headers for an error raised from a token save, where
+    django-oauth-toolkit answers with only the error's own: those oauthlib
+    gives every token error response."""
 
     @property
     def headers(self) -> dict[str, str]:
-        own: dict[str, str] = super().headers
+        own: dict[str, str] = super().headers  # type: ignore[misc]
         return {
             "Content-Type": "application/json",
             "Cache-Control": "no-store",
             "Pragma": "no-cache",
             **own,
         }
+
+
+class ClientNotAuthenticated(_RaisedFromSave, InvalidClientError):  # type: ignore[misc]
+    """401 ``invalid_client`` raised from a token save for a request whose
+    client is not, or is no longer, authenticated."""
+
+
+class ConnectionEnded(_RaisedFromSave, InvalidGrantError):  # type: ignore[misc]
+    """400 ``invalid_grant`` raised from a token save: the AI assistant's
+    connection ended after its code or refresh token was checked (#944)."""
 
 
 class PreviousSecretEnded(ClientNotAuthenticated):
@@ -262,7 +306,7 @@ def _may_send_no_secret(request: Any) -> bool:
     if _sends_a_secret(request):
         return False
     if _at_token_endpoint(request):
-        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        return getattr(request, "grant_type", None) in PLAYER_GRANTS
     return _at(request, "revoke-token")
 
 
@@ -273,6 +317,41 @@ def _noted(request: Any, name: str) -> Any:
     return vars(request).get(name)
 
 
+def _named_resources(request: Any) -> list[Any]:
+    """Every ``resource`` of ``request``, repeated ones included: those the
+    consent approval set on it, else the ones sent in the query and the
+    body, in order."""
+    noted = _noted(request, "resource")
+    if noted is not None:
+        return list(noted) if isinstance(noted, list) else [noted]
+    sent = [*request.uri_query_params, *(request.decoded_body or [])]
+    return [value for name, value in sent if name == "resource"]
+
+
+def _check_assistant_resource(request: Any) -> None:
+    """Refuse an AI assistant's request that does not name OPEN's MCP
+    server once, as the whole string, and nothing else (#943)."""
+    if _named_resources(request) != [ASSISTANT_RESOURCE]:
+        raise WrongAssistantResource(request=request)
+
+
+def _check_assistant_token_request(request: Any) -> None:
+    """The ``resource`` and ``scope`` of an AI assistant's exchange or
+    refresh (#943). The scope may be left out, and a blank one, spaces
+    included, is left out (RFC 6749, section 3.2)."""
+    _check_assistant_resource(request)
+    if isinstance(request.scope, str) and not request.scope.strip():
+        request.scope = None
+    if request.scope and not _is_assistant_scope(request.scope):
+        raise InvalidScopeError(request=request)
+
+
+def _is_assistant_scope(scope: Any) -> bool:
+    """Whether ``scope``, a stored or sent string, is exactly the scope an
+    AI assistant holds."""
+    return isinstance(scope, str) and scope == " ".join(ASSISTANT_SCOPES)
+
+
 def _for_player(request: Any) -> bool:
     """Whether ``request`` asks for a token for a player. At the token
     endpoint, one of the player grants, by its grant type alone.
@@ -280,7 +359,7 @@ def _for_player(request: Any) -> bool:
     only ``code`` is served there, and a ``grant_type`` parameter never
     picks the rules (the authorize view refuses one)."""
     if _at_token_endpoint(request):
-        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        return getattr(request, "grant_type", None) in PLAYER_GRANTS
     return True
 
 
@@ -288,7 +367,7 @@ def _saves_player_token(request: Any) -> bool:
     """Whether the token being saved is for a player: a player grant, or
     any token with an Account."""
     return (
-        getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        getattr(request, "grant_type", None) in PLAYER_GRANTS
         or getattr(request, "user", None) is not None
     )
 
@@ -499,6 +578,16 @@ class PartnerOAuth2Validator(OAuth2Validator):
         otherwise ``ApplicationNoLongerAllowed`` (401 ``invalid_client``)
         and nothing is stored. A revocation, suspension, or withdrawal
         that comes later waits for this commit and then ends the token.
+
+        An AI assistant's token is stored only for OPEN's MCP server and
+        the scope ``players:read`` (#943). The checks before this one
+        refuse anything else, so this is the last line of defence. It also
+        needs the noted start of its connection, and ``expires_in``, which
+        the client reads from the same ``token``, is cut to the seconds left.
+        With less than one left, ``ConnectionEnded`` (400
+        ``invalid_grant``) and nothing is stored (#944). Then the request is
+        counted against the assistant's own limit, and
+        ``AssistantLimitReached`` past it undoes the whole request.
         """
         matched = _noted(request, _MATCHED_HASH)
         application = _application(request.client)
@@ -506,7 +595,7 @@ class PartnerOAuth2Validator(OAuth2Validator):
             raise ClientNotAuthenticated(request=request)
         if matched is None and (
             _noted(request, _ASSISTANT_CLIENT) != application.pk
-            or request.grant_type not in _PLAYER_GRANTS
+            or request.grant_type not in PLAYER_GRANTS
         ):
             raise ClientNotAuthenticated(request=request)
         stored = _stored(application)
@@ -520,7 +609,65 @@ class PartnerOAuth2Validator(OAuth2Validator):
                 raise ApplicationNoLongerAllowed(request=request)
         elif not stored.is_approved:
             raise ApplicationNoLongerAllowed(request=request)
+        if stored.is_assistant and not (
+            _named_resources(request) == [ASSISTANT_RESOURCE]
+            and _is_assistant_scope(token.get("scope"))
+        ):
+            raise ClientNotAuthenticated(request=request)
+        if stored.is_assistant:
+            allowed_at = _noted(request, _ALLOWED_AT)
+            if allowed_at is None:
+                raise ClientNotAuthenticated(request=request)
+            left = assistant_connections.seconds_left(allowed_at)
+            if left < 1:
+                raise ConnectionEnded(request=request)
+            token["expires_in"] = min(token["expires_in"], left)
+        # django-oauth-toolkit reads this one with getattr, which answers with
+        # a request parameter of that name when the validator noted none.
+        request.refresh_token_instance = _noted(request, "refresh_token_instance")
+        # After every check, so junk never uses up an assistant's limit.
+        if stored.is_assistant and not assistant_throttle.allow_bucket(str(stored.pk)):
+            raise AssistantLimitReached(assistant_throttle.wait())
         return super()._save_bearer_token(token, request, *args, **kwargs)
+
+    def _create_access_token(
+        self, expires: Any, request: Any, token: Any, source_refresh_token: Any = None
+    ) -> Any:
+        """django-oauth-toolkit's row. An AI assistant's expires no later
+        than its connection ends (#944)."""
+        allowed_at = _noted(request, _ALLOWED_AT)
+        if allowed_at is not None:
+            expires = min(expires, assistant_connections.ends_at(allowed_at))
+        return super()._create_access_token(
+            expires, request, token, source_refresh_token=source_refresh_token
+        )
+
+    def _create_refresh_token(
+        self,
+        request: Any,
+        refresh_token_code: Any,
+        access_token: Any,
+        previous_refresh_token: Any,
+    ) -> Any:
+        """django-oauth-toolkit's row. An AI assistant's first one, from its
+        code, starts the connection and emails the player once the exchange
+        commits (#944). A refresh keeps the family and so its connection."""
+        stored = super()._create_refresh_token(
+            request, refresh_token_code, access_token, previous_refresh_token
+        )
+        allowed_at = _noted(request, _ALLOWED_AT)
+        if allowed_at is not None and not previous_refresh_token:
+            assistant_connections.start(stored.token_family, allowed_at)
+            transaction.on_commit(
+                partial(
+                    send_assistant_connected_email,
+                    stored.application_id,
+                    stored.user_id,
+                    timezone.now(),
+                    assistant_connections.ends_at(allowed_at),
+                )
+            )
+        return stored
 
     def validate_redirect_uri(
         self, client_id: str, redirect_uri: str, request: Any, *args: Any, **kwargs: Any
@@ -547,7 +694,7 @@ class PartnerOAuth2Validator(OAuth2Validator):
         application = _application(request.client)
         if application is None or not application.is_approved:
             return False
-        if grant_type in _PLAYER_GRANTS:
+        if grant_type in PLAYER_GRANTS:
             # The Log in with OPEN approval is the gate (#75), not the
             # grant type the application was registered for: registration
             # makes every application a client credentials one, and a
@@ -586,7 +733,13 @@ class PartnerOAuth2Validator(OAuth2Validator):
     ) -> bool:
         """True when at least one scope is named, none twice, and all are
         held: in ``linking_scopes_for`` for an authorization request (#75),
-        in the Scope Set otherwise."""
+        in the Scope Set otherwise.
+
+        Then an AI assistant's authorization request must name OPEN's MCP
+        server and send a ``state`` (#943). oauthlib asks this for the
+        authorize view and again for the consent approval, so a stored
+        request is checked too. ``InvalidResource`` or
+        ``InvalidRequestError`` goes back to the redirect URI."""
         requested = list(scopes or [])
         if not requested or len(set(requested)) != len(requested):
             return False
@@ -596,7 +749,19 @@ class PartnerOAuth2Validator(OAuth2Validator):
             if _for_player(request)
             else scopes_for(application)
         )
-        return all(scope in held for scope in requested)
+        if not all(scope in held for scope in requested):
+            return False
+        if (
+            application is not None
+            and application.is_assistant
+            and not _at_token_endpoint(request)
+        ):
+            _check_assistant_resource(request)
+            if not (request.state or "").strip():
+                raise InvalidRequestError(
+                    description="An AI assistant must send a state.", request=request
+                )
+        return True
 
     def validate_response_type(
         self,
@@ -637,6 +802,11 @@ class PartnerOAuth2Validator(OAuth2Validator):
         exchange of the same code waits on the row, then finds it deleted.
 
         A code with a NUL is unknown, refused before any query (#942).
+
+        An AI assistant's code must be for OPEN's MCP server and hold
+        ``players:read`` alone, and its request must name both the same
+        way (``_check_assistant_token_request``, #943). Notes when the
+        player allowed it, for the connection (#944).
         """
         if _has_nul(code):
             return False
@@ -657,12 +827,21 @@ class PartnerOAuth2Validator(OAuth2Validator):
         if grant.user is None or not grant.user.is_active:
             return False
         scopes = grant.scope.split()
-        held = linking_scopes_for(_application(client))
-        return (
-            bool(scopes)
-            and len(set(scopes)) == len(scopes)
-            and all(scope in held for scope in scopes)
-        )
+        held = linking_scopes_for(application)
+        if (
+            not scopes
+            or len(set(scopes)) != len(scopes)
+            or not all(scope in held for scope in scopes)
+        ):
+            return False
+        if application.is_assistant:
+            if grant.resource != [ASSISTANT_RESOURCE] or not _is_assistant_scope(
+                grant.scope
+            ):
+                return False
+            _check_assistant_token_request(request)
+            setattr(request, _ALLOWED_AT, grant.created)
+        return True
 
     def confirm_redirect_uri(
         self,
@@ -715,6 +894,12 @@ class PartnerOAuth2Validator(OAuth2Validator):
         Before all of that, a token issued to another application is
         refused (#942): the library finds a token by its value alone, and
         ends the family of a used one before it checks whose it is.
+
+        An AI assistant's token must be for OPEN's MCP server and hold
+        ``players:read`` alone, and its request must name both the same
+        way (#943). Its connection must not have ended, and a token with no
+        connection is refused (#944). Checked last, so a replayed token
+        still ends its family.
         """
         checksum = hashlib.sha256(refresh_token.encode("utf-8")).hexdigest()
         if (
@@ -744,7 +929,19 @@ class PartnerOAuth2Validator(OAuth2Validator):
             .values_list("pk", flat=True)
             .first()
         )
-        return locked is not None
+        if locked is None:
+            return False
+        if application is not None and application.is_assistant:
+            if checked.resource != [ASSISTANT_RESOURCE] or not _is_assistant_scope(
+                getattr(checked.access_token, "scope", None)
+            ):
+                return False
+            _check_assistant_token_request(request)
+            allowed_at = assistant_connections.allowed_at(checked.token_family)
+            if allowed_at is None:
+                return False
+            setattr(request, _ALLOWED_AT, allowed_at)
+        return True
 
     def get_default_redirect_uri(
         self, client_id: str, request: Any, *args: Any, **kwargs: Any

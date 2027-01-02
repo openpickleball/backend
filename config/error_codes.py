@@ -587,7 +587,8 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "invalid_request",
         400,
         "A parameter is missing, repeated, or not valid, such as a missing "
-        "PKCE `code_verifier` or a changed `redirect_uri`.",
+        "PKCE `code_verifier` or a changed `redirect_uri`, or an AI "
+        "assistant's authorize request with no `state`.",
         Retry.AFTER_FIX,
         "Fix the request's parameters.",
     ),
@@ -653,9 +654,13 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "invalid_target",
         400,
         "The `resource` parameter is not an absolute URI, or names a resource "
-        "that the authorization code or refresh token was not issued for.",
+        "that the authorization code or refresh token was not issued for. For "
+        "an AI assistant: the request does not name OPEN's MCP server as its "
+        "one `resource`.",
         Retry.AFTER_FIX,
-        "Leave `resource` out. OPEN does not need it.",
+        "Leave `resource` out. OPEN does not need it. An AI assistant must "
+        "send `resource=https://mcp.openpb.org/mcp`, exactly so, in every "
+        "authorize, code exchange, and refresh request.",
     ),
     ErrorCode(
         "too_large",
@@ -669,9 +674,12 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "throttled",
         429,
         "Too many requests from your IP address to `/oauth/` for a minute or "
-        "a day. This body is an `ErrorResponse`, not an OAuth error.",
+        "a day. For an AI assistant also: too many for one player, or for all "
+        "its players together. This body is an `ErrorResponse`, not an OAuth "
+        "error.",
         Retry.AFTER_WAIT,
-        "Wait the number of seconds in `Retry-After`. Reuse an access token "
+        "Wait the number of seconds in `Retry-After`. A code or refresh token "
+        "you sent still works then, if it has not expired. Reuse an access token "
         "until it expires instead of asking for one per request.",
     ),
     ErrorCode(

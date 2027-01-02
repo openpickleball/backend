@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-29
+- Amended by: [ADR 0182](0182-email-players-when-their-sign-in-methods-change.md) (OPEN also emails the player when the password or a sign-in method changes, from its own template; `ACCOUNT_EMAIL_NOTIFICATIONS` stays off)
 
 This answers issue #420.
 

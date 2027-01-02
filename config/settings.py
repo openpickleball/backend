@@ -960,7 +960,7 @@ ALLOWED_HOSTS = _list("DJANGO_ALLOWED_HOSTS")
 # ADMIN_SESSION_SECONDS after its latest MFA step, and a write needs an
 # MFA step within ADMIN_REAUTHENTICATION_SECONDS (config/admin.py).
 ADMIN_URL = _admin_url("ADMIN_URL", debug=DEBUG)
-# Both at least 30: less would send nearly every write back for a code.
+# Both at least 30: less would send nearly every write back to the login page.
 # Unset or empty, reauthentication is min(300, the session), so a short
 # session needs no second variable.
 ADMIN_SESSION_SECONDS = _seconds("ADMIN_SESSION_SECONDS", 3600, minimum=30)
@@ -1233,9 +1233,24 @@ OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
 )
 OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
-# /oauth/authorize/ together (apps.partners.views), read on each request.
+# /oauth/authorize/ together (apps.partners.views), read on each request. A
+# live code or refresh token of an AI assistant is counted by player instead.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Tokens one AI assistant may get for all its players together (#943,
+# apps.partners.throttles), read on each request.
+OAUTH_ASSISTANT_THROTTLE_PER_MINUTE = _rate("OAUTH_ASSISTANT_THROTTLE_PER_MINUTE", 600)
+OAUTH_ASSISTANT_THROTTLE_PER_DAY = _rate("OAUTH_ASSISTANT_THROTTLE_PER_DAY", 100_000)
+# Token requests one player may make through one AI assistant. Its players
+# share a few addresses, so a request with a live code or refresh token is
+# counted here and not by client IP. Far below the assistant's own numbers,
+# so a few Accounts cannot use those up.
+OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE = _rate(
+    "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_MINUTE", 10
+)
+OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY = _rate(
+    "OAUTH_ASSISTANT_PLAYER_THROTTLE_PER_DAY", 100
+)
 # Seconds a pending Log in with OPEN request lives between the authorize
 # step and the player's approval or denial on the consent page (#75,
 # apps.partners.linking). Fixed here, never read from the environment.
@@ -1307,6 +1322,9 @@ LOGGING: dict[str, Any] = {
             "filters": ["query_strings"],
             "propagate": True,
         },
+        # "Referer checking failed" quotes the Referer a client sent, whose
+        # query string can hold anything from the page it came from (#956).
+        "django.security.csrf": {"filters": ["query_strings"]},
         "oauthlib": {"level": "INFO"},
         # The profile picture storage's client (#169): its records can name
         # request URLs and object keys, so they stay at WARNING whatever the
@@ -1350,6 +1368,11 @@ OAUTH2_PROVIDER = {
     # fixed here, never read from the environment.
     "PKCE_REQUIRED": True,
     "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
+    # Never: with it, a sign-in request with a web address as its client id
+    # would make the library fetch that address and create an application
+    # (#943, ADR 0159). A moderator reads a document instead
+    # (apps.partners.client_documents).
+    "CIMD_ENABLED": False,
 }
 
 MIDDLEWARE = [
@@ -1601,6 +1624,8 @@ CELERY_TASK_ROUTES = {
     # The rating change email (#58, ADR 0145). Celery tries an exact name
     # before any pattern.
     "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
+    # The new sign-in emails that waited (ADR 0047).
+    "apps.accounts.tasks.send_waiting_device_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
     # The community charts (#722), after the replays they follow.
     "apps.insights.tasks.*": {"queue": "ratings"},
@@ -1734,6 +1759,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
     },
+    # Emails each player whose sign-ins from new devices waited for the hour
+    # after the last such email (ADR 0047). A run missed for 10 minutes is
+    # dropped: the next one sends what waits.
+    "send-waiting-device-notices": {
+        "task": "apps.accounts.tasks.send_waiting_device_notices",
+        "schedule": crontab(minute="*/10"),
+        "options": {"expire_seconds": 600},
+    },
     # Deletes expired sessions and the user session rows (IP address and
     # user agent) of sessions that ended or expired (#100). A run missed
     # for 15 minutes is dropped.
@@ -1772,13 +1805,22 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Closes verification requests whose moderator question went
-    # unanswered, then opens re-reviews of verified Organizers past the
-    # unusual flag count (#394, ADR 0064) and app reviews of applications
-    # past theirs (#560, ADR 0128). A run missed for an hour is dropped.
+    # unanswered (#394, ADR 0064). A run missed for an hour is dropped.
     "review-organizer-verifications": {
         "task": "apps.clubs.tasks.review_organizer_verifications",
         "schedule": crontab(hour=4, minute=25),
         "options": {"expire_seconds": 3600},
+    },
+    # Opens re-reviews of verified Organizers past the unusual flag count
+    # (#394, ADR 0064) and app reviews of applications past theirs (#560,
+    # ADR 0128), then emails moderators about each open review, and once
+    # more when flags follow an added admin (#977, ADR 0184). Two minutes
+    # past each quarter hour, away from the entries that start on it and
+    # from the sampling minutes. A run missed for 15 minutes is dropped.
+    "open-unusual-reviews": {
+        "task": "apps.clubs.tasks.open_unusual_reviews",
+        "schedule": crontab(minute="2-59/15"),
+        "options": {"expire_seconds": 900},
     },
     # Deletes notifications 90 days old or beyond each Account's newest
     # 500, and push subscriptions not registered again in 60 days (#369,
@@ -1998,8 +2040,8 @@ PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
 # Signal flags (unusual submission, ADR 0049) on an application's direct
 # matches, within ORGANIZER_REVIEW_WINDOW_DAYS, since its direct submission
 # approval, and since its last app review closed, that open an app review
-# (#560). The daily task counts them, leaving out first_matches flags,
-# which the trial already covers. Unset or empty gives 3.
+# (#560). A check every 15 minutes counts them, leaving out first_matches
+# flags, which the trial already covers. Unset or empty gives 3.
 PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
 
 
@@ -2021,8 +2063,9 @@ ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
 # Signal flags (unusual submission, ADR 0049) on a verified Organizer's
 # Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
-# verification, that put it back into review. The daily task counts them,
-# leaving out first_matches flags, which the trial already covers.
+# verification, that put it back into review. A check every 15 minutes
+# counts them, leaving out first_matches flags, which the trial already
+# covers.
 # Unset or empty gives 3.
 ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 
@@ -2096,6 +2139,11 @@ API_CLUB_PICTURE_REPORT_THROTTLE_PER_DAY = _rate(
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
+# Reads of a player's linked apps, and removals of one, per session, each
+# counted apart from the other and from the Account throttle (#944, ADR
+# 0191): a player can always remove an app.
+API_LINKED_APPS_THROTTLE_PER_MINUTE = _rate("API_LINKED_APPS_THROTTLE_PER_MINUTE", 30)
+API_LINKED_APPS_THROTTLE_PER_DAY = _rate("API_LINKED_APPS_THROTTLE_PER_DAY", 500)
 # Profile picture uploads per Account per day (#169, ADR 0107), the upload
 # operation's own throttle, apart from the Account throttle: each upload
 # decodes an image on web.
@@ -2217,11 +2265,13 @@ OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS = _seconds(
 )
 
 # The rating spec version stored with every rating change (#45, decision Q7
-# in #1): the openpickleball/rating-spec version the ratings follow. rating-spec
-# has no tag or release yet, so 1.0.0rc1 is a placeholder label the project
-# owner chose. Change it when rating-spec publishes its first tag, then run
-# recompute_ratings (#48).
-OPEN_RATING_SPEC_VERSION = "1.0.0rc1"
+# in #1): the openpickleball/rating-spec tag the ratings follow. pilot-1 is a
+# pilot spec, not an official version, which only the governing board can
+# approve (ADR 0181). Name only a tag that exists. A new engine version, a
+# new parameter set, or a change to which matches count or to the shown
+# rating needs a new spec: change this with it, then run recompute_ratings
+# (#48).
+OPEN_RATING_SPEC_VERSION = "pilot-1"
 
 # Where a player's public profile lives (#53): the rating lookup's
 # profile_url is this followed by the player's OPEN Code. An absolute URL
@@ -2245,8 +2295,9 @@ OPEN_PEAK_RATING_WINDOW_DAYS = _days("OPEN_PEAK_RATING_WINDOW_DAYS", 365)
 
 # The security contact the organization security policy (SECURITY.md)
 # names. SECURITY_TXT_CONTACT overrides it in an environment. The email
-# change notice shows this address when SECURITY_TXT_CONTACT is an https
-# URL (apps/accounts/email_change.py, ADR 0081).
+# change notice and the sign-in change notice show this address when
+# SECURITY_TXT_CONTACT is an https URL (security_contact in
+# apps/accounts/email_change.py, ADR 0081, ADR 0182).
 SECURITY_TXT_CONTACT_DEFAULT = "mailto:security@openpb.org"
 
 # A security.txt value: printable ASCII with no space, so it cannot break
@@ -2262,8 +2313,8 @@ def _security_txt_contact(name: str, *, require_https: bool) -> str:
 
     A ``mailto:`` address or an ``https://`` URL (``http://`` only with
     DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT. The
-    email change notice also shows it as plain text, falling back to the
-    default's address when it is an https URL.
+    email change notice and the sign-in change notice also show it as plain
+    text, falling back to the default's address when it is an https URL.
     """
     value = _raw(name).strip()
     if not value:
@@ -2387,8 +2438,8 @@ ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupAgeForm"
 # the same release as the published page. The "Agreement versions" workflow
 # compares both defaults with openpb.org
 # (scripts/check_agreement_versions.py), which reads these two lines.
-TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 9)
-PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 31)
+TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 10)
+PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 32)
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_UNIQUE_EMAIL = True
 # Changing the address replaces it instead of adding a second one.
@@ -2445,12 +2496,27 @@ ACCOUNT_RATE_LIMITS = {
     # Resending the verification email, once per 3 minutes per address.
     "confirm_email": "1/3m/key",
     "reauthenticate": "10/m/user",
+    # Every password change request, wrong ones too: allauth counts it before
+    # it reads the input. So the hourly limit is password_changed, below.
     "change_password": "5/m/user",
     "manage_email": "10/m/user",
     # OPEN's own action, not allauth's: every provider login callback, per
     # client IP (#177, apps/accounts/social_urls.py). Each one can make OPEN
     # ask the provider for a token.
     "provider_callback": "30/m/ip",
+    # Also OPEN's own: each accepted password change or first password, since
+    # it sends an email (#976, ChangePasswordView in
+    # apps/accounts/session_views.py). Wrong requests never count here.
+    "password_changed": "20/h/user",
+    # Also OPEN's own (#976, over_change_limit in
+    # apps/accounts/sign_in_methods.py). Each of these changes sends an email.
+    # What adds, for the Account: an authenticator app, a passkey, or new
+    # recovery codes.
+    "add_sign_in_method": "20/h/user",
+    # Those, each removal, and each provider disconnect, for the session that
+    # makes it: another session can never use up the player's removals.
+    # The key is the session's key, which allauth hashes.
+    "change_sign_in_method": "20/h/key",
 }
 
 # A password change keeps the session that made it (allauth's default, set
@@ -2459,7 +2525,9 @@ ACCOUNT_RATE_LIMITS = {
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
 # allauth's security notification emails (password changed, email added,
 # provider account connected or removed) stay off (allauth's default, set
-# explicitly): OPEN has no templates for them (see Email).
+# explicitly). OPEN sends its own instead, one per action, with no IP address
+# or user agent: apps/accounts/sign_in_notice.py (#976, ADR 0182) and
+# apps/accounts/email_change.py (#420, ADR 0081).
 ACCOUNT_EMAIL_NOTIFICATIONS = False
 
 # Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes
@@ -2536,7 +2604,8 @@ SESSION_COOKIE_AGE = 14 * 86400
 # request rarely writes.
 SESSION_SEEN_REFRESH_SECONDS = 3600
 # New device detection (#100, ADR 0047): a completed login from a browser
-# or app whose signed marker does not show the Account sends one email.
+# or app whose signed marker does not show the Account is told by email. An
+# Account gets one such email an hour: later sign-ins are told together.
 # The browser keeps the marker in this cookie, the app in its
 # X-Device-Token header, each refused after SIGN_IN_DEVICE_COOKIE_DAYS
 # (unset or empty gives 365). HttpOnly and SameSite Lax; with DEBUG off,
@@ -2652,7 +2721,19 @@ WEBAUTHN_ALLOWED_ORIGINS = _origins(
 ADMIN_WEBAUTHN_ORIGIN = _optional_origin(
     "ADMIN_WEBAUTHN_ORIGIN", require_https=not DEBUG
 )
-# No "trust this browser": every login with a method asks for a code.
+# On: the admin takes only a passkey, never a code, and staff with a passkey
+# need it to add or remove one (#979, ADR 0158). Off by default, so nobody is
+# locked out: run check_staff_passkeys first (docs/runbook.md). A code is then
+# no way in, so without the admin's origin nothing would be.
+ADMIN_REQUIRE_PASSKEY = _flag("ADMIN_REQUIRE_PASSKEY", False)
+if ADMIN_REQUIRE_PASSKEY and not ADMIN_WEBAUTHN_ORIGIN:
+    raise ImproperlyConfigured(
+        "ADMIN_REQUIRE_PASSKEY needs ADMIN_WEBAUTHN_ORIGIN: without it the admin "
+        "takes no passkey and would be closed to everyone. Set "
+        "ADMIN_WEBAUTHN_ORIGIN, or turn ADMIN_REQUIRE_PASSKEY off (see "
+        ".env.example)."
+    )
+# No "trust this browser": every login with a method needs its step.
 MFA_TRUST_ENABLED = False
 # Recovery codes are shown once, right after they are made, and can be
 # made again.

@@ -154,6 +154,20 @@ def test_the_last_mfa_admin_cannot_remove_totp(base: str) -> None:
     assert _mfa_events(actor) == 0
 
 
+def test_a_refused_removal_does_not_count_against_the_limit(settings: Any) -> None:
+    settings.ACCOUNT_RATE_LIMITS = {
+        **settings.ACCOUNT_RATE_LIMITS,
+        "change_sign_in_method": "1/h/user",
+    }
+    organizer = OrganizerFactory.create()
+    actor = _admin(organizer)
+    session = _signed_in(actor, APP)
+    assert session.delete(TOTP_PATH).status_code == 409
+    _admin(organizer)
+
+    assert session.delete(TOTP_PATH).status_code == 200
+
+
 def test_two_mfa_admins_one_removes_then_the_other_is_refused() -> None:
     organizer = OrganizerFactory.create()
     first = _admin(organizer)

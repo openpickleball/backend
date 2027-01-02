@@ -73,6 +73,10 @@ class AuditAction(models.TextChoices):
         "oauth_app.assistant",
         "OAuth application marked as an AI assistant or not",
     )
+    OAUTH_APP_CLIENT_DOCUMENT = (
+        "oauth_app.client_document",
+        "OAuth application client ID metadata document read",
+    )
     OAUTH_APP_LINKING_APPROVE = (
         "oauth_app.linking_approve",
         "OAuth application Log in with OPEN approval",
@@ -100,6 +104,10 @@ class AuditAction(models.TextChoices):
     OAUTH_LINK_REVOKE = (
         "oauth_link.revoke",
         "Log in with OPEN app removed by the player",
+    )
+    OAUTH_LINK_END = (
+        "oauth_link.end",
+        "AI assistant's access ended by a sign-in change",
     )
     OAUTH_APP_SECRET_ROTATE = (
         "oauth_app.secret_rotate",
@@ -147,6 +155,7 @@ class AuditAction(models.TextChoices):
     ORGANIZER_CHANGE = "organizer.change", "Organizer changed"
     ORGANIZER_CLOSE = "organizer.close", "Organizer closed"
     ORGANIZER_INVITE_CREATE = "organizer_invite.create", "Organizer member invited"
+    ORGANIZER_INVITE_CANCEL = "organizer_invite.cancel", "Organizer invite canceled"
     ORGANIZER_VERIFICATION_REQUEST_CREATE = (
         "organizer_verification_request.create",
         "Organizer verification requested",
@@ -168,6 +177,10 @@ class AuditAction(models.TextChoices):
         "Organizer verification request changed",
     )
     ORGANIZER_REREVIEW_OPEN = "organizer_rereview.open", "Organizer re-review opened"
+    ORGANIZER_REREVIEW_FLAGS = (
+        "organizer_rereview.flags",
+        "Unusual flags found on an open organizer re-review",
+    )
     ORGANIZER_REREVIEW_CLOSE = (
         "organizer_rereview.close",
         "Organizer re-review closed",
@@ -198,6 +211,7 @@ class AuditAction(models.TextChoices):
         "Club picture report closed",
     )
     CLUB_INVITE_CREATE = "club_invite.create", "Club admin invited"
+    CLUB_INVITE_CANCEL = "club_invite.cancel", "Club invite canceled"
     CLUB_ROLE_ADD = "club_role.add", "Club role added"
     CLUB_ROLE_CHANGE = "club_role.change", "Club role changed"
     CLUB_ROLE_REMOVE = "club_role.remove", "Club role removed"

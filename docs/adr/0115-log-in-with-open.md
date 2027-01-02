@@ -7,6 +7,7 @@
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a third linking scope, `eligibility:read`, and `GET /api/v1/me/eligibility`, which returns the linked player's age and gender division)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the consent text for `ratings:read` says the app can also show the player's rating card on the websites it registered with OPEN)
 - Amended by: [ADR 0180](0180-ai-assistants-are-their-own-kind-of-application.md) (#942: an approved AI assistant is a public client, may ask for `players:read` alone, and sends no client secret. Every other public client is still refused)
+- Amended by: [ADR 0188](0188-sign-in-rules-for-ai-assistants.md) (#943: an AI assistant must also name OPEN's MCP server as the `resource` and send a `state`)
 - Updated: 2026-12-17 (#676: two refreshes of one refresh token that overlap no longer get a 500)
 
 This answers issue #75. It records the project owner's decisions of 2026-12-07 on that issue (the comment that answers five open questions), the points the issue itself settled, and the details this change derived from them.

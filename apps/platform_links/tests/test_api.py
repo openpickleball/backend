@@ -2,6 +2,7 @@
 /api/v1/organizer/organizers/{code}/platform-player-links. Made-up data
 only."""
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -12,6 +13,7 @@ from django.test import Client
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.clubs.tests.factories import verified_organizer
+from apps.partners.tests.factories import OrganizerApplicationGrantFactory
 from apps.platform_links import services
 from apps.platform_links.models import PlatformPlayerLink
 from apps.platform_links.services import (
@@ -226,3 +228,27 @@ def test_the_list_shows_a_link_a_players_own_link_superseded(setup: Setup) -> No
 
     assert row["player"] == setup.player.public_code
     assert row["superseded"] is True
+
+
+def test_the_list_holds_only_the_organizers_own_links(setup: Setup) -> None:
+    """Two Organizers that act for one application each confirm a link."""
+    organizer = verified_organizer()
+    OrganizerApplicationGrantFactory.create(
+        organizer=organizer, application=setup.application
+    )
+    other = replace(
+        setup,
+        organizer=organizer,
+        member=member_of(organizer),
+        player=PlayerFactory.create(),
+    )
+
+    for one in (setup, other):
+        client = _client(one.member)
+        assert _create(client, one).status_code == 201
+        assert _confirm(client, one).status_code == 200
+
+    for one in (setup, other):
+        listed = _client(one.member).get(_url(one))
+        assert listed.status_code == 200
+        assert [row["player"] for row in listed.json()] == [one.player.public_code]

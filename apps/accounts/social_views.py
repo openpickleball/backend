@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from allauth.account.adapter import get_adapter
 from allauth.account.internal.flows.reauthentication import (
     is_reauthentication_required,
+    raise_if_reauthentication_required,
 )
 from allauth.account.models import EmailAddress
 from allauth.core.internal.httpkit import add_query_params
@@ -51,6 +52,7 @@ from apps.accounts.headless_views import (
     is_any_accounts_login,
 )
 from apps.accounts.sessions import signed_in_account
+from apps.accounts.sign_in_methods import over_change_limit
 from apps.accounts.social_adapter import (
     is_provider_uid_conflict,
     lock_account,
@@ -279,7 +281,8 @@ class ManageProvidersView(BaseManageProvidersView):
     and refuses a request whose session ended while it waited (#859), then
     records one ``social.disconnect`` event (the provider id only) in
     a savepoint before allauth's delete, so allauth's reauthentication
-    refusal rolls the event back.
+    refusal rolls the event back. It counts against the session's hourly
+    limit, shared with the two-factor changes (``over_change_limit``, #976).
 
     A provider account whose provider is turned off is still listed, with
     no flows, and disconnected by the same rules (#177).
@@ -310,6 +313,11 @@ class ManageProvidersView(BaseManageProvidersView):
     def delete(
         self, request: "HttpRequest", *args: Any, **kwargs: Any
     ) -> "HttpResponse":
+        # allauth asks this again. Asked here, a refusal does not count.
+        raise_if_reauthentication_required(request, app="allauth.socialaccount")
+        limited = over_change_limit(request)
+        if limited is not None:
+            return limited
         social = _with_provider(request, self.input.cleaned_data["account"])
         with transaction.atomic():
             record_social_change(AuditAction.SOCIAL_DISCONNECT, request.user, social)

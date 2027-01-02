@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # The production image: gunicorn by default; the same image runs the
-# Celery worker and beat when the command is overridden (see README.md).
+# Celery worker and beat when the command is overridden (see docs/deployment.md).
 #
 # Base images are pinned by tag and digest. To refresh a pin, pull the
 # tag (`docker pull python:3.13-slim-bookworm`), read its digest with

@@ -72,7 +72,7 @@ jobs:
             exit 1
           fi
           if [ "v$version" != "$TAG" ]; then
-            echo "::error::The tag is $TAG, but info.version in openapi/openapi.json says $version. Set the version in a pull request, then release from a new tag (README, Releases and deploys)."
+            echo "::error::The tag is $TAG, but info.version in openapi/openapi.json says $version. Set the version in a pull request, then release from a new tag (docs/deployment.md, Releases and deploys)."
             exit 1
           fi
           echo "The document's version is $version, as the tag says."

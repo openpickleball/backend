@@ -73,6 +73,8 @@ from apps.accounts.mfa import (
     record_mfa_change,
 )
 from apps.accounts.sessions import end_sessions_from_console
+from apps.accounts.sign_in_methods import report_method_removed
+from apps.accounts.sign_in_notice import one_notice
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -299,7 +301,8 @@ def _remove_rows(
 ) -> None:
     """Delete these methods of ``account``, and its recovery codes when no
     method is left, recording one ``mfa.change`` per row (with no actor when
-    ``console_reason`` is given). When the last method went, the other
+    ``console_reason`` is given) and reporting each method
+    (``apps.accounts.sign_in_methods``, #976). When the last method went, the other
     admins of its Organizers and Clubs hear it (#232, ADR 0057). Call inside
     the transaction that holds the Account's lock."""
     removed = [row.pk for row in rows]
@@ -315,6 +318,7 @@ def _remove_rows(
         rows = [*rows, *codes]
     for row in rows:
         record_mfa_change(account, "removed", row.type, console_reason=console_reason)
+        report_method_removed(account.pk, row.type, by_staff=bool(console_reason))
     Authenticator.objects.filter(pk__in=[row.pk for row in rows]).delete()
     if not methods_left:
         # Imported here: apps.clubs imports this app.
@@ -328,7 +332,8 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
 
     Only for an Account with ``is_staff`` or ``is_superuser``: a password
     reset keeps its TOTP and passkeys (ADR 0158), so one that also lost its
-    recovery codes has no other way back in. ``docs/runbook.md`` says how to
+    recovery codes has no other way back in. With ``ADMIN_REQUIRE_PASSKEY``
+    on, neither has one that lost its only passkey (#979). ``docs/runbook.md`` says how to
     check who is asking first. ``kind`` is ``totp`` or ``webauthn`` (every
     passkey), and ``reason`` is stored in the audit log, so it names nobody.
 
@@ -336,8 +341,9 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
     and the recovery codes when no method is left, each recorded as
     ``mfa.change`` with no actor; every session of the Account ends; and the
     other admins of its Organizers and Clubs hear it when the last method
-    went. Raises ``ValueError``, with nothing changed, for a blank reason,
-    another kind, any other Account, or nothing to remove.
+    went. The Account gets one email about it, if it is active and its login
+    address is verified (#976). Raises ``ValueError``, with nothing changed,
+    for a blank reason, another kind, any other Account, or nothing to remove.
     """
     if not reason.strip():
         raise ValueError("Give a reason. It is stored in the audit log.")
@@ -352,7 +358,8 @@ def remove_lost_method(account_id: int, kind: str, reason: str) -> None:
         rows = _lock_rows(account, kind)
         if not rows:
             raise ValueError(f"The Account has no {kind} method to remove.")
-        _remove_rows(account, rows, console_reason=reason.strip())
+        with one_notice():
+            _remove_rows(account, rows, console_reason=reason.strip())
         end_sessions_from_console(account.pk)
 
 
