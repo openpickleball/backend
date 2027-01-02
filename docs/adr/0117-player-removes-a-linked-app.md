@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: removing a Linked App also stops its rating cards of that player)
+- Amended by: [ADR 0191](0191-what-ends-an-ai-assistants-access.md) (#944: each linked app has an `id`, which the removal takes as well as the client id; the list and the removal have limits of their own, by session; an AI assistant's Link Consent alone does not make it linked)
 - Date: 2026-12-07
 
 This answers issue #77. It records the points the issue settled and the details this change derived from them. It amends [ADR 0115](0115-log-in-with-open.md) (a player's own platform link now also ends when the player removes the app, and a refresh and a player's link check their token again under the Account hold) and [ADR 0116](0116-remembered-link-consent.md) (the player removing the app deletes its Link Consent), and adds a key to the export of [ADR 0051](0051-player-data-export.md).

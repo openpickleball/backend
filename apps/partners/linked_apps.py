@@ -11,22 +11,21 @@ approves nothing (ADR 0188), so on its own it links no assistant: an ended
 connection leaves the list at once (#944). Client credentials tokens have no
 Account and never count.
 
-- ``linked_apps`` lists them for one Account, oldest first: the
-  public id (``public_app_id``, #944), the ``client_id``, the name, the
-  owning Organizer (or none, a platform), the scopes (the union of the consent's and those of the live tokens
-  and the unexpired codes, #611), when it was linked (the consent's
-  ``first_granted_at``; without a consent, the player's own link's
-  ``created_at``; without either, the earliest ``created`` of every
-  access token, refresh token, revoked ones included, and code the
-  Account holds from it, so a rotation never moves it, and the refresh
-  tokens a removal revoked and kept never date a link made again with a
-  new consent), and when it was
-  last used (the newest ``created`` of the access and refresh token
-  rows the Account holds from it, ended ones included, except the
+- ``linked_apps`` lists them for one Account, oldest first: the public id
+  (``public_app_id``, #944), the ``client_id``, the name, the owning
+  Organizer (or none, a platform), the scopes (the union of the consent's and
+  those of the live tokens and the unexpired codes, #611), when it was linked
+  (the consent's ``first_granted_at``; without a consent, the player's own
+  link's ``created_at``; without either, the earliest ``created`` of every
+  access token, refresh token, revoked ones included, and code the Account
+  holds from it, so a rotation never moves it, and the refresh tokens a
+  removal revoked and kept never date a link made again with a new consent),
+  and when it was last used (the newest ``created`` of the access and refresh
+  token rows the Account holds from it, ended ones included, except the
   revoked refresh tokens made before the linked date, which an earlier
-  removal kept; none, null). An app whose last row another request
-  deletes while the list reads is no longer linked and is left out.
-  Never another Account's, never a row id, never a platform player ID.
+  removal kept; none, null). An app whose last row another request deletes
+  while the list reads is no longer linked and is left out. Never another
+  Account's, never a row id, never a platform player ID.
 - ``revoke_linked_app`` removes one, in one transaction: every token,
   grant, ID token, and device grant the application holds for the
   Account (``apps.partners.approval.revoke_account_tokens``: refresh
@@ -166,8 +165,8 @@ def linked_app_scopes(account_id: Any, application_id: Any) -> frozenset[str]:
     """The scopes ``linked_apps`` would list for this one Account and
     application: those of the Link Consent, the live player tokens, and the
     unexchanged codes together (#717, ADR 0149), leaving out an AI
-    assistant's consent. Empty when nothing links them, and for the Player's own ``oauth_linked`` link, which holds no
-    scope.
+    assistant's consent. Empty when nothing links them, and for the Player's
+    own ``oauth_linked`` link, which holds no scope.
 
     One query, always, also for no Account: the rating card must not take
     less time for a code nobody has.
