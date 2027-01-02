@@ -32,6 +32,8 @@ from apps.clubs.schemas import club_picture_out
 from apps.clubs.visibility import clubs_readable_by, shown_clubs
 from apps.matches.api import request_account
 from apps.matches.pagination import HISTORY_MAX_OFFSET
+from apps.partners.assistant_auth import assistant_read_auth
+from apps.partners.throttles import AppOrAssistantThrottle
 from apps.players import memberships
 from apps.players.api import (
     SEARCH_DAY_LIMIT,
@@ -188,6 +190,8 @@ def leave_club(request: HttpRequest, code: ClubCode) -> Status[None]:
     "/clubs",
     response={200: list[MyClubOut]},
     operation_id="list_my_memberships",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 def list_my_memberships(request: HttpRequest) -> list[MyClubOut]:
     """The Clubs you are in, your home club first, then by name.

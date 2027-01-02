@@ -1317,6 +1317,7 @@ def run_marked_refusals(at: datetime) -> None:
             )
             web.post("/oauth/exchange/", {"subject_token": MARK, "grant_type": MARK})
         web.get("/api/v1/partner/matches", headers={"authorization": f"Bearer {MARK}"})
+        web.get("/api/v1/me/player-code", headers={"authorization": f"Bearer {MARK}"})
         with suppress(client.DestinationRefused):
             client.request("GET", f"http://{MARK}.example.com/{MARK}")
         web.force_login(known)

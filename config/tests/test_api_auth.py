@@ -149,11 +149,12 @@ def test_me_operation_is_documented_with_both_schemes_and_401() -> None:
     operation = document["paths"][ME]["get"]
 
     assert operation["operationId"] == "get_current_account"
-    # The partner operations (#32) add the PartnerAuth bearer scheme.
+    # The partner operations (#32) add the PartnerAuth bearer scheme, and the
+    # reads of AI assistants (#946) AssistantApiAuth.
     schemes = {
         name: scheme
         for name, scheme in document["components"]["securitySchemes"].items()
-        if name != "PartnerAuth"
+        if name not in {"PartnerAuth", "AssistantApiAuth"}
     }
     assert {
         name: (scheme["type"], scheme["in"], scheme["name"])

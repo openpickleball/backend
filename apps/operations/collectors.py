@@ -209,6 +209,7 @@ SECURITY_TITLES: Final = {
     Kind.PARTNER_TOKENS: "Refused partner tokens",
     Kind.TOKEN_EXCHANGES: "Failed token exchanges",
     Kind.EXCHANGE_CALLERS: "Token exchanges without the server's secret",
+    Kind.API_TOKENS: "Refused API tokens of AI assistants",
     Kind.OUTBOUND: "Refused outbound requests",
     Kind.ADMIN_VISITS: "Refused admin visits",
 }

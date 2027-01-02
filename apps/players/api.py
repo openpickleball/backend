@@ -120,6 +120,8 @@ from apps.matches.pagination import (
 )
 from apps.matches.player_matches import PlayerMatchOut, PlayerMatchPagination
 from apps.matches.schemas import with_match_details
+from apps.partners.assistant_auth import assistant_read_auth
+from apps.partners.throttles import AppOrAssistantThrottle
 from apps.players import pictures
 from apps.players.estimate import format_estimated_rating
 from apps.players.models import (
@@ -238,6 +240,8 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
     "/{code}/matches",
     response={200: list[PlayerMatchOut], 404: ErrorResponse},
     operation_id="list_player_matches",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 @paginate(PlayerMatchPagination)
 def list_player_matches(
@@ -309,7 +313,9 @@ class SearchThrottle(FixedWindowThrottle):
 
     Search's operation passes this throttle itself, which replaces the
     router's per-Account throttle, so a search never counts against the
-    Account's budget for other operations.
+    Account's budget for other operations. An AI assistant's searches have a
+    second instance, with counters of their own (#946, ADR 0192), so an
+    assistant never uses up the player's searches in the app.
     """
 
     windows: ClassVar[Windows] = (
@@ -647,7 +653,11 @@ def _shown_ratings(
     "/search",
     response={200: PlayerSearchOut, 429: ErrorResponse},
     operation_id="search_players",
-    throttle=SearchThrottle("player_search"),
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(
+        SearchThrottle("player_search"),
+        assistant_extra=SearchThrottle("assistant_search"),
+    ),
 )
 def search_players(
     request: HttpRequest, query: Query[PlayerSearchQuery]
@@ -707,6 +717,8 @@ def search_players(
     "/{code}",
     response={200: PlayerProfileOut, 404: ErrorResponse},
     operation_id="get_player",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 def get_player(
     request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
@@ -1094,6 +1106,8 @@ def get_my_player(request: HttpRequest) -> MyPlayerOut:
     "/player-code",
     response={200: MyPlayerCodeOut, 404: ErrorResponse},
     operation_id="get_my_player_code",
+    auth=assistant_read_auth,
+    throttle=AppOrAssistantThrottle(account_throttle),
 )
 @decorate_view(never_cache)
 def get_my_player_code(request: HttpRequest) -> MyPlayerCodeOut:

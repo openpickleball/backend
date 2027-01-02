@@ -327,6 +327,7 @@ REVIEWED_METRICS: Final = {
             "partner_tokens": "One total of all apps, never which one.",
             "exchange_callers": "One total, never who called or from where.",
             "token_exchanges": "One total of OPEN's own server, never whose token.",
+            "api_tokens": "One total, never whose token it was or where from.",
             "outbound": "One total, never the URL, its host, or who gave it.",
             "admin_visits": "One total, never the page or the Account.",
         }.items()

@@ -72,8 +72,9 @@ webhook events, and the rating card's /embed/v2/ addresses and \
 announced at least six months ahead, except a security or privacy fix \
 ([versioning and deprecation policy]({_VERSIONING})). The contract can be \
 stable while the ratings are not final: a change to the numbers is not a \
-change to the contract. The other operations serve the OPEN app and may \
-change without notice; their tags say so.
+change to the contract. The other operations serve the OPEN app, and a few \
+of them OPEN's own MCP server too, and may change without notice; their tags \
+say so.
 
 **Try it out** sends only GET requests on api.openpb.org, since every \
 request reaches real records, so the POST rating lookup and every write \

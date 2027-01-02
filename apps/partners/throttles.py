@@ -110,7 +110,7 @@ class AppOrAssistantThrottle(BaseThrottle):
         assistant_extra: FixedWindowThrottle | None = None,
     ) -> None:
         self.app = app
-        self.assistant = (
+        self.assistant: tuple[FixedWindowThrottle, ...] = (
             (assistant_read_throttle,)
             if assistant_extra is None
             else (assistant_read_throttle, assistant_extra)

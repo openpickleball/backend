@@ -189,7 +189,7 @@ def _declared_scopes(scopes: Iterable[Scope | str]) -> tuple[Scope, ...]:
     return tuple(dict.fromkeys(declared))
 
 
-def _bearer_token(request: HttpRequest) -> str | None:
+def bearer_token(request: HttpRequest) -> str | None:
     """The token in the ``Authorization`` header, or None without one.
 
     None when the header is absent or names another scheme. A Bearer
@@ -255,7 +255,7 @@ class PartnerAuth(HttpOAuth2):
         self.alternatives = alternatives
 
     def __call__(self, request: HttpRequest) -> Any | None:
-        token = _bearer_token(request)
+        token = bearer_token(request)
         if token is None:
             # No token is no refused token, so it is not counted.
             self._challenge(request, None)
