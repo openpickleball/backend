@@ -14,8 +14,7 @@ def hold_active_account(account_id: int) -> bool:
     rows. ``FOR KEY SHARE`` conflicts only with ``FOR UPDATE`` (deletion,
     ``create_player``, the MFA views, a password reset at its passkey step,
     a player removing a linked app, a change of a password or a first
-    two-factor method on an Account with an AI assistant (#944), and a
-    change of the unique login address). Accepting an invite relies on that wait: it holds the
+    two-factor method (#944), and a change of the unique login address). Accepting an invite relies on that wait: it holds the
     sender here, then reads whether the sender still has MFA. Django has no
     share modes, so this is raw SQL.
     """

@@ -155,20 +155,21 @@ def test_a_token_request_waits_for_a_change_and_is_refused(
 
 
 @pytest.mark.parametrize("grant", ["code", "refresh"])
-def test_a_token_request_between_the_look_and_the_lock_is_ended(
+def test_a_token_request_before_the_ending_locks_is_ended(
     monkeypatch: pytest.MonkeyPatch, grant: str
 ) -> None:
-    """It commits after the change saw what there was, before it holds the
-    Account ``FOR UPDATE``: the change reads again under the lock."""
+    """It commits after the change began, before the ending holds the Account
+    ``FOR UPDATE``: the ending looks only then."""
     account = UserFactory.create()
     application = assistant_application()
     request = Other(_token_request(grant, application, account))
-    _run_inside(
-        monkeypatch,
-        linked_apps,
-        "_assistants_with_rows",
-        lambda: request.start(waits=False),
-    )
+    lock = linked_apps._lock_account
+
+    def request_then_lock(account_id: Any) -> bool:
+        request.start(waits=False)
+        return lock(account_id)
+
+    monkeypatch.setattr(linked_apps, "_lock_account", request_then_lock)
 
     _change_password(account)
 

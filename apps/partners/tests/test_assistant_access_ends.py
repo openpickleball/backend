@@ -294,7 +294,8 @@ def test_nothing_left_to_end_records_nothing() -> None:
     assert len(_ended()) == 1
 
 
-def test_an_account_with_no_assistant_takes_one_query_and_no_lock() -> None:
+def test_an_account_with_no_assistant_is_locked_before_the_look() -> None:
+    """A first assistant could be allowed while the change runs."""
     account = UserFactory.create()
     _held(linking_application(), account)
 
@@ -303,8 +304,10 @@ def test_an_account_with_no_assistant_takes_one_query_and_no_lock() -> None:
             account.pk, SignInMethodChange.PASSWORD_CHANGED
         )
 
-    assert len(queries) == 1
-    assert "FOR " not in queries[0]["sql"]
+    first, *rest = [query["sql"] for query in queries]
+    assert first.endswith("FOR UPDATE")
+    assert not any("FOR " in sql for sql in rest)
+    assert _ended() == []
 
 
 # Together with the change, or not at all.

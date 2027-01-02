@@ -66,7 +66,15 @@ The ending takes the same locks, the applications in primary key order. It
 must take the Account ``FOR UPDATE`` itself: the password views hold it only
 ``FOR NO KEY UPDATE``, which does not wait for the ``FOR KEY SHARE`` of an
 exchange, a refresh, or an approval, so one could store new tokens after the
-ending read them.
+ending read them. It does so whatever the Account holds: a first assistant
+could be allowed while the change runs.
+
+One known cycle is left. Staff who set a moderator's password hold their own
+Account too, and ``apps.players.underage.remove_underage_player`` holds the
+moderator before it locks the Player's Account. When that moderator tries, at
+that moment, to remove those staff's own Player, which is always refused, the
+database may end one of the two. That request fails whole and can be sent
+again, so no access outlives a change that committed.
 """
 
 from dataclasses import dataclass
@@ -420,8 +428,8 @@ def _assistants_with_rows(account_id: Any) -> list[int]:
     """The AI assistants that hold a token, a code, a consent, or a request
     of the Account, in primary key order.
 
-    One statement, so one snapshot: an exchange that commits meanwhile turns
-    a code into tokens, and two statements could miss both."""
+    Call it under the Account ``FOR UPDATE``, so none of them can gain one
+    meanwhile."""
     holders: list[tuple[Any, str]] = [
         (get_access_token_model(), "user_id"),
         (get_refresh_token_model(), "user_id"),
@@ -443,13 +451,11 @@ def _assistants_with_rows(account_id: Any) -> list[int]:
 def end_assistant_access(account_id: int, change: SignInMethodChange) -> None:
     """End every AI assistant's access to the Account (#944, ADR 0191).
 
-    Call it in the transaction of ``change``. Locks nothing for an Account
-    with no assistant. See the module docstring."""
-    if not _assistants_with_rows(account_id):
-        return
+    Call it in the transaction of ``change``. Locks the Account before it
+    looks, also when there turns out to be no assistant. See the module
+    docstring."""
     _lock_account(account_id)
     player_id = _player_id(account_id)
-    # Read again: what committed while this waited for the lock is here too.
     for application_id in _assistants_with_rows(account_id):
         if not _hold_application(application_id):
             continue

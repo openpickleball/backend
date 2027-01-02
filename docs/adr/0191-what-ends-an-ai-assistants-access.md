@@ -29,7 +29,7 @@ A linked app was removed by its client id. An assistant's client id can be a web
 - A second two-factor method ends nothing, and neither does removing one.
 - It ends what a removal ends: access tokens, refresh tokens, codes not yet exchanged, the consent, and waiting requests. Platforms keep their access.
 - It happens in the transaction of the change, through the signal of [ADR 0182](0182-email-players-when-their-sign-in-methods-change.md). When the ending fails, the change fails too.
-- It locks the Account `FOR UPDATE`. An exchange, a refresh, or an approval that runs at the same time finishes before it and is ended, or waits for it and is refused. An Account with nothing from an assistant takes no new lock.
+- It locks the Account `FOR UPDATE`. An exchange, a refresh, or an approval that runs at the same time finishes before it and is ended, or waits for it and is refused. It does so for every Account, also one with nothing from an assistant: the player could allow a first one while the change runs.
 - Each assistant that held something gets one Audit Event, `oauth_link.end`, with no actor and the name of the change.
 - `manage.py changepassword` ends nothing, because it sends no signal (ADR 0182). Staff use the admin's password page.
 
@@ -52,6 +52,7 @@ A linked app was removed by its client id. An assistant's client id can be a web
 
 - A player connects each assistant again at least every 90 days, and after each change of password.
 - After a deploy, a refresh token that an assistant got before it has no connection and is refused. No assistant is approved yet.
+- One rare deadlock is known. It needs staff to set a moderator's password at the moment that moderator tries to remove those staff's own Player as under 13, which is always refused. The database may end one of the two requests. That request fails whole and can be sent again, and it never leaves access behind.
 - The id depends on `SECRET_KEY`. After a new key the ids change, and the page loads the new ones with the list.
 
 ## Alternatives considered
