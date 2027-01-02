@@ -22,8 +22,8 @@ from apps.partners.models import (
     McpServerSecret,
     PartnerApplication,
 )
+from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.partners.tests.exchange_flow import (
-    RESOURCE,
     player_account,
     player_token,
 )
@@ -126,8 +126,8 @@ def test_each_exchange_gives_another_token(secret: McpServerSecret) -> None:
         ["https://MCP.openpb.org/mcp"],
         ["https://mcp.openpb.org"],
         ["https://api.openpb.org"],
-        [RESOURCE, "https://api.openpb.org"],
-        [RESOURCE, RESOURCE],
+        [ASSISTANT_RESOURCE, "https://api.openpb.org"],
+        [ASSISTANT_RESOURCE, ASSISTANT_RESOURCE],
     ],
 )
 def test_a_token_for_anything_but_this_server_is_refused(
@@ -192,7 +192,11 @@ def test_a_token_of_an_assistant_that_lost_an_approval_is_refused(
 
 
 def test_a_platforms_token_is_refused(secret: McpServerSecret) -> None:
-    _refused(player_token(linking_application())[0], secret)
+    """Also one that holds what no real sign-in gives it, an assistant's scope
+    and resource together: the kind of application decides by itself."""
+    raw, stored = player_token(linking_application())
+    assert (stored.scope, stored.resource) == ("players:read", [ASSISTANT_RESOURCE])
+    _refused(raw, secret)
 
 
 def test_a_token_with_no_account_or_no_application_is_refused(

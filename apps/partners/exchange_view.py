@@ -66,7 +66,6 @@ EXCHANGE_GRANT: Final = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN_TYPE: Final = "urn:ietf:params:oauth:token-type:access_token"  # noqa: S105 - a type's name
 _FORM: Final = "application/x-www-form-urlencoded"
 _PARAMETERS: Final = ("grant_type", "subject_token", "subject_token_type")
-_ACCOUNT_ATTRIBUTE: Final = "open_exchange_account"
 
 
 class TokenExchangeClientThrottle(FixedWindowThrottle):
@@ -84,10 +83,8 @@ class TokenExchangeClientThrottle(FixedWindowThrottle):
 
 
 class TokenExchangeThrottle(FixedWindowThrottle):
-    """Good tokens, by the player's Account."""
-
-    def bucket(self, request: HttpRequest) -> str | None:
-        return str(getattr(request, _ACCOUNT_ATTRIBUTE))
+    """Good tokens, by the player's Account, which the view gives
+    ``allow_bucket``."""
 
     def limits(self) -> Windows:
         return (
@@ -216,8 +213,7 @@ class TokenExchangeView(View):
             return _malformed()
 
         def count(account_id: int) -> None:
-            setattr(request, _ACCOUNT_ATTRIBUTE, account_id)
-            if not player_throttle.allow_request(request):
+            if not player_throttle.allow_bucket(str(account_id)):
                 raise _OverLimit
 
         try:

@@ -52,7 +52,9 @@ to twice a limit across a window edge. Accepted.
 - ``AssistantPlayerThrottle`` and ``AssistantThrottle``
   (``apps.partners.throttles``, #943) limit an AI assistant at the token
   endpoint: each of its players, and all of them together. Their caller
-  gives the bucket (``allow_bucket``), not the request.
+  gives the bucket (``allow_bucket``), not the request. So does that of
+  ``TokenExchangeThrottle`` (``apps.partners.exchange_view``, #945), which
+  limits the MCP server's token exchanges for each player.
 
 Rates are read from settings on every request, so ``override_settings``
 and a changed environment take effect at once.

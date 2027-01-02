@@ -18,6 +18,7 @@ from oauth2_provider.models import (
 )
 
 from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.partners.tests.factories import assistant_application
 from apps.players.tests.factories import PlayerFactory
 
@@ -28,7 +29,6 @@ AccessToken = get_access_token_model()
 RefreshToken = get_refresh_token_model()
 
 EXCHANGE_URL: Final = "/oauth/exchange/"
-RESOURCE: Final = "https://mcp.openpb.org/mcp"
 EXCHANGE_GRANT: Final = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN_TYPE: Final = "urn:ietf:params:oauth:token-type:access_token"
 
@@ -51,19 +51,23 @@ def player_token(
     """A raw player's token for the MCP server, and its stored row."""
     application = application or assistant_application()
     account = account or player_account()
+    carried = [ASSISTANT_RESOURCE] if resource is None else resource
     raw = secrets.token_urlsafe(32)
     token = AccessToken(
         application=application,
         user=account,
         scope=scope,
-        resource=[RESOURCE] if resource is None else resource,
+        resource=carried,
         expires=timezone.now() + expires_in,
     )
     set_token_value(token, raw)
     token.save()
     if with_refresh:
         refresh_token = RefreshToken(
-            application=application, user=account, access_token=token
+            application=application,
+            user=account,
+            access_token=token,
+            resource=carried,
         )
         set_token_value(refresh_token, secrets.token_urlsafe(32))
         refresh_token.save()

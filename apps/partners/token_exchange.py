@@ -48,12 +48,10 @@ from apps.accounts.mfa import mfa_status
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.partners.models import API_TOKEN_SECONDS, AssistantApiToken, McpServerSecret
-from apps.partners.oauth import _assistant_client, _stored
-from apps.partners.scopes import Scope
+from apps.partners.oauth import _assistant_client, _is_assistant_scope, _stored
+from apps.partners.scopes import ASSISTANT_RESOURCE
 from apps.players.sharing import shared_with_partners
 
-# The one resource (RFC 8707) a player's token for the MCP server names.
-MCP_RESOURCE: Final = "https://mcp.openpb.org/mcp"
 # The most rows one transaction of the daily cleanup deletes.
 CLEANUP_BATCH: Final = 1000
 # How long the secret before still works after a rotation: time to deploy
@@ -133,8 +131,8 @@ def _allowed(token: Any) -> bool:
         return False
     player = getattr(account, "player", None)
     return (
-        token.scope.split() == [Scope.PLAYERS_READ.value]
-        and token.resource == [MCP_RESOURCE]
+        _is_assistant_scope(token.scope)
+        and token.resource == [ASSISTANT_RESOURCE]
         and _assistant_client(application)
         and player is not None
         and shared_with_partners(player)

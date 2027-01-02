@@ -33,8 +33,6 @@ from apps.partners.models import (
 from apps.partners.oauth import _stored
 from apps.partners.tests.assistant_flow import REVOKE_URL, post, refresh, stored_tokens
 from apps.partners.tests.exchange_flow import (
-    RESOURCE,
-    AccessToken,
     RefreshToken,
     player_account,
 )
@@ -70,7 +68,6 @@ class World:
         self.raw, self.raw_refresh = stored_tokens(
             self.application, account=self.account
         )
-        AccessToken.objects.update(resource=[RESOURCE])
         found = live_secret(rotate_secret().raw)
         assert found is not None
         self.secret: McpServerSecret = found
