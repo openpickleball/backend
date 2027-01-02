@@ -52,7 +52,7 @@ A linked app was removed by its client id. An assistant's client id can be a web
 
 - A player connects each assistant again at least every 90 days, and after each change of password.
 - After a deploy, a refresh token that an assistant got before it has no connection and is refused. No assistant is approved yet.
-- One rare deadlock is known. It needs staff to set a moderator's password at the moment that moderator tries to remove those staff's own Player as under 13, which is always refused. The database may end one of the two requests. That request fails whole and can be sent again, and it never leaves access behind.
+- A few rare deadlocks are known, and each needs staff to act at the moment an account's access ends. In one, staff set a moderator's password while that moderator tries to remove those staff's own Player as under 13, which is always refused. In the other, a moderator suspends, revokes, or withdraws the linking of an assistant that is connected to the moderator's own account, or revokes its tokens in the admin, while their own password or two-factor changes. The database may end one of the two requests. That request fails whole and can be sent again, and it never leaves access behind. If a suspension shows an error, send it again.
 - The id depends on `SECRET_KEY`. After a new key the ids change, and the page loads the new ones with the list.
 
 ## Alternatives considered

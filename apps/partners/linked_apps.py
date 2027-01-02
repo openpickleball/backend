@@ -69,12 +69,18 @@ exchange, a refresh, or an approval, so one could store new tokens after the
 ending read them. It does so whatever the Account holds: a first assistant
 could be allowed while the change runs.
 
-One known cycle is left. Staff who set a moderator's password hold their own
-Account too, and ``apps.players.underage.remove_underage_player`` holds the
-moderator before it locks the Player's Account. When that moderator tries, at
-that moment, to remove those staff's own Player, which is always refused, the
-database may end one of the two. That request fails whole and can be sent
-again, so no access outlives a change that committed.
+Some rare cycles are left, and each needs staff to act at the moment an
+Account's access ends:
+
+- Staff set a moderator's password, and so hold their own Account too, while
+  that moderator tries to remove those staff's own Player
+  (``apps.players.underage.remove_underage_player``, always refused).
+- A moderator suspends, revokes, or withdraws the linking of an assistant
+  connected to their own Account, or revokes its tokens in the admin. The
+  Audit Event needs the moderator's Account at commit.
+
+The database may end one of the two requests. That request fails whole and can
+be sent again, so no access outlives a change that committed.
 """
 
 from dataclasses import dataclass
