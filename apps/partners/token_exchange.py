@@ -14,14 +14,18 @@ its own:
   ``find_api_token`` checks that one again by the same rule (``_allowed``),
   and that the server's secret still works, each time. So whatever ends one
   of them ends the API token at once: the player removing the assistant, a
-  refresh, a suspension, Account deletion, or ``revoke_secrets``.
+  change of password, a first two-factor method, the end of the connection's
+  90 days (#944, ADR 0191), a refresh, a suspension, Account deletion, or
+  ``revoke_secrets``.
 
 **Races.** ``exchange`` locks the Account ``FOR KEY SHARE``, then the
 application ``FOR KEY SHARE``, then the player's token ``FOR UPDATE``, the
 order of a refresh (``apps.partners.oauth``), and decides on what it reads
-after that. A removal, suspension, or deletion that commits first is seen
-here. One that comes later ends the player's token, and the API token with
-it.
+after that. A removal, suspension, deletion, or change of password that
+commits first is seen here. One that comes later ends the player's token, and
+the API token with it. None asks for the Account or the application ``FOR
+UPDATE`` while it holds that token, so none waits for an exchange that waits
+for it.
 
 Raw tokens and secrets are never stored, logged, or put in an exception. A
 hash here is one SHA-256: each value is 256 random bits, so a slow password

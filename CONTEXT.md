@@ -129,7 +129,7 @@ A Partner Application that is an AI assistant a player connects to OPEN (ADR 018
 _Avoid_: bot, agent, AI app.
 
 **Assistant API Token**:
-What OPEN's MCP server gets for a player's token, so that it can read OPEN as that player (ADR 0189). It lives 60 seconds at most and ends with the player's token it came from, or with the MCP Server Secret that was used. An Assistant never sees it, and no operation accepts it yet. Backend: `partners.AssistantApiToken`.
+What OPEN's MCP server gets for a player's token, so that it can read OPEN as that player (ADR 0189). It lives 60 seconds at most and ends with the player's token it came from, so also when the password changes or the **Assistant Connection** ends, or with the MCP Server Secret that was used. An Assistant never sees it, and no operation accepts it yet. Backend: `partners.AssistantApiToken`.
 _Avoid_: access token (that is the player's token, which the Assistant holds), session.
 
 **MCP Server Secret**:

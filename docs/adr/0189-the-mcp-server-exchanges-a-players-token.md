@@ -28,10 +28,11 @@ An AI assistant holds a player's token that is good for OPEN's MCP server only. 
 
 - The link to the player's token has no constraint in the database. With one, deleting a player's token could fail because an exchange added a row at the same moment, and a removal must never fail for that. A row that is left over is dead, and the daily cleanup deletes it.
 - A refresh ends the assistant's old token, and its API tokens with it. The server then gets the 401 that makes the assistant send its new one.
+- A change of password and a first two-factor method delete the player's token, and no player's token outlives the 90 days of its connection ([ADR 0191](0191-what-ends-an-ai-assistants-access.md)). Neither needs a rule of its own here.
 
-**It cannot race a removal.** The exchange locks the Account, then the application, then the player's token, and reads each again. That is the order a refresh uses. Whichever commits first, no working token is left after the end.
+**It cannot race a removal or a change of password.** The exchange locks the Account, then the application, then the player's token, and reads each again. That is the order a refresh uses, and the order of ADR 0191. Whichever commits first, no working token is left after the end.
 
-**The holds of the app apply.** An Account that has to set up two-factor, or to accept new agreements, gets 403 `interaction_required`, with a sentence that the server can show the player. An Account that has two-factor passes: a token has no session to check, and turning two-factor on ends older connections (#944).
+**The holds of the app apply.** An Account that has to set up two-factor, or to accept new agreements, gets 403 `interaction_required`, with a sentence that the server can show the player. An Account that has two-factor passes: a token has no session to check, and turning two-factor on ends older connections (#944, ADR 0191).
 
 **Limits.** All are counted in Valkey, apart from the other OAuth endpoints.
 
