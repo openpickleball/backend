@@ -25,6 +25,7 @@ from apps.partners.tests.assistant_flow import (
     SCOPE,
     AccessToken,
     exchange,
+    live_tokens,
     post,
     refresh,
     stored_code,
@@ -125,11 +126,13 @@ def test_the_document_is_exactly_this() -> None:
         "issuer": "http://testserver",
         "authorization_endpoint": "http://testserver/oauth/authorize/",
         "token_endpoint": "http://testserver/oauth/token/",
+        "revocation_endpoint": "http://testserver/oauth/revoke_token/",
         "scopes_supported": ["players:read"],
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "token_endpoint_auth_methods_supported": ["none"],
+        "revocation_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": ["S256"],
         "client_id_metadata_document_supported": True,
         "authorization_response_iss_parameter_supported": True,
@@ -210,6 +213,9 @@ def test_on_the_players_host_the_issuer_is_the_production_origin() -> None:
         "https://app.openpb.org/oauth/authorize/"
     )
     assert document["token_endpoint"] == "https://app.openpb.org/oauth/token/"
+    assert document["revocation_endpoint"] == (
+        "https://app.openpb.org/oauth/revoke_token/"
+    )
 
     browser = Client(headers={"Host": APP_HOST, "X-Forwarded-Proto": "https"})
     browser.force_login(PlayerFactory.create().account)
@@ -365,6 +371,32 @@ def test_it_names_exactly_the_client_authentication_that_works() -> None:
     accepted = [method for method in methods if signs_in(method)]
 
     assert accepted == _document()["token_endpoint_auth_methods_supported"]
+
+
+def test_it_names_exactly_the_client_authentication_that_revokes() -> None:
+    def revokes(method: str) -> bool:
+        application = assistant_application()
+        _, raw = stored_tokens(application)
+        extra: dict[str, Any] = {
+            "none": {},
+            "client_secret_basic": {
+                "authorization": basic_auth(application.client_id, LINKING_SECRET)
+            },
+            "client_secret_post": {"client_secret": LINKING_SECRET},
+        }[method]
+        response = post(
+            application, _document()["revocation_endpoint"], token=raw, **extra
+        )
+        assert response.status_code in (200, 401), response.content
+        # The refresh token ends its access token too, or neither ends.
+        left = live_tokens(application)
+        assert left in (0, 2)
+        return left == 0
+
+    methods = ("none", "client_secret_basic", "client_secret_post")
+    accepted = [method for method in methods if revokes(method)]
+
+    assert accepted == _document()["revocation_endpoint_auth_methods_supported"]
 
 
 def test_the_answer_comes_in_the_query() -> None:

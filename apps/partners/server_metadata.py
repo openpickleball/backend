@@ -38,16 +38,19 @@ from apps.partners.scopes import ASSISTANT_SCOPES
 def _metadata(issuer: str) -> dict[str, str | bool | list[str]]:
     """The document for ``issuer``. Lists whose RFC 8414 default is
     something OPEN refuses (``implicit``, ``fragment``, and
-    ``client_secret_basic``) are always written out."""
+    ``client_secret_basic``, twice) are always written out."""
     return {
         "issuer": issuer,
         "authorization_endpoint": f"{issuer}{reverse('oauth2_provider:authorize')}",
         "token_endpoint": f"{issuer}{reverse('oauth2_provider:token')}",
+        # An assistant ends its own tokens here, with no secret (#944).
+        "revocation_endpoint": f"{issuer}{reverse('oauth2_provider:revoke-token')}",
         "scopes_supported": sorted(ASSISTANT_SCOPES),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
         "grant_types_supported": sorted(PLAYER_GRANTS),
         "token_endpoint_auth_methods_supported": ["none"],
+        "revocation_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": [LINK_REQUEST_PKCE_METHOD],
         # Only addresses a moderator reviewed (ADR 0188).
         "client_id_metadata_document_supported": True,

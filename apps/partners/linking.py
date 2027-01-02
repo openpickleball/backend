@@ -95,6 +95,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.partners import assistant_connections
 from apps.partners.models import (
     LINK_REQUEST_PKCE_METHOD,
     LinkConsent,
@@ -235,6 +236,16 @@ def live_link_request(
 def delete_expired_link_requests() -> None:
     """Delete every expired request (the daily token sweep)."""
     LinkRequest.objects.filter(expires_at__lte=timezone.now()).delete()
+
+
+def delete_ended_assistant_consents() -> None:
+    """Delete every consent for an AI assistant whose connection ended (the
+    daily token sweep, #944). Each approval writes ``granted_at`` again, and
+    it never lets a later request through, so nothing relies on an old one."""
+    LinkConsent.objects.filter(
+        application__is_assistant=True,
+        granted_at__lte=timezone.now() - assistant_connections.CONNECTION_LIFETIME,
+    ).delete()
 
 
 def issuer(request: HttpRequest) -> str:
