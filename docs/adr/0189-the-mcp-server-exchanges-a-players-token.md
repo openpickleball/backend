@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2027-01-01
+- Amended by: [ADR 0192](0192-reads-of-an-ai-assistant.md) (#946: seven reads take the API token)
 - Amends: [ADR 0159](0159-mcp-server-access-home-and-license.md) (section 3: what it left open about the exchange) and [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md) (a fourth endpoint under `/oauth/`, with limits of its own)
 
 This answers issue #945. [ADR 0159](0159-mcp-server-access-home-and-license.md), section 3, fixed the rules of the exchange. This record holds the details, and the choices that record left open.
@@ -67,7 +68,7 @@ The answers hold `reason`, not `code`, because all staff see the codes of `/oaut
 
 ## Consequences
 
-- No operation accepts the API token yet. #946 adds the list. No server has a secret until somebody makes one, so the endpoint refuses everyone.
+- Seven reads accept the API token ([ADR 0192](0192-reads-of-an-ai-assistant.md)), and nothing else does. No server has a secret until somebody makes one, so the endpoint refuses everyone.
 - Each request to the MCP server costs one exchange: a few reads, three locks, and one new row. Rows stay until the daily cleanup, or until the player's token is deleted.
 - Two exchanges for one player wait for each other for a moment.
 - The sign-in puts the server's address on each token of an assistant ([ADR 0188](0188-sign-in-rules-for-ai-assistants.md)). The sign-in and the exchange compare it with the same constant.

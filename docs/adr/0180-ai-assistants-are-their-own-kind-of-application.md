@@ -4,6 +4,7 @@
 - Date: 2026-12-31
 - Amends: [ADR 0067](0067-partner-bearer-authentication.md) (partner operations refuse an assistant's token), [ADR 0115](0115-log-in-with-open.md) (public clients are refused, except an approved assistant), [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md) (the token endpoint takes an approved assistant with no client secret), and [ADR 0064](0064-organizer-and-application-vetting.md) (an assistant is approved with no Scope Set)
 - Updated: 2027-01-01 (#943 built the `resource` and `state` checks, asking every time, and metadata documents, [ADR 0188](0188-sign-in-rules-for-ai-assistants.md). #944 built the email at each connection and what else ends one, [ADR 0191](0191-what-ends-an-ai-assistants-access.md))
+- Updated: 2027-01-02 (#946 built the reads for a player's assistant, [ADR 0192](0192-reads-of-an-ai-assistant.md). The assistant's own token still works on no operation)
 
 This answers issue #942. It builds three parts of [ADR 0159](0159-mcp-server-access-home-and-license.md), which the project owner accepted: the kind of application (section 2), its scope (section 3), and signing in with no client secret (section 1, without its other new rules), and records the details that record left open.
 

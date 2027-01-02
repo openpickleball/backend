@@ -10,6 +10,7 @@
 - Amended by: issue #384, 2026-12-27 (search by region and city, with no name needed, in pages, with its own daily limit, by the project owner's decision; see "Amendment: searching by place")
 - Amended by: [ADR 0173](0173-players-join-clubs.md) (#884: a Club's member list also finds players by name, among the Club's members, with the same matching and limits and the same `search_visibility` rule)
 - Amended by: [ADR 0175](0175-a-club-ranks-its-members.md) (#886: leaving search also takes the player out of the rankings of their Clubs, as it does out of the member lists; the other rankings still follow their own settings)
+- Amended by: [ADR 0192](0192-reads-of-an-ai-assistant.md) (#946: an AI assistant can search for its player, with the same limits in counters of their own)
 
 ## Context
 
