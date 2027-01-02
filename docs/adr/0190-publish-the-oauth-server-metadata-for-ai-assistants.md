@@ -33,6 +33,7 @@ The document names an `issuer`. Every sign-in answer carries the same value as `
 - A change to what an assistant may do has to change the document too. The tests fail otherwise.
 - A maintainer adds the route to the live app by hand, once the release with the document is live ([Releases and deploys](../deployment.md#releases-and-deploys)). Until then the path answers with the PWA's page.
 - The document says that metadata documents are supported, but only addresses a moderator reviewed work. Any other gets the same error page as an unknown client.
+- A local server or the sandbox, called directly on its own port, answers 404. `FRONTEND_URL` is the web app's address there, such as `http://localhost:5173`. The document is served through a proxy on that address that passes this path and keeps the `Host` header. The web app's development server does that for `/oauth/`, but does not pass this path yet.
 
 ## Alternatives considered
 

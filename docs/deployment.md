@@ -76,9 +76,9 @@ The app answers on two hosts (ADR 0061, ADR 0063):
 | Host | Paths that reach Django | Who uses it |
 | --- | --- | --- |
 | `api.openpb.org` (primary) | every path, the admin at `ADMIN_URL` included | partners, staff |
-| `app.openpb.org` (alias) | `/api/`, `/_allauth/`, and `/oauth/` only | the PWA, same-origin |
+| `app.openpb.org` (alias) | `/api/`, `/_allauth/`, `/oauth/`, and the one path `/.well-known/oauth-authorization-server` (ADR 0190) | the PWA, same-origin, and AI assistants |
 
-Every other path on `app.openpb.org` goes to the PWA's static site, `app`, through its catch-all rule `/`, listed after the three Django rules. Each ingress rule names its host and keeps its path prefix. App Platform does not document the order it tries rules in, so on each host no rule comes after a shorter prefix of it, and first match and longest prefix give the same result. The admin is on `api.openpb.org` only. No rule routes the app's `ondigitalocean.app` host, and `DJANGO_ALLOWED_HOSTS` leaves it out, so Django refuses it (400) if a request there ever reaches it; App Platform's health probes go straight to the container and still pass. `CSRF_TRUSTED_ORIGINS` stays empty: listing either host would let its pages pass the origin check on the other. Adding a host means changing `domains`, `ingress`, and `DJANGO_ALLOWED_HOSTS` together; `config/tests/test_app_spec.py` checks that they agree.
+Every other path on `app.openpb.org` goes to the PWA's static site, `app`, through its catch-all rule `/`, listed after the four Django rules. That includes every other path under `/.well-known/`: the rule for the one path there is `exact`, not a prefix. Each ingress rule names its host and keeps the path as it is. App Platform does not document the order it tries rules in, so on each host no rule comes after a shorter prefix of it, and first match and longest prefix give the same result. The admin is on `api.openpb.org` only. No rule routes the app's `ondigitalocean.app` host, and `DJANGO_ALLOWED_HOSTS` leaves it out, so Django refuses it (400) if a request there ever reaches it; App Platform's health probes go straight to the container and still pass. `CSRF_TRUSTED_ORIGINS` stays empty: listing either host would let its pages pass the origin check on the other. Adding a host means changing `domains`, `ingress`, and `DJANGO_ALLOWED_HOSTS` together; `config/tests/test_app_spec.py` checks that they agree.
 
 DNS for `openpb.org` is not on DigitalOcean, so the spec sets no `zone`. At the DNS provider, each host is a CNAME to the app's `ondigitalocean.app` host, with the provider's proxy off (DNS only), so App Platform can issue the certificate and `do-connecting-ip` carries the player's IP. App Platform shows the host to point at under the app's Settings, Domains, once the app exists (#62).
 
@@ -136,6 +136,10 @@ uv run python scripts/deploy_image.py pin --digest sha256:<digest> --output "$wo
 doctl apps update <app-id> --spec "$work/pinned.json" --update-sources
 rm -rf "$work"
 ```
+
+- **The route for AI assistants** (#947, ADR 0190) is such a spec change, made once. Wait until the release that has the document is live, then add the rule with the path `exact: /.well-known/oauth-authorization-server` from `.do/production.yaml` to the live spec, before the `/` rule of `app.openpb.org`. Then check:
+  - `curl -s https://app.openpb.org/.well-known/oauth-authorization-server` gives JSON whose `issuer` is `https://app.openpb.org`. An HTML answer means the PWA still has the path, or App Platform's edge still holds the old page, which it may for up to a day.
+  - `https://app.openpb.org/.well-known/security.txt` and `https://app.openpb.org/` still come from the PWA.
 
 - **Creating the app** (#62) is the one time the repository spec is applied, pinned to the digest of the first image Publish image pushed. After the commands below, set the secret values and `region` (see [Before the first deploy](#before-the-first-deploy)). The deployment the create starts fails until the secret values are set, and setting them starts a new one. Applying `.do/production.yaml` unpinned fails its deploy, because no `main` tag exists.
 

@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-27
+- Updated: 2027-01-01 (#947: one more path on `app.openpb.org`, exactly `/.well-known/oauth-authorization-server`, goes to `web`, [ADR 0190](0190-publish-the-oauth-server-metadata-for-ai-assistants.md))
 
 This carries out the hosting part of [ADR 0061](0061-pwa-and-subdomain-layout.md) and makes the choice it left to issue #183: whether the admin is reachable on `app.openpb.org`, `api.openpb.org`, both, or neither. ADR 0061 also listed `CSRF_TRUSTED_ORIGINS` as #183's work; this record leaves it empty, for the reason below.
 
