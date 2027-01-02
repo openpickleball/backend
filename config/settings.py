@@ -2128,7 +2128,8 @@ CLUB_INVITE_DAYS = _days("CLUB_INVITE_DAYS", 7)
 # API throttling (#34, ADR 0030)
 
 # Requests per Account to every first-party operation that needs sign-in,
-# except player search, which has its own fixed limits (ADR 0018).
+# except those with limits of their own, such as player search (ADR 0018).
+# An AI assistant's requests do not count here (API_ASSISTANT_THROTTLE_*).
 API_ACCOUNT_THROTTLE_PER_MINUTE = _rate("API_ACCOUNT_THROTTLE_PER_MINUTE", 120)
 API_ACCOUNT_THROTTLE_PER_DAY = _rate("API_ACCOUNT_THROTTLE_PER_DAY", 10_000)
 # Requests per client IP to public operations (the rating status).

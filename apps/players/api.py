@@ -30,6 +30,10 @@ A search by name only needs at least three characters and lists at most
 ``SEARCH_MAX_LIMIT`` players; those and a per-Account throttle
 (``SearchThrottle``) keep it from listing every player.
 
+An AI assistant may call the match history, search, the profile, and the own
+OPEN Code for its player, with an API token (issue #946, ADR 0192). It gets
+the same answers, and its requests count apart.
+
 A search may name a region, and a city in it, instead of or with ``q``
 (issue #384, ADR 0018 as amended). It matches the stored text as the area
 rankings do (ADR 0074), and only a player who is in search and shows their

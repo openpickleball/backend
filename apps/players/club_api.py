@@ -6,7 +6,8 @@ ADR 0173), through ``apps.players.memberships``.
   past the limit.
 - ``DELETE /clubs/{code}/membership`` (``leave_club``): 204 for every
   well-formed code, so a repeat is safe and the answer tells nothing.
-- ``GET /me/clubs`` (``list_my_memberships``): the player's own Clubs.
+- ``GET /me/clubs`` (``list_my_memberships``): the player's own Clubs. The
+  player's AI assistant may read it too (#946, ADR 0192).
 - ``GET /clubs/{code}/members`` (``list_club_members``): a Club's visible
   members, for any signed-in Account, with a search by name. It shares
   ``club_members_throttle`` with the Club's ranking (``list_club_rankings``,

@@ -154,6 +154,14 @@ def test_an_assistant_has_100_searches_a_day_with_a_region(clock: list[float]) -
     assert signed_in(account).get(BY_PLACE).status_code == 200
 
 
+@override_settings(API_ASSISTANT_THROTTLE_PER_MINUTE=32)
+def test_a_search_over_its_own_limit_still_counts_as_a_read() -> None:
+    raw = api_token()
+    assert _statuses(BY_NAME, raw, 30) == [200] * 30
+    assert _statuses(BY_NAME, raw, 1) == [429]
+    assert _statuses(MY_CODE, raw, 2) == [200, 429]
+
+
 @override_settings(API_ASSISTANT_THROTTLE_PER_MINUTE=2)
 def test_two_assistants_of_one_player_share_the_limit() -> None:
     account = player_account()

@@ -22,6 +22,7 @@ from django.db import connection
 from django.http import HttpRequest
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 from ninja import NinjaAPI
 
 from apps.partners.assistant_auth import (
@@ -68,19 +69,41 @@ def _clear_cache() -> Iterator[None]:
     cache.clear()
 
 
-def _status(method: str, path: str, raw: str | None) -> tuple[int, str | None]:
-    """A request's status and where it sends the caller. No limit that
-    another request used up decides it."""
+# What an answer makes new for each request: a CSRF token, a CSP nonce, a
+# passkey challenge, and the session that holds that challenge.
+NEW_EACH_TIME = re.compile(
+    rb'(name="csrfmiddlewaretoken" value=|data-csrf-token=|nonce='
+    rb'|"challenge": |"session_token": )"[^"]+"'
+)
+
+
+def _send(method: str, path: str, raw: str | None) -> Any:
+    """The answer to one request. No limit that another request used up
+    decides it."""
     cache.clear()
-    response = Client(raise_request_exception=False).generic(
+    return Client(raise_request_exception=False).generic(
         method, path, headers={} if raw is None else bearer(raw)
     )
-    return response.status_code, response.get("Location")
+
+
+def _status(method: str, path: str, raw: str | None) -> int:
+    return int(_send(method, path, raw).status_code)
+
+
+def _answer(method: str, path: str, raw: str | None) -> tuple[int, str | None, bytes]:
+    """The status, where it sends the caller, and the body."""
+    response = _send(method, path, raw)
+    body = b"".join(response) if response.streaming else response.content
+    return (
+        response.status_code,
+        response.get("Location"),
+        NEW_EACH_TIME.sub(rb"\1", body),
+    )
 
 
 def _call(found: ApiOperation, raw: str) -> int:
     path = re.sub(r"{[^}]+}", "made-up", found.path)
-    return _status(found.operation.methods[0], path, raw)[0]
+    return _status(found.operation.methods[0], path, raw)
 
 
 # The list
@@ -136,11 +159,11 @@ def test_a_listed_address_takes_no_other_method(operation_id: str) -> None:
     account = player_account()
     raw = api_token(account)
     path = PATHS[operation_id].format(code=account.player.public_code)
-    assert _status("GET", path, raw)[0] == 200
+    assert _status("GET", path, raw) == 200
 
     with CaptureQueriesContext(connection) as queries:
         for method in (*WRITES, "HEAD", "OPTIONS", "TRACE", "MADE-UP"):
-            assert _status(method, path, raw)[0] in {401, 405}
+            assert _status(method, path, raw) in {401, 405}
 
     written = r"\s*(INSERT|UPDATE|DELETE)"
     assert not [q["sql"] for q in queries if re.match(written, q["sql"])]
@@ -150,14 +173,19 @@ def test_a_listed_address_takes_no_other_method(operation_id: str) -> None:
 
 
 def _other_routes() -> list[tuple[str, str]]:
-    """Each route outside the API as its method and a path to call, with the
-    admin's. A route that answers any method is read and posted to."""
+    """Each route outside the API's operations as its method and a path to
+    call, with the admin's and the API's own document and docs page. A route
+    that answers any method is read and posted to."""
     routes = [route.split(" ", 1) for route in sorted(http_routes())]
     routes += [
         [ANY, path]
         for path, _ in _patterns(admin.site.get_urls(), f"/{settings.ADMIN_URL}")
     ]
-    found = []
+    found = [
+        (method, reverse(f"{api.urls_namespace}:{name}"))
+        for name in ("openapi-json", "openapi-view")
+        for method in ("GET", "POST")
+    ]
     for method, path in routes:
         # "1" is a value that an integer and a text part both take. Django's
         # admin has a few paths that are regular expressions.
@@ -172,24 +200,27 @@ def _other_routes() -> list[tuple[str, str]]:
 
 @pytest.mark.django_db
 def test_no_other_route_reads_the_token() -> None:
-    """Each answers a request with the token like one without it."""
+    """Each answers a request with the token like one without it: the same
+    status, address, and body."""
     raw = api_token()
     routes = _other_routes()
     assert ("POST", "/oauth/exchange/") in routes
+    assert ("GET", "/api/v1/openapi.json") in routes
+    assert ("GET", "/api/v1/docs") in routes
     assert any(path.startswith(f"/{settings.ADMIN_URL}") for _, path in routes)
     assert len(routes) > 200
 
     differ = {
         f"{method} {path}"
         for method, path in routes
-        if _status(method, path, raw) != _status(method, path, None)
+        if _answer(method, path, raw) != _answer(method, path, None)
     }
 
     assert differ == set()
     assert _call(OPERATIONS["get_my_player_code"], raw) == 200
 
 
-# The check at startup
+# The check when the API loads
 
 
 def _ok(request: HttpRequest) -> dict[str, bool]:
@@ -218,21 +249,21 @@ def _refused(target: NinjaAPI, name: str) -> None:
         check_assistant_operations(target)
 
 
-def test_an_operation_that_is_not_on_the_list_stops_the_start() -> None:
+def test_an_operation_that_is_not_on_the_list_is_refused() -> None:
     target = _made_api()
     target.get("/new", auth=AssistantApiAuth(), operation_id="made_up_new")(_ok)
 
     _refused(target, "made_up_new")
 
 
-def test_a_second_operation_with_a_listed_name_stops_the_start() -> None:
+def test_a_second_operation_with_a_listed_name_is_refused() -> None:
     target = _made_api()
     target.get("/second", auth=AssistantApiAuth(), operation_id="get_player")(_ok)
 
     _refused(target, "get_player")
 
 
-def test_a_listed_operation_without_the_token_stops_the_start() -> None:
+def test_a_listed_operation_without_the_token_is_refused() -> None:
     target = _made_api("get_player")
     target.get("/get_player", auth=account_auth, operation_id="get_player")(_ok)
 
@@ -240,7 +271,7 @@ def test_a_listed_operation_without_the_token_stops_the_start() -> None:
 
 
 @pytest.mark.parametrize("methods", [["POST"], ["GET", "POST"], ["HEAD"]])
-def test_a_listed_operation_that_is_not_only_a_get_stops_the_start(
+def test_a_listed_operation_that_is_not_only_a_get_is_refused(
     methods: list[str],
 ) -> None:
     target = _made_api("get_player")
@@ -251,7 +282,7 @@ def test_a_listed_operation_that_is_not_only_a_get_stops_the_start(
     _refused(target, "get_player")
 
 
-def test_a_listed_operation_that_partners_call_stops_the_start() -> None:
+def test_a_listed_operation_that_partners_call_is_refused() -> None:
     target = _made_api("get_player")
     auth: list[Any] = [*assistant_read_auth, PartnerAuth(scopes=[Scope.RATINGS_READ])]
     target.get("/get_player", auth=auth, operation_id="get_player")(_ok)

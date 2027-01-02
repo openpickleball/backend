@@ -4,7 +4,9 @@ rankings at /api/v1/rankings (#259), and the public rating status at
 
 Every operation on ``router`` needs sign-in (``account_auth``) and shares
 the per-Account throttle of every signed-in operation
-(``account_throttle``, ADR 0030).
+(``account_throttle``, ADR 0030). The rating lookup and the rating history
+also take an AI assistant's API token, which counts apart (issue #946, ADR
+0192).
 
 The rating lookup (``get_player_ratings``) shows a player's current
 Ratings to every signed-in, active Account while the player's Account is

@@ -55,7 +55,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged and a Sentry event is sent, once a day, and from which the Delivery tab of the Operations page shows a warning. The monthly budget uses the same percent. 1 to 100. Empty means 80. | no | no | `80` | default |
 | `EMAIL_MONTHLY_BUDGET` | Emails a month that the provider's plan allows (#955). It only sends alerts, at the percent above and at the budget, once a UTC month each for the same budget: no email waits for it. 1 to 1000000. Empty means 3000. | no | no | `3000` | default |
 | `CLIENT_IP_HEADER` | The header the proxy sets to the client IP, for throttling. Default `do-connecting-ip`. | no | no | `do-connecting-ip` | default |
-| `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030). Default 120. | no | no | `120` | default |
+| `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030), without those of the player's AI assistants. Default 120. | no | no | `120` | default |
 | `API_ACCOUNT_THROTTLE_PER_DAY` | API requests per Account per day. Default 10000. | no | no | `10000` | default |
 | `API_CLIENT_IP_THROTTLE_PER_MINUTE` | API requests per client IP per minute. Default 60. | no | no | `60` | default |
 | `API_CLIENT_IP_THROTTLE_PER_DAY` | API requests per client IP per day. Default 3000. | no | no | `3000` | default |

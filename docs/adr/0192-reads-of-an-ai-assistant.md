@@ -14,7 +14,7 @@ An assistant acts for a player who may not watch what it does. So it may only re
 
 ## Decision
 
-**A fixed list of seven reads takes the token.** They are `search_players`, `get_player`, `get_player_ratings`, `list_player_rating_history`, `list_player_matches`, `list_my_memberships`, and `get_my_player_code`. All are `GET`. OPEN does not start when the operations that take the token differ from the list, or when one of them could write or is a partner operation. A test also calls every other route with a token, and fails when one reads it.
+**A fixed list of seven reads takes the token.** They are `search_players`, `get_player`, `get_player_ratings`, `list_player_rating_history`, `list_player_matches`, `list_my_memberships`, and `get_my_player_code`. All are `GET`. The API does not load when the operations that take the token differ from the list, or when one of them could write or is a partner operation. Then `manage.py check` fails, and a server answers every request with an error and never becomes ready. A test also calls every other route with a token, and fails when one reads it.
 
 **`get_my_player_code` is new.** An assistant has to learn who its player is. It returns the player's OPEN Code and the address of their profile, and nothing else. The app's own `get_my_player` would also give the full name and the birth year and month.
 
@@ -26,7 +26,7 @@ An assistant acts for a player who may not watch what it does. So it may only re
 
 **A hold counts from the next exchange.** The exchange checks the app's holds, and the reads do not. So when OPEN asks for new agreements, a token from just before still reads, for at most 60 seconds.
 
-**An assistant has limits of its own.** All assistants of one player share 30 reads a minute and 1,000 a day (`API_ASSISTANT_THROTTLE_PER_MINUTE` and `API_ASSISTANT_THROTTLE_PER_DAY`). Neither side uses up the other's. A search by an assistant also counts toward search's own limits, in counters apart from the player's.
+**An assistant has limits of its own.** All assistants of one player share 30 reads a minute and 1,000 a day (`API_ASSISTANT_THROTTLE_PER_MINUTE` and `API_ASSISTANT_THROTTLE_PER_DAY`). Neither side uses up the other's. A search by an assistant also counts toward search's own limits, in counters apart from the player's. One that search's own limit refuses still counts as one of the 30 a minute and 1,000 a day, on purpose: an assistant that keeps trying uses up its own limit.
 
 **Every refusal is the app's 401.** It does not say why, and it has no `WWW-Authenticate` header. The assistant's own token gets the same answer: it works at the MCP server only. Partner operations refuse both kinds.
 

@@ -9,6 +9,8 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from allauth.account.models import EmailAddress
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.db import connection
@@ -17,9 +19,16 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.accounts.tests.factories import enroll_totp
-from apps.accounts.tests.headless import APP, run_on_commit_after_each_request
+from apps.accounts.tests.headless import (
+    APP,
+    BROWSER,
+    PASSWORD,
+    HeadlessSession,
+    run_on_commit_after_each_request,
+)
 from apps.accounts.tests.passkey_flows import use_passkey_settings
 from apps.accounts.tests.sign_in_changes import ready
+from apps.accounts.tests.test_session_lifetimes import DAY, _age
 from apps.partners.approval import suspend_application
 from apps.partners.assistant_auth import AssistantApiAuth
 from apps.partners.auth import is_assistant_request
@@ -231,6 +240,37 @@ def test_a_token_works_beside_a_session_that_ended() -> None:
     )
 
     assert response.json()["player"] == _code(account)
+
+
+def _past_its_lifetime(browser: HeadlessSession, account: Any) -> None:
+    _age(browser, settings.SESSION_MAX_AGE_DAYS * DAY + 60, 60)
+
+
+def _account_inactive(browser: HeadlessSession, account: Any) -> None:
+    get_user_model().objects.filter(pk=account.pk).update(is_active=False)
+
+
+@pytest.mark.parametrize("end", [_past_its_lifetime, _account_inactive])
+def test_a_token_works_beside_a_cookie_that_ended(
+    end: Callable[[HeadlessSession, Any], None],
+) -> None:
+    """A browser's cookie of another player: the answer is the token's."""
+    other, player = player_account(), player_account()
+    other.set_password(PASSWORD)
+    other.save()
+    EmailAddress.objects.create(
+        user=other, email=other.email, primary=True, verified=True
+    )
+    browser = HeadlessSession(BROWSER)
+    assert browser.login(other.email).status_code == 200
+    headers = bearer(api_token(player))
+
+    def reads_as() -> Any:
+        return browser.client.get(MY_CODE, headers=headers).json()["player"]
+
+    assert reads_as() == _code(other)
+    end(browser, other)
+    assert reads_as() == _code(player)
 
 
 # What ends it

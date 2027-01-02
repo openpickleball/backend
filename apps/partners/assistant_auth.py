@@ -7,9 +7,10 @@ OPEN's own MCP server trades a player's token for an API token
 - ``ASSISTANT_OPERATIONS`` is the whole list: ``GET`` operations only. Each
   passes ``auth=assistant_read_auth`` and one
   ``apps.partners.throttles.AppOrAssistantThrottle``.
-  ``check_assistant_operations`` stops the start of OPEN when the operations
-  that take the token are not exactly these, or one could write, or one is a
-  partner operation. A change to the list is a reviewed change, and a test
+  ``check_assistant_operations`` raises when the operations that take the
+  token are not exactly these, or one could write, or one is a partner
+  operation. Then the API does not load: ``manage.py check`` fails, and a
+  server answers every request with a 500 and never becomes ready. A change to the list is a reviewed change, and a test
   names it again.
 - The app's session comes first. A request that has both is the session's, in
   its limits too, and a session that is held gets its 403: a token never
