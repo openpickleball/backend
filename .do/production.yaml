@@ -198,13 +198,14 @@ ingress:
       component:
         name: web
         preserve_path_prefix: true
-    # One path only, for AI assistants (#947, ADR 0190). A prefix would
-    # also take the paths below it from the PWA.
+    # For AI assistants (#947, ADR 0190). App Platform matches paths by
+    # prefix only and refuses an exact path, so the paths below this one
+    # reach Django too, which answers them with a 404.
     - match:
         authority:
           exact: app.openpb.org
         path:
-          exact: /.well-known/oauth-authorization-server
+          prefix: /.well-known/oauth-authorization-server
       component:
         name: web
         preserve_path_prefix: true
