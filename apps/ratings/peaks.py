@@ -66,7 +66,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.expressions import Combinable
+from django.db.models.expressions import Expression
 from django.db.models.functions import Cast
 from django.utils import timezone
 
@@ -144,7 +144,7 @@ def player_peaks(
     The caller has already checked that ``viewer`` may see the player's
     ratings in ``formats``. One query.
     """
-    reached_on: Combinable = F("match__played_on")
+    reached_on: Expression | F = F("match__played_on")
     if viewer.pk != player.account_id:
         reached_on = Case(
             When(
@@ -195,7 +195,7 @@ def _rows(
     player_ids: Collection[int],
     *,
     formats: Collection[RatingFormat],
-    reached_on: Combinable,
+    reached_on: Expression | F,
     window_start: date,
 ) -> QuerySet[MatchParticipant, dict[str, Any]]:
     """At most two rows per player and rating format: the highest rating
@@ -257,7 +257,7 @@ def _peaks(
     player_ids: Collection[int],
     *,
     formats: Collection[RatingFormat],
-    reached_on: Combinable,
+    reached_on: Expression | F,
     today: date | None,
 ) -> dict[int, PeakRatings]:
     window_days = settings.OPEN_PEAK_RATING_WINDOW_DAYS

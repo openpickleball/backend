@@ -76,5 +76,8 @@ class ResultsFileBodyLimitMiddleware:
                 declared = 0
             if declared > MAX_REQUEST_BYTES:
                 return _too_large()
-            request.upload_handlers.insert(0, ResultsFileUploadHandler(request))
+            request.upload_handlers = [
+                ResultsFileUploadHandler(request),
+                *request.upload_handlers,
+            ]
         return self.get_response(request)

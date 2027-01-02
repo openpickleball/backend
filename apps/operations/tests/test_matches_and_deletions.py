@@ -126,8 +126,8 @@ def test_od8_an_account_deletion_moves_no_number_of_matches() -> None:
     _make_files_and_voids(account, noon)
     for row in (counted, disputed, pending, voided):
         _set_time(row, created_at=noon)
-    for row in (*MatchConfirmation.objects.all(), unusual, hold):
-        _set_time(row, created_at=noon + HOUR / 2)
+    for other in (*MatchConfirmation.objects.all(), unusual, hold):
+        _set_time(other, created_at=noon + HOUR / 2)
     later = now + HOUR / 2
     before = _numbers(later, noon)
     # Or the test would prove nothing about a number.

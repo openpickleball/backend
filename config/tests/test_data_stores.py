@@ -49,8 +49,9 @@ def _session(**changed: str) -> Iterator[psycopg.Connection]:
     """Another session of the test database."""
     params = connection.get_connection_params()
     names = ("host", "port", "user", "password", "dbname")
-    login = {name: params[name] for name in names if name in params}
-    with psycopg.connect(**(login | changed)) as other:
+    login: dict[str, Any] = {name: params[name] for name in names if name in params}
+    login |= changed
+    with psycopg.connect(**login) as other:
         yield other
 
 
